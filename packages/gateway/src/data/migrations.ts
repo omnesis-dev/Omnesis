@@ -138,6 +138,7 @@ import { runSchemaSetup } from "./schema.js";
 import { compactKnowledgeJournal } from "./migration-205-knowledge-journal.js";
 import { addConversationAuthors } from "./migration-206-conversation-authors.js";
 import { compactKnowledgeHistoryTargets } from "./migration-207-knowledge-history-targets.js";
+import { createHostAgentGrantTables } from "./migration-223-host-agent-grants.js";
 import {
   createLegacyBriefClaimsTables,
   createLegacyBriefTables,
@@ -5035,6 +5036,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 222,
     description: "retain forgotten device provenance independently of active source membership",
     up: addDeviceRetirement,
+  },
+  {
+    version: 223,
+    description: "agent hosts that say who is calling, and the access level of each host agent",
+    up: createHostAgentGrantTables,
   },
 ];
 

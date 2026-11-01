@@ -204,6 +204,8 @@ import { mountMcpStreamableRoutes, type McpHttpRuntime } from "./http/routes/mcp
 import { mountOAuthAccessRoutes } from "./http/routes/oauth-access.js";
 import { mountLegacyMcpCutoverRoute } from "./http/routes/legacy-mcp-cutover.js";
 import { AccessService } from "./access/service.js";
+import { HostCallAuthorizer } from "./access/host-call-authority.js";
+import { HostIdentityVerifier } from "./access/host-identity.js";
 import { resolveDeviceAnswerScope } from "./access/device-answer-scope.js";
 import { pendingCertificateOrigins } from "./access/certificate-pending.js";
 import { resolveMcpRequestResource } from "./access/oauth-urls.js";
@@ -2180,6 +2182,7 @@ export function createServer(
     publicAddress: opts?.publicAddress,
     additionalOAuthIssuerUrls: oauthIssuers,
     recordMcpToolInvocation: (input) => accessService.recordMcpToolInvocation(input),
+    hostCalls: new HostCallAuthorizer(db, new HostIdentityVerifier()),
     recordDirectAuditEvent: async (input) => {
       await w.appendDirectAuditEvent(input);
     },
