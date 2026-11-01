@@ -13432,6 +13432,18 @@
       "value": "Stellar Sound",
       "paths": ["packages/providers/quo/src/contact-names.test.ts"],
       "reason": "Invented Quo contact fixture from the CLAUDE.md example set; no corpus provenance."
+    },
+    {
+      "value": "Cloudflare Access",
+      "paths": [
+        "packages/collector/src/auth-subprocess-env.test.ts",
+        "packages/collector/src/e2e/cloudflare-access.e2e.test.ts",
+        "packages/core/src/gateway-access-binding.test.ts",
+        "packages/core/src/gateway-access.test.ts",
+        "packages/gateway-client/src/gateway-access.test.ts",
+        "scripts/release/install-sh-collector.test.mjs"
+      ],
+      "reason": "Product name of Cloudflare's access-control service, not a person; the suites test the client's support for it."
     }
   ],
   "secretFixtures": [

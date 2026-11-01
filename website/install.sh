@@ -134,6 +134,15 @@
 #                                  automation. Omitted, it is asked for on the
 #                                  terminal, so a single-use code stays out of
 #                                  shell history.
+#   --access-client-id <id>        (--collector) the Cloudflare Access service
+#                                  token's client id, for a gateway behind
+#                                  Cloudflare Access. Needs --gateway-url and
+#                                  --access-client-secret-file.
+#   --access-client-secret-file <file>
+#                                  (--collector) a file holding that token's
+#                                  client secret. It is saved like the device
+#                                  token, bound to --gateway-url, and sent on
+#                                  every request and WebSocket upgrade to it.
 #   --docker                       run the gateway and collector as containers on
 #                                  this machine instead of as user services. The
 #                                  daemons come from published, version-tagged
@@ -291,6 +300,9 @@ PAIR_FINGERPRINT=""
 PAIR_FINGERPRINT_FLAG=0
 PAIR_CODE=""
 PAIR_CODE_FLAG=0
+# A Cloudflare Access service token for a gateway behind Cloudflare Access.
+ACCESS_CLIENT_ID=""
+ACCESS_CLIENT_SECRET_FILE=""
 # How long to wait for the freshly registered collector to be accepted by the
 # gateway. It builds nothing, so this is a network wait, not a boot wait.
 COLLECTOR_WAIT_SECONDS="${OMNESIS_COLLECTOR_WAIT_SECONDS:-240}"
@@ -5163,6 +5175,38 @@ collector_pair_name() {
   else printf '%s-collector' "$PAIR_STEM"; fi
 }
 
+# A gateway behind Cloudflare Access answers only requests carrying a service
+# token. Both halves are needed, the secret only from a file (an argument would
+# land in shell history), and the gateway must be named: Access sits in front
+# of a public hostname, never one found by browsing the LAN.
+validate_access_flags() {
+  [ -n "$ACCESS_CLIENT_ID" ] || [ -n "$ACCESS_CLIENT_SECRET_FILE" ] || return 0
+  [ "$COLLECTOR" = 1 ] || \
+    fail "--access-client-id and --access-client-secret-file are only meaningful with --collector."
+  [ "$DOCKER" = 0 ] || \
+    fail "--access-client-id and --access-client-secret-file configure a native collector; under --docker, set OMNESIS_ACCESS_CLIENT_ID, OMNESIS_ACCESS_CLIENT_SECRET_FILE and OMNESIS_ACCESS_GATEWAY_URL for the collector container instead."
+  [ -n "$ACCESS_CLIENT_ID" ] || fail "--access-client-secret-file needs --access-client-id, the token's client id."
+  [ -n "$ACCESS_CLIENT_SECRET_FILE" ] || \
+    fail "--access-client-id needs --access-client-secret-file, a file holding the token's client secret."
+  [ -r "$ACCESS_CLIENT_SECRET_FILE" ] || \
+    fail "--access-client-secret-file $ACCESS_CLIENT_SECRET_FILE is not a readable file."
+  [ "$PAIR_GATEWAY_URL_FLAG" = 1 ] || \
+    fail "A Cloudflare Access service token needs --gateway-url: name the gateway's Access hostname, for example --gateway-url https://omnesis.example.com."
+}
+
+# Save the Access service token before anything dials the gateway, so the
+# redeem and the collector daemon both send it, bound to the gateway named
+# here: no other URL this machine is later pointed at receives it. After the
+# keyring step, so the saved secret is sealed by this host's root key when
+# there is one.
+collector_save_access_token() {
+  [ -n "$ACCESS_CLIENT_ID" ] || return 0
+  info "Saving the Cloudflare Access service token $ACCESS_CLIENT_ID..."
+  "$OMNESIS_BIN" gateway access-token set --gateway-url "$PAIR_GATEWAY_URL" \
+    --id "$ACCESS_CLIENT_ID" --secret-file "$ACCESS_CLIENT_SECRET_FILE" </dev/null || \
+    fail "Could not save the Cloudflare Access service token; nothing was paired. Its message above says why."
+}
+
 # Redeem the code and save the device token. The token file is what the
 # collector daemon authenticates with from here on.
 collector_pair() {
@@ -8156,6 +8200,11 @@ for NAME in $(env | sed -n 's/^\(OMNESIS_[A-Za-z0-9_]*\)=.*/\1/p' | sort -u); do
     # to say.
     OMNESIS_DOCKER_HOST_RESTART|OMNESIS_DOCKER_LAUNCHER) continue ;;
     OMNESIS_HOST_HOME|OMNESIS_HOST_CWD|OMNESIS_DOCKER_SHARE_REQUEST) continue ;;
+    # The Access service token is the collector container's, set in its compose
+    # environment. Forwarding a host copy would put the secret on the docker
+    # command line, where any local user can read it, and the secret file names
+    # a host path the container does not mount.
+    OMNESIS_ACCESS_CLIENT_SECRET|OMNESIS_ACCESS_CLIENT_SECRET_FILE) continue ;;
   esac
   # A value containing a newline makes `env` look like it listed another
   # variable; the default keeps that from ending the run under `set -u`.
@@ -9642,6 +9691,8 @@ parse_args() {
       --gateway-url) PAIR_GATEWAY_URL="$2"; PAIR_GATEWAY_URL_FLAG=1; shift 2 ;;
       --trust-fingerprint) PAIR_FINGERPRINT="$2"; PAIR_FINGERPRINT_FLAG=1; shift 2 ;;
       --code)       PAIR_CODE="$2"; PAIR_CODE_FLAG=1; shift 2 ;;
+      --access-client-id) ACCESS_CLIENT_ID="$2"; shift 2 ;;
+      --access-client-secret-file) ACCESS_CLIENT_SECRET_FILE="$2"; shift 2 ;;
       --docker)     DOCKER=1; shift ;;
       --combined) DOCKER_COMBINED=1; shift ;;
       --gateway-only) DOCKER_GATEWAY_ONLY=1; shift ;;
@@ -9844,6 +9895,7 @@ main() {
   if [ "$EMBEDDER_FLAG" = 1 ] && [ "$WANT_MODEL" = 0 ]; then
     fail "--embedder names a model to install; it cannot be combined with --no-model, --client-only, --collector, --openclaw or --hermes."
   fi
+  validate_access_flags
   if [ "$CLIENT_ONLY_FLAG" = 1 ]; then
     [ "$GATEWAY_PORT_EXPLICIT" = 0 ] || fail "--port cannot be used with --client-only."
     [ "$MKCERT_EXPLICIT" = 0 ] || fail "--mkcert cannot be used with --client-only."
@@ -9936,6 +9988,7 @@ main() {
     if [ "$COLLECTOR" = 1 ]; then
       setup_collector_storage_keys
       resolve_gateway
+      collector_save_access_token
       read_pairing_code collector
       collector_pair
       collector_register_service

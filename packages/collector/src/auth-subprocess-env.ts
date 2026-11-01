@@ -51,6 +51,9 @@ export function authSubprocessEnvironment(
     // log without passing the stderr redaction below. Unset, they arrive on
     // stderr and are redacted.
     if (key === "OMNESIS_LOG_FILE") continue;
+    // The Cloudflare Access service token is this collector's credential
+    // for its gateway, and a provider's auth flow has no use for it.
+    if (key.startsWith("OMNESIS_ACCESS_")) continue;
     if (Object.hasOwn(env, key)) continue;
     env[key] = value;
   }
