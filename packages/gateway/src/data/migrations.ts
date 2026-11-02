@@ -139,6 +139,7 @@ import { compactKnowledgeJournal } from "./migration-205-knowledge-journal.js";
 import { addConversationAuthors } from "./migration-206-conversation-authors.js";
 import { compactKnowledgeHistoryTargets } from "./migration-207-knowledge-history-targets.js";
 import { createHostAgentGrantTables } from "./migration-223-host-agent-grants.js";
+import { allowHostAgentDenials } from "./migration-224-host-agent-denials.js";
 import {
   createLegacyBriefClaimsTables,
   createLegacyBriefTables,
@@ -5041,6 +5042,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 223,
     description: "agent hosts that say who is calling, and the access level of each host agent",
     up: createHostAgentGrantTables,
+  },
+  {
+    version: 224,
+    description: "host agents denied by name, and no host access left behind a removed connection",
+    up: (db) => allowHostAgentDenials(db),
   },
 ];
 

@@ -11,6 +11,7 @@ import { createAccessLevelTables } from "../data/migration-171-access-levels.js"
 import { migrateV182PrivateKeyJwtClients } from "../data/migration-182-private-key-jwt-clients.js";
 import { addCredentialApprovedAudience } from "../data/migration-183-credential-approved-audience.js";
 import { createHostAgentGrantTables } from "../data/migration-223-host-agent-grants.js";
+import { allowHostAgentDenials } from "../data/migration-224-host-agent-denials.js";
 import type { Db } from "../data/types.js";
 
 /** Install the current access schema on a fresh database. */
@@ -34,5 +35,6 @@ export function createAccessTables(db: Db): void {
     migrateV182PrivateKeyJwtClients(db);
     addCredentialApprovedAudience(db);
     createHostAgentGrantTables(db);
+    allowHostAgentDenials(db);
   }
 }
