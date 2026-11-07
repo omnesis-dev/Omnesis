@@ -49,6 +49,10 @@ The Plaud source reads recordings through the unofficial API Plaud's own web app
 
 The Omamobile Messages and Phone sources read the local stores of the omatel apps on an Omamobile phone and make no use of Omamobile's or Omarchy's marks. They use generic [Lucide](https://lucide.dev) `message-square` and `phone-call` glyphs (ISC-licensed) tinted teal.
 
+### Slack
+
+Slack is a trademark of Slack Technologies, LLC / Salesforce. The Slack provider uses the name descriptively and a provider-owned generic chat glyph, not the Slack logo; no endorsement is implied.
+
 ## Lucide
 
 Several source packages bundle [Lucide](https://lucide.dev) icons (compass, hourglass, list-checks, message-square, contact-round, notebook-pen, calendar, phone-call, voicemail, globe, heart-pulse, footprints, image, map-pin, inbox, audio-lines). Lucide is licensed under the [ISC license](https://github.com/lucide-icons/lucide/blob/main/LICENSE).
