@@ -51,7 +51,7 @@ The Omamobile Messages and Phone sources read the local stores of the omatel app
 
 ### Slack
 
-Slack is a trademark of Slack Technologies, LLC / Salesforce. The Slack provider uses the name descriptively and a provider-owned generic chat glyph, not the Slack logo; no endorsement is implied.
+Slack is a trademark of Slack Technologies, LLC / Salesforce. The Slack provider uses the name descriptively and embeds the four-colour Slack mark as an inline SVG in its source descriptor to identify the source; this is nominative use, the mark remains the property of Slack Technologies, LLC, and no endorsement, partnership, or sponsorship is implied.
 
 ## Lucide
 
