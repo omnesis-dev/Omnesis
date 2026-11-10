@@ -8,11 +8,13 @@
  */
 
 import {
+  AnthropicOneShot,
   AnthropicTemperature,
-  AnthropicThinking,
+  applyShape,
   responseText,
   samplingClient,
   withTemperature,
+  type OneShotCapabilities,
 } from "./anthropic-messages.js";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { CompleteCapability } from "@omnesis/core";
@@ -22,11 +24,13 @@ export class AnthropicCompleter implements CompleteCapability {
   readonly modelId: string;
   private client: Anthropic;
   private readonly temperature = new AnthropicTemperature();
-  private readonly thinking = new AnthropicThinking();
+  private readonly oneShot: AnthropicOneShot;
 
-  constructor(modelId: string, apiKey: string) {
+  /** `capabilities`: what the Models API reports the model accepts, when the catalog has it. */
+  constructor(modelId: string, apiKey: string, capabilities?: OneShotCapabilities) {
     this.modelId = modelId;
     this.client = samplingClient({ apiKey });
+    this.oneShot = new AnthropicOneShot(capabilities);
   }
 
   async complete(
@@ -46,9 +50,9 @@ export class AnthropicCompleter implements CompleteCapability {
       ...(opts?.stop && opts.stop.length > 0 ? { stop_sequences: [...opts.stop].slice(0, 4) } : {}),
       messages: [{ role: "user" as const, content: prompt }],
     };
-    const response = await this.thinking.send((thinking) =>
+    const response = await this.oneShot.send((shape) =>
       this.temperature.send(opts?.temperature ?? 0.3, (temperature) =>
-        this.client.messages.create(withTemperature({ ...request, thinking }, temperature)),
+        this.client.messages.create(withTemperature(applyShape(request, shape), temperature)),
       ),
     );
 

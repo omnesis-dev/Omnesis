@@ -3,12 +3,13 @@
 
 /**
  * What every one-shot Anthropic Messages call in the gateway shares: no
- * extended thinking, in whichever form the model accepts, a sampling
- * temperature sent only while the model accepts it, and the reply's text read
- * from every text block.
+ * thinking, asked for in the form the model accepts; a sampling temperature
+ * sent only while the model accepts it; and the reply's text read from every
+ * text block.
  */
 
 import Anthropic, { type ClientOptions } from "@anthropic-ai/sdk";
+import type { AnthropicEffortLevel, AnthropicThinkingTypes } from "@omnesis/core";
 
 /**
  * A one-shot call asks for a direct answer within a budget sized for it. A model
@@ -27,39 +28,121 @@ export function samplingClient(options: ClientOptions): Anthropic {
 }
 
 /**
- * How newer models are told not to think on a call: they refuse
- * `{ type: "disabled" }` with a 400 that names this mode, which thinks only
- * between tool calls — never, on a one-shot call that has none.
+ * Thinking off on models that refuse `disabled`: the model thinks only between
+ * tool calls, so never on a one-shot call, which has none.
  */
 export const BETWEEN_TOOLS_THINKING: Anthropic.ThinkingConfigBetweenTools = {
   type: "between_tools",
 };
 
 /**
- * The thinking setting a one-shot call sends: `disabled` until the model
- * refuses it in favour of `between_tools`, which is then retried and sent from
- * then on through this instance.
+ * The output room a one-shot call gets on a model that cannot stop thinking,
+ * so the thinking it does at low effort cannot use up the reply's budget.
+ * Only the tokens produced are billed.
  */
-export class AnthropicThinking {
-  private config: Anthropic.ThinkingConfigParam = NO_THINKING;
+export const THINKING_HEADROOM_TOKENS = 4_096;
 
-  async send<T>(send: (thinking: Anthropic.ThinkingConfigParam) => Promise<T>): Promise<T> {
-    const sent = this.config;
-    try {
-      return await send(sent);
-    } catch (err) {
-      if (sent.type !== "disabled" || !asksForBetweenTools(err)) throw err;
-      this.config = BETWEEN_TOOLS_THINKING;
-      return send(this.config);
+/** What the Models API says a model accepts, as far as a one-shot call cares. */
+export interface OneShotCapabilities {
+  readonly thinkingTypes?: AnthropicThinkingTypes;
+  readonly effortLevels?: readonly AnthropicEffortLevel[];
+}
+
+/** How a one-shot request asks this model for a direct answer. */
+export interface OneShotShape {
+  /** Sent as `thinking`; absent to leave thinking at the model's default. */
+  readonly thinking?: Anthropic.ThinkingConfigParam;
+  /** Sent as `output_config.effort`. */
+  readonly effort?: AnthropicEffortLevel;
+  /** The least `max_tokens` the request may carry. */
+  readonly minMaxTokens?: number;
+}
+
+/**
+ * The model cannot stop thinking: leave thinking at its default, as little of
+ * it as the model allows, with room for it beside the answer.
+ */
+function thinkingStaysOn(effortLevels: readonly AnthropicEffortLevel[] | undefined): OneShotShape {
+  return {
+    ...(effortLevels?.includes("low") ? { effort: "low" as const } : {}),
+    minMaxTokens: THINKING_HEADROOM_TOKENS,
+  };
+}
+
+/**
+ * The form of "don't think" this model accepts, chosen from the capabilities
+ * the Models API reports: `disabled` where accepted, else `between_tools`,
+ * else thinking left on at the lowest effort. Undefined when the capabilities
+ * are not known.
+ */
+export function oneShotShape(
+  capabilities: OneShotCapabilities | undefined,
+): OneShotShape | undefined {
+  const types = capabilities?.thinkingTypes;
+  if (!types) return undefined;
+  if (types.disabled) return { thinking: NO_THINKING };
+  if (types.betweenTools) return { thinking: BETWEEN_TOOLS_THINKING };
+  return thinkingStaysOn(capabilities?.effortLevels);
+}
+
+/** The request fields a shape sets, applied over a request's own. */
+export function applyShape<R extends { max_tokens: number }>(
+  request: R,
+  shape: OneShotShape,
+): R & {
+  thinking?: Anthropic.ThinkingConfigParam;
+  output_config?: { effort: AnthropicEffortLevel };
+} {
+  return {
+    ...request,
+    max_tokens: Math.max(request.max_tokens, shape.minMaxTokens ?? 0),
+    ...(shape.thinking ? { thinking: shape.thinking } : {}),
+    ...(shape.effort ? { output_config: { effort: shape.effort } } : {}),
+  };
+}
+
+/**
+ * The shape a model's one-shot requests take. Chosen from the model's
+ * reported capabilities when the catalog has them. Without them — a bundled
+ * catalog entry, a Models API that could not be reached — it starts at
+ * `disabled` and follows the model's refusal: to `between_tools` when a 400
+ * names it, else to thinking left on, and keeps what worked for later calls.
+ */
+export class AnthropicOneShot {
+  private shape: OneShotShape;
+  private readonly known: boolean;
+
+  constructor(capabilities?: OneShotCapabilities) {
+    const chosen = oneShotShape(capabilities);
+    this.known = chosen !== undefined;
+    this.shape = chosen ?? { thinking: NO_THINKING };
+  }
+
+  async send<T>(send: (shape: OneShotShape) => Promise<T>): Promise<T> {
+    for (;;) {
+      const sent = this.shape;
+      try {
+        return await send(sent);
+      } catch (err) {
+        const next = this.known ? undefined : fallbackAfter(sent, err);
+        if (!next) throw err;
+        this.shape = next;
+      }
     }
   }
 }
 
-/** A 400 whose message names `between_tools`, the thinking mode the model takes instead. */
-function asksForBetweenTools(err: unknown): boolean {
-  return (
-    err instanceof Anthropic.APIError && err.status === 400 && /\bbetween_tools\b/.test(err.message)
-  );
+/** Where a refused thinking setting goes next, or undefined when the refusal was about something else. */
+function fallbackAfter(sent: OneShotShape, err: unknown): OneShotShape | undefined {
+  if (!(err instanceof Anthropic.APIError) || err.status !== 400 || !sent.thinking)
+    return undefined;
+  if (!/\bthinking\b/.test(err.message)) return undefined;
+  if (sent.thinking.type === "disabled" && /\bbetween_tools\b/.test(err.message)) {
+    return { thinking: BETWEEN_TOOLS_THINKING };
+  }
+  // A model that thinks regardless refuses every form of "off"; it gets no
+  // effort setting here, since nothing says which levels it accepts.
+  return thinkingStaysOn(undefined);
 }
 
 /**
