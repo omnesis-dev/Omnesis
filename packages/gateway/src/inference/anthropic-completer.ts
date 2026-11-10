@@ -9,7 +9,7 @@
 
 import {
   AnthropicTemperature,
-  NO_THINKING,
+  AnthropicThinking,
   responseText,
   samplingClient,
   withTemperature,
@@ -22,6 +22,7 @@ export class AnthropicCompleter implements CompleteCapability {
   readonly modelId: string;
   private client: Anthropic;
   private readonly temperature = new AnthropicTemperature();
+  private readonly thinking = new AnthropicThinking();
 
   constructor(modelId: string, apiKey: string) {
     this.modelId = modelId;
@@ -39,15 +40,16 @@ export class AnthropicCompleter implements CompleteCapability {
     const request = {
       model: this.modelId,
       max_tokens: opts?.maxTokens ?? 150,
-      thinking: NO_THINKING,
       // Anthropic's API caps `stop_sequences` at 4 entries and rejects the
       // request outright past that, so truncate rather than fail a call whose
       // caller legitimately passed more.
       ...(opts?.stop && opts.stop.length > 0 ? { stop_sequences: [...opts.stop].slice(0, 4) } : {}),
       messages: [{ role: "user" as const, content: prompt }],
     };
-    const response = await this.temperature.send(opts?.temperature ?? 0.3, (temperature) =>
-      this.client.messages.create(withTemperature(request, temperature)),
+    const response = await this.thinking.send((thinking) =>
+      this.temperature.send(opts?.temperature ?? 0.3, (temperature) =>
+        this.client.messages.create(withTemperature({ ...request, thinking }, temperature)),
+      ),
     );
 
     return responseText(response);

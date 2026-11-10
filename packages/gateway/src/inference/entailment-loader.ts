@@ -33,7 +33,7 @@ import {
 import { resolveAnthropicApiKey } from "../model-credentials.js";
 import {
   AnthropicTemperature,
-  NO_THINKING,
+  AnthropicThinking,
   responseText,
   samplingClient,
   withTemperature,
@@ -375,19 +375,21 @@ function withoutUsage(provider: CompleteCapability): EntailmentCompleter {
 function anthropicEntailmentCompleter(modelId: string, apiKey: string): EntailmentCompleter {
   const client = samplingClient({ apiKey, timeout: VERIFIER_CALL_LIMIT_MS, maxRetries: 1 });
   const sampling = new AnthropicTemperature();
+  const thinkingMode = new AnthropicThinking();
   return {
     modelId,
     complete: async (prompt, opts) => {
       const request = {
         model: modelId,
         max_tokens: opts?.maxTokens ?? 128,
-        thinking: NO_THINKING,
         messages: [{ role: "user" as const, content: prompt }],
       };
-      const response = await sampling.send(opts?.temperature ?? 0, (temperature) =>
-        client.messages.create(
-          withTemperature(request, temperature),
-          opts?.signal ? { signal: opts.signal } : undefined,
+      const response = await thinkingMode.send((thinking) =>
+        sampling.send(opts?.temperature ?? 0, (temperature) =>
+          client.messages.create(
+            withTemperature({ ...request, thinking }, temperature),
+            opts?.signal ? { signal: opts.signal } : undefined,
+          ),
         ),
       );
       return {
