@@ -36,6 +36,7 @@ import { answerPrivacySummary, reachSummary } from "./access/terms.js";
 import { CHROME_WEB_STORE_URL } from "../lib/extension-links.js";
 import { APP_STORE_URL, TESTFLIGHT_URL } from "../lib/ios-links.js";
 import { ANDROID_OPT_IN_URL, ANDROID_TESTER_GROUP_URL } from "../lib/android-links.js";
+import { BrowserCaptureSettings, hasPairedBrowser } from "../components/browser-capture-settings.js";
 import { KindIcon, PairKindIcon } from "../lib/device-kind-icon.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
 import { WaitingDevices } from "../components/waiting-devices.js";
@@ -1961,6 +1962,7 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
               ${updateTarget && html`
                 <p class="devices-gateway-version">Gateway version <strong>${updateTarget}</strong></p>
               `}
+              ${hasPairedBrowser(devices) && html`<${BrowserCaptureSettings} />`}
             </div>
             <div class="devices-header-right">
               <div class="devices-summary">
