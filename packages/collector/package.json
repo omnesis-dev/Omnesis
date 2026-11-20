@@ -28,6 +28,7 @@
     "@omnesis/provider-hermes": "*",
     "@omnesis/provider-imap": "*",
     "@omnesis/provider-immich": "*",
+    "@omnesis/provider-kondo": "*",
     "@omnesis/provider-local-files": "*",
     "@omnesis/provider-lunchflow": "*",
     "@omnesis/provider-maildir": "*",
