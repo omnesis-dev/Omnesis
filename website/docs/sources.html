@@ -318,22 +318,51 @@
                   <span class="pill">Full Disk Access</span>
                 </td>
                 <td>
-                  Messages as conversational documents, with attachment text inline, and voice-clip
-                  transcripts
-                  <a href="operating#models">when a transcriber model is assigned</a>; participants
-                  feed the people graph. When the Mac's Contacts can be read, a handle that exactly
-                  one contact card matches shows that contact's name beside it in the title and on
-                  each message line, and a renamed contact updates the conversations it appears in
-                  on the next sync. A clip without a transcript says why in its placeholder and is
-                  retried on a schedule; the source's notice on the Sources page counts the clips
-                  still waiting. Transcription failures are retried without reporting a missing
-                  model; an unavailable transcriber notice can also mean the assigned backend is
-                  unreachable. A clip whose audio cannot be decoded, or that is larger than the 25
-                  MB the transcriber accepts, is counted apart and not retried until its file
-                  changes or the source is resynced. A clip whose file is empty because Messages has
-                  not downloaded it to this Mac reads
+                  Messages as conversational documents, one per chat per day, with voice-clip
+                  transcripts inline
+                  <a href="operating#models">when a transcriber model is assigned</a>. Every photo,
+                  video and PDF becomes an attachment document of its own, as does any other file
+                  whose text can be extracted. It holds the file's extracted text, or, when there is
+                  none (a video, a photo without text, a file still in iCloud), a line saying what
+                  the file is, who sent it and when; a file that yields text later replaces that
+                  line. Each attachment document links to the message that carried it and opens
+                  Messages there. The files themselves stay on the Mac. Participants feed the people
+                  graph. When the Mac's Contacts can be read, a handle that exactly one contact card
+                  matches shows that contact's name beside it in the title and on each message line,
+                  and a renamed contact updates the conversations it appears in on the next sync. A
+                  clip without a transcript says why in its placeholder and is retried on a
+                  schedule; the source's notice on the Sources page counts the clips still waiting.
+                  Transcription failures are retried without reporting a missing model; an
+                  unavailable transcriber notice can also mean the assigned backend is unreachable.
+                  A clip whose audio cannot be decoded, or that is larger than the 25 MB the
+                  transcriber accepts, is counted apart and not retried until its file changes or
+                  the source is resynced. A clip whose file is empty because Messages has not
+                  downloaded it to this Mac reads
                   <code>audio not downloaded on this device</code>
                   and is transcribed once its audio arrives.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  Slack<br /><span class="pill">any collector</span>
+                  <span class="pill">User OAuth token</span>
+                </td>
+                <td>
+                  Channels, private channels, DMs and group DMs you belong to, one conversation per
+                  UTC day with threads, edits and deletions. People and read positions are indexed.
+                  See <a href="#slack">Slack</a>.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  Slack session<br /><span class="pill">macOS collector</span>
+                  <span class="pill">Experimental</span>
+                </td>
+                <td>
+                  Your signed-in desktop and Chrome workspaces through the reviewed local helper.
+                  Offered only when the gateway and collector run with
+                  <code>OMNESIS_EXPERIMENTAL=1</code>. Session credentials stay in memory on the
+                  Mac. See <a href="#slack-session">Slack session</a>.
                 </td>
               </tr>
               <tr>

@@ -12715,6 +12715,11 @@
     },
     {
       "value": "Maya Reeves",
+      "paths": ["packages/core/src/attachments.test.ts"],
+      "reason": "invented sender from the CLAUDE.md example set in the attachment-document builder tests; no corpus provenance"
+    },
+    {
+      "value": "Maya Reeves",
       "paths": [
         "packages/gateway/src/http/routes/document-previews.test.ts",
         "packages/collector/src/e2e/source-previews.e2e.test.ts"
