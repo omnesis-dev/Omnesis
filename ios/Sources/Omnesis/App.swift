@@ -1765,7 +1765,7 @@ public final class AppStore {
         pushGatewayRegistrationFailure = nil
         relayPushConsentRequest = nil
         let state = pairingCoord.reload()
-        TaskWidgetAppBridge.configure(pairing: pairingCoord.pairing)
+        AppExtensionPairing.configure(pairing: pairingCoord.pairing)
         TranscriptionVocabularyCache.shared.configure(pairing: pairingCoord.pairing, enabled: false)
         if let pairing = pairingCoord.pairing, localSourceOwner.deviceId == nil {
             // A launch that finds a pairing and no recorded owner gives the pairing the local source state.
@@ -1858,7 +1858,7 @@ public final class AppStore {
         adminCoord.stopAdmin()
         agentCoord.teardown()
         NotificationClaimCredentials.clear()
-        TaskWidgetAppBridge.clear()
+        AppExtensionPairing.clear()
         clearPushRegistrationAfterPairingLoss()
         // Wipe the pending notes queue only once the pairing is
         // actually cleared — notes are user-authored content, and a
@@ -1951,7 +1951,7 @@ public final class AppStore {
         guard pairingCoord.clear() else { return }
         phoneSetup.endForPairingLoss()
         NotificationClaimCredentials.clear()
-        TaskWidgetAppBridge.clear()
+        AppExtensionPairing.clear()
         clearPushRegistrationAfterPairingLoss()
         await syncCoord.tearDownCollector()
         PairingCoordinator.wipeBufferDirectory()
@@ -2479,6 +2479,7 @@ public final class AppStore {
     func onActive() async {
         adminCoord.appDidBecomeActive()
         TaskWidgetAppBridge.configure(pairing: pairingCoord.pairing)
+        AppExtensionPairing.configure(pairing: pairingCoord.pairing)
         Task { await TranscriptionVocabularyCache.shared.refreshIfDue() }
         // Decide navigation before any sync/network await. This gives the
         // explicit fresh/exact-conversation choice a generation immediately,
@@ -2652,7 +2653,7 @@ public final class AppStore {
     /// Run after a successful pair / pair-async / reload to spin up the
     /// collector and admin clients on the new pairing.
     private func rebuildAfterPairingChange() async {
-        TaskWidgetAppBridge.configure(pairing: pairingCoord.pairing)
+        AppExtensionPairing.configure(pairing: pairingCoord.pairing)
         await rebuildCollectorWithCurrentSources()
         guard let pairing = pairingCoord.pairing else { return }
         await restoreLocalSourceIntentState(pairing: pairing)

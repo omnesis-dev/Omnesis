@@ -33,6 +33,7 @@ expect(
 for name, suffix in (
     ("OmnesisNotificationService", "notification-service"),
     ("OmnesisWidgets", "widgets"),
+    ("OmnesisSafariExtension", "safari-extension"),
 ):
     extension = app / "PlugIns" / f"{name}.appex"
     expect(read_plist(extension)["CFBundleIdentifier"], f"{base}.{suffix}", name)
@@ -70,5 +71,15 @@ callback = ".".join(reversed(client_id.split(".")))
 expect(callback.startswith("com.googleusercontent.apps."), True, "Google client ID is an iOS OAuth client")
 expect(schemes, ["omnesis", callback], "app URL schemes")
 expect(info.get("OmnesisCloudRelayURL", "").startswith("https://"), True, "cloud relay URL is HTTPS")
+safari_group = info["OmnesisSafariAccessGroup"]
+expect(
+    read_plist(app / "PlugIns" / "OmnesisSafariExtension.appex")["OmnesisSafariAccessGroup"],
+    safari_group,
+    "app and Safari extension Keychain group",
+)
+if not safari_group.endswith(f"{base}.safari"):
+    raise SystemExit(f"Keychain group does not end in {base}.safari: {safari_group!r}")
+if not (app / "PlugIns" / "OmnesisSafariExtension.appex" / "manifest.json").is_file():
+    raise SystemExit("Safari extension bundle has no manifest.json at its root")
 
 print(f"Verified processed app, extension, widget and Watch identities for {base}")
