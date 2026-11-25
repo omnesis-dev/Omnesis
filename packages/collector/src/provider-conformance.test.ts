@@ -251,6 +251,14 @@ const current: Record<string, unknown> = {
     lastSnapshotAt: timestamp,
     snapshot: { ids: { recordings: ["rec-1", "rec-2"] } },
   },
+  "quo-messages": {
+    v: 1,
+    watermark: { at: timestamp, ids: ["ACmsg0001"] },
+    walk: {
+      top: { at: "2026-01-03T00:00:00.000Z", ids: ["ACmsg0009"] },
+      below: { at: "2026-01-02T12:00:00.000Z", ids: ["ACmsg0004", "ACmsg0005"] },
+    },
+  },
   slack: slackCursor,
   "slack-session": slackCursor,
   "telegram-messages": { phase: "incremental", committedSeq: 42, storeId: "store-1" },
@@ -319,6 +327,21 @@ const installed: Record<string, Record<string, Record<string, unknown>>> = {
       known: { "3": "" },
       lastSnapshotAt: timestamp,
     },
+  },
+  "quo-messages": {
+    // Between walks: only the watermark and the ids sharing its millisecond.
+    settled: { v: 1, watermark: { at: timestamp, ids: ["ACmsg0001"] } },
+    // Partway through the first walk, before any watermark exists.
+    bootstrap: {
+      v: 1,
+      walk: {
+        floor: "2025-07-06T00:00:00.000Z",
+        top: { at: timestamp, ids: ["ACmsg0009"] },
+        below: { at: "2025-12-01T00:00:00.000Z", ids: ["ACmsg0002"] },
+      },
+    },
+    // A first walk that found an empty workspace settles on its floor.
+    empty: { v: 1, watermark: { at: "2025-07-06T00:00:00.000Z", ids: [] } },
   },
   "telegram-messages": {
     // Mid-way through the history walk: the drain acknowledges during bootstrap.

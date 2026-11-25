@@ -40,6 +40,7 @@
     "@omnesis/provider-pi": "*",
     "@omnesis/provider-plaid": "*",
     "@omnesis/provider-plaud": "*",
+    "@omnesis/provider-quo": "*",
     "@omnesis/provider-screen-time": "*",
     "@omnesis/provider-slack": "*",
     "@omnesis/provider-strava": "*",
