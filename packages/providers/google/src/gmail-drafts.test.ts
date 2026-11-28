@@ -87,6 +87,11 @@ describe("Gmail drafts", () => {
       unread: false,
       archived: false,
       starred: false,
+      fromAddress: "alice@example.com",
+      toAddresses: ["bob@example.com"],
+      ccAddresses: ["carol@example.com"],
+      bccAddresses: [],
+      gmailLabels: ["DRAFT"],
       messageId: "<d1@mail.example.com>",
       inReplyTo: "<prev@mail.example.com>",
       references: ["<root@mail.example.com>", "<prev@mail.example.com>"],
@@ -98,6 +103,23 @@ describe("Gmail drafts", () => {
     ]);
     expect(draft.sourceUpdatedAt).toBe("2024-01-01T00:00:00.000Z");
     expect((result.cursor as GmailSyncCursor).drafts).toEqual({ "r-1": "m-1" });
+  });
+
+  test("a draft carries bcc, reply-to and the operation id as structured headers", async () => {
+    serveDrafts(gmail, {
+      "r-1": draftMessage("m-1", {
+        headers: [
+          { name: "Bcc", value: "Carol <carol@example.com>, bob@example.com" },
+          { name: "Reply-To", value: "alice+replies@example.com" },
+          { name: "X-Chief-Operation-Id", value: "op-123" },
+        ],
+      }),
+    });
+    const result = await createGmailSource(gmail).sync(null);
+    const extra = result.documents.find((d) => d.externalId === "gmail-draft:r-1")!.metadata.extra!;
+    expect(extra.bccAddresses).toEqual(["carol@example.com", "bob@example.com"]);
+    expect(extra.replyTo).toBe("alice+replies@example.com");
+    expect(extra.xChiefOperationId).toBe("op-123");
   });
 
   test("every extra field a draft carries is declared in the profile", async () => {

@@ -1148,7 +1148,7 @@ describe("GmailSource", () => {
 
     test("stacked negatives clamp to 0", async () => {
       setupSingleMessage({
-        labelIds: ["CATEGORY_PROMOTIONS", "DRAFT"],
+        labelIds: ["CATEGORY_PROMOTIONS"],
         extraHeaders: [
           { name: "List-Unsubscribe", value: "<mailto:unsub@example.com>" },
           { name: "Precedence", value: "bulk" },
@@ -1172,6 +1172,67 @@ describe("GmailSource", () => {
       });
       const result = await source.sync(null);
       expect(result.documents[0].metadata.relevanceScore).toBe(0.2);
+    });
+  });
+
+  describe("structured headers and drafts", () => {
+    function serve(msg: ReturnType<typeof makeGmailMessage>) {
+      gmail.users.messages.list = vi.fn(() =>
+        Promise.resolve({ data: { messages: [{ id: msg.id }] } }),
+      );
+      gmail.users.messages.get = vi.fn(() => Promise.resolve({ data: msg }));
+    }
+
+    test("emits structured addresses, raw labels and the operation id in extra", async () => {
+      serve(
+        makeGmailMessage("msg-h", {
+          internalDate: "1704067200000",
+          labelIds: ["INBOX", "UNREAD", "Label_123"],
+          from: "Alice <alice@example.com>",
+          to: "Bob <bob@example.com>",
+          extraHeaders: [
+            { name: "Cc", value: "carol@example.com" },
+            { name: "Bcc", value: "alice@example.com" },
+            { name: "Reply-To", value: "bob@example.com" },
+            { name: "X-Chief-Operation-Id", value: "op-7" },
+          ],
+        }),
+      );
+      const extra = (await source.sync(null)).documents[0].metadata.extra!;
+      expect(extra.fromAddress).toBe("alice@example.com");
+      expect(extra.toAddresses).toEqual(["bob@example.com"]);
+      expect(extra.ccAddresses).toEqual(["carol@example.com"]);
+      expect(extra.bccAddresses).toEqual(["alice@example.com"]);
+      expect(extra.replyTo).toBe("bob@example.com");
+      expect(extra.gmailLabels).toEqual(["INBOX", "UNREAD", "Label_123"]);
+      expect(extra.xChiefOperationId).toBe("op-7");
+    });
+
+    test("leaves reply-to and the operation id out when the headers are absent", async () => {
+      serve(
+        makeGmailMessage("msg-n", {
+          internalDate: "1704067200000",
+          labelIds: ["INBOX"],
+          from: "alice@example.com",
+        }),
+      );
+      const extra = (await source.sync(null)).documents[0].metadata.extra!;
+      expect(extra).not.toHaveProperty("replyTo");
+      expect(extra).not.toHaveProperty("xChiefOperationId");
+      expect(extra.ccAddresses).toEqual([]);
+      expect(extra.bccAddresses).toEqual([]);
+    });
+
+    test("skips a DRAFT-labelled message: the draft sync indexes it as gmail-draft", async () => {
+      serve(
+        makeGmailMessage("msg-d", {
+          internalDate: "1704067200000",
+          labelIds: ["DRAFT"],
+          from: "alice@example.com",
+        }),
+      );
+      const result = await source.sync(null);
+      expect(result.documents.filter((d) => d.externalId === "msg-d")).toEqual([]);
     });
   });
 

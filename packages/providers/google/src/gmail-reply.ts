@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Caleb Sima
 
-import { parseEmailHeader } from "@omnesis/core";
+import { parseEmailHeader, splitEmailList } from "@omnesis/core";
 
 const MESSAGE_ID = /<[^<>\s]+>/g;
 
@@ -52,5 +52,45 @@ export function gmailTriage(labelIds: readonly string[]): {
     unread: has("UNREAD"),
     archived: !has("INBOX") && !has("SENT") && !has("DRAFT"),
     starred: has("STARRED"),
+  };
+}
+
+/** The bare, de-duplicated email addresses a `From`/`To`/`Cc`/`Bcc`/`Reply-To` header names. */
+function headerAddresses(header: string): string[] {
+  if (!header) return [];
+  const seen = new Set<string>();
+  for (const entry of splitEmailList(header)) {
+    const email = parseEmailHeader(entry).email;
+    if (email) seen.add(email);
+  }
+  return [...seen];
+}
+
+/**
+ * Lossless structured headers, flat on `metadata.extra`: `fromAddress`,
+ * `toAddresses`, `ccAddresses`, `bccAddresses` (parsed addresses, always
+ * arrays), `replyTo`, `xChiefOperationId` (each absent when the header is
+ * missing) and `gmailLabels` (Gmail's raw label ids).
+ */
+export function gmailHeaderFields(headers: {
+  from: string;
+  to: string;
+  cc: string;
+  bcc: string;
+  replyTo: string;
+  xChiefOperationId: string;
+  labelIds: readonly string[];
+}): Record<string, string | string[]> {
+  const fromAddress = headerAddresses(headers.from)[0];
+  const replyTo = headers.replyTo.trim();
+  const operationId = headers.xChiefOperationId.trim();
+  return {
+    ...(fromAddress ? { fromAddress } : {}),
+    toAddresses: headerAddresses(headers.to),
+    ccAddresses: headerAddresses(headers.cc),
+    bccAddresses: headerAddresses(headers.bcc),
+    ...(replyTo ? { replyTo } : {}),
+    gmailLabels: [...headers.labelIds],
+    ...(operationId ? { xChiefOperationId: operationId } : {}),
   };
 }

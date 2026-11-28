@@ -133,6 +133,47 @@ export const gmailDocumentEventProfile: DocumentEventProfile = {
         "The RFC 5322 References header as Message-IDs, oldest first. A connector extends it with the message being answered when it replies. Absent when the message has none.",
     },
     {
+      path: "extra.fromAddress",
+      type: "string",
+      description:
+        "The sender's bare email address parsed from the From header, without the display name. Absent when the message has no parseable From.",
+    },
+    {
+      path: "extra.toAddresses",
+      type: "string-array",
+      description:
+        "Bare email addresses parsed from the To header, in order. Empty when the header is missing; Cc and Bcc recipients are not included.",
+    },
+    {
+      path: "extra.ccAddresses",
+      type: "string-array",
+      description:
+        "Bare email addresses parsed from the Cc header, in order. Empty when the header is missing.",
+    },
+    {
+      path: "extra.bccAddresses",
+      type: "string-array",
+      description:
+        "Bare email addresses parsed from the Bcc header, which Gmail keeps on the owner's sent mail and drafts. Empty when the header is missing.",
+    },
+    {
+      path: "extra.replyTo",
+      type: "string",
+      description: "The raw Reply-To header value. Absent when the message has none.",
+    },
+    {
+      path: "extra.gmailLabels",
+      type: "string-array",
+      description:
+        "The raw Gmail label ids on the message (INBOX, UNREAD, Label_123), unresolved, unlike tags which carry label names.",
+    },
+    {
+      path: "extra.xChiefOperationId",
+      type: "string",
+      description:
+        "The X-Chief-Operation-Id header a connector stamps on mail it sends or drafts, used to reconcile a send or draft receipt exactly. Absent on all other mail.",
+    },
+    {
       path: "bulkMail",
       type: "boolean",
       description:
