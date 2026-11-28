@@ -149,9 +149,8 @@ async function privateAnalyticsStep<T>(
           : error instanceof Error
             ? "Error"
             : "other";
-    throw new Error(`Encrypted analytics composition failed at ${stage} (${category})`, {
-      cause: error,
-    });
+    // eslint-disable-next-line preserve-caught-error -- Native SQL errors can include interpolated fixture keys.
+    throw new Error(`Encrypted analytics composition failed at ${stage} (${category})`);
   }
 }
 
@@ -347,3 +346,24 @@ test.each(["default", "16384"] as const)(
     expect((await readFile(source)).equals(original)).toBe(true);
   },
 );
+
+test("native analytics composition errors redact key-bearing messages and nested causes", async () => {
+  const marker = "invented-fixture-key-marker";
+  const nativeFailure = new Error(`Invented SQL ENCRYPTION_KEY '${marker}'`, {
+    cause: new Error(`Invented nested native diagnostic ${marker}`),
+  });
+  const failure = await privateAnalyticsStep("restore", async () => {
+    throw nativeFailure;
+  }).then(
+    () => null,
+    (error: unknown) => error,
+  );
+  expect(failure).toBeInstanceOf(Error);
+  if (!(failure instanceof Error)) throw new Error("The closed composition failure is missing");
+  expect(failure.message).toBe("Encrypted analytics composition failed at restore (Error)");
+  expect(failure.cause).toBeUndefined();
+  expect(Object.getOwnPropertyNames(failure)).not.toContain("cause");
+  expect([String(failure), failure.stack, JSON.stringify(failure)].join("\n")).not.toContain(
+    marker,
+  );
+});
