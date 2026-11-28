@@ -359,3 +359,76 @@ test("the actual target catch classifies a real parser failure without emitting 
     errorCode: "none",
   });
 });
+
+test
+  .skipIf(process.platform === "win32")
+  .each([
+    "productionRestore",
+    "productionRestoreReturned",
+    "restoreCountsVerified",
+    "restoreStagingVerified",
+  ])("a real joined target preserves the closed restore boundary %s", async (stage) => {
+  const f = restoreFixture(),
+    fake = join(f.home, "fixture-node");
+  const stages = [
+    "input",
+    "beforeDataFD",
+    "modules",
+    "readSource",
+    "seal",
+    "productionRestore",
+    "productionRestoreReturned",
+    "restoreCountsVerified",
+    "restoreStagingVerified",
+  ];
+  const diagnostic =
+    stages
+      .slice(0, stages.indexOf(stage) + 1)
+      .map((value) => `analytics-restore-stage:${value}\n`)
+      .join("") + `analytics-restore-failure:${stage}:Error:none\n`;
+  const script = `#!${process.execPath}
+const target=process.argv[2]==='--data-use';
+process.stdin.resume();process.stdin.on('end',()=>{
+ if(!target){process.stdout.write('restore-source-ready\\n');return;}
+ process.stderr.write(${JSON.stringify(diagnostic)},()=>{process.exitCode=1;});
+});
+`;
+  writeFileSync(fake, script, { mode: 0o700 });
+  writeFileSync(join(f.runtime, "runtime-exec"), script, { mode: 0o700 });
+  let failure;
+  try {
+    failure = await qualifyDesktopAnalyticsRestore({ ...f, upstreamNode: fake }).then(
+      () => null,
+      (error) => error,
+    );
+    expect(failure?.message).toBe("Analytics restore qualification process failed");
+    expect(failure.analyticsRestoreFailure).toEqual({
+      role: "target",
+      stage,
+      errorClass: "Error",
+      errorCode: "none",
+    });
+    expect(
+      analyticsRestoreDiagnostic(diagnostic.replace(`analytics-restore-stage:${stage}\n`, "")),
+    ).toEqual({ stage: "unavailable", errorClass: "unavailable", errorCode: "unavailable" });
+    expect(analyticsRestoreDiagnostic(diagnostic + "invented-private-secret\n")).toEqual({
+      stage: "unavailable",
+      errorClass: "unavailable",
+      errorCode: "unavailable",
+    });
+    for (const role of ["source", "target"]) {
+      expect(
+        JSON.parse(readFileSync(join(f.home, `analytics-restore-${role}-process.json`), "utf8")),
+      ).toEqual({
+        format: 1,
+        role,
+        rootClosed: true,
+        treeJoined: true,
+        code: role === "source" ? 0 : 1,
+        forced: false,
+      });
+    }
+  } finally {
+    if (failure?.cleanupFailure !== undefined) roots.splice(roots.indexOf(f.scratch), 1);
+  }
+});

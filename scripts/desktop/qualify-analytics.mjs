@@ -185,6 +185,9 @@ const restoreStages = [
   "readSource",
   "seal",
   "productionRestore",
+  "productionRestoreReturned",
+  "restoreCountsVerified",
+  "restoreStagingVerified",
   "values",
   "output",
   "dataFDDone",
@@ -343,8 +346,11 @@ async function privateBytes(path){
  await produceEncryptedArtifact(sealed,{rootKey,scope},async body=>{await new Promise((done,reject)=>body.write(original,error=>error?reject(error):done()));});
  checkpoint('productionRestore');
  const result=await restoreAuxiliaryEntry({kind:'analytics',entry:{path:sealed,scope,targetRootKey:rootKey,sourceRootKey:rootKey,logicalName:GATEWAY_ANALYTICS_STORE_FILE,sourceScope:null,bytes:original.length},sourceKey:Buffer.from(sourceKey,'hex'),sourceCipherPath:staging,destinationPath:destination,destinationKey:Buffer.from(destinationKey,'hex')});
+ checkpoint('productionRestoreReturned');
  if(result.rowsPreserved!==2 || result.pendingWorkDiscarded!==0 || result.watchesPaused!==0)throw Error('restore row counts');
+ checkpoint('restoreCountsVerified');
  try{await fs.lstat(staging);throw Error('staging remains');}catch(error){if(error.code!=='ENOENT')throw error;}
+ checkpoint('restoreStagingVerified');
  if(!(await privateBytes(source)).equals(original))throw Error('source changed');
  checkpoint('values');
  const instance=await DuckDBInstance.create(':memory:',{threads:'1',temp_directory:'',autoload_known_extensions:'false',autoinstall_known_extensions:'false',allow_unsigned_extensions:'false'});
