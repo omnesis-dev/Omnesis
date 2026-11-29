@@ -100,15 +100,14 @@ struct DesktopDocumentView: View {
                         DesktopAnswerText(text: document.content).padding(.trailing, DesktopDesignTokens.Space.medium)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-                    .background(GeometryReader { geometry in
-                        Color.clear.preference(key: DocumentReaderBodyHeight.self, value: geometry.size.height)
-                    })
+                    .onGeometryChange(for: CGFloat.self) { geometry in
+                        geometry.size.height
+                    } action: { height in
+                        if height.isFinite, height >= 0, bodyHeight != height { bodyHeight = height }
+                    }
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: min(bodyHeight ?? Self.maximumBodyHeight, Self.maximumBodyHeight))
-            .onPreferenceChange(DocumentReaderBodyHeight.self) { height in
-                if let height, height.isFinite, height >= 0 { bodyHeight = height }
-            }
             .accessibilityIdentifier("chat-document-content")
             if document != nil {
                 if let url = selection.originalURL, DesktopAnswerBlock.allowsLink(url) {
@@ -142,13 +141,5 @@ struct DesktopDocumentView: View {
                     self.error = "This document could not be opened. It may have been removed, or your connection may be interrupted."
                 }
             }
-    }
-}
-
-private struct DocumentReaderBodyHeight: PreferenceKey {
-    static let defaultValue: CGFloat? = nil
-    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
-        guard let next = nextValue() else { return }
-        value = value.map { max($0, next) } ?? next
     }
 }

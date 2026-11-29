@@ -177,22 +177,26 @@ struct DesktopRestoreBackupView: View {
             Text(
                 "The library has passed its startup and encryption checks. Review Sources and resume only the connections you want to collect from."
             )
-            if flow.outcome?.modelRolesPaused == true {
-                Text("Your model connections are kept. Choose which models may use your restored information in Settings.")
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
+                if flow.outcome?.modelRolesPaused == true {
+                    Text("Your model connections are kept. Choose which models may use your restored information in Settings.")
+                }
+                Button("Review models") { store.reviewModelsAfterRestore = true
+                    store.settingsTab = "ai"
+                    dismiss()
+                    openSettings()
+                }
             }
             if let review = flow.status?.review { DesktopRestoreReviewView(review: review) }
             recordingReview
-            Button("Review models") { store.reviewModelsAfterRestore = true
-                store.settingsTab = "ai"
-                dismiss()
-                openSettings()
-            }
-            if flow.outcome?.automaticDeletionPaused == true {
-                Text("Automatic deletion stays paused until you review storage and retention choices.")
-            }
-            Button("Review storage and retention") { store.settingsTab = "storage"
-                dismiss()
-                openSettings()
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
+                if flow.outcome?.automaticDeletionPaused == true {
+                    Text("Automatic deletion stays paused until you review storage and retention choices.")
+                }
+                Button("Review storage and retention") { store.settingsTab = "storage"
+                    dismiss()
+                    openSettings()
+                }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

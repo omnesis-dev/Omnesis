@@ -18,7 +18,62 @@ A failed capture remains a failure. Do not replace it with a component raster,
 remove foreground assertions, widen functional deadlines or infer permission or
 session causes from a capture error.
 
-## Latest measured checkpoint
+## Current refinement evidence
+
+The native application and both test products compiled at source
+`778549e850ab4bc30710959b9b8102ab9306a4d9`. Its local hosted run executed
+410 methods with 165 failures, three of them unexpected. These comprised 161
+active-window assertions, Return readiness, document paragraph containment and
+pixel mapping, and a source-settings HTTP timeout. These remain failed checks.
+The external suite executed seven methods with one intentional diagnostic skip
+and six assertions failing across two menu methods and the Welcome audit.
+
+The ordinary cold Storage mount passed through its real HTTP connection,
+including the recordings-review GET and required notice. The original minimum
+Settings fixture also satisfied its exact seven-GET contract; its fourteen
+activity assertions still failed. This verifies the notice lifecycle correction
+without qualifying those inactive captures. A new mounted restore-result
+regression drives the public restore flow through scripted bridge replies. It
+executed in both appearances: the actual review GET, full copy and control
+containment passed. Its proposed viewport differed from the production view's
+declared 680-by-650-point size, and its activity assertions failed. The corrected
+fixture uses that declared size. Model and retention explanations now sit with
+their existing actions. The corrected fixture passed its size, full-copy,
+control containment, model-action order, HTTP and context checks in both
+appearances; its two active-window assertions still failed. Both original
+images were inspected. This test does not establish encrypted restore or
+native startup authority.
+
+The document failure was visible in the original image: a 680-by-138-point
+sheet exposed its title but clipped the loaded paragraph below its 40-point
+viewport. Direct content-height observation replaces the preference relay,
+retaining natural compact sizing and the 360-point maximum. The unchanged
+Search regression then completed its paragraph containment, pixel mapping,
+rendering and dismissal checks: its captured sheet was 680 by 212 points with
+a 114-point body viewport and the complete paragraph visible. Its two
+active-window assertions still failed. The full reader matrix and active
+qualification remain open; no settling wait or containment assertion was
+removed.
+
+The coherent Core fixture correction passed all 351 cases in 92.238 seconds,
+including intentional parent termination, cancellation, reader ownership,
+sampler output and runtime/snapshot lease tests. Already-stopped launched
+Foundation processes supply termination metadata instead of entering another
+unbounded wait. Live cleanup keeps bounded exit observations and retains
+uncertain owners and readers. This qualifies the tested Core source, not every
+platform or the underlying Foundation stall cause.
+
+The Welcome audit reached its actual foreground screen and reported two
+missing descriptions and one parent/child mismatch. Its linked element images
+identify the full window, titlebar and zoom-control areas. The responsible
+native hierarchy and cause remain unproved; no issue was suppressed or native
+control hidden. A separate opted-in plain AppKit chrome audit retains its own
+result and requires exactly one pass without failure or skip; its execution is
+pending and it cannot replace the product audit. Menu failures likewise require
+further focus and event qualification. Visual acceptance and the final affected
+gate remain open.
+
+## Earlier measured checkpoints
 
 Preceding source `624b6cda49f34272c25403f0fcf4f51c0747aab0` passed all 351
 portable Core cases on hosted ARM. The application suite executed 405 methods;
@@ -89,9 +144,9 @@ Settings test also found that the initial recordings-review GET never arrived.
 That assertion remains intact. The prepared correction moves the notice's
 existing lifecycle onto its caller's nonempty Form or verified restore-result
 container, keeping a hidden notice absent from the Form's rows and retaining context and
-cancellation guards. The cold-mount regression compiled but its isolated attempt
-never launched its test app. Corrected request delivery and restore-container
-geometry still require execution.
+cancellation guards. The first isolated cold-mount attempt compiled but never
+launched its test app. The later request-delivery result and remaining
+restore-container geometry requirement are recorded above.
 
 All five ordinary external UI methods passed on current hosted ARM. A separate
 current Intel comparison passed its standard AppKit and Omnesis queries in one
@@ -153,8 +208,9 @@ drain to observe the same launched Foundation object's exit before reading its
 termination metadata or retiring readers. Timeout and cancellation retain the
 unconfirmed fixture. The focused controller case passed. All 351 cases then
 executed, with two assertions failing in one positive sampler control: sampling
-started but produced no report before its existing deadline. The whole Core
-verdict remains failed. Intel requalification remains pending.
+started but produced no report before its existing deadline. That whole Core
+verdict was failed; the later coherent Core run passed as recorded above. Intel
+qualification of the fixture correction remains pending.
 
 These are scoped results. The complete Settings family, display-scale, pointer,
 keyboard, VoiceOver, system accessibility preferences and installed-app
