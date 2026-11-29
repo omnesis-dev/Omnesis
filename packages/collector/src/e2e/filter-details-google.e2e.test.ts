@@ -117,7 +117,16 @@ describe("filter details: Gmail labels and Drive folders reach the gateway's sto
       ).map((row) => [row.item_id, [row.label, row.parent_id]]),
     );
 
-  const sync = (sourceId: string) => harness.triggerSyncAndWait(sourceId, 60_000);
+  /**
+   * Sync a source and say how many records it sent, over every sync that
+   * completed meanwhile: the collector may run one of its own beside the one
+   * asked for, which sends nothing new.
+   */
+  const sync = async (sourceId: string): Promise<number> => {
+    const from = synced[sourceId]!.length;
+    await harness.triggerSyncAndWait(sourceId, 60_000);
+    return synced[sourceId]!.slice(from).reduce((sum, n) => sum + n, 0);
+  };
 
   /** Send the source's host back to an empty cursor, keeping every stored document. */
   async function rereadFromStart(sourceId: string): Promise<void> {
@@ -209,12 +218,12 @@ describe("filter details: Gmail labels and Drive folders reach the gateway's sto
 
     await rereadFromStart(GMAIL);
     await rereadFromStart(DRIVE);
-    await sync(GMAIL);
-    await sync(DRIVE);
+    const sentGmail = await sync(GMAIL);
+    const sentDrive = await sync(DRIVE);
 
     expect(failures).toEqual([]);
-    expect(synced[GMAIL]?.at(-1)).toBe(3);
-    expect(synced[DRIVE]?.at(-1)).toBe(3);
+    expect(sentGmail).toBe(3);
+    expect(sentDrive).toBe(3);
     expect(versions(GMAIL)).toEqual([2]);
     expect(versions(DRIVE)).toEqual([2]);
     // Gmail's ids for the labels, never the names "Work" or "Running".
@@ -374,12 +383,12 @@ describe("filter details: Gmail labels and Drive folders reach the gateway's sto
     mailbox.removeLabel("synth-gmail-003", "SENT");
     drive.moveFile("synth-gdrive-002", ["synth-drive-observatory"]);
     drive.moveFile("synth-gdrive-003", []);
-    await sync(GMAIL);
-    await sync(DRIVE);
+    const sentGmail = await sync(GMAIL);
+    const sentDrive = await sync(DRIVE);
 
     expect(failures).toEqual([]);
-    expect(synced[GMAIL]?.at(-1)).toBe(2);
-    expect(synced[DRIVE]?.at(-1)).toBe(2);
+    expect(sentGmail).toBe(2);
+    expect(sentDrive).toBe(2);
     expect(details(GMAIL, "labelIds")).toEqual({
       "synth-gmail-001": ["INBOX", "Label_synthetic_005", "Label_synthetic_900"],
       "synth-gmail-002": ["INBOX", "Label_synthetic_002", "Label_synthetic_003"],

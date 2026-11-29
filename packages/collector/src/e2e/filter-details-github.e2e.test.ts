@@ -96,6 +96,7 @@ describe("filter details: GitHub records carry their repository, and the list sa
   let db: InstanceType<typeof Database>;
   /** The document count each completed sync reported, per source, in order. */
   const synced: Record<string, number[]> = { [THREADS]: [], [COMMITS]: [] };
+  let sentFirst: Record<string, number> = {};
   const failures: string[] = [];
 
   const records = (sourceId: string): StoredRecord[] =>
@@ -149,8 +150,17 @@ describe("filter details: GitHub records carry their repository, and the list sa
     );
 
   const sync = (sourceId: string) => harness.triggerSyncAndWait(sourceId, 60_000);
-  const syncBoth = async () => {
+  /**
+   * Sync both sources and say how many records each sent, over every sync
+   * that completed meanwhile: the collector may run one of its own beside
+   * the one asked for, which sends nothing new.
+   */
+  const syncBoth = async (): Promise<Record<string, number>> => {
+    const from = Object.fromEntries(SOURCES.map((id) => [id, synced[id]!.length]));
     for (const sourceId of SOURCES) await sync(sourceId);
+    return Object.fromEntries(
+      SOURCES.map((id) => [id, synced[id]!.slice(from[id]).reduce((sum, n) => sum + n, 0)]),
+    );
   };
 
   /** Send the source's host back to an empty cursor, keeping every stored record. */
@@ -185,7 +195,7 @@ describe("filter details: GitHub records carry their repository, and the list sa
     // The account as a build that predates the detail read it: pages at
     // version 1, and no repository id in what was stored.
     for (const sourceId of SOURCES) harness.setSourceVersion(sourceId, 1);
-    await syncBoth();
+    sentFirst = await syncBoth();
     const writable = new Database(harness.getDbPath());
     try {
       writable.pragma("busy_timeout = 10000");
@@ -207,7 +217,7 @@ describe("filter details: GitHub records carry their repository, and the list sa
 
   test("records an older build wrote hold version 1 and no repository", () => {
     expect(failures).toEqual([]);
-    expect(synced).toEqual({ [THREADS]: [8], [COMMITS]: [6] });
+    expect(sentFirst).toEqual({ [THREADS]: 8, [COMMITS]: 6 });
     for (const sourceId of SOURCES) {
       const stored = records(sourceId);
       expect(stored).toHaveLength(sourceId === THREADS ? 8 : 6);
@@ -220,10 +230,10 @@ describe("filter details: GitHub records carry their repository, and the list sa
 
   test("an ordinary sync leaves them as they are", async () => {
     const before = Object.fromEntries(SOURCES.map((id) => [id, untouched(id)]));
-    await syncBoth();
+    const sent = await syncBoth();
     expect(failures).toEqual([]);
     for (const sourceId of SOURCES) {
-      expect(synced[sourceId]!.at(-1)).toBe(0);
+      expect(sent[sourceId]).toBe(0);
       expect(untouched(sourceId)).toEqual(before[sourceId]);
     }
   });
@@ -235,13 +245,13 @@ describe("filter details: GitHub records carry their repository, and the list sa
       harness.setSourceVersion(sourceId, 2);
       await resetCursor(sourceId);
     }
-    await syncBoth();
+    const sent = await syncBoth();
 
     expect(failures).toEqual([]);
     for (const sourceId of SOURCES) {
       const stored = records(sourceId);
       // Every record was sent again, and each landed on the record it already was.
-      expect(synced[sourceId]!.at(-1)).toBe(stored.length);
+      expect(sent[sourceId]).toBe(stored.length);
       expect(stored.map((r) => [r.id, r.external_id])).toEqual(
         before[sourceId]!.map((r) => [r.id, r.external_id]),
       );
@@ -322,7 +332,7 @@ describe("filter details: GitHub records carry their repository, and the list sa
       // The personal fork is handed to the organization: same id, new owner.
       live.transfer(5202, { id: 9001, login: "northstar-labs" });
     }
-    await syncBoth();
+    const sent = await syncBoth();
 
     expect(failures).toEqual([]);
     for (const sourceId of SOURCES) {
@@ -332,7 +342,7 @@ describe("filter details: GitHub records carry their repository, and the list sa
         "5202": ["northstar-labs/atlas-api", "owner:9001"],
       });
       expect(list(sourceId)!.generation).toBe(generations[sourceId]! + 1);
-      expect(synced[sourceId]!.at(-1)).toBe(0);
+      expect(sent[sourceId]).toBe(0);
       expect(untouched(sourceId)).toEqual(before[sourceId]);
     }
     // The records of the transferred repository still say "5202", and the
@@ -346,7 +356,7 @@ describe("filter details: GitHub records carry their repository, and the list sa
     const before = Object.fromEntries(SOURCES.map((id) => [id, untouched(id)]));
 
     for (const sourceId of SOURCES) (await account(sourceId)).remove(4201);
-    await syncBoth();
+    const sent = await syncBoth();
 
     expect(failures).toEqual([]);
     for (const sourceId of SOURCES) {
@@ -355,7 +365,7 @@ describe("filter details: GitHub records carry their repository, and the list sa
       // It was the only repository of its owner, so the owner goes with it.
       expect(Object.keys(listed)).not.toContain("owner:9002");
       expect(list(sourceId)).toMatchObject({ item_count: 6 });
-      expect(synced[sourceId]!.at(-1)).toBe(0);
+      expect(sent[sourceId]).toBe(0);
       expect(untouched(sourceId)).toEqual(before[sourceId]);
       // The leftover records name a repository the list no longer holds.
       const leftover = records(sourceId).filter((r) => r.detail === '["4201"]');
@@ -372,7 +382,7 @@ describe("filter details: GitHub records carry their repository, and the list sa
     live.failListings(true);
     await sync(THREADS);
     expect(failures).toEqual([]);
-    expect(synced[THREADS]).toHaveLength(completed + 1);
+    expect(synced[THREADS]!.length).toBeGreaterThan(completed);
     expect(items(THREADS)).toEqual(stored);
 
     live.failListings(false);
