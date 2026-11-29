@@ -698,7 +698,9 @@ field promises is hidden, never guessed at. When a source declares either:
   for a field that records stored before versions were recorded already carry
   in the same form; prove that against the stored form, not the new
   normalizer. No earlier `outputRevision` of the source writes the field's
-  path, with any meaning.
+  path, with any meaning. `packages/collector/src/output-revisions.test.ts`
+  refuses a change to a source's filterable fields at an unchanged revision;
+  update `output-revisions.json` beside it in the same change.
 - **None versus unknown.** A `string-array` field writes `[]` when the item
   belongs to nothing and is absent when the source does not know. A `string`
   field is used only where every record has a value, and is absent when it is
