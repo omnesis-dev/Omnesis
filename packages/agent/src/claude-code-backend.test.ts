@@ -20,6 +20,9 @@ import { z } from "zod";
 
 import {
   CLAUDE_CODE_MAX_REFUSED_TOOL_CALLS,
+  CLAUDE_CODE_MCP_OUTPUT_TOKENS,
+  CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS,
+  CLAUDE_CODE_TOOL_RESULT_FILE_CHARS,
   ClaudeCodeBackend,
   ClaudeCodeRuntime,
   buildClaudeCodeEnv,
@@ -206,6 +209,21 @@ describe("Claude Code session lockdown", () => {
     expect(env.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");
     expect(env.DISABLE_AUTOUPDATER).toBe("1");
     expect(env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC).toBe("1");
+  });
+
+  it("pins the MCP tool-output limit whatever the operator exported", () => {
+    expect(buildClaudeCodeEnv({ PATH: "/bin" }).MAX_MCP_OUTPUT_TOKENS).toBe(
+      String(CLAUDE_CODE_MCP_OUTPUT_TOKENS),
+    );
+    expect(
+      buildClaudeCodeEnv({ PATH: "/bin", MAX_MCP_OUTPUT_TOKENS: "500" }, ["MAX_MCP"])
+        .MAX_MCP_OUTPUT_TOKENS,
+    ).toBe("25000");
+    expect(CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS).toBe(45_000);
+    expect(CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS).toBeLessThan(CLAUDE_CODE_TOOL_RESULT_FILE_CHARS);
+    expect(CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS / 4).toBeLessThanOrEqual(
+      CLAUDE_CODE_MCP_OUTPUT_TOKENS / 2,
+    );
   });
 });
 
@@ -577,6 +595,7 @@ describe("Claude Code runtime against a scripted CLI", () => {
     expect(run.envKeys).not.toContain("ANTHROPIC_AUTH_TOKEN");
     expect(run.envKeys).not.toContain("OMNESIS_PRIVATE_TOKEN");
     expect(run.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS).toBe("1");
+    expect(run.env.MAX_MCP_OUTPUT_TOKENS).toBe(String(CLAUDE_CODE_MCP_OUTPUT_TOKENS));
     expect(run.args).toContain("--model");
   });
 
@@ -1223,5 +1242,101 @@ describe("Claude Code runtime against a scripted CLI", () => {
     const { runtime, dir } = setup();
     await collect(new ClaudeCodeBackend({ model: "sonnet", runtime }).runTurn(input()));
     expect(readdirSync(join(dir, "workspace"))).toEqual([]);
+  });
+});
+
+describe("Claude Code tool results within the CLI's output limits", () => {
+  const PREFIX = "Tool said: ";
+
+  function hits(query: string, count: number, snippetChars: number): ToolResult {
+    return {
+      kind: "search.results",
+      query,
+      durationMs: 9,
+      results: Array.from({ length: count }, (_, i) => ({
+        documentId: `doc_${i}_${query.replace(/\W/g, "_")}`,
+        sourceType: "notes",
+        sourceId: "notes_synthetic",
+        title: `Synthetic Q4 budget note ${i}`,
+        snippet: "Line item for the synthetic budget review. "
+          .repeat(snippetChars / 43 + 1)
+          .slice(0, snippetChars),
+      })),
+    };
+  }
+
+  async function deliver(outcome: ToolResult) {
+    const { runtime } = setup({
+      OMNESIS_FAKE_CLAUDE_SCENARIO: "tool",
+      OMNESIS_FAKE_CLAUDE_TOOL_ARGS: JSON.stringify({ query: "budget" }),
+    });
+    const events = await collect(
+      new ClaudeCodeBackend({ model: "sonnet", runtime }).runTurn(
+        input({ tools: [tool("search_many", () => outcome)] }),
+      ),
+    );
+    expect(end(events).stopReason).toBe("end_turn");
+    const said = text(events);
+    expect(said.startsWith(PREFIX)).toBe(true);
+    const recorded = events
+      .filter((e) => e.type === "agent.tool.result")
+      .map((e) => (e.payload as { result: ToolResult }).result);
+    expect(recorded).toHaveLength(1);
+    const errorSuffix = " (error)";
+    const isError = said.endsWith(errorSuffix);
+    return {
+      delivered: said.slice(PREFIX.length, isError ? -errorSuffix.length : undefined),
+      isError,
+      recorded: recorded[0]!,
+    };
+  }
+
+  it("hands a normal-size result to the model unchanged", async () => {
+    const outcome = {
+      kind: "search.batch",
+      items: [hits("q1", 3, 120), { kind: "error", code: "synthetic", message: "no index" }],
+    } as ToolResult;
+    const { delivered, isError, recorded } = await deliver(outcome);
+    expect(delivered).toBe(JSON.stringify(outcome));
+    expect(recorded).toEqual(outcome);
+    expect(isError).toBe(false);
+  });
+
+  it("drops whole trailing batch items so a search_many result stays under the limits", async () => {
+    const items = Array.from({ length: 16 }, (_, i) => hits(`synthetic query ${i}`, 8, 450));
+    const outcome = { kind: "search.batch", items } as ToolResult;
+    expect(JSON.stringify(outcome).length).toBeGreaterThan(60_000);
+
+    const { delivered, isError, recorded } = await deliver(outcome);
+    expect(delivered.length).toBeLessThanOrEqual(CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS);
+    expect(isError).toBe(false);
+
+    const parsed = JSON.parse(delivered) as Extract<ToolResult, { kind: "search.batch" }>;
+    expect(parsed).toEqual(recorded);
+    expect(parsed.items).toHaveLength(16);
+    const kept = parsed.items.findIndex((item) => item.kind === "error");
+    expect(kept).toBeGreaterThan(0);
+    expect(parsed.items.slice(0, kept)).toEqual(items.slice(0, kept));
+    for (const item of parsed.items.slice(kept)) {
+      expect(item).toMatchObject({ kind: "error", code: "result_too_large" });
+      expect((item as { message: string }).message).toContain(
+        `only the first ${kept} of 16 queries came back`,
+      );
+    }
+  });
+
+  it("cuts an oversized result that is not a batch, with a truncation note", async () => {
+    const outcome = hits("synthetic marathon entry form", 160, 450);
+    expect(JSON.stringify(outcome).length).toBeGreaterThan(CLAUDE_CODE_TOOL_RESULT_FILE_CHARS);
+
+    const { delivered, isError, recorded } = await deliver(outcome);
+    expect(delivered.length).toBeLessThanOrEqual(CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS);
+    expect(isError).toBe(false);
+    const cut = delivered.indexOf("\n…\n");
+    expect(JSON.stringify(outcome).startsWith(delivered.slice(0, cut))).toBe(true);
+    expect(JSON.parse(delivered.slice(cut + 3))).toMatchObject({
+      truncated: { returnedCharacters: cut, totalCharacters: JSON.stringify(outcome).length },
+    });
+    expect(recorded).toEqual(outcome);
   });
 });

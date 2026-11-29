@@ -52,14 +52,13 @@ import {
   DEFAULT_MAX_TOOL_ITERATIONS,
   probeTurnEvents,
   summarizeToolArgs,
-  toolResultHasErrors,
   wrapEvent,
   type ChatBackend,
   type ToolHandle,
   type TurnInput,
 } from "./backend.js";
 import { stripLocalTimeAnnotationsDeep } from "./local-times.js";
-import { serializeToolResultForModel } from "./tool-result-text.js";
+import { fitToolResultForModel, type BudgetedToolResult } from "./tool-result-budget.js";
 import { renderTranscriptUserInput } from "./transcript-user-input.js";
 import { CONTEXT_WINDOW_EXCEEDED_MESSAGE, OUTPUT_TRUNCATED_MESSAGE } from "./turn-outcome.js";
 import { toolInputJsonSchema } from "./zod-to-json-schema.js";
@@ -87,6 +86,35 @@ const TOOL_PREFIX = `mcp__${CLAUDE_CODE_TOOL_SERVER}__`;
  * offered one; past this many it is stuck, and the turn fails.
  */
 export const CLAUDE_CODE_MAX_REFUSED_TOOL_CALLS = 3;
+
+/**
+ * The MCP tool-output limit, in tokens, every session is started with
+ * (`MAX_MCP_OUTPUT_TOKENS`): the CLI's documented default, pinned, because
+ * without the variable a CLI release or a remotely served setting can change
+ * it. A result over it is saved to a file the model is told to read, and an
+ * Omnesis session has no tool that reads files.
+ */
+export const CLAUDE_CODE_MCP_OUTPUT_TOKENS = 25_000;
+
+/**
+ * The length past which Claude Code saves a tool's text result to a file
+ * whatever its token count. Fixed in the CLI: `MAX_MCP_OUTPUT_TOKENS` does not
+ * move it.
+ */
+export const CLAUDE_CODE_TOOL_RESULT_FILE_CHARS = 50_000;
+
+/**
+ * The characters of tool-result text an Omnesis tool call hands Claude Code;
+ * a longer result is shrunk to fit (see `fitToolResultForModel`). Below both
+ * limits with a tenth to spare: under the file threshold, and under twice the
+ * token limit, since the CLI estimates four characters to the token and
+ * leaves a result whose estimate is at most half the limit uncounted, so a
+ * result this long never reaches the limit or the token-count request the
+ * CLI makes above that half.
+ */
+export const CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS = Math.floor(
+  0.9 * Math.min(CLAUDE_CODE_TOOL_RESULT_FILE_CHARS, CLAUDE_CODE_MCP_OUTPUT_TOKENS * 2),
+);
 
 /**
  * Appended to the system prompt of a turn with tools. The shared instructions
@@ -160,6 +188,7 @@ const ISOLATION_ENV: Readonly<Record<string, string>> = Object.freeze({
   ENABLE_CLAUDEAI_MCP_SERVERS: "false",
   ENABLE_TOOL_SEARCH: "false",
   CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
+  MAX_MCP_OUTPUT_TOKENS: String(CLAUDE_CODE_MCP_OUTPUT_TOKENS),
 });
 
 /**
@@ -1050,11 +1079,15 @@ class ClaudeCodeTurn {
     // annotations the model may have copied from tool output.
     const rawArgs = stripLocalTimeAnnotationsDeep(params?.arguments ?? {});
     if (this.completed) {
-      return mcpToolResult({ kind: "error", code: "stale_tool_call", message: "turn has ended" });
+      return mcpToolResult(
+        deliverToolResult({ kind: "error", code: "stale_tool_call", message: "turn has ended" }),
+      );
     }
     if (!this.verified) {
       this.violation("Claude Code called a tool before reporting its session.");
-      return mcpToolResult({ kind: "error", code: "unverified_session", message: "turn refused" });
+      return mcpToolResult(
+        deliverToolResult({ kind: "error", code: "unverified_session", message: "turn refused" }),
+      );
     }
 
     this.toolCalls += 1;
@@ -1114,10 +1147,21 @@ class ClaudeCodeTurn {
         this.armIdleTimer();
       }
     }
+    const delivered = deliverToolResult(result, this.opts.input.timeZone);
+    if (delivered.shrink) {
+      const { originalCharacters, deliveredCharacters, omittedItems, cut } = delivered.shrink;
+      log.warn(
+        `Shrank ${tool} result ${callId} from ${originalCharacters} to ${deliveredCharacters} chars for Claude Code (${omittedItems} trailing items omitted${cut ? ", text cut" : ""})`,
+      );
+    }
     this.queue.push(
-      wrapEvent("agent.tool.result", { ...base, result, durationMs: Date.now() - start }),
+      wrapEvent("agent.tool.result", {
+        ...base,
+        result: delivered.result,
+        durationMs: Date.now() - start,
+      }),
     );
-    return mcpToolResult(result, this.opts.input.timeZone);
+    return mcpToolResult(delivered);
   }
 
   onExit(code: number | null, sig: NodeJS.Signals | null): void {
@@ -1624,10 +1668,21 @@ export function claudeCodeUserContent(input: TurnInput): Array<Record<string, un
   ];
 }
 
-function mcpToolResult(result: ToolResult, timeZone?: string): Record<string, unknown> {
+/** The text a tool result reaches the model as, within the CLI's tool-output limits. */
+function deliverToolResult(result: ToolResult, timeZone?: string): BudgetedToolResult {
+  return fitToolResultForModel(result, CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS, { timeZone });
+}
+
+/**
+ * A tool call's MCP reply. Only a call that failed as a whole is an error:
+ * the CLI delivers an error's text as an error message, cut to its first and
+ * last few thousand characters, so a batch with one failed or omitted entry
+ * would lose every entry in its middle. Such entries carry their own errors.
+ */
+function mcpToolResult(delivered: BudgetedToolResult): Record<string, unknown> {
   return {
-    content: [{ type: "text", text: serializeToolResultForModel(result, { timeZone }) }],
-    isError: toolResultHasErrors(result),
+    content: [{ type: "text", text: delivered.text }],
+    isError: delivered.result.kind === "error",
   };
 }
 

@@ -113,6 +113,7 @@ function pickEnv() {
     "CLAUDE_CODE_DISABLE_CLAUDE_MDS",
     "DISABLE_AUTOUPDATER",
     "CLAUDE_CONFIG_DIR",
+    "MAX_MCP_OUTPUT_TOKENS",
   ]) {
     if (env[key] !== undefined) out[key] = env[key];
   }
