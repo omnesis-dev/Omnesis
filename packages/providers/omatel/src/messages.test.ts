@@ -297,7 +297,10 @@ describe("omatel messages", () => {
       expectRestored(cursor);
     });
 
-    it.skipIf(process.getuid?.() === 0)(
+    // A folder's search permission is a POSIX mode bit: Windows grants every
+    // user traverse access, so a store in a readable folder cannot be hidden
+    // this way there.
+    it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
       "fails the page as a permission problem when its folder may not be searched",
       () => {
         const cursor = bootstrap();
