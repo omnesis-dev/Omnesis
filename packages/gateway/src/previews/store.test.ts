@@ -7,7 +7,12 @@ import { afterEach, describe, expect, test } from "vitest";
 import Database from "better-sqlite3";
 import { PREVIEW_STORE_SCHEMA_VERSION } from "@omnesis/core";
 import { createDatabase } from "../db.js";
-import { DocumentPreviewStore, PreviewStoreVersionError, previewRef } from "./store.js";
+import {
+  DocumentPreviewStore,
+  PREVIEW_DELETE_BATCH,
+  PreviewStoreVersionError,
+  previewRef,
+} from "./store.js";
 import { sweepOrphanPreviews } from "./orphan-sweep.js";
 
 const paths: string[] = [];
@@ -69,6 +74,24 @@ describe("DocumentPreviewStore", () => {
     expect(await store.deleteForDocuments(ids.slice(0, 430))).toBe(430);
     expect(store.count()).toBe(20);
     expect(await store.deleteForDocuments(["missing"])).toBe(0);
+    store.close();
+  });
+
+  test("a delete removes a small batch per statement and yields between batches", async () => {
+    const store = DocumentPreviewStore.open(tempPath(".db"), null);
+    const total = PREVIEW_DELETE_BATCH * 6 + 3;
+    const ids = Array.from({ length: total }, (_, i) => `doc-${String(i).padStart(4, "0")}`);
+    for (const id of ids) put(store, id);
+    const deleting = store.deleteForDocuments(ids);
+    // The call returns after its first statement; the event loop then runs
+    // between batches, so another callback sees the delete part-way through.
+    expect(store.count()).toBe(total - PREVIEW_DELETE_BATCH);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const midway = store.count();
+    expect(midway).toBeGreaterThan(0);
+    expect(midway).toBeLessThan(total - PREVIEW_DELETE_BATCH);
+    expect(await deleting).toBe(total);
+    expect(store.count()).toBe(0);
     store.close();
   });
 

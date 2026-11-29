@@ -14,8 +14,10 @@
  * whether this preview may be kept — a browser screenshot, for instance, only
  * while its capture policy has screenshots switched on and still allows the
  * page — and runs after the checks every preview shares: the caller may write
- * the source, the source is neither paused nor removed, the document exists
- * and was not deleted for good, and the image is one this store accepts.
+ * the source (its scope, and for a shared source its membership, as document
+ * ingest checks them), the source is neither paused nor removed, the gateway
+ * has the disk to store it, the document exists and was not deleted for good,
+ * and the image is one this store accepts.
  */
 
 import { createLogger } from "@omnesis/core";
@@ -126,8 +128,16 @@ export interface DocumentPreviewServiceDeps {
     sourceIds: readonly string[],
     auth: { scopes: readonly Scope[] },
   ) => { rejected: ReadonlyArray<{ sourceId: string; reason: string }> };
+  /**
+   * The caller's authority to write a source, as document ingest checks it:
+   * refuses a hosting device that is neither the owner nor a member of a
+   * shared source, and any write during a mode transition.
+   */
+  cursorRowFor: (sourceId: string, auth: { deviceId: DeviceId | null }) => string;
   /** The stream the caller's documents for a source live in. */
   streamFor: (sourceId: string, auth: { deviceId: DeviceId | null }) => string;
+  /** The low-disk and storage-pressure refusal document writes apply (507). */
+  assertDiskSpace?: () => void;
   /** Previews a collector's descriptors declare, for sources with no registration. */
   declared?: DeclaredPreviewAdmission;
 }
@@ -151,7 +161,10 @@ export class DocumentPreviewService {
   ): Promise<{ stored: true; preview: DocumentPreviewRef }> {
     enforceWriteScopeForSource(auth.scopes, upload.sourceId);
     assertExternalDocumentWrite(upload.sourceId);
+    const caller = { deviceId: auth.deviceId ?? null };
+    this.deps.cursorRowFor(upload.sourceId, caller);
     const contentType = checkImage(upload);
+    this.deps.assertDiskSpace?.();
 
     const admission =
       this.admissions.get(upload.sourceId) ?? (await this.declaredAdmission(upload.sourceId, auth));
@@ -159,7 +172,7 @@ export class DocumentPreviewService {
     if (rejection) {
       throw new HttpError(409, "SOURCE_REJECTED", `The source is ${rejection.reason}`);
     }
-    const streamId = this.deps.streamFor(upload.sourceId, { deviceId: auth.deviceId ?? null });
+    const streamId = this.deps.streamFor(upload.sourceId, caller);
     if (this.isSuppressed(upload, streamId)) {
       throw new HttpError(410, "PREVIEW_SUPPRESSED", "The document was deleted for good");
     }

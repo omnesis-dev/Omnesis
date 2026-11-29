@@ -51,6 +51,7 @@ import { credentialRateLimitKey, isLoopbackRequest } from "./admin/internals.js"
 import type { RouteApp } from "./types.js";
 import type { DocumentService } from "../services/DocumentService.js";
 import type { DocumentPreviewService } from "../../previews/service.js";
+import type { DocumentPreviewRef } from "../../previews/store.js";
 import type { SourceService } from "../services/SourceService.js";
 import type { WriteGate } from "../../write-gate.js";
 import type { AnalyticsRecentCursor } from "../../analytics-db.js";
@@ -1118,7 +1119,7 @@ export function mountDocumentRefsRoute(
 function withPreviews<T extends { id: string }>(
   documents: T[],
   previews: DocumentPreviewService | undefined,
-): Array<T & { preview?: ReturnType<DocumentPreviewService["refFor"]> }> {
+): Array<T & { preview?: DocumentPreviewRef }> {
   if (!previews || documents.length === 0) return documents;
   const refs = previews.refsFor(documents.map((document) => document.id));
   return documents.map((document) => {

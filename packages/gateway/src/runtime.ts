@@ -35,7 +35,7 @@ import { type OmnesisConfig } from "@omnesis/config";
 import { Ontology } from "@omnesis/watch";
 import { setActivityMarker } from "@omnesis/agent";
 import { DocumentPreviewStore } from "./previews/store.js";
-import { deletePreviewsSafely } from "./previews/service.js";
+import { cascadeDeletedDocuments } from "./document-deletion-cascade.js";
 import { scheduleOrphanPreviewSweep } from "./previews/orphan-sweep.js";
 import { cloudPairingIdentitySource } from "./http/services/CloudPairingConfiguration.js";
 import { dotEnvKeysAtBoot } from "./load-env.js";
@@ -103,7 +103,6 @@ import { createAbsenceSweepTask } from "./absence/task.js";
 import { createOwnershipRepairTask } from "./analytics/ownership-repair-task.js";
 import { createTemporalProjectionRelinker } from "./analytics/projection-relink.js";
 import { workerCoordinatedIndexWriteGate } from "./indexer/index-write-gate.js";
-import { cascadeCognitiveStateThroughGate } from "./brain/cognitive-state-cascade.js";
 import { resolveRelaySettings } from "./push/relay-settings.js";
 import { generateSelfSigned, tlsExtraHostNames } from "./tls.js";
 import { readHostNetwork } from "./host-network.js";
@@ -4018,10 +4017,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
           indexerLifecycle.deleteDocumentsIndexBatch(ids, limit, sourceDeleted),
       ),
       analyticsDb,
-      cascadeCognitionFor: async (documentIds) => {
-        await cascadeCognitiveStateThroughGate(db, writeGate, documentIds);
-        await deletePreviewsSafely(previewStore, documentIds);
-      },
+      cascadeCognitionFor: (documentIds) =>
+        cascadeDeletedDocuments(db, writeGate, previewStore, documentIds),
       getMinObservations: () =>
         resolveRuntimeSettings(configStore.get()).snapshotAbsenceMinObservations,
       getMinAgeMs: () => resolveRuntimeSettings(configStore.get()).snapshotAbsenceMinAgeMs,

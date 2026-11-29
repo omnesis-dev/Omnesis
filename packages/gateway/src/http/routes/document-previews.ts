@@ -11,7 +11,9 @@
  *     `image/webp` or `image/jpeg`, at most 512 KB. 200 `{ stored, preview }`;
  *     409 when the source keeps no previews or refuses this one, 410 when the
  *     document was deleted for good, 404 when it does not exist (yet), 413 and
- *     415 for an image the store does not take, and 503
+ *     415 for an image the store does not take, 403 for a device that does
+ *     not host a shared source, 429 past the per-credential ingest ceiling,
+ *     507 when the gateway is low on disk, and 503
  *     `PREVIEW_ADMISSION_PENDING` with a Retry-After while the uploading
  *     collector's source descriptors, which declare its previews, have not
  *     arrived.
@@ -26,9 +28,11 @@
 import { bodyLimit } from "hono/body-limit";
 import { BadRequestError, NotFoundError, HttpError, ValidationError } from "../errors.js";
 import { scope } from "../scope.js";
+import { documentsRateLimiter } from "../../rate-limit.js";
 import { previewUploadFields, previewUploadJsonBody } from "../schemas/index.js";
 import { MAX_PREVIEW_BYTES } from "../../previews/store.js";
 import { PREVIEW_ADMISSION_PENDING } from "../../previews/service.js";
+import { credentialRateLimitKey, isLoopbackRequest } from "./admin/internals.js";
 import type { DocumentPreviewService, PreviewUpload } from "../../previews/service.js";
 import type { RouteApp } from "./types.js";
 
@@ -62,8 +66,16 @@ export function mountDocumentPreviewRoutes(
     return previews;
   };
 
+  const uploadLimiter = documentsRateLimiter("PUT /documents/preview");
+
   app.put("/documents/preview", scope.writeAny(), previewBodyLimit, async (c) => {
     const previewService = service();
+    // The same per-credential ceiling as document ingest, with loopback exempt.
+    if (!isLoopbackRequest(c) && uploadLimiter.consume(credentialRateLimitKey(c))) {
+      return c.json({ error: "Too many preview uploads — try again later" }, 429, {
+        "Retry-After": "60",
+      });
+    }
     const contentType = c.req.header("content-type")?.toLowerCase() ?? "";
     const upload = contentType.startsWith("multipart/form-data")
       ? await readMultipart(c.req.raw)

@@ -14,8 +14,9 @@
 
 import { existsSync, rmSync, unlinkSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
+  AccountId,
   SCOPE_ADMIN,
   SCOPE_READ,
   SCOPE_WRITE_ALL,
@@ -29,7 +30,7 @@ import { AnalyticsDb } from "../../analytics-db.js";
 import { resetOwnedWebDomains } from "../../owned-web-domains.js";
 import { createDevice } from "../../data/repositories/DeviceRepository.js";
 import { createToken } from "../../data/repositories/TokenRepository.js";
-import { isSourceCleanupPending } from "../../data/repositories/SourceRepository.js";
+import { createSource, isSourceCleanupPending } from "../../data/repositories/SourceRepository.js";
 import { DocumentPreviewStore, MAX_PREVIEW_BYTES } from "../../previews/store.js";
 import { createDeclaredPreviewAdmission } from "../../previews/declared-admission.js";
 import {
@@ -187,6 +188,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await analyticsDb.close();
   store.close();
   db.close();
@@ -312,6 +314,41 @@ describe("PUT /documents/preview", () => {
     });
     expect(res.status).toBe(409);
     expect(((await res.json()) as { code: string }).code).toBe("PREVIEWS_NOT_ACCEPTED");
+  });
+
+  test("is refused with 507 when the gateway is low on disk", async () => {
+    await setScreenshots(true);
+    await pushPage("https://news.example.com/full-disk");
+    // A floor no volume meets: the same guard document ingest applies.
+    const lowDisk = createServer(db, dbPath, {
+      analyticsDb,
+      previewStore: store,
+      minFreeDiskMb: 1_000_000_000,
+    });
+    const res = await lowDisk.request("/documents/preview", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${browserToken}` },
+      body: JSON.stringify(uploadBody("https://news.example.com/full-disk")),
+    });
+    expect(res.status).toBe(507);
+    expect(store.count()).toBe(0);
+  });
+
+  test("shares the document ingest ceiling per credential for a remote caller", async () => {
+    // A malformed body passes the limiter and is refused cheaply after it.
+    const malformed = () =>
+      call("/documents/preview", browserToken, { method: "PUT", body: "not json" });
+    // Held still so the bucket does not refill while the loop runs.
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    for (let i = 0; i < 1_200; i += 1) expect((await malformed()).status).toBe(400);
+    const limited = await malformed();
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBe("60");
+    // Another credential has its own budget.
+    const other = mintToken("browser", [writeScope(SourceType("web"))]);
+    const fresh = await call("/documents/preview", other, { method: "PUT", body: "not json" });
+    expect(fresh.status).toBe(400);
   });
 
   test("accepts the same upload as multipart form data", async () => {
@@ -531,13 +568,17 @@ describe("previews a collector's source declares", () => {
   const PARENT = "chat-1:2026-03-04";
   const CHILD = `${PARENT}/att/a1b2c3d4`;
 
-  function collector(descriptors: Array<Record<string, unknown>> | "never") {
+  function collector(
+    descriptors: Array<Record<string, unknown>> | "never",
+    multiDeviceModes?: Record<string, "replicated">,
+  ) {
     const dev = createDevice(db, {
       name: `collector-${randomUUID()}`,
       kind: "collector",
       capabilities: {
         hostableSourceTypes: [SourceType("photos-synth")],
         memberScopedParams: { "photos-synth": [] },
+        ...(multiDeviceModes ? { multiDeviceModes, syncLease: true } : {}),
       },
     });
     descriptorAnswers.set(
@@ -550,11 +591,14 @@ describe("previews a collector's source declares", () => {
     };
   }
 
-  const declaring = () =>
-    collector([
-      { id: "photos-synth", name: "Photos", documentPreviews: true },
-      { id: "notes-synth", name: "Notes" },
-    ]);
+  const declaring = (multiDeviceModes?: Record<string, "replicated">) =>
+    collector(
+      [
+        { id: "photos-synth", name: "Photos", documentPreviews: true },
+        { id: "notes-synth", name: "Notes" },
+      ],
+      multiDeviceModes,
+    );
 
   async function pushDay(token: string) {
     const doc = (externalId: string, title: string) => ({
@@ -639,6 +683,24 @@ describe("previews a collector's source declares", () => {
     expect(res.status).toBe(409);
     expect(((await res.json()) as { code: string }).code).toBe("PREVIEWS_NOT_ACCEPTED");
     expect(store.count()).toBe(0);
+  });
+
+  test("are refused from a collector that does not host a shared source", async () => {
+    const replicated = { "photos-synth": "replicated" } as const;
+    const owner = declaring(replicated);
+    const source = createSource(db, {
+      type: SourceType("photos-synth"),
+      accountId: AccountId("maya@example.com"),
+      deviceId: owner.deviceId,
+      multiDeviceMode: "replicated",
+    });
+    expect(source.id).toBe(PHOTOS);
+    await pushDay(owner.token);
+    const outsider = declaring(replicated);
+    const refused = await uploadAs(outsider.token);
+    expect(refused.status).toBe(403);
+    expect(store.count()).toBe(0);
+    expect((await uploadAs(owner.token)).status).toBe(200);
   });
 
   test("are refused from a device that is not a collector", async () => {

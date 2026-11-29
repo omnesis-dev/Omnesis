@@ -124,7 +124,6 @@ import { EventService } from "./http/services/EventService.js";
 import { DocumentService } from "./http/services/DocumentService.js";
 import { SourceDataRemovalService } from "./http/services/SourceDataRemovalService.js";
 import { AnalyticsSourceModeTransitionAdoption } from "./http/services/AnalyticsSourceModeTransitionAdoption.js";
-import { cascadeCognitiveStateThroughGate } from "./brain/cognitive-state-cascade.js";
 import { PersonService } from "./http/services/PersonService.js";
 import { AnalyticsService } from "./http/services/AnalyticsService.js";
 import { StatusCache } from "./http/services/StatusCache.js";
@@ -164,7 +163,8 @@ import { mountDevAnnotationsRoutes } from "./http/routes/dev-annotations.js";
 import { mountWebCapturePolicyRoutes } from "./http/routes/web-capture-policy.js";
 import { WebCapturePolicyService } from "./sources/web/capture-policy.js";
 import { registerWebPreviewAdmission } from "./sources/web/preview-admission.js";
-import { DocumentPreviewService, deletePreviewsSafely } from "./previews/service.js";
+import { DocumentPreviewService } from "./previews/service.js";
+import { cascadeDeletedDocuments } from "./document-deletion-cascade.js";
 import { createDeclaredPreviewAdmission } from "./previews/declared-admission.js";
 import { mountDocumentPreviewRoutes } from "./http/routes/document-previews.js";
 import { getOwnedWebDomains } from "./owned-web-domains.js";
@@ -1019,29 +1019,26 @@ export function createServer(
     !!opts?.pushTransport,
     opts?.ingestYieldBatch,
   );
+  // Every delete path below hands its deleted ids to the one deleted-documents
+  // cascade (cognitive state, then previews), including storage trimming.
+  const previewStore = opts?.previewStore;
+  const cascadeDeleted = (documentIds: readonly string[]): Promise<void> =>
+    cascadeDeletedDocuments(db, w, previewStore, documentIds);
   // One removal service for every multi-store wipe: the document routes'
   // source/provider wipes and SourceService's stream removals on detach,
   // move and per-device resync.
-  // A document's preview goes wherever the document goes: every delete path
-  // below hands its deleted ids here beside the cognitive-state cascade.
-  const previewStore = opts?.previewStore;
-  const deletePreviewsFor = (documentIds: readonly string[]): Promise<void> =>
-    deletePreviewsSafely(previewStore, documentIds);
   const sourceDataRemoval = new SourceDataRemovalService({
     db,
     writeGate: w,
     indexWriteGate,
     analyticsDb: opts?.analyticsDb,
     sourceWriteEpochFence,
-    cascadeCognitionFor: async (documentIds) => {
-      await cascadeCognitiveStateThroughGate(db, w, documentIds);
-      await deletePreviewsFor(documentIds);
-    },
+    cascadeCognitionFor: cascadeDeleted,
   });
   const documentService = new DocumentService({
     db,
     writeGate: w,
-    onDocumentsDeleted: deletePreviewsFor,
+    previewStore,
     events: eventService,
     ingestYieldBatch: opts?.ingestYieldBatch,
     configStore: opts?.configStore,
@@ -1525,7 +1522,7 @@ export function createServer(
   const sourceService = new SourceService({
     db,
     writeGate: w,
-    onDocumentsDeleted: deletePreviewsFor,
+    previewStore,
     statusCache,
     wsServer: opts?.wsServer,
     syncStatus: opts?.syncStatus,
@@ -1632,7 +1629,7 @@ export function createServer(
           deleteIndex: indexWriteGate
             ? (ids) => indexWriteGate.deleteChunksByDocuments(ids)
             : undefined,
-          cascadeCognition: (ids) => cascadeCognitiveStateThroughGate(db, w, ids),
+          cascadeCognition: cascadeDeleted,
           acknowledge: (id, part) => w.acknowledgeAbsenceCascade(id, part),
         });
       },
@@ -2058,7 +2055,9 @@ export function createServer(
         db,
         store: previewStore,
         gatePush: (sourceIds, auth) => sourceService.gatePush(sourceIds, auth),
+        cursorRowFor: (sourceId, auth) => sourceService.cursorRowFor(sourceId, auth),
         streamFor: (sourceId, auth) => sourceService.streamFor(sourceId, auth),
+        assertDiskSpace: () => documentService.assertDiskSpace(),
         declared: createDeclaredPreviewAdmission({ db, descriptors: collectorDescriptors }),
       })
     : undefined;

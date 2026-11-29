@@ -83,9 +83,10 @@ export interface AbsenceSweepTaskOptions {
    */
   indexWriteGate?: Pick<IndexWriteGate, "deleteChunksByDocuments">;
   /**
-   * Cognitive-state cascade for the deleted documents — the same purge the
-   * ingest paths run behind a tombstone. Injected rather than reached for, so
-   * the sweep owns no database handle of its own.
+   * The deleted-documents cascade (`cascadeDeletedDocuments`: cognitive
+   * state, then previews) — the same one the ingest paths run behind a
+   * tombstone. Injected rather than reached for, so the sweep owns no
+   * database handle of its own.
    */
   cascadeCognitionFor: (documentIds: readonly string[]) => Promise<void>;
   /**

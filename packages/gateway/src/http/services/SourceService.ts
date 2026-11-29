@@ -97,6 +97,10 @@ import {
   getSourceMemberConfigContract,
 } from "../../data/repositories/SourceMemberConfigContractRepository.js";
 import { cascadeCognitiveStateThroughGate } from "../../brain/cognitive-state-cascade.js";
+import {
+  cascadeDeletedDocuments,
+  type DeletedDocumentPreviews,
+} from "../../document-deletion-cascade.js";
 import { isHiddenBrainSource } from "../../brain/system-sources.js";
 import { deriveDisplayStatus } from "../../sync-status.js";
 import { buildSourceNotices } from "../../source-notices.js";
@@ -180,8 +184,8 @@ const SOURCE_WIRE_UPGRADE_REMEDIATION = {
 export interface SourceServiceDeps {
   db: Db;
   writeGate: WriteGate;
-  /** Removes what other stores keep per document once a removed source's documents go. */
-  onDocumentsDeleted?: (documentIds: readonly string[]) => Promise<void>;
+  /** The preview store, whose rows go with a removed source's documents. */
+  previewStore?: DeletedDocumentPreviews;
   statusCache: StatusCache;
   wsServer?: DeviceWsServer;
   syncStatus?: SyncStatusRegistry;
@@ -2882,8 +2886,7 @@ export class SourceService {
       // Catch any derivative created after the first purge but before the base
       // document transaction committed. New annotation writes also reject the
       // removal tombstone; this second pass covers every other cognition arm.
-      await cascadeCognitiveStateThroughGate(db, w, doomedDocIds);
-      await this.deps.onDocumentsDeleted?.(doomedDocIds);
+      await cascadeDeletedDocuments(db, w, this.deps.previewStore, doomedDocIds);
       if (!stillOurs()) return;
       await sourceDataRemoval.purgeAnalyticsForSource(id);
       // The index deletion routes through the indexer worker (see

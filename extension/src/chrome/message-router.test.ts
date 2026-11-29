@@ -41,7 +41,10 @@ const sender = {
 type SenderName = keyof typeof sender;
 const SENDER_NAMES = Object.keys(sender) as SenderName[];
 
-type DepName = Exclude<keyof BackgroundMessageDeps, "runtimeId" | "popupUrl" | "optionsUrl">;
+type DepName = Exclude<
+  keyof BackgroundMessageDeps,
+  "runtimeId" | "popupUrl" | "optionsUrl" | "screenshotInView"
+>;
 type FakeDeps = Pick<BackgroundMessageDeps, "runtimeId" | "popupUrl" | "optionsUrl"> & {
   [K in DepName]: Mock<BackgroundMessageDeps[K]>;
 };

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { hashText } from "../capture/content-hash.js";
 import { MAX_SCREENSHOT_BYTES, type ScreenshotCodec } from "../capture/screenshot.js";
 import { capturePairingId } from "../chrome/handoff-storage.js";
@@ -22,12 +22,13 @@ import {
   type SafariScreenshotApi,
 } from "./screenshot.js";
 import { capturePolicy, FakeNativeApp, MemoryStorageArea } from "./test-fakes.js";
+import type { ScreenshotCheckMessage } from "../chrome/screenshot-check.js";
 
 const RUNTIME_ID = "safari-extension-id";
 const PAGE = "https://recipes.example.org/invented-lentil-soup";
 
 /** A JPEG of `size` bytes: the SOI marker the gateway checks, then filler. */
-function jpegBytes(size: number): Uint8Array {
+function jpegBytes(size: number): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(size);
   bytes.set([0xff, 0xd8, 0xff, 0xe0], 0);
   return bytes;
@@ -59,8 +60,10 @@ interface Screen {
 let storage: MemoryStorageArea;
 let app: FakeNativeApp;
 let screen: Screen;
-let captureVisibleTab: ReturnType<typeof vi.fn>;
-let askPage: ReturnType<typeof vi.fn>;
+let captureVisibleTab: Mock<
+  (windowId: number, options: { format?: "jpeg" | "png"; quality?: number }) => Promise<string>
+>;
+let askPage: Mock<(tabId: number, message: ScreenshotCheckMessage) => Promise<unknown>>;
 let background: SafariBackground;
 
 function boot(codec: ScreenshotCodec = fakeCodec()): SafariBackground {

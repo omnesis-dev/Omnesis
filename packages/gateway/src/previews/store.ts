@@ -31,6 +31,7 @@
 import { createHash } from "node:crypto";
 import { PREVIEW_STORE_SCHEMA_VERSION } from "@omnesis/core";
 import { openEncryptedSqlite, type EncryptedSqliteDatabase } from "../sqlite-encryption.js";
+import type Database from "better-sqlite3";
 
 /** Image types a preview may carry. */
 export const PREVIEW_CONTENT_TYPES = ["image/webp", "image/jpeg"] as const;
@@ -42,8 +43,14 @@ export const MAX_PREVIEW_BYTES = 512 * 1024;
 /** Largest side of a preview image, in pixels. */
 export const MAX_PREVIEW_DIMENSION = 4096;
 
-/** Rows a delete removes per statement before it yields to the event loop. */
-const DELETE_BATCH = 200;
+/**
+ * Rows a delete removes per statement before it yields to the event loop.
+ * Each row frees up to {@link MAX_PREVIEW_BYTES} of overflow pages, and the
+ * statement runs synchronously on the main thread, so the batch stays small
+ * enough (at most 8 MB of image pages) to keep one statement well inside the
+ * 50 ms stall budget.
+ */
+export const PREVIEW_DELETE_BATCH = 16;
 
 /** What a reader learns about a stored preview without its bytes. */
 export interface StoredPreviewMeta {
@@ -207,23 +214,32 @@ export class DocumentPreviewStore {
   }
 
   /**
-   * Delete the previews of `documentIds`, a bounded batch per statement with a
-   * yield between batches, so a source removal of many thousands of documents
-   * never holds the event loop. Returns the number of previews removed.
+   * Delete the previews of `documentIds`, {@link PREVIEW_DELETE_BATCH} rows per
+   * statement with a yield between batches, so a source removal of many
+   * thousands of documents never holds the event loop. Returns the number of
+   * previews removed.
    */
   async deleteForDocuments(documentIds: readonly string[]): Promise<number> {
     const unique = [...new Set(documentIds)];
     let removed = 0;
-    for (let i = 0; i < unique.length; i += DELETE_BATCH) {
-      const chunk = unique.slice(i, i + DELETE_BATCH);
-      removed += this.db
-        .prepare<string[]>(
-          `DELETE FROM document_previews WHERE document_id IN (${chunk.map(() => "?").join(",")})`,
-        )
-        .run(...chunk).changes;
-      if (i + DELETE_BATCH < unique.length) await yieldToEventLoop();
+    for (let i = 0; i < unique.length; i += PREVIEW_DELETE_BATCH) {
+      const chunk = unique.slice(i, i + PREVIEW_DELETE_BATCH);
+      const statement =
+        chunk.length === PREVIEW_DELETE_BATCH
+          ? (this.fullBatchDelete ??= this.deleteStatement(PREVIEW_DELETE_BATCH))
+          : this.deleteStatement(chunk.length);
+      removed += statement.run(...chunk).changes;
+      if (i + PREVIEW_DELETE_BATCH < unique.length) await yieldToEventLoop();
     }
     return removed;
+  }
+
+  private fullBatchDelete: Database.Statement<string[]> | undefined;
+
+  private deleteStatement(rows: number): Database.Statement<string[]> {
+    return this.db.prepare<string[]>(
+      `DELETE FROM document_previews WHERE document_id IN (${Array(rows).fill("?").join(",")})`,
+    );
   }
 
   /** Document ids with a preview, in id order after `afterId`, for the orphan sweep. */
