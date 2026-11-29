@@ -428,6 +428,34 @@ describe("deletion and resync", () => {
       expect(db.prepare(`SELECT count(*) AS n FROM ${table}`).get(), table).toEqual({ n: 0 });
     }
   });
+
+  it("forgets a removed account's rows a batch per call", () => {
+    write(
+      ["m-1", "m-2", "m-3"].map((id, n) => mail(id, { labelIds: [`l-${n}`, `l-${n}-b`] })),
+      3,
+    );
+    settleFilterValues(db);
+    deleteAllBySource(db, LEDGER);
+    const terms = () =>
+      db.prepare<[], { n: number }>("SELECT count(*) AS n FROM document_filter_terms").get()!.n;
+    const before = terms();
+    expect(before).toBeGreaterThan(2);
+    expect(advanceFilterValuePasses(db, 2)).toEqual({ queued: 0, changed: true });
+    expect(terms()).toBe(before - 2);
+    // The account is kept until its last rows are gone.
+    expect(
+      db
+        .prepare("SELECT count(*) AS n FROM document_filter_value_sources WHERE source_id = ?")
+        .get(LEDGER),
+    ).toEqual({ n: 1 });
+    while (advanceFilterValuePasses(db, 2).changed);
+    expect(terms()).toBe(0);
+    expect(
+      db
+        .prepare("SELECT count(*) AS n FROM document_filter_value_sources WHERE source_id = ?")
+        .get(LEDGER),
+    ).toEqual({ n: 0 });
+  });
 });
 
 describe("record numbers and posting levels", () => {
@@ -493,7 +521,7 @@ describe("record numbers and posting levels", () => {
     // One slice, then a yield.
     const first = mergeFilterPostings(db, 0, () => true, 5);
     expect(first.done).toBe(false);
-    expect(first.moved).toBeGreaterThanOrEqual(5);
+    expect(first.moved).toBe(5);
     expect(postingsAt(0)).toBe(fresh - first.moved);
     expect(postingsAt(1)).toBe(first.moved);
     expect(recordedAt(1)).toBe(first.moved);
@@ -514,6 +542,21 @@ describe("record numbers and posting levels", () => {
       atOne,
       atOne,
     ]);
+    expectConsistent();
+  });
+
+  it("moves at most a slice even when one value is on every record", () => {
+    write(
+      Array.from({ length: 12 }, (_, n) => mail(`m-${n}`, { labelIds: ["l-common"] })),
+      3,
+    );
+    const before = rows();
+    const first = mergeFilterPostings(db, 0, () => true, 5);
+    expect(first).toEqual({ moved: 5, done: false });
+    expect(rows()).toEqual(before);
+    expect(mergeFilterPostings(db, 0, () => false, 5).done).toBe(true);
+    expect(postingsAt(0)).toBe(0);
+    expect(rows()).toEqual(before);
     expectConsistent();
   });
 
