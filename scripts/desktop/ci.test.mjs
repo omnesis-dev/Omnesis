@@ -596,3 +596,149 @@ if (args[1] === "help") {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("native chrome audit is separately selected after the unprimed comparison and retained independently", () => {
+  const steps = workflow.jobs["external-ax-control"].steps;
+  const audit = steps.find((step) => step.id === "chrome-audit-test");
+  expect(audit.if).toBe("${{ !cancelled() && steps.control-build.outcome == 'success' }}");
+  expect(audit.env).toEqual({ TEST_RUNNER_OMNESIS_EXTERNAL_AX_CHROME_AUDIT_DIAGNOSTIC: "1" });
+  expect(audit).not.toHaveProperty("continue-on-error");
+  expect(audit.run.match(/-only-testing:[^\s]+/gu)).toEqual([
+    "-only-testing:OmnesisDesktopUITests/DesktopExternalAXControlUITests/testNativeChromeParityHasAccessibleDescriptionsHierarchyAndActions",
+  ]);
+  expect(steps.indexOf(audit)).toBeGreaterThan(
+    steps.findIndex((step) => step.name === "Upload diagnostic receipts and XCTest result"),
+  );
+  for (const step of [...job.steps, ...steps.filter((step) => step !== audit)]) {
+    expect(step.env ?? {}).not.toHaveProperty(
+      "TEST_RUNNER_OMNESIS_EXTERNAL_AX_CHROME_AUDIT_DIAGNOSTIC",
+    );
+    expect(step.env ?? {}).not.toHaveProperty("OMNESIS_EXTERNAL_AX_CHROME_AUDIT_DIAGNOSTIC");
+  }
+  expect(audit.run).toContain(
+    "-resultBundlePath build/NativeChromeAuditControl.xcresult test-without-building",
+  );
+  const gate = steps.find(
+    (step) => step.name === "Require exactly one passed chrome audit and no skip",
+  );
+  expect(gate.if).toBe(audit.if);
+  expect(gate).not.toHaveProperty("continue-on-error");
+  expect(steps.indexOf(gate)).toBeGreaterThan(steps.indexOf(audit));
+  const upload = steps.find(
+    (step) => step.name === "Upload native chrome audit receipts and XCTest result",
+  );
+  expect(upload.if).toBe("always()");
+  expect(upload.with.path.trim().split(/\r?\n/u)).toEqual([
+    "evidence/native-chrome-audit-control/",
+    "macos/build/NativeChromeAuditControl.xcresult/",
+  ]);
+  expect(upload.with.name).toBe("macos-desktop-native-chrome-audit-control-intel");
+});
+
+test.skipIf(process.platform === "win32").each([
+  [{ totalTestCount: 1, passedTests: 1, failedTests: 0, skippedTests: 0 }, 0, 0],
+  [{ totalTestCount: 1, passedTests: 0, failedTests: 1, skippedTests: 0 }, 0, 1],
+  [{ totalTestCount: 1, passedTests: 0, failedTests: 0, skippedTests: 1 }, 0, 1],
+  [{ totalTestCount: 2, passedTests: 2, failedTests: 0, skippedTests: 0 }, 0, 1],
+  ["invalid-json", 0, 1],
+  [{ totalTestCount: 1, passedTests: 1, failedTests: 0, skippedTests: 0 }, 17, 1],
+])(
+  "actual chrome audit summary gate preserves the independent baseline (%j, tool %s)",
+  async (summary, toolExit, expected) => {
+    const root = await mkdtemp(join(tmpdir(), "omnesis-native-chrome-summary-"));
+    try {
+      const bin = join(root, "bin");
+      await mkdir(bin);
+      await writeFile(
+        join(bin, "xcrun"),
+        '#!/bin/sh\nprintf \'%s\\n\' "$@" > "$CHROME_CALLS"\nprintf \'%s\' "$CHROME_SUMMARY"\nexit "$CHROME_TOOL_EXIT"\n',
+        { mode: 0o700 },
+      );
+      const baseline = join(root, "evidence/external-ax-control");
+      await mkdir(baseline, { recursive: true });
+      const baselineFailure = '{"qualified":false,"reason":"original-baseline-failed"}\n';
+      await writeFile(join(baseline, "qualification.json"), baselineFailure);
+      const gate = workflow.jobs["external-ax-control"].steps.find(
+        (step) => step.name === "Require exactly one passed chrome audit and no skip",
+      );
+      const script = gate.run.split("node --input-type=module <<'NODE'\n")[1].split("\nNODE")[0];
+      const calls = join(root, "calls.txt");
+      const result = spawnSync(process.execPath, ["--input-type=module", "--eval", script], {
+        cwd: root,
+        env: {
+          PATH: bin + ":/usr/bin:/bin",
+          CHROME_CALLS: calls,
+          CHROME_SUMMARY: typeof summary === "string" ? summary : JSON.stringify(summary),
+          CHROME_TOOL_EXIT: String(toolExit),
+        },
+        encoding: "utf8",
+        timeout: 3000,
+      });
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(expected);
+      const receipt = JSON.parse(
+        await readFile(
+          join(root, "evidence/native-chrome-audit-control/qualification.json"),
+          "utf8",
+        ),
+      );
+      expect(receipt.scope).toBe("native-chrome-audit-control-only");
+      expect(receipt.qualified).toBe(expected === 0);
+      expect(await readFile(join(baseline, "qualification.json"), "utf8")).toBe(baselineFailure);
+      expect((await readFile(calls, "utf8")).trim().split("\n")).toEqual([
+        "xcresulttool",
+        "get",
+        "test-results",
+        "summary",
+        "--path",
+        "macos/build/NativeChromeAuditControl.xcresult",
+      ]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test.skipIf(process.platform === "win32").each([0, 23])(
+  "chrome audit signing observation preserves xcodebuild exit %s",
+  async (status) => {
+    const root = await mkdtemp(join(tmpdir(), "omnesis-native-chrome-status-"));
+    try {
+      const bin = join(root, "bin");
+      const macos = join(root, "macos");
+      await mkdir(bin);
+      await mkdir(join(macos, "Tests/Support"), { recursive: true });
+      await writeFile(join(bin, "node"), '#!/bin/sh\nexec "$CHROME_NODE" "$@"\n', { mode: 0o700 });
+      await writeFile(join(bin, "xcodebuild"), '#!/bin/sh\nexit "$CHROME_XCODE_EXIT"\n', {
+        mode: 0o700,
+      });
+      await writeFile(
+        join(macos, "Tests/Support/normalize-test-runner-signature.mjs"),
+        "process.exitCode = 19;\n",
+      );
+      const selected = workflow.jobs["external-ax-control"].steps.find(
+        (step) => step.id === "chrome-audit-test",
+      );
+      const result = spawnSync("/bin/sh", ["-c", selected.run], {
+        cwd: macos,
+        env: {
+          PATH: bin + ":/usr/bin:/bin",
+          CHROME_NODE: process.execPath,
+          CHROME_XCODE_EXIT: String(status),
+        },
+        encoding: "utf8",
+        timeout: 3000,
+      });
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(status);
+      const receipt = JSON.parse(
+        await readFile(join(root, "evidence/native-chrome-audit-control/scope.json"), "utf8"),
+      );
+      expect(receipt.scope).toBe("native-chrome-audit-control-only");
+      expect(receipt.fixtureMode).toBe("explicit-native-chrome-parity");
+      expect(receipt.execution).toBe("requested");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);

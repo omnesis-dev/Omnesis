@@ -24,6 +24,10 @@ final class ExternalAXControlApp: NSObject, NSApplicationDelegate {
             backing: .buffered,
             defer: false
         )
+        if CommandLine.arguments.contains("--native-chrome-audit-parity") {
+            window.styleMask.formUnion([.miniaturizable, .resizable])
+            window.collectionBehavior.insert(.fullScreenPrimary)
+        }
         window.title = "Fictional accessibility control"
         window.identifier = NSUserInterfaceItemIdentifier("external-ax-control-window")
         window.isRestorable = false

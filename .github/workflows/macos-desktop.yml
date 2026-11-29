@@ -395,6 +395,76 @@ jobs:
             macos/build/ExternalAXControl.xcresult/
           if-no-files-found: warn
           retention-days: 7
+      - name: Audit only the opted-in native chrome control
+        id: chrome-audit-test
+        if: ${{ !cancelled() && steps.control-build.outcome == 'success' }}
+        working-directory: macos
+        env:
+          TEST_RUNNER_OMNESIS_EXTERNAL_AX_CHROME_AUDIT_DIAGNOSTIC: "1"
+        run: |
+          node --input-type=module <<'NODE'
+          import { mkdirSync, writeFileSync } from 'node:fs';
+          const directory = '../evidence/native-chrome-audit-control';
+          mkdirSync(directory, { recursive: true, mode: 0o700 });
+          writeFileSync(directory + '/scope.json', JSON.stringify({ format: 1, scope: 'native-chrome-audit-control-only', fixtureMode: 'explicit-native-chrome-parity', execution: 'requested' }) + '\n', { mode: 0o600, flag: 'wx' });
+          NODE
+          collect_chrome_runner_signature() {
+            status=$?
+            trap - EXIT
+            node Tests/Support/normalize-test-runner-signature.mjs --inspect-products "$PWD/build/Build/Products/Debug" \
+              > ../evidence/native-chrome-audit-control/test-runner-signature-after.json || true
+            exit "$status"
+          }
+          trap collect_chrome_runner_signature EXIT
+          xcodebuild -project OmnesisDesktop.xcodeproj -scheme OmnesisDesktop \
+            -configuration Debug -destination 'platform=macOS' -derivedDataPath build \
+            -parallel-testing-enabled NO CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM='' \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=YES CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGN_INJECT_BASE_ENTITLEMENTS=YES \
+            -only-testing:OmnesisDesktopUITests/DesktopExternalAXControlUITests/testNativeChromeParityHasAccessibleDescriptionsHierarchyAndActions \
+            -resultBundlePath build/NativeChromeAuditControl.xcresult test-without-building
+      - name: Require exactly one passed chrome audit and no skip
+        if: ${{ !cancelled() && steps.control-build.outcome == 'success' }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { spawnSync } from 'node:child_process';
+          import { mkdirSync, writeFileSync } from 'node:fs';
+          const directory = 'evidence/native-chrome-audit-control';
+          mkdirSync(directory, { recursive: true, mode: 0o700 });
+          const receipt = { format: 1, scope: 'native-chrome-audit-control-only', qualified: false, reason: 'summary-tool-failed' };
+          const tool = spawnSync('xcrun', ['xcresulttool', 'get', 'test-results', 'summary', '--path', 'macos/build/NativeChromeAuditControl.xcresult'], {
+            stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1024 * 1024, timeout: 30000,
+          });
+          if (tool.stdout?.length) writeFileSync(directory + '/summary.json', tool.stdout.subarray(0, 1024 * 1024), { mode: 0o600, flag: 'wx' });
+          if (!tool.error && tool.status === 0 && tool.stdout.length <= 1024 * 1024) {
+            receipt.reason = 'invalid-summary';
+            try {
+              const summary = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(tool.stdout));
+              const keys = ['totalTestCount', 'passedTests', 'failedTests', 'skippedTests'];
+              if (summary && typeof summary === 'object' && !Array.isArray(summary) && keys.every(key => Object.hasOwn(summary, key) && Number.isSafeInteger(summary[key]) && summary[key] >= 0 && summary[key] <= 1000000)) {
+                const [total, passed, failed, skipped] = keys.map(key => summary[key]);
+                receipt.counts = { total, passed, failed, skipped };
+                receipt.qualified = total === 1 && passed === 1 && failed === 0 && skipped === 0;
+                receipt.reason = receipt.qualified ? 'single-chrome-audit-passed' : 'not-exactly-one-pass-zero-fail-zero-skip';
+              }
+            } catch { /* Invalid output cannot qualify the diagnostic. */ }
+          }
+          writeFileSync(directory + '/qualification.json', JSON.stringify(receipt) + '\n', { mode: 0o600, flag: 'wx' });
+          if (!receipt.qualified) {
+            process.stderr.write('Native chrome audit qualification failed: ' + receipt.reason + '\n');
+            process.exitCode = 1;
+          }
+          NODE
+      - name: Upload native chrome audit receipts and XCTest result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: macos-desktop-native-chrome-audit-control-intel
+          path: |
+            evidence/native-chrome-audit-control/
+            macos/build/NativeChromeAuditControl.xcresult/
+          if-no-files-found: warn
+          retention-days: 7
       - name: Verify production network isolation
         if: ${{ always() && steps.production-network.outcome == 'success' }}
         run: scripts/ci/production-network.sh verify

@@ -156,4 +156,40 @@ final class DesktopExternalAXControlUITests: XCTestCase {
         phase(.omnesisTerminateReturned, runner: runner)
         phase(.completed, runner: runner)
     }
+
+    /// Additional plain AppKit audit only; the product Welcome audit remains independently required.
+    func testNativeChromeParityHasAccessibleDescriptionsHierarchyAndActions() throws {
+        guard ProcessInfo.processInfo.environment["OMNESIS_EXTERNAL_AX_CHROME_AUDIT_DIAGNOSTIC"] == "1" else {
+            throw XCTSkip("The native chrome audit requires its separate runner-only diagnostic opt-in")
+        }
+        let products: (control: URL, omnesis: URL)
+        do { products = try verifiedProducts() }
+        catch { return XCTFail("The chrome audit requires this runner's exact owned Debug products and incomplete runtime fixture") }
+        let control = XCUIApplication(url: products.control)
+        control.launchArguments = ["--native-chrome-audit-parity"]
+        control.launch()
+        defer { control.terminate() }
+
+        let windows = control.windows.matching(identifier: "Fictional accessibility control")
+        let window = windows.element
+        let label = window.staticTexts["external-ax-control-label"]
+        // This is the real native full-screen/zoom button identifier observed in the product audit's platform profile.
+        let zooms = window.buttons.matching(identifier: "_XCUI:FullScreenWindow")
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard control.state == .runningForeground, windows.count == 1,
+                  label.exists, label.isEnabled, label.isHittable,
+                  (label.value as? String ?? label.label) == "Fictional AppKit control is ready",
+                  zooms.count == 1 else { return false }
+            let zoom = zooms.element
+            guard zoom.isEnabled, zoom.isHittable else { return false }
+            let frame = window.frame, labelFrame = label.frame, zoomFrame = zoom.frame
+            return [frame, labelFrame, zoomFrame].allSatisfy {
+                [$0.minX, $0.minY, $0.width, $0.height].allSatisfy(\.isFinite) && $0.width > 0 && $0.height > 0
+            } && frame.contains(labelFrame) && frame.contains(zoomFrame)
+        }, object: nil)
+        guard XCTWaiter.wait(for: [ready], timeout: 10) == .completed else {
+            return XCTFail("The exact foreground AppKit control must expose its visible label and native zoom button before auditing")
+        }
+        try control.performAccessibilityAudit(for: [.sufficientElementDescription, .parentChild, .action])
+    }
 }

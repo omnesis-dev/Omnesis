@@ -133,13 +133,19 @@ CI retains application-test evidence after a completed Core-test failure. The
 actual Core outcome still fails the job and blocks unsigned package assembly.
 
 The reusable desktop workflow also runs a separate Intel external-accessibility
-diagnostic. Its single selected method queries a test-only AppKit control app,
+diagnostic. Its comparison method queries a test-only AppKit control app,
 then the owned Omnesis Debug app in the same runner method. The diagnostic
 requires explicit runner-only opt-in and exactly one passing result with no
 failures or skips. Its bounded phase and result receipts do not qualify the five
 ordinary product UI tests or identify the cause of an accessibility failure.
 The control app belongs only to the scheme's testing action; it is not a product
 dependency or part of ordinary run, profile, analyze or archive actions.
+
+After the comparison, a separately opted-in method audits the same fixture with
+native minimize, resize and full-screen window chrome. It requires its own single
+passing result without failures or skips and retains a distinct result bundle.
+This diagnostic does not replace the product Welcome accessibility audit or
+verify VoiceOver interaction. The fixture's default window style is unchanged.
 
 Core tests keep a partial lifecycle receipt after the background-observer suite
 prepares an XCTest listener. It records only delivered callbacks; the latest
