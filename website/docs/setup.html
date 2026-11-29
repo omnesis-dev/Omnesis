@@ -1410,7 +1410,12 @@ omnesis.example.com {
           paired desktop browser, or in the portal under <strong>Settings → Devices</strong>, where
           <em>Browser capture</em> appears once Safari has captured its first page. Unpairing the
           app stops capture and discards pages still waiting to be sent. Other browsers on iPhone
-          and iPad cannot load extensions, so only Safari is covered.
+          and iPad cannot load extensions, so only Safari is covered. Safari's access is a token the
+          app asks the gateway for. Once a passkey is confirmed on a linked Omnesis account, the
+          gateway asks for that passkey before issuing it to a phone that joined by signing in, or
+          to any phone reaching it through the relay; the app does not ask for the passkey, so
+          <strong>Settings → Safari</strong> says it is waiting for one. A phone paired with a code
+          or QR code gets the token on the home network.
         </p>
 
         <h2 id="agent-harness">Agent harness</h2>

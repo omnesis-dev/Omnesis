@@ -16,6 +16,10 @@ final class SafariCaptureCredentialSync {
     /// Counts explicit removals, so a mint that was under way during one
     /// knows its pairing ended even if another has begun since.
     private var removals = 0
+    /// Why the last attempt to issue the credential was refused, when the
+    /// gateway asked for a passkey step-up. Cleared by the next success and
+    /// by unpairing.
+    private(set) var refusal: StepUpRefusal?
 
     init(store: PairingStore, request: @escaping SafariCaptureCredentialProvisioner.Request) {
         self.store = store
@@ -42,7 +46,10 @@ final class SafariCaptureCredentialSync {
         return Task { [self] in
             do {
                 try await provisioner.ensure { [self] in await isCurrent(pairing, since: startedAt) }
+                if isCurrent(pairing, since: startedAt) { refusal = nil }
             } catch {
+                // See #1377 — the app cannot run the passkey step-up yet, so the refusal is shown.
+                if isCurrent(pairing, since: startedAt) { refusal = Self.stepUpRefusal(error) }
                 AppLog.make(category: "safari-capture").debug(
                     "Safari capture credential deferred: \(String(describing: error))"
                 )
@@ -55,8 +62,15 @@ final class SafariCaptureCredentialSync {
     /// The phone was unpaired, or is about to be paired again.
     func clear() {
         current = nil
+        refusal = nil
         removals += 1
         SafariCaptureCredentials.clear(keychain: store)
+    }
+
+    /// The step-up the gateway asked for, when `error` is that refusal.
+    static func stepUpRefusal(_ error: Error) -> StepUpRefusal? {
+        guard case .serverError(let status, let body) = error as? SafariCaptureCredentialError else { return nil }
+        return StepUpRefusal(GatewayClient.Error.serverError(status: status, body: body))
     }
 
     /// Whether `pairing` still holds the authority in force: the same device,

@@ -9156,6 +9156,8 @@ final class PreviewSnapshotTests: XCTestCase {
             SafariCase(status: .ready, name: "ready"),
             SafariCase(status: .ready, expanded: true, height: 860, name: "whats-sent"),
             SafariCase(status: .preparing, name: "connecting"),
+            SafariCase(status: .blocked(.required), name: "waiting-for-passkey"),
+            SafariCase(status: .blocked(.unavailable), name: "security-lock"),
             SafariCase(status: .unpaired, name: "unpaired"),
         ]
         for safariCase in cases {

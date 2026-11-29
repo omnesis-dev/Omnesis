@@ -73,6 +73,8 @@ struct SafariCaptureSettingsSection: View {
         switch status {
         case .ready: "Ready to save pages you read"
         case .preparing: "Connecting to your gateway"
+        case .blocked(.required): "Waiting for your passkey"
+        case .blocked(.unavailable): "Security lock is on"
         case .unpaired, .unavailable: "Pair this iPhone first"
         }
     }
@@ -83,6 +85,12 @@ struct SafariCaptureSettingsSection: View {
             "Pages you stay on in Safari are saved to your index, like the desktop browser extension."
         case .preparing:
             "Safari capture starts once your gateway has issued its credential."
+        case .blocked(.required):
+            "Your gateway asks for a passkey confirmation before giving Safari access, and this app "
+                + "can't ask for one yet. An iPhone paired with a code finishes on your home network."
+        case .blocked(.unavailable):
+            "Your gateway is holding new access while its security lock is on. Safari capture "
+                + "starts once the lock is lifted on the computer running Omnesis."
         case .unpaired, .unavailable:
             "Safari capture uses this iPhone's gateway connection."
         }
@@ -92,6 +100,7 @@ struct SafariCaptureSettingsSection: View {
         switch status {
         case .ready: "safari.fill"
         case .preparing: "arrow.triangle.2.circlepath"
+        case .blocked: "lock.shield"
         case .unpaired, .unavailable: "safari"
         }
     }
@@ -99,7 +108,7 @@ struct SafariCaptureSettingsSection: View {
     private var tint: Color {
         switch status {
         case .ready: Theme.success
-        case .preparing: Theme.warning
+        case .preparing, .blocked: Theme.warning
         case .unpaired, .unavailable: Theme.textSecondary
         }
     }
@@ -111,8 +120,9 @@ struct SafariCaptureSettingsSection: View {
         guard fixed == nil else { return }
         while !Task.isCancelled {
             let pairing = pairing
-            let latest = await Task.detached { SafariCaptureStatus.current(pairing: pairing) }.value
+            var latest = await Task.detached { SafariCaptureStatus.current(pairing: pairing) }.value
             if Task.isCancelled { return }
+            if latest == .preparing, let refusal = SafariCaptureAppBridge.refusal { latest = .blocked(refusal) }
             status = latest
             try? await Task.sleep(for: .seconds(latest == .preparing ? 2 : 20))
         }
@@ -130,6 +140,10 @@ struct SafariCaptureSettingsSection: View {
 
 #Preview("Safari — connecting") {
     Form { SafariCaptureSettingsSection(pairing: nil, status: .preparing) }
+}
+
+#Preview("Safari — waiting for a passkey") {
+    Form { SafariCaptureSettingsSection(pairing: nil, status: .blocked(.required)) }
 }
 
 #Preview("Safari — unpaired") {

@@ -10,6 +10,9 @@ public enum SafariCaptureStatus: Equatable, Sendable {
     case unpaired
     /// Paired, and the extension's credential is not stored yet.
     case preparing
+    /// Paired, and the gateway refused to issue the credential until the
+    /// owner confirms it's them, which this app cannot ask for yet.
+    case blocked(StepUpRefusal)
     case ready
 
     public static func current(pairing: Pairing?) -> SafariCaptureStatus {

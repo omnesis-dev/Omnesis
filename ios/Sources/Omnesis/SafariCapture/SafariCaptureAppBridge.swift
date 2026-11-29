@@ -22,6 +22,11 @@ public enum SafariCaptureAppBridge {
         sync()?.clear()
     }
 
+    /// The step-up the gateway asked for before issuing the credential, if any.
+    static var refusal: StepUpRefusal? {
+        cachedSync?.refusal
+    }
+
     private static func sync() -> SafariCaptureCredentialSync? {
         if let cachedSync { return cachedSync }
         guard let keychain = SafariCaptureCredentials.sharedKeychain() else { return nil }
