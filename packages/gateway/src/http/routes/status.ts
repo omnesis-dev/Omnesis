@@ -122,9 +122,17 @@ export interface StatusRoutesDeps {
  * `taskConversations`: `POST /tasks/:id/conversation` ("Chat about this").
  * `taskNoteCapture`: text and voice captures accept their originating task ID.
  */
+/**
+ * `phoneWebCapture`: a phone may capture web pages into the gateway-hosted web
+ * source with a token for its own device that writes web pages only. The
+ * gateway keeps that token to its one scope and refuses a resync of a source it
+ * hosts, which no capturing client can replay. An app asks for the token only
+ * when this is advertised.
+ */
 const GENERAL_CAPABILITIES = {
   taskConversations: { min: 1, max: 1 },
   taskNoteCapture: { min: 1, max: 1 },
+  phoneWebCapture: { min: 1, max: 1 },
 } as const;
 
 /**

@@ -22,16 +22,19 @@ public enum SafariCaptureAppBridge {
         sync()?.clear()
     }
 
-    /// The step-up the gateway asked for before issuing the credential, if any.
-    static var refusal: StepUpRefusal? {
-        cachedSync?.refusal
+    /// Why the credential could not be issued, if it could not.
+    static var block: SafariCaptureBlock? {
+        cachedSync?.block
     }
 
     private static func sync() -> SafariCaptureCredentialSync? {
         if let cachedSync { return cachedSync }
         guard let keychain = SafariCaptureCredentials.sharedKeychain() else { return nil }
-        let sync = SafariCaptureCredentialSync(store: keychain) { request in
+        let request: SafariCaptureCredentialProvisioner.Request = { request in
             try await OmnesisURLSession.shared.data(for: request)
+        }
+        let sync = SafariCaptureCredentialSync(store: keychain, request: request) { pairing in
+            try await SafariCaptureCredentialSync.gatewaySupportsPhoneWebCapture(pairing, request: request)
         }
         cachedSync = sync
         return sync

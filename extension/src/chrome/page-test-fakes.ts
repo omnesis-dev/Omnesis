@@ -41,6 +41,7 @@ export function policyBody(overrides: Partial<WebCapturePolicy> = {}): WebCaptur
     rules: DEFAULT_WEB_CAPTURE_RULES,
     removedPages: [],
     removedPagesTruncated: false,
+    screenshots: { enabled: false },
     ...overrides,
   };
 }

@@ -575,6 +575,15 @@ describe("popup — page screenshots", () => {
     expect(popup.$("screenshots-wrap").hidden).toBe(true);
   });
 
+  it("is hidden on a gateway too old to have the setting", async () => {
+    const popup = openPopup({
+      ...pairedStorage(),
+      [CAPTURE_POLICY_KEY]: cachedPolicy({ ...policyBody(), screenshots: undefined }),
+    });
+    await waitForState(popup, "ready");
+    expect(popup.$("screenshots-wrap").hidden).toBe(true);
+  });
+
   it("shows the shared switch, says what it saves, and turns it on through the worker", async () => {
     const popup = openPopup(pairedStorage(), (chrome) => {
       chrome.respond = (message) => {

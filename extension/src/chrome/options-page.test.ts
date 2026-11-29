@@ -521,6 +521,21 @@ describe("options — page screenshots", () => {
     expect(options.input("screenshots-toggle").checked).toBe(false);
   });
 
+  it("stays off on a gateway too old to have the setting, and says it needs an update", async () => {
+    const options = openOptions(pairedStorage(), (chrome) => {
+      chrome.respond = (message) =>
+        message.type === "read-policy"
+          ? { policy: { ...policyBody(), screenshots: undefined }, fetchedAt: 1 }
+          : { ok: true, purged: 0 };
+    });
+    await vi.waitFor(() =>
+      expect(options.$("screenshots-hint").textContent).toBe(
+        "Your gateway needs an update before page screenshots can be turned on.",
+      ),
+    );
+    expect(options.input("screenshots-toggle").disabled).toBe(true);
+  });
+
   it("explains that screenshots are not redacted and are deleted with their page", () => {
     const { document } = loadPage("options.html");
     const text = document.body.textContent?.replace(/\s+/g, " ") ?? "";

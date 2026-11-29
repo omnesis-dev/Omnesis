@@ -9,21 +9,30 @@ import OSLog
 /// addresses change, and never kept for a pairing that has ended.
 @MainActor
 final class SafariCaptureCredentialSync {
+    /// Whether the gateway behind a pairing supports phone web capture.
+    typealias GatewaySupport = @Sendable (Pairing) async throws -> Bool
+
     private let store: PairingStore
     private let request: SafariCaptureCredentialProvisioner.Request
+    private let gatewaySupports: GatewaySupport
     private var current: Pairing?
     private var minting: Pairing?
     /// Counts explicit removals, so a mint that was under way during one
     /// knows its pairing ended even if another has begun since.
     private var removals = 0
-    /// Why the last attempt to issue the credential was refused, when the
-    /// gateway asked for a passkey step-up. Cleared by the next success and
-    /// by unpairing.
-    private(set) var refusal: StepUpRefusal?
+    /// Why the last attempt could not issue the credential, when the gateway
+    /// is too old for it or asked for a passkey step-up. Cleared by the next
+    /// success and by unpairing.
+    private(set) var block: SafariCaptureBlock?
 
-    init(store: PairingStore, request: @escaping SafariCaptureCredentialProvisioner.Request) {
+    init(
+        store: PairingStore,
+        request: @escaping SafariCaptureCredentialProvisioner.Request,
+        gatewaySupports: @escaping GatewaySupport
+    ) {
         self.store = store
         self.request = request
+        self.gatewaySupports = gatewaySupports
     }
 
     /// Called whenever the app has read its pairing. No pairing here is not
@@ -45,11 +54,16 @@ final class SafariCaptureCredentialSync {
         let provisioner = SafariCaptureCredentialProvisioner(pairing: pairing, store: store, request: request)
         return Task { [self] in
             do {
+                guard try await gatewaySupports(pairing) else {
+                    if isCurrent(pairing, since: startedAt) { block = .gatewayUpdateNeeded }
+                    if minting == pairing { minting = nil }
+                    return
+                }
                 try await provisioner.ensure { [self] in await isCurrent(pairing, since: startedAt) }
-                if isCurrent(pairing, since: startedAt) { refusal = nil }
+                if isCurrent(pairing, since: startedAt) { block = nil }
             } catch {
                 // See #1377 — the app cannot run the passkey step-up yet, so the refusal is shown.
-                if isCurrent(pairing, since: startedAt) { refusal = Self.stepUpRefusal(error) }
+                if isCurrent(pairing, since: startedAt) { block = Self.stepUpRefusal(error).map { .stepUp($0) } }
                 AppLog.make(category: "safari-capture").debug(
                     "Safari capture credential deferred: \(String(describing: error))"
                 )
@@ -62,9 +76,27 @@ final class SafariCaptureCredentialSync {
     /// The phone was unpaired, or is about to be paired again.
     func clear() {
         current = nil
-        refusal = nil
+        block = nil
         removals += 1
         SafariCaptureCredentials.clear(keychain: store)
+    }
+
+    /// Whether the gateway at `pairing` advertises phone web capture on its
+    /// public `/health`.
+    static func gatewaySupportsPhoneWebCapture(
+        _ pairing: Pairing,
+        request: SafariCaptureCredentialProvisioner.Request
+    ) async throws
+        -> Bool {
+        guard let url = URL(string: "/health", relativeTo: pairing.url)?.absoluteURL else { return false }
+        var health = URLRequest(url: url)
+        health.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await request(health)
+        guard let http = response as? HTTPURLResponse, (200 ... 299).contains(http.statusCode) else {
+            throw SafariCaptureCredentialError.invalidResponse
+        }
+        struct Health: Decodable { let capabilities: GatewayCapabilities? }
+        return (try? JSONDecoder().decode(Health.self, from: data))?.capabilities?.supportsPhoneWebCapture ?? false
     }
 
     /// The step-up the gateway asked for, when `error` is that refusal.

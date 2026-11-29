@@ -193,8 +193,12 @@ export function initPopup(document: Document, chrome: PopupChrome): void {
     const cached = await readCachedPolicy(chromeLocalStore);
     screenshotGrant = await hasScreenshotPermission().catch(() => false);
     const enabled = cached !== null && screenshotsEnabled(cached.policy);
+    // Hidden while the gateway cannot store screenshots, and on a gateway too
+    // old to have the setting at all.
     $("screenshots-wrap").hidden =
-      cached === null || cached.policy.screenshots?.available === false;
+      cached === null ||
+      cached.policy.screenshots === undefined ||
+      cached.policy.screenshots.available === false;
     ($("screenshots-toggle") as HTMLInputElement).checked = enabled;
     $("screenshots-grant").hidden = !enabled || screenshotGrant;
   }

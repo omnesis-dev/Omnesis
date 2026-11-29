@@ -10,9 +10,8 @@ public enum SafariCaptureStatus: Equatable, Sendable {
     case unpaired
     /// Paired, and the extension's credential is not stored yet.
     case preparing
-    /// Paired, and the gateway refused to issue the credential until the
-    /// owner confirms it's them, which this app cannot ask for yet.
-    case blocked(StepUpRefusal)
+    /// Paired, and the credential cannot be issued yet; see `SafariCaptureBlock`.
+    case blocked(SafariCaptureBlock)
     case ready
 
     public static func current(pairing: Pairing?) -> SafariCaptureStatus {
@@ -57,4 +56,13 @@ public enum SafariCaptureStatus: Equatable, Sendable {
             "Sites you exclude, and everything while paused",
         ]
     )
+}
+
+/// Why the Safari extension's credential cannot be issued for now.
+public enum SafariCaptureBlock: Equatable, Sendable {
+    /// The gateway does not advertise phone web capture: it is older than
+    /// this app, and would widen the token or let a resync wipe the pages.
+    case gatewayUpdateNeeded
+    /// The gateway asked for a passkey step-up, which this app cannot run.
+    case stepUp(StepUpRefusal)
 }
