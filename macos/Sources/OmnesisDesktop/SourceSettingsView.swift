@@ -162,7 +162,7 @@ struct DesktopSourceSettingsView: View {
                 .accessibilityIdentifier("source-settings-done")
             }
         }
-        .frame(width: 660, height: 650)
+        .omnesisSheetSize(width: 660, height: 650)
         .interactiveDismissDisabled(flow.busy)
         .disabled(store.api !== flow.api)
         .task {
@@ -215,7 +215,7 @@ struct DesktopSourceSettingsView: View {
                     ))
                     .environment(store)
                     .toolbar { Button("Done") { movingHost = nil } }
-                }.frame(width: 680, height: 620)
+                }.omnesisSheetSize(width: 680, height: 620)
             }
         }
     }

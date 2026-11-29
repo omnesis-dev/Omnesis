@@ -80,6 +80,14 @@ gate remain open.
 
 ## Unqualified follow-ups
 
+Sheets that carry native toolbars (Source Settings, Add a source, source repair,
+move and access setup) now size to an ideal height that may shrink. On the
+hosted 1024×768 display, the Source Settings sheet was capped at the screen's
+677 pt while its content stayed a fixed 650 pt, which clipped the title and the
+Done bar; on a larger display the same sheet measured fully inside.
+`SourceSettingsSheetLayoutTests` measures the title and Done inside the real
+sheet in both appearances; the short-display result rests on hosted CI.
+
 Search now preserves the gateway's typed human error message, distinguishes an
 unauthorized connection from a missing search grant, and uses a content-free
 fallback for unknown errors. The two mounted HTTP regressions in

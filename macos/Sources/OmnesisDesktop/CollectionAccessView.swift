@@ -331,7 +331,7 @@ struct DesktopAccessCoach: View {
             .omnesisSheet(isPresented: Binding(get: { draft != nil }, set: { if !$0 { draft = nil } })) {
                 if let draft { NavigationStack { SourceSetupView(flow: draft).environment(store).toolbar {
                     Button("Not now") { self.draft = nil }.buttonStyle(DesktopButtonStyle()).keyboardShortcut(.cancelAction)
-                } }.frame(width: 680, height: 620) }
+                } }.omnesisSheetSize(width: 680, height: 620) }
             }
     }
 

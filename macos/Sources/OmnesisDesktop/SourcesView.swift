@@ -201,7 +201,7 @@ struct DesktopSourcesView: View {
                             repairSourceId: source.id
                         )).environment(store)
                             .toolbar { Button("Done") { repairing = nil }.keyboardShortcut(.cancelAction) }
-                    }.frame(width: 680, height: 620)
+                    }.omnesisSheetSize(width: 680, height: 620)
                 }
             }
             .task(id: SourceHealthRequest(api: store.api.map(ObjectIdentifier.init), revision: healthRevision)) {
@@ -241,7 +241,7 @@ struct SourcePickerView: View {
             }
             .navigationTitle("Add a source")
             .toolbar { Button("Done") { dismiss() }.keyboardShortcut(.cancelAction) }
-        }.frame(width: 680, height: 620)
+        }.omnesisSheetSize(width: 680, height: 620)
     }
 }
 
