@@ -85,7 +85,8 @@ final class RemovalLayoutTests: XCTestCase {
         let suite = "dev.omnesis.removal-layout." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let hosting = NSHostingView(rootView: RemovalSheetFixture(store: store).omnesisTheme()
+        let hosting = NSHostingView(rootView: RemovalSheetFixture(store: store)
+            .frame(width: parentWidth, height: 600).omnesisTheme()
             .defaultAppStorage(defaults).environment(\.desktopAppearanceOverride, appearance == .aqua ? .light : .dark))
         hosting.sizingOptions = []
         hosting.autoresizingMask = [.width, .height]

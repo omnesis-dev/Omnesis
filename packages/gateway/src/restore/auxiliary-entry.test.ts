@@ -27,6 +27,7 @@ import { BUNDLED_DUCKDB_EXTENSION_DIRECTORY } from "../analytics/connection-pool
 import { openEncryptedSqlite } from "../sqlite-encryption.js";
 import { initializeRestoredWatchSchema } from "./auxiliary-watch.js";
 import { restoreAuxiliaryEntry } from "./auxiliary-entry.js";
+import type { AuxiliaryRestoreObserver } from "./restore-observation.js";
 const homes: string[] = [];
 afterEach(async () => {
   for (const home of homes.splice(0)) await rm(home, { recursive: true, force: true });
@@ -366,4 +367,78 @@ test("native analytics composition errors redact key-bearing messages and nested
   expect([String(failure), failure.stack, JSON.stringify(failure)].join("\n")).not.toContain(
     marker,
   );
+});
+
+test("actual encrypted analytics authentication failure is observed before rebuild and preserves private staging cleanup", async () => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "omnesis-analytics-observation-")));
+  homes.push(home);
+  const source = join(home, "source.db"),
+    staging = join(home, "authenticated.db"),
+    destination = join(home, "restored.db");
+  const sourceKey = Buffer.alloc(32, 21),
+    wrongKey = Buffer.alloc(32, 22);
+  await privateAnalyticsStep("source", async () => {
+    const { instance, connection } = await analyticsCompositionEngine();
+    try {
+      await connection.run(
+        `ATTACH ${analyticsLiteral(source)} AS original (ENCRYPTION_KEY ${analyticsLiteral(sourceKey.toString("hex"))})`,
+      );
+      await connection.run(
+        "CREATE TABLE original.main.records(id BIGINT PRIMARY KEY, content VARCHAR NOT NULL)",
+      );
+      await connection.run(
+        "INSERT INTO original.main.records VALUES(1,'Invented observation record')",
+      );
+      await connection.run("CHECKPOINT original");
+      await connection.run("DETACH original");
+    } finally {
+      try {
+        connection.closeSync();
+      } finally {
+        instance.closeSync();
+      }
+    }
+  });
+  const original = await readFile(source),
+    rootKey = generateInstallRootKey(),
+    scope = "desktop-restore:observation";
+  const sealed = join(home, "backup.enc");
+  await produceEncryptedArtifact(sealed, { rootKey, scope }, async (body) => {
+    await new Promise<void>((resolve, reject) =>
+      body.write(original, (error) => (error ? reject(error) : resolve())),
+    );
+  });
+  const events: Parameters<AuxiliaryRestoreObserver>[0][] = [];
+  let failure: unknown;
+  try {
+    await restoreAuxiliaryEntry(
+      {
+        kind: "analytics",
+        entry: {
+          path: sealed,
+          scope,
+          targetRootKey: rootKey,
+          sourceRootKey: rootKey,
+          logicalName: GATEWAY_ANALYTICS_STORE_FILE,
+          sourceScope: null,
+          bytes: original.length,
+        },
+        sourceKey: wrongKey,
+        sourceCipherPath: staging,
+        destinationPath: destination,
+        destinationKey: Buffer.alloc(32, 23),
+      },
+      (event) => events.push(event),
+    );
+  } catch (error) {
+    failure = error;
+  }
+  expect(failure instanceof Error).toBe(true);
+  expect(events.filter((event) => event.event === "failed")).toEqual([
+    { phase: "entry-authentication", event: "failed" },
+  ]);
+  expect(events.some((event) => event.phase === "entry-rebuild")).toBe(false);
+  await expect(lstat(staging)).rejects.toMatchObject({ code: "ENOENT" });
+  await expect(lstat(destination)).rejects.toMatchObject({ code: "ENOENT" });
+  expect((await readFile(source)).equals(original)).toBe(true);
 });

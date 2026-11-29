@@ -248,8 +248,73 @@ The document reader keeps its full selectable title and content in one bounded
 reading surface, with loading/error feedback before the title and Done/Open
 original outside the scroller. Sixteen real-HTTP wrapper cases cover short,
 long, error and held-loading states in both appearances and parent sizes;
-initial status and final title-line geometry are explicit assertions. Source
-review passed; native compilation, execution and image inspection are pending.
+initial status and final title-line geometry are explicit assertions. At
+`619d367ae`, the Intel hosted document-reader method passes all sixteen cases.
+All sixteen owned-window state receipts confirm the expected appearance and
+active, visible owner; eight representative Light/Dark images were inspected
+for the short, long, error and loading states at the narrower parent size.
+These establish the attached reader wrapper, not navigation from Search,
+physical keyboard or VoiceOver behavior, or complete design acceptance.
+
+### Current hosted qualification findings
+
+At `619d367ae`, Intel completes all 342 portable Core tests successfully. The
+hosted application run executes 390 methods and fails six: the retired-question
+intent case, four sheet layout methods and the runtime prompt layout method.
+Four sheet fixtures allow their placeholder parent content to shrink to its
+natural text size. Their explicit test-parent size corrections retain the
+original geometry and containment assertions. The prompt fixture queries an
+identifier that differs from its decoded final choice identifier; the corrected
+query uses that real choice. Corrected native execution remains outstanding.
+The phone method also throws a timeout whose boundary remains unlocalized;
+the parent-size correction does not establish that timeout is resolved.
+
+The same Intel source passes
+`DesktopHostedChatFlowTests.testActualAskControlsStreamCompleteAndCancelThroughHTTP`
+(15.263s). Five native window captures were inspected: completed Light/Dark,
+minimum-size Dark, held streaming, and the source inspector open at minimum
+size. They show the neutral composer, readable bounded conversation, real stop
+control and a separate readable source column. Earlier messages can be above the
+scroll viewport; a cropped top message in a scrolled capture does not establish
+lost content. This is scripted HTTP and mounted-window evidence, not installed
+account enrollment or complete interaction/accessibility acceptance.
+
+Six additional native window images were inspected independently and by the
+implementation reviewer: the Setup sidebar, minimum-size Sources window and
+General settings tab in Light/Dark. Their owned-window receipts confirm active,
+visible captures. The neutral surfaces, original modest brand and compact
+native navigation are coherent in these fixtures. The settings pair contains
+different repair ordering and is not an independently reset state matrix; it
+also does not cover the other settings tabs. Native sidebar chrome is provided
+by NavigationSplitView rather than a custom bordered container.
+
+The mounted intent case reproduced separately with all control requests
+returned, its pending request consumed and its current composer empty. Its
+synthetic predicate-deadline error was not an HTTP timeout. Ask now resolves
+its context outside the state-owning content and gives that content an immutable
+context and matching identity. This prevents an outgoing chat from re-reading a
+successor context and consuming its draft. The unchanged mounted retirement
+scenario then passes (4.896s), including current-question retention after the
+retired request completes. Both runs compile and execute the real view; no
+assertion or functional deadline was relaxed. This establishes the selected
+regression, not the complete intent, chat or accessibility matrix.
+
+The external accessibility control fails its first standard AppKit label query
+before querying Omnesis. No successful external control result or specific
+permission, signing, lock-state or operating-system cause is established. The
+ARM job reaches its overall timeout during portable tests. Its last lifecycle
+callback names a data-lease test, but a last callback does not establish an
+exclusive active operation or its cause. The retained Node sample belongs to a
+fixture process, not the test process. Neither native job is a complete pass.
+
+A later full Core run completes all 342 cases but fails the existing positive
+sampler control at its fixed deadline (82.2s queue wait / 294.3s run). The
+sampler is physically joined after termination; its empty output does not
+identify the collection or reporting boundary. The controller case passes
+(2.770s), both native operation-selection checks pass, and both retained
+operation journals reach teardown return. Their final records lack a case
+identity, so individual journal attribution is not inferred from sequence counts
+or durations. The failed Core run remains failed and under investigation.
 
 ### Source follow-ups and earlier local evidence
 

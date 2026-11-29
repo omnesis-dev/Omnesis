@@ -21,6 +21,10 @@ private struct PhonePairingSheetFixture: View {
     }
 }
 
+private enum PhonePairingFixturePhase: String {
+    case materialize, sheet, loaded, pairing, geometry, capture, beforeCloseStatus, dismissal, withdrawal, finalStatus
+}
+
 @MainActor
 final class PhonePairingLayoutTests: XCTestCase {
     private func wait(_ condition: @MainActor () async throws -> Bool) async throws {
@@ -124,7 +128,8 @@ final class PhonePairingLayoutTests: XCTestCase {
         let suite = "dev.omnesis.phone-layout." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let hosting = NSHostingView(rootView: PhonePairingSheetFixture(store: store, context: context).omnesisTheme()
+        let hosting = NSHostingView(rootView: PhonePairingSheetFixture(store: store, context: context)
+            .frame(width: parentWidth, height: 600).omnesisTheme()
             .defaultAppStorage(defaults).environment(\.desktopAppearanceOverride, appearance == .aqua ? .light : .dark))
         hosting.sizingOptions = []
         hosting.autoresizingMask = [.width, .height]
@@ -135,12 +140,15 @@ final class PhonePairingLayoutTests: XCTestCase {
         window.setContentSize(NSSize(width: parentWidth, height: 600))
         window.center()
         window.makeKeyAndOrderFront(nil)
+        var phase = PhonePairingFixturePhase.materialize
         do {
             try await DesktopAccessibilityDriver.materializeOwnedApplication()
+            phase = .sheet
             try await wait { window.attachedSheet != nil }
             let sheet = try XCTUnwrap(window.attachedSheet)
             let content = try XCTUnwrap(sheet.contentView)
             XCTAssertTrue(sheet.sheetParent === window)
+            phase = .loaded
             try await wait {
                 let status = try await self.control(fixture.url, "fixture-context-status", session: session)
                 let requests = try XCTUnwrap(status["requests"] as? [[String: Any]])
@@ -150,6 +158,7 @@ final class PhonePairingLayoutTests: XCTestCase {
                     enabled
             }
             if scenario != "initial" {
+                phase = .pairing
                 try DesktopAccessibilityDriver.press("phone-pairing-create", in: content)
                 try await wait {
                     if scenario == "error" { return (try? DesktopAccessibilityDriver.element("phone-pairing-error", in: content)) != nil }
@@ -168,6 +177,7 @@ final class PhonePairingLayoutTests: XCTestCase {
             XCTAssertEqual(scrolls.count, 1)
             let scroll = try XCTUnwrap(scrolls.first)
             var previous: NSRect?, stable = 0
+            phase = .geometry
             try await wait {
                 guard let document = scroll.documentView, scroll.contentView.bounds.height > 0 else { return false }
                 let height = scroll.contentView.bounds.height
@@ -250,6 +260,7 @@ final class PhonePairingLayoutTests: XCTestCase {
             }
             let output = URL(fileURLWithPath: "/tmp/omnesis-macos-snapshots", isDirectory: true)
             try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+            phase = .capture
             try await DesktopSnapshotRenderer.captureOwnedWindow(
                 sheet,
                 output: output,
@@ -258,21 +269,25 @@ final class PhonePairingLayoutTests: XCTestCase {
                 requireActive: true
             )
             XCTAssertNil(bridge.selectedRuntime)
+            phase = .beforeCloseStatus
             let beforeClose = try await control(fixture.url, "fixture-context-status", session: session)
             let beforeRequests = try XCTUnwrap(beforeClose["requests"] as? [[String: Any]])
             XCTAssertFalse(
                 beforeRequests.contains { $0["method"] as? String == "DELETE" },
                 "An unrelated roster never consumes or withdraws our code"
             )
+            phase = .dismissal
             try DesktopAccessibilityDriver.press("phone-pairing-done", in: content)
             try await wait { window.attachedSheet == nil }
             if scenario == "active" || scenario == "many" {
+                phase = .withdrawal
                 try await wait {
                     let status = try await self.control(fixture.url, "fixture-context-status", session: session)
                     let requests = try XCTUnwrap(status["requests"] as? [[String: Any]])
                     return requests.contains { $0["method"] as? String == "DELETE" && $0["path"] as? String == "/admin/devices/pair" }
                 }
             }
+            phase = .finalStatus
             let status = try await control(fixture.url, "fixture-context-status", session: session)
             let requests = try XCTUnwrap(status["requests"] as? [[String: Any]])
             let writes = requests.filter { $0["method"] as? String != "GET" }
@@ -302,6 +317,8 @@ final class PhonePairingLayoutTests: XCTestCase {
                 XCTAssertEqual((deletion["body"] as? [String: Any])?["pairingCode"] as? String, "fictional-owned-code")
             }
         } catch {
+            // Closed stage only: the original error and cleanup remain authoritative.
+            FileHandle.standardError.write(Data(("phone-pairing-fixture-phase:" + phase.rawValue + "\n").utf8))
             window.close()
             context.invalidate()
             await context.drain()

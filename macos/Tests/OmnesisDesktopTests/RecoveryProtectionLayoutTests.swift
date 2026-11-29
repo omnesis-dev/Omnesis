@@ -78,7 +78,8 @@ final class RecoveryProtectionLayoutTests: XCTestCase {
                     let suite = "dev.omnesis.recovery-protection-layout." + UUID().uuidString
                     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
                     defer { defaults.removePersistentDomain(forName: suite) }
-                    let hosting = NSHostingView(rootView: RecoveryProtectionSheetFixture(store: store).omnesisTheme()
+                    let hosting = NSHostingView(rootView: RecoveryProtectionSheetFixture(store: store)
+                        .frame(width: 860, height: 600).omnesisTheme()
                         .defaultAppStorage(defaults).environment(\.desktopAppearanceOverride, appearance == .aqua ? .light : .dark))
                     hosting.sizingOptions = []
                     hosting.autoresizingMask = [.width, .height]

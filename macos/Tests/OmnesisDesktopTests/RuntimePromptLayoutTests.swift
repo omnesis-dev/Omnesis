@@ -192,7 +192,8 @@ final class RuntimePromptLayoutTests: XCTestCase {
                             )
                         }
                         if kind == "chooseGateway" {
-                            let last = try DesktopAccessibilityDriver.element("runtime-prompt-choice-\(choiceCount - 1)", in: content)
+                            let lastChoiceID = try XCTUnwrap(prompt.choices?.last?.id)
+                            let last = try DesktopAccessibilityDriver.element("runtime-prompt-choice-" + lastChoiceID, in: content)
                             XCTAssertTrue(last.isAccessibilityEnabled())
                             XCTAssertTrue(
                                 scrollViewport.contains(last.accessibilityFrame()),

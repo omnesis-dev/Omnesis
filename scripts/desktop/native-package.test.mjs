@@ -22,6 +22,7 @@ import {
   ensureNativePackageCache,
   createPackageNpmConfigs,
   preserveAnalyticsRestoreReceipt,
+  preserveAnalyticsRestoreFailure,
   readAnalyticsRestoreReceipt,
   validateAnalyticsReceiptDestination,
   qualifyNativePackageEvidence,
@@ -499,6 +500,62 @@ posixTest(
       });
     } finally {
       await rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+posixTest(
+  "fine restore failure survives manifest-bound export and home cleanup without becoming success",
+  async () => {
+    const f = await exportFixture();
+    try {
+      const manifest = await readFile(join(f.runtime, "desktop-runtime.json"));
+      const target = { ...processProof("target"), code: 1 };
+      await privateJSON(join(f.home, "analytics-restore-target-process.json"), target);
+      const failure = Object.defineProperty(
+        new Error("invented-private-key-bearing-error", {
+          cause: new Error("invented-private-nested-error"),
+        }),
+        "analyticsRestoreFailure",
+        {
+          value: {
+            role: "target",
+            stage: "analytics-settings",
+            errorClass: "Error",
+            errorCode: "none",
+          },
+        },
+      );
+      await preserveAnalyticsRestoreFailure({ ...f, failure });
+      await rm(f.home, { recursive: true });
+      const path = join(f.artifact, "analytics-restore-failure.json");
+      const text = await readFile(path, "utf8"),
+        receipt = JSON.parse(text),
+        info = await lstat(path);
+      expect(receipt).toEqual({
+        format: 1,
+        scope: "compiled-analytics-restore-failure",
+        runtimeManifestSha256: f.manifestSha256,
+        architecture: "arm64",
+        role: "target",
+        stage: "analytics-settings",
+        errorClass: "Error",
+        errorCode: "none",
+        source: processProof("source"),
+        target,
+      });
+      expect(info.isFile()).toBe(true);
+      expect(info.isSymbolicLink()).toBe(false);
+      expect(info.mode & 0o777).toBe(0o600);
+      expect(info.nlink).toBe(1);
+      expect(info.uid).toBe(process.getuid());
+      expect(await readFile(join(f.runtime, "desktop-runtime.json"))).toEqual(manifest);
+      expect(text).not.toContain(f.root);
+      expect(text).not.toContain("invented-private");
+      await expect(lstat(f.destination)).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(readAnalyticsRestoreReceipt(f)).rejects.toThrow("cannot be accepted as success");
+    } finally {
+      await rm(f.root, { recursive: true, force: true });
     }
   },
 );

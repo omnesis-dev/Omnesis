@@ -193,6 +193,26 @@ const restoreStages = [
   "dataFDDone",
   "receipt",
 ];
+const restoreFinePhases = [
+  "entry-prefix",
+  "entry-staging-open",
+  "entry-authentication",
+  "entry-staging-finalize",
+  "entry-rebuild",
+  "entry-cleanup",
+  "analytics-engine",
+  "analytics-crypto",
+  "analytics-settings",
+  "analytics-source-attach",
+  "analytics-destination-attach",
+  "analytics-confinement",
+  "analytics-catalog",
+  "analytics-schema",
+  "analytics-copy",
+  "analytics-sequences",
+  "analytics-finalize",
+  "analytics-cleanup",
+];
 const restoreErrorClasses = [
   "Error",
   "TypeError",
@@ -233,9 +253,22 @@ export function analyticsRestoreDiagnostic(text) {
   if (typeof text !== "string" || Buffer.byteLength(text) > 16384 || !text.endsWith("\n"))
     return unavailableDiagnostic();
   let next = 0,
-    failure;
+    failure,
+    detail;
   for (const line of text.slice(0, -1).split("\n")) {
     if (failure) return unavailableDiagnostic();
+    if (line.startsWith("analytics-restore-detail:")) {
+      const phase = line.slice("analytics-restore-detail:".length);
+      if (
+        detail ||
+        restoreStages[next - 1] !== "productionRestore" ||
+        !restoreFinePhases.includes(phase)
+      )
+        return unavailableDiagnostic();
+      detail = phase;
+      continue;
+    }
+    if (detail && !line.startsWith("analytics-restore-failure:")) return unavailableDiagnostic();
     if (next < restoreStages.length && line === "analytics-restore-stage:" + restoreStages[next]) {
       next += 1;
       continue;
@@ -250,8 +283,9 @@ export function analyticsRestoreDiagnostic(text) {
       !restoreErrorCodes.includes(parts[3])
     )
       return unavailableDiagnostic();
-    failure = { stage: parts[1], errorClass: parts[2], errorCode: parts[3] };
+    failure = { stage: detail ?? parts[1], errorClass: parts[2], errorCode: parts[3] };
   }
+  if (detail && !failure) return unavailableDiagnostic();
   return (
     failure ??
     (next
@@ -267,7 +301,8 @@ export function projectAnalyticsRestoreFailure(value) {
     Array.isArray(value) ||
     Object.keys(value).sort().join(",") !== "errorClass,errorCode,role,stage" ||
     !["source", "target"].includes(value.role) ||
-    ![...restoreStages, "unavailable"].includes(value.stage) ||
+    ![...restoreStages, ...restoreFinePhases, "unavailable"].includes(value.stage) ||
+    (value.role !== "target" && restoreFinePhases.includes(value.stage)) ||
     !restoreErrorClasses.includes(value.errorClass) ||
     !restoreErrorCodes.includes(value.errorCode)
   )
@@ -286,9 +321,11 @@ const {join}=require('node:path');
 const {pathToFileURL}=require('node:url');
 const fs=require('node:fs/promises');
 const requireFrom=createRequire(join(process.argv[1],'package.json'));
-let restoreStage='input';
+let restoreStage='input',firstFailedPhase;
+const finePhases=["entry-prefix", "entry-staging-open", "entry-authentication", "entry-staging-finalize", "entry-rebuild", "entry-cleanup", "analytics-engine", "analytics-crypto", "analytics-settings", "analytics-source-attach", "analytics-destination-attach", "analytics-confinement", "analytics-catalog", "analytics-schema", "analytics-copy", "analytics-sequences", "analytics-finalize", "analytics-cleanup"];
 const checkpoint=stage=>{restoreStage=stage;process.stderr.write('analytics-restore-stage:'+stage+'\n');};
 const failureFact=error=>{
+ if(restoreStage==='productionRestore' && finePhases.includes(firstFailedPhase))process.stderr.write('analytics-restore-detail:'+firstFailedPhase+'\n');
  const classes=['Error','TypeError','RangeError','SyntaxError','AbortError'];
  const codes=['ERR_MODULE_NOT_FOUND','MODULE_NOT_FOUND','ERR_DLOPEN_FAILED','ERR_PACKAGE_PATH_NOT_EXPORTED','ERR_INVALID_ARG_TYPE','ERR_INVALID_ARG_VALUE','EACCES','ENOENT','EIO','EPERM','ENOTSUP','EBADF','EINVAL','EEXIST','ENOSPC'];
  const errorClass=classes.includes(error?.name)?error.name:'other';
@@ -345,7 +382,7 @@ async function privateBytes(path){
  const scope='desktop-restore:analytics-qualification';
  await produceEncryptedArtifact(sealed,{rootKey,scope},async body=>{await new Promise((done,reject)=>body.write(original,error=>error?reject(error):done()));});
  checkpoint('productionRestore');
- const result=await restoreAuxiliaryEntry({kind:'analytics',entry:{path:sealed,scope,targetRootKey:rootKey,sourceRootKey:rootKey,logicalName:GATEWAY_ANALYTICS_STORE_FILE,sourceScope:null,bytes:original.length},sourceKey:Buffer.from(sourceKey,'hex'),sourceCipherPath:staging,destinationPath:destination,destinationKey:Buffer.from(destinationKey,'hex')});
+ const result=await restoreAuxiliaryEntry({kind:'analytics',entry:{path:sealed,scope,targetRootKey:rootKey,sourceRootKey:rootKey,logicalName:GATEWAY_ANALYTICS_STORE_FILE,sourceScope:null,bytes:original.length},sourceKey:Buffer.from(sourceKey,'hex'),sourceCipherPath:staging,destinationPath:destination,destinationKey:Buffer.from(destinationKey,'hex')},event=>{if(firstFailedPhase===undefined && event?.event==='failed' && finePhases.includes(event.phase))firstFailedPhase=event.phase;});
  checkpoint('productionRestoreReturned');
  if(result.rowsPreserved!==2 || result.pendingWorkDiscarded!==0 || result.watchesPaused!==0)throw Error('restore row counts');
  checkpoint('restoreCountsVerified');

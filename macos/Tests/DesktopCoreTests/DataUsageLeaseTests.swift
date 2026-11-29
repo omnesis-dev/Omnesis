@@ -44,8 +44,11 @@ final class DataUsageLeaseTests: XCTestCase {
     }
 
     static func observesExclusiveOperation(_ name: String) -> Bool {
-        DesktopCoreLifecycleMetadata.normalize(name) ==
-            "DataUsageLeaseTests.testExclusiveDescriptorSurvivesOperationParentKillThroughWorkerMapping"
+        switch DesktopCoreLifecycleMetadata.normalize(name) {
+        case "DataUsageLeaseTests.testExclusiveDescriptorSurvivesOperationParentKillThroughWorkerMapping",
+             "DataUsageLeaseTests.testControllerDoesNotDeadlockItsOwnExclusiveErase": true
+        default: false
+        }
     }
 
     private func prepareExclusiveOperationJournal() {
@@ -1173,17 +1176,29 @@ final class DataUsageLeaseTests: XCTestCase {
     }
 
     func testControllerDoesNotDeadlockItsOwnExclusiveErase() async throws {
+        exclusivePhase(.exclusiveRuntimePrepareEnter)
         try makeRuntime(
             host: "process.stderr.write('fixture-stage:exclusive-host-enter\\n');process.stdout.write('ready',()=>process.stderr.write('fixture-stage:exclusive-ready-written\\n'));process.stdin.resume();"
         )
+        exclusivePhase(.exclusiveRuntimePrepareReturned)
+        exclusivePhase(.exclusiveControllerStartEnter)
         let controller = try start(
             ["--node", runtime.appendingPathComponent("packages/cli/dist/index.js").path, "desktop", "bridge"],
             readinessStage: "erase-controller"
         )
+        exclusivePhase(.exclusiveControllerStartReturned)
+        exclusivePhase(.exclusiveControllerReadyEnter)
         try await waitReady(controller, until: controller.bootstrapDeadline)
+        exclusivePhase(.exclusiveControllerReadyReturned)
+        exclusivePhase(.exclusiveRetireEnter)
         try retire()
+        exclusivePhase(.exclusiveRetireReturned)
+        exclusivePhase(.exclusiveOperationStartEnter)
         let operation = try start(exclusiveArguments(), readinessStage: "erase-exclusive")
+        exclusivePhase(.exclusiveOperationStartReturned)
+        exclusivePhase(.exclusiveOperationReadyEnter)
         try await waitReady(operation, until: operation.bootstrapDeadline)
+        exclusivePhase(.exclusiveOperationReadyReturned)
         XCTAssertTrue(controller.process.isRunning)
     }
 

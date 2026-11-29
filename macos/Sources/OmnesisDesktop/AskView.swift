@@ -39,6 +39,25 @@ struct DesktopModelObservation: Equatable {
 
 struct DesktopAskView: View {
     @Environment(DesktopStore.self) private var store
+    private let initialChat: DesktopChat?
+    private let scrollObservation: (@Sendable (DesktopChatScrollObservation) -> Void)?
+
+    @MainActor init(initialChat: DesktopChat? = nil, scrollObservation: (@Sendable (DesktopChatScrollObservation) -> Void)? = nil) {
+        self.initialChat = initialChat
+        self.scrollObservation = scrollObservation
+    }
+
+    var body: some View {
+        let context = store.apiContext
+        DesktopAskContent(context: context, initialChat: initialChat, scrollObservation: scrollObservation)
+            .id(context.map(ObjectIdentifier.init))
+    }
+}
+
+/// The chat and its callbacks belong to one immutable library context.
+private struct DesktopAskContent: View {
+    private let context: DesktopAPIContext?
+    @Environment(DesktopStore.self) private var store
     @Environment(\.desktopContrast) private var contrast
     @Environment(\.displayScale) private var displayScale
     @Environment(\.openSettings) private var openSettings
@@ -72,13 +91,17 @@ struct DesktopAskView: View {
 
     private let scrollObservation: (@Sendable (DesktopChatScrollObservation) -> Void)?
 
-    @MainActor init(initialChat: DesktopChat? = nil, scrollObservation: (@Sendable (DesktopChatScrollObservation) -> Void)? = nil) {
+    @MainActor init(
+        context: DesktopAPIContext?,
+        initialChat: DesktopChat?,
+        scrollObservation: (@Sendable (DesktopChatScrollObservation) -> Void)?
+    ) {
+        self.context = context
         _chat = State(initialValue: initialChat ?? DesktopChat())
         self.scrollObservation = scrollObservation
     }
 
     var body: some View {
-        let context = store.apiContext
         GeometryReader { geometry in
             let layout = DesktopChatLayout(width: geometry.size.width, historyRequested: showHistory, sourcesRequested: showSources)
             HStack(spacing: 0) {

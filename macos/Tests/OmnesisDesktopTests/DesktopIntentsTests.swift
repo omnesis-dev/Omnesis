@@ -162,7 +162,7 @@ final class DesktopIntentsTests: XCTestCase {
             let question = "Prepare only this current library question."
             try await Self.ask(question)
             harness.observe(.currentQuestion)
-            try await harness.waitForQuestion(question)
+            try await harness.waitForQuestion(question, previous: older)
             harness.observe(.currentSessions)
             let currentSessions = try await harness.sessionRequests(second)
             XCTAssertTrue(currentSessions.isEmpty)
@@ -453,6 +453,7 @@ final class DesktopIntentsTests: XCTestCase {
         let observation = RetirementObservation()
         observation.phase = .currentQuestion
         observation.questionReadiness = .sendNotEnabled
+        observation.question = .init(inputFound: true, input: .prior, editor: .expected, editorInWindow: true, pending: .absent, currentContext: true)
         for _ in 0 ..< 5000 {
             observation.requestStarted(.status)
             observation.requestReturned()
@@ -460,11 +461,24 @@ final class DesktopIntentsTests: XCTestCase {
         observation.recordFailure(.controlTimeout)
         observation.phase = .retiredDrain
         observation.questionReadiness = .ready
+        observation.question = .init()
         observation.recordFailure(.predicateDeadline)
         XCTAssertEqual(
             observation.facts(cleanupReturned: true),
-            "intent-retirement phase=currentQuestion failure=controlTimeout requestKind=status questionReadiness=sendNotEnabled started=4095 returned=4095 cleanupReturned=true"
+            "intent-retirement phase=currentQuestion failure=controlTimeout requestKind=status questionReadiness=sendNotEnabled inputFound=true inputValue=prior editorValue=expected editorInWindow=true pendingValue=absent currentContext=true started=4095 returned=4095 cleanupReturned=true"
         )
+    }
+
+    func testRetirementTextObservationClassifiesWithoutRetainingQuestionValues() {
+        let expected = "Fictional current question", previous = "Fictional prior question"
+        let cases: [(String?, RetirementObservation.TextValue)] = [
+            (nil, .missing), ("", .empty), (expected, .expected), (previous, .prior), ("Fictional unrelated question", .other),
+        ]
+        for (value, category) in cases {
+            XCTAssertEqual(RetirementObservation.TextValue.classify(value, expected: expected, previous: previous), category)
+        }
+        XCTAssertEqual(RetirementObservation.TextValue.classify(previous, expected: expected, previous: nil), .other)
+        XCTAssertEqual(RetirementObservation.TextValue.classify(expected, expected: expected, previous: expected), .expected)
     }
 
     private static func ask(_ question: String) async throws {
@@ -618,8 +632,9 @@ private final class IntentHarness {
         throw URLError(.timedOut)
     }
 
-    func waitForQuestion(_ expected: String, sendEnabled: Bool = true) async throws {
+    func waitForQuestion(_ expected: String, sendEnabled: Bool = true, previous: String? = nil) async throws {
         retirementObservation?.questionReadiness = .notObserved
+        retirementObservation?.question = .init()
         try await wait {
             @MainActor
             func blocked(_ clause: RetirementObservation.QuestionReadiness) -> Bool {
@@ -627,7 +642,21 @@ private final class IntentHarness {
                 return false
             }
             guard let hosting = self.hosting else { return blocked(.hostingMissing) }
-            guard self.composerValue == expected else { return blocked(.questionMismatch) }
+            let composer = try? DesktopAccessibilityDriver.element("chat-input", in: hosting)
+            let value = composer?.accessibilityTextValue()
+            if let observation = self.retirementObservation {
+                let responder = self.window?.firstResponder as? NSTextView
+                let pending = DesktopActionRouter.shared.pending
+                observation.question = .init(
+                    inputFound: composer != nil,
+                    input: .classify(value, expected: expected, previous: previous),
+                    editor: .classify(responder?.string, expected: expected, previous: previous),
+                    editorInWindow: self.window != nil && responder?.window === self.window,
+                    pending: pending == nil ? .absent : .classify(pending?.question, expected: expected, previous: previous),
+                    currentContext: self.store.apiContext?.isCurrent == true
+                )
+            }
+            guard value == expected else { return blocked(.questionMismatch) }
             guard let input = try? DesktopAccessibilityDriver.element("chat-input", in: hosting) else { return blocked(.inputMissing) }
             guard let send = try? DesktopAccessibilityDriver.element("chat-send", in: hosting) else { return blocked(.sendMissing) }
             guard let window = self.window else { return blocked(.windowMissing) }
@@ -830,11 +859,35 @@ private final class RetirementObservation {
 
     var questionReadiness: QuestionReadiness = .notObserved
 
+    enum TextValue: String {
+        case notObserved, absent, missing, empty, expected, prior, other
+
+        static func classify(_ value: String?, expected: String, previous: String?) -> Self {
+            guard let value else { return .missing }
+            if value.isEmpty { return .empty }
+            if value == expected { return .expected }
+            if let previous, value == previous { return .prior }
+            return .other
+        }
+    }
+
+    struct QuestionSnapshot {
+        var inputFound = false
+        var input: TextValue = .notObserved
+        var editor: TextValue = .notObserved
+        var editorInWindow = false
+        var pending: TextValue = .notObserved
+        var currentContext = false
+    }
+
+    var question = QuestionSnapshot()
+
     enum RequestKind: String { case configure, status, release, other }
     enum Failure: String { case predicateDeadline, controlTimeout, controlStatus, controlOther, unclassifiedURL, other }
     var phase: Phase = .firstStartup
     private var failedPhase: Phase?
     private var failedQuestionReadiness: QuestionReadiness?
+    private var failedQuestion: QuestionSnapshot?
     private var failure: Failure?
     private var requestKind: RequestKind = .other
     private var started = 0
@@ -854,9 +907,11 @@ private final class RetirementObservation {
         failure = value
         failedPhase = phase
         failedQuestionReadiness = questionReadiness
+        failedQuestion = question
     }
 
     func facts(cleanupReturned: Bool) -> String {
-        "intent-retirement phase=\((failedPhase ?? phase).rawValue) failure=\(failure?.rawValue ?? "other") requestKind=\(requestKind.rawValue) questionReadiness=\((failedQuestionReadiness ?? questionReadiness).rawValue) started=\(started) returned=\(returned) cleanupReturned=\(cleanupReturned)"
+        let observed = failedQuestion ?? question
+        return "intent-retirement phase=\((failedPhase ?? phase).rawValue) failure=\(failure?.rawValue ?? "other") requestKind=\(requestKind.rawValue) questionReadiness=\((failedQuestionReadiness ?? questionReadiness).rawValue) inputFound=\(observed.inputFound) inputValue=\(observed.input.rawValue) editorValue=\(observed.editor.rawValue) editorInWindow=\(observed.editorInWindow) pendingValue=\(observed.pending.rawValue) currentContext=\(observed.currentContext) started=\(started) returned=\(returned) cleanupReturned=\(cleanupReturned)"
     }
 }

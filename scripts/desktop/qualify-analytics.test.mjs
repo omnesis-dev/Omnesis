@@ -432,3 +432,99 @@ process.stdin.resume();process.stdin.on('end',()=>{
     if (failure?.cleanupFailure !== undefined) roots.splice(roots.indexOf(f.scratch), 1);
   }
 });
+
+test("compiled diagnostic regions agree with the actual private restore contract", async () => {
+  const { auxiliaryRestorePhases } =
+    await import("@omnesis/gateway/src/restore/restore-observation.js");
+  const prefix = ["input", "beforeDataFD", "modules", "readSource", "seal", "productionRestore"]
+    .map((stage) => `analytics-restore-stage:${stage}\n`)
+    .join("");
+  for (const phase of auxiliaryRestorePhases) {
+    const detail = `analytics-restore-detail:${phase}\n`;
+    const failure = "analytics-restore-failure:productionRestore:Error:none\n";
+    expect(analyticsRestoreDiagnostic(prefix + detail + failure)).toEqual({
+      stage: phase,
+      errorClass: "Error",
+      errorCode: "none",
+    });
+    expect(
+      projectAnalyticsRestoreFailure({
+        role: "source",
+        stage: phase,
+        errorClass: "Error",
+        errorCode: "none",
+      }),
+    ).toEqual({
+      role: "unavailable",
+      stage: "unavailable",
+      errorClass: "unavailable",
+      errorCode: "unavailable",
+    });
+    for (const text of [
+      detail + failure,
+      prefix + detail,
+      prefix + detail + detail + failure,
+      prefix + detail + "analytics-restore-stage:productionRestoreReturned\n" + failure,
+      prefix + "analytics-restore-detail:invented-private-secret\n" + failure,
+      prefix + detail + failure + "invented-private-secret\n",
+    ]) {
+      expect(analyticsRestoreDiagnostic(text)).toEqual({
+        stage: "unavailable",
+        errorClass: "unavailable",
+        errorCode: "unavailable",
+      });
+    }
+  }
+  expect(
+    analyticsRestoreDiagnostic(prefix + "analytics-restore-failure:productionRestore:Error:none\n"),
+  ).toEqual({ stage: "productionRestore", errorClass: "Error", errorCode: "none" });
+});
+
+test.skipIf(process.platform === "win32")(
+  "a real joined target delivers first-observed fine failure without changing process receipts",
+  async () => {
+    const f = restoreFixture(),
+      fake = join(f.home, "fixture-node");
+    const diagnostic =
+      ["input", "beforeDataFD", "modules", "readSource", "seal", "productionRestore"]
+        .map((stage) => `analytics-restore-stage:${stage}\n`)
+        .join("") +
+      "analytics-restore-detail:entry-authentication\nanalytics-restore-failure:productionRestore:Error:none\n";
+    const script = `#!${process.execPath}
+const target=process.argv[2]==='--data-use';
+process.stdin.resume();process.stdin.on('end',()=>{
+ if(!target){process.stdout.write('restore-source-ready\\n');return;}
+ process.stderr.write(${JSON.stringify(diagnostic)},()=>{process.exitCode=1;});
+});
+`;
+    writeFileSync(fake, script, { mode: 0o700 });
+    writeFileSync(join(f.runtime, "runtime-exec"), script, { mode: 0o700 });
+    let failure;
+    try {
+      failure = await qualifyDesktopAnalyticsRestore({ ...f, upstreamNode: fake }).then(
+        () => null,
+        (error) => error,
+      );
+      expect(failure?.message).toBe("Analytics restore qualification process failed");
+      expect(failure.analyticsRestoreFailure).toEqual({
+        role: "target",
+        stage: "entry-authentication",
+        errorClass: "Error",
+        errorCode: "none",
+      });
+      for (const role of ["source", "target"])
+        expect(
+          JSON.parse(readFileSync(join(f.home, `analytics-restore-${role}-process.json`), "utf8")),
+        ).toEqual({
+          format: 1,
+          role,
+          rootClosed: true,
+          treeJoined: true,
+          code: role === "source" ? 0 : 1,
+          forced: false,
+        });
+    } finally {
+      if (failure?.cleanupFailure !== undefined) roots.splice(roots.indexOf(f.scratch), 1);
+    }
+  },
+);

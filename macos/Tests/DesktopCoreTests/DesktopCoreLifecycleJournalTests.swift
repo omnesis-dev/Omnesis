@@ -263,48 +263,61 @@ final class DesktopCoreLifecycleJournalTests: XCTestCase {
 
 /// Inspect XCTest's discovered names without invoking Data setup or any method.
 final class DesktopExclusiveOperationSelectionTests: XCTestCase {
-    private let selected = "DataUsageLeaseTests.testExclusiveDescriptorSurvivesOperationParentKillThroughWorkerMapping"
+    private let selected: Set<String> = [
+        "DataUsageLeaseTests.testExclusiveDescriptorSurvivesOperationParentKillThroughWorkerMapping",
+        "DataUsageLeaseTests.testControllerDoesNotDeadlockItsOwnExclusiveErase",
+    ]
 
     func testEveryCanonicalSpellingIsSelectedButUnrelatedOrMalformedNamesAreNot() {
-        let method = "testExclusiveDescriptorSurvivesOperationParentKillThroughWorkerMapping"
-        for name in [
-            "DataUsageLeaseTests." + method,
-            "DesktopCoreTests.DataUsageLeaseTests." + method,
-            "-[DesktopCoreTests.DataUsageLeaseTests " + method + "]",
-            "-[DataUsageLeaseTests " + method + "]",
+        for method in [
+            "testExclusiveDescriptorSurvivesOperationParentKillThroughWorkerMapping",
+            "testControllerDoesNotDeadlockItsOwnExclusiveErase",
         ] {
-            XCTAssertEqual(DesktopCoreLifecycleMetadata.normalize(name), selected)
-            XCTAssertTrue(DataUsageLeaseTests.observesExclusiveOperation(name))
-            XCTAssertFalse(DataUsageLeaseTests.observesExclusiveOperation("prefix" + name))
-            XCTAssertFalse(DataUsageLeaseTests.observesExclusiveOperation(name + "suffix"))
-            XCTAssertFalse(DataUsageLeaseTests.observesExclusiveOperation(name + "\n"))
-        }
-        for name in [
-            "OtherModule.DataUsageLeaseTests." + method,
-            "-[OtherModule.DataUsageLeaseTests " + method + "]",
-            "DataUsageLeaseTests.testAnUnrelatedInventedCase",
-            "OtherTests." + method,
-            String(repeating: "x", count: 321),
-        ] {
-            XCTAssertFalse(DataUsageLeaseTests.observesExclusiveOperation(name))
+            for name in [
+                "DataUsageLeaseTests." + method,
+                "DesktopCoreTests.DataUsageLeaseTests." + method,
+                "-[DesktopCoreTests.DataUsageLeaseTests " + method + "]",
+                "-[DataUsageLeaseTests " + method + "]",
+            ] {
+                XCTAssertEqual(DesktopCoreLifecycleMetadata.normalize(name), "DataUsageLeaseTests." + method)
+                XCTAssertTrue(DataUsageLeaseTests.observesExclusiveOperation(name))
+                XCTAssertFalse(DataUsageLeaseTests.observesExclusiveOperation("prefix" + name))
+                XCTAssertFalse(DataUsageLeaseTests.observesExclusiveOperation(name + "suffix"))
+                XCTAssertFalse(DataUsageLeaseTests.observesExclusiveOperation(name + "\n"))
+            }
+            for name in [
+                "OtherModule.DataUsageLeaseTests." + method,
+                "-[OtherModule.DataUsageLeaseTests " + method + "]",
+                "DataUsageLeaseTests.testAnUnrelatedInventedCase",
+                "OtherTests." + method,
+                String(repeating: "x", count: 321),
+            ] {
+                XCTAssertFalse(DataUsageLeaseTests.observesExclusiveOperation(name))
+            }
         }
     }
 
-    func testNativeDiscoveredDataCaseNamesIncludeExactlyOneSelectedOperation() throws {
+    func testNativeDiscoveredDataCaseNamesIncludeExactlyTwoSelectedOperations() throws {
         let discovered = DataUsageLeaseTests.defaultTestSuite.tests
         XCTAssertFalse(discovered.isEmpty, "Native Data discovery must expose its cases")
         var expectedMatches = 0, actualMatches = 0
+        var matchesByIdentity: [String: Int] = [:]
         for test in discovered {
             let instance = try XCTUnwrap(test as? DataUsageLeaseTests, "Native discovery must return the exact Data test class")
             // No raw name is printed or fabricated with init(selector:).
-            let expected = DesktopCoreLifecycleMetadata.normalize(instance.name) == selected
+            let canonical = DesktopCoreLifecycleMetadata.normalize(instance.name)
+            let expected = canonical.map { selected.contains($0) } ?? false
             let actual = DataUsageLeaseTests.observesExclusiveOperation(instance.name)
             XCTAssertEqual(actual, expected, "The actual setup selector must agree with the canonical native name")
-            if expected { expectedMatches += 1 }
+            if expected {
+                expectedMatches += 1
+                if let canonical { matchesByIdentity[canonical, default: 0] += 1 }
+            }
             if actual { actualMatches += 1 }
         }
-        XCTAssertEqual(expectedMatches, 1, "Native discovery must canonically identify exactly one selected operation")
-        XCTAssertEqual(actualMatches, 1, "The actual setup selector must admit that discovered operation")
+        XCTAssertEqual(expectedMatches, 2, "Native discovery must canonically identify both selected operations")
+        XCTAssertEqual(actualMatches, 2, "The actual setup selector must admit exactly those two operations")
+        XCTAssertEqual(matchesByIdentity, Dictionary(uniqueKeysWithValues: selected.map { ($0, 1) }))
     }
 }
 

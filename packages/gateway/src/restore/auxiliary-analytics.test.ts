@@ -9,6 +9,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { BUNDLED_DUCKDB_EXTENSION_DIRECTORY } from "../analytics/connection-pool.js";
 import { AnalyticsDb } from "../analytics-db.js";
 import { rebuildRestoredAnalyticsDatabase } from "./auxiliary-analytics.js";
+import type { AuxiliaryRestoreObserver } from "./restore-observation.js";
 import type { AnalyticsTableSchema } from "@omnesis/source-sdk";
 const homes: string[] = [];
 afterEach(async () => {
@@ -518,6 +519,120 @@ test.each(["foreign-check", "foreign-default", "invalid-vocabulary"] as const)(
     const before = await readFile(f.sourcePath);
     await expect(rebuildRestoredAnalyticsDatabase(f)).rejects.toThrow(/constraint|schema/i);
     expect(await readFile(f.sourcePath)).toEqual(before);
+    await expect(stat(f.destinationPath)).rejects.toMatchObject({ code: "ENOENT" });
+  },
+);
+
+test("the same actual AbortSignal reason cannot carry another invocation's failure phase", async () => {
+  const f = await fixture();
+  const { instance, connection } = await engine();
+  const reason = new Error("invented private key-bearing reason");
+  const aborted = new AbortController();
+  aborted.abort(reason);
+  const run = connection.run.bind(connection);
+  vi.spyOn(connection, "run").mockImplementation((sql, values, types) =>
+    sql === "SET enable_http_metadata_cache=false"
+      ? Promise.reject(reason)
+      : run(sql, values, types),
+  );
+  vi.spyOn(instance, "connect").mockResolvedValue(connection);
+  vi.spyOn(DuckDBInstance, "create").mockResolvedValueOnce(instance);
+  const first: Parameters<AuxiliaryRestoreObserver>[0][] = [],
+    second: Parameters<AuxiliaryRestoreObserver>[0][] = [];
+  const failed = await rebuildRestoredAnalyticsDatabase(f, (event) => first.push(event)).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  const cancelled = await rebuildRestoredAnalyticsDatabase(
+    { ...f, signal: aborted.signal },
+    (event) => second.push(event),
+  ).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  expect(failed === reason).toBe(true);
+  expect(cancelled === reason).toBe(true);
+  expect(first.filter((event) => event.event === "failed")).toEqual([
+    { phase: "analytics-settings", event: "failed" },
+  ]);
+  expect(second.filter((event) => event.event === "failed")).toEqual([
+    { phase: "analytics-engine", event: "failed" },
+  ]);
+  expect(JSON.stringify([first, second])).not.toContain("invented private");
+});
+
+test("observer throw cannot replace actual SQL and cleanup errors or suppress physical engine close", async () => {
+  const f = await fixture();
+  const { instance, connection } = await engine();
+  const operation = new Error("invented private SQL failure"),
+    cleanup = new Error("invented private cleanup failure");
+  const run = connection.run.bind(connection),
+    close = connection.closeSync.bind(connection);
+  vi.spyOn(connection, "run").mockImplementation((sql, values, types) =>
+    sql === "SET enable_http_metadata_cache=false"
+      ? Promise.reject(operation)
+      : run(sql, values, types),
+  );
+  const closeConnection = vi.spyOn(connection, "closeSync").mockImplementation(() => {
+    close();
+    throw cleanup;
+  });
+  const closeInstance = vi.spyOn(instance, "closeSync");
+  vi.spyOn(instance, "connect").mockResolvedValue(connection);
+  vi.spyOn(DuckDBInstance, "create").mockResolvedValueOnce(instance);
+  let observations = 0;
+  const failure = await rebuildRestoredAnalyticsDatabase(f, () => {
+    observations++;
+    throw new Error("invented observer failure");
+  }).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  expect(failure instanceof AggregateError).toBe(true);
+  if (!(failure instanceof AggregateError))
+    throw new Error("Expected the original cleanup aggregate");
+  expect(failure.errors.length).toBe(2);
+  expect(failure.errors[0] === operation).toBe(true);
+  expect(failure.errors[1] === cleanup).toBe(true);
+  expect(closeConnection).toHaveBeenCalledTimes(1);
+  expect(closeInstance).toHaveBeenCalledTimes(1);
+  expect(observations).toBe(1);
+});
+
+test.each([
+  ["source", "analytics-source-attach"],
+  ["confinement", "analytics-confinement"],
+  ["copy", "analytics-copy"],
+] as const)(
+  "an actual %s query refusal preserves origin and cleanup without changing its error",
+  async (at, phase) => {
+    const f = await fixture(),
+      before = await readFile(f.sourcePath);
+    const { instance, connection } = await engine();
+    const failure = new Error("invented private query error"),
+      run = connection.run.bind(connection);
+    vi.spyOn(connection, "run").mockImplementation((sql, values, types) => {
+      const selected =
+        at === "source"
+          ? sql.includes(" AS backup (READ_ONLY")
+          : at === "confinement"
+            ? sql === "SET enable_external_access=false"
+            : sql.startsWith("INSERT INTO restored.");
+      return selected ? Promise.reject(failure) : run(sql, values, types);
+    });
+    vi.spyOn(instance, "connect").mockResolvedValue(connection);
+    vi.spyOn(DuckDBInstance, "create").mockResolvedValueOnce(instance);
+    const events: Parameters<AuxiliaryRestoreObserver>[0][] = [];
+    const observed = await rebuildRestoredAnalyticsDatabase(f, (event) => events.push(event)).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(observed === failure).toBe(true);
+    expect(events.filter((event) => event.event === "failed")).toEqual([
+      { phase, event: "failed" },
+    ]);
+    expect(events.at(-1)).toEqual({ phase: "analytics-cleanup", event: "entered" });
+    expect((await readFile(f.sourcePath)).equals(before)).toBe(true);
     await expect(stat(f.destinationPath)).rejects.toMatchObject({ code: "ENOENT" });
   },
 );

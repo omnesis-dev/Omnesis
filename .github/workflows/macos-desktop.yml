@@ -210,8 +210,6 @@ jobs:
           fi
       - name: Install build dependencies
         run: scripts/ci/npm-ci.sh
-      - name: Resolve SwiftPM packages
-        run: scripts/ci/resolve-swift-packages.sh macos
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate native project
