@@ -18,7 +18,11 @@ import {
   makeCalendarEvent,
   makeCalendarListEntry,
 } from "./testing/mock-google.js";
-import { googleCalendarAppUrl, type GoogleCalendarSource } from "./calendar.js";
+import {
+  googleCalendarAppUrl,
+  isReadOnlyPublicHolidayCalendar,
+  type GoogleCalendarSource,
+} from "./calendar.js";
 
 /**
  * Calendar's sync now processes one (calendar, page) per call. Tests that
@@ -1347,5 +1351,78 @@ describe("calendar write and triage metadata", () => {
     const res = await source.syncStructured(null);
     expect(res.documents ?? []).toHaveLength(0);
     expect(res.deletedExternalIds).toContain("cal-1:evt-5");
+  });
+});
+
+describe("read-only public holiday calendar sync tokens", () => {
+  const holidayId = ["en.usa#holiday", "group.v.calendar.google.com"].join("@");
+
+  test("identifies read-only Google public holiday calendars only", () => {
+    expect(isReadOnlyPublicHolidayCalendar(holidayId, "reader")).toBe(true);
+    expect(isReadOnlyPublicHolidayCalendar(holidayId, "freeBusyReader")).toBe(true);
+    expect(isReadOnlyPublicHolidayCalendar(holidayId)).toBe(true);
+    expect(isReadOnlyPublicHolidayCalendar(holidayId, "owner")).toBe(false);
+    expect(isReadOnlyPublicHolidayCalendar("alice@example.com", "reader")).toBe(false);
+  });
+
+  test("never stores or sends syncToken for read-only holiday calendars and clears pre-existing stale tokens", async () => {
+    const calendar = createMockCalendar();
+    const source = createCalendarSource(calendar);
+
+    calendar.calendarList.list = vi.fn(() =>
+      Promise.resolve({
+        data: {
+          items: [
+            {
+              ...makeCalendarListEntry("primary-cal", { summary: "Primary" }),
+              accessRole: "owner",
+            },
+            { ...makeCalendarListEntry(holidayId, { summary: "Holidays" }), accessRole: "reader" },
+          ],
+        },
+      }),
+    );
+
+    const seenParams: Array<{ calendarId?: string; syncToken?: string; timeMin?: string }> = [];
+    calendar.events.list = vi.fn(
+      (params: { calendarId?: string; syncToken?: string; timeMin?: string }) => {
+        seenParams.push({
+          calendarId: params.calendarId,
+          syncToken: params.syncToken,
+          timeMin: params.timeMin,
+        });
+        return Promise.resolve({
+          data: {
+            items: [makeCalendarEvent(`evt-${params.calendarId}`)],
+            nextSyncToken: `tok-${params.calendarId}`,
+          },
+        });
+      },
+    );
+
+    const first = await drainSync(source, null);
+    const firstCursor = first.cursor as { calendarSyncTokens?: Record<string, string> };
+    expect(firstCursor.calendarSyncTokens?.["primary-cal"]).toBe("tok-primary-cal");
+    expect(firstCursor.calendarSyncTokens?.[holidayId]).toBeUndefined();
+
+    seenParams.length = 0;
+    const staleCursor = {
+      ...(first.cursor as Record<string, unknown>),
+      calendarSyncTokens: {
+        "primary-cal": "tok-primary-cal",
+        [holidayId]: "stale-holiday-token",
+      },
+    } as SyncCursor;
+
+    const second = await drainSync(source, staleCursor);
+    const primaryCall = seenParams.find((p) => p.calendarId === "primary-cal");
+    const holidayCall = seenParams.find((p) => p.calendarId === holidayId);
+    expect(primaryCall?.syncToken).toBe("tok-primary-cal");
+    expect(holidayCall?.syncToken).toBeUndefined();
+    expect(holidayCall?.timeMin).toBeTruthy();
+
+    const secondCursor = second.cursor as { calendarSyncTokens?: Record<string, string> };
+    expect(secondCursor.calendarSyncTokens?.["primary-cal"]).toBe("tok-primary-cal");
+    expect(secondCursor.calendarSyncTokens?.[holidayId]).toBeUndefined();
   });
 });

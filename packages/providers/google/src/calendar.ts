@@ -87,6 +87,18 @@ export interface CalendarSyncCursor extends SyncCursor {
   snapshotIncomplete?: boolean;
 }
 
+const PUBLIC_HOLIDAY_CALENDAR_SUFFIX = ["#holiday", "group.v.calendar.google.com"].join("@");
+
+export function isReadOnlyPublicHolidayCalendar(
+  calendarId: string,
+  accessRole?: string | null,
+): boolean {
+  if (accessRole && accessRole !== "reader" && accessRole !== "freeBusyReader") {
+    return false;
+  }
+  return calendarId.toLowerCase().endsWith(PUBLIC_HOLIDAY_CALENDAR_SUFFIX);
+}
+
 function isStringRecord(v: unknown): v is Record<string, string> {
   if (!v || typeof v !== "object") return false;
   for (const value of Object.values(v as Record<string, unknown>)) {
@@ -439,7 +451,11 @@ export class GoogleCalendarSource {
 
     const calendarId = pending[0];
     const cal = calendars.find((c) => c.id === calendarId)!;
-    const existingSyncToken = calendarSyncTokens[calendarId];
+    const skipSyncToken = isReadOnlyPublicHolidayCalendar(calendarId, cal.accessRole);
+    if (skipSyncToken) {
+      delete calendarSyncTokens[calendarId];
+    }
+    const existingSyncToken = skipSyncToken ? undefined : calendarSyncTokens[calendarId];
     const resumePageToken = state.resumePageToken;
     const documents: DocumentInput[] = [];
     const records: Record<string, unknown>[] = [];
@@ -538,9 +554,12 @@ export class GoogleCalendarSource {
         log.debug(`More pages remain for "${cal.summary}"; will resume`);
       } else {
         // Calendar fully drained for this cycle.
-        if (res.data.nextSyncToken) {
+        if (!skipSyncToken && res.data.nextSyncToken) {
           calendarSyncTokens[calendarId] = res.data.nextSyncToken;
           log.debug(`Captured syncToken for "${cal.summary}"`);
+        } else if (skipSyncToken) {
+          delete calendarSyncTokens[calendarId];
+          log.debug(`Skipping syncToken for read-only holiday calendar "${cal.summary}"`);
         } else {
           log.debug(`No nextSyncToken returned for "${cal.summary}"`);
         }
