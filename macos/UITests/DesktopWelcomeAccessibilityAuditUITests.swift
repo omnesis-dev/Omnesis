@@ -34,6 +34,9 @@ final class DesktopWelcomeAccessibilityAuditUITests: XCTestCase {
         }
 
         // These audit types are available on macOS 14 and do not certify VoiceOver interaction.
-        try auditRecordingIssues(app, for: [.sufficientElementDescription, .parentChild, .action])
+        try auditRecordingIssues(
+            app, window: main, for: [.sufficientElementDescription, .parentChild, .action],
+            tolerating: Set(PlatformChromeAuditIssue.allCases)
+        )
     }
 }

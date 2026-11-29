@@ -190,6 +190,10 @@ final class DesktopExternalAXControlUITests: XCTestCase {
         guard XCTWaiter.wait(for: [ready], timeout: 10) == .completed else {
             return XCTFail("The exact foreground AppKit control must expose its visible label and native zoom button before auditing")
         }
-        try auditRecordingIssues(control, for: [.sufficientElementDescription, .parentChild, .action])
+        // A plain AppKit window has no SwiftUI host, so only the AppKit chrome signatures apply.
+        try auditRecordingIssues(
+            control, window: window, for: [.sufficientElementDescription, .parentChild, .action],
+            tolerating: [.zoomButtonParentChild, .touchBarDescription]
+        )
     }
 }

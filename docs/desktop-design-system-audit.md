@@ -63,13 +63,18 @@ unbounded wait. Live cleanup keeps bounded exit observations and retains
 uncertain owners and readers. This qualifies the tested Core source, not every
 platform or the underlying Foundation stall cause.
 
-The Welcome audit reached its actual foreground screen and reported two
-missing descriptions and one parent/child mismatch. Its linked element images
-identify the full window, titlebar and zoom-control areas. The responsible
-native hierarchy and cause remain unproved; no issue was suppressed or native
-control hidden. A separate opted-in plain AppKit chrome audit retains its own
-result and requires exactly one pass without failure or skip; its execution is
-pending and it cannot replace the product audit. Menu failures likewise require
+The Welcome audit records the element behind every issue. On Apple silicon it
+reported four, all window chrome rather than Welcome content: an inner group of
+the zoom button with a parent/child mismatch, the application's Touch Bar
+without a description, and two unnamed groups, the SwiftUI window host around
+the whole content and its title-bar strip. The plain AppKit control window,
+now audited on both architectures, reports the first two identically. Naming
+the outermost product view only nested a new group inside the unnamed host, so
+the host is outside the app's view tree. The audit tolerates exactly these four
+signatures (`PlatformChromeAuditIssue`), records each as a platform issue, and
+still fails on any other issue; the AppKit control tolerates only the two it
+reproduces. That the two SwiftUI groups are platform behaviour rests on this
+evidence, not on a SwiftUI control window. Menu failures still require
 further focus and event qualification. Visual acceptance and the final affected
 gate remain open.
 
