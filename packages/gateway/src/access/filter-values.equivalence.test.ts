@@ -470,6 +470,7 @@ describe("the filter rows answer what the records answer", () => {
         "known",
         "matched",
         "roster",
+        "stale",
         "total",
         "tooOld",
         "undecided",

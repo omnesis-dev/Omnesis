@@ -41,8 +41,10 @@ import {
   filterVerdictSql,
   fragment,
   generationSql,
+  hidesThroughTree,
   memberKeysSql,
   savedKeysSql,
+  savedNodeMissingSql,
   type CompiledFilter,
   type FieldDetail,
   type FilterSql,
@@ -80,6 +82,8 @@ interface Plan {
   minVersion: number;
   /** Fields whose ids must be in the account's list. */
   listed: FieldDetail[];
+  /** Trees that hide beneath their saved nodes (see {@link hidesThroughTree}). */
+  hidingTrees: FieldDetail[];
 }
 
 function planOf(compiled: CompiledFilter, declaration: FilterValueDeclaration): Plan | null {
@@ -101,7 +105,11 @@ function planOf(compiled: CompiledFilter, declaration: FilterValueDeclaration): 
       (detail.listed ||
         compiled.details.some((other) => other.kind === "person" && other.members === detail)),
   );
-  return { compiled, sourceId: compiled.sourceId, mask, minVersion, listed };
+  const hidingTrees = compiled.details.filter(
+    (detail): detail is FieldDetail =>
+      detail.kind === "field" && hidesThroughTree(compiled, detail),
+  );
+  return { compiled, sourceId: compiled.sourceId, mask, minVersion, listed, hidingTrees };
 }
 
 /** The row named `row` stands for a record new enough with every detail used known. */
@@ -341,8 +349,15 @@ export function filterValueVerdictsSql(
            CROSS JOIN document_filter_records r ON r.seq = b.seq
           WHERE r.state IN ${DECIDED} AND ${qualifies(sql, plan, "r")}) AS unlisted,
         (SELECT count(*) FROM matched) AS matched,
-        (SELECT count(*) FROM roster) AS roster`,
+        (SELECT count(*) FROM roster) AS roster,
+        ${staleSql(sql, plan)} AS stale`,
   );
+}
+
+/** Whether a hiding tree lost a saved node, which leaves every record of the account unknown. */
+function staleSql(sql: SqlBuilder, plan: Plan): string {
+  if (plan.hidingTrees.length === 0) return "0";
+  return `(${plan.hidingTrees.map((detail) => savedNodeMissingSql(sql, MAP, plan.sourceId, detail)).join(" OR ")})`;
 }
 
 /** Read the row {@link filterValueVerdictsSql} returns. */
@@ -357,11 +372,16 @@ export function filterValueVerdicts(
     unlisted: number;
     matched: number;
     roster: number;
+    stale: number;
   },
 ): FilterValueVerdicts {
   const decidable = row.known - row.unlisted;
   const rest = decidable - row.matched - row.roster;
   const verdicts: FilterValueVerdicts = { total: row.total, R: 0, H: 0, N: 0, O: row.tooOld, U: 0 };
+  if (row.stale) {
+    verdicts.U = row.undecided + row.current;
+    return verdicts;
+  }
   verdicts.U = row.undecided + (row.current - row.known) + row.unlisted + row.roster;
   verdicts[compiled.whenMatched] += row.matched;
   verdicts[compiled.otherwise] += rest;

@@ -531,6 +531,37 @@ function rowDevice(detail: FieldDetail, subject: string): string {
   return detail.spec.scope === "device" ? `${subject}.stream_id` : "''";
 }
 
+/**
+ * Whether `detail` hides what sits beneath its saved nodes. A tree reaches
+ * that by walking the current list down from each saved node, so a saved node
+ * the list no longer holds reaches nothing, and under "hide" what used to sit
+ * beneath it would read as not hidden.
+ */
+export function hidesThroughTree(compiled: CompiledFilter, detail: FieldDetail): boolean {
+  return (
+    detail.spec.capability === "tree" && compiled.whenMatched === "H" && detail.pairs.length > 0
+  );
+}
+
+/**
+ * A node `detail` saved is not in its device's current list. Every record of
+ * the account is then unknown, until the entry is removed or the node is
+ * listed again.
+ */
+export function savedNodeMissingSql(
+  sql: SqlBuilder,
+  map: FilterTableMap,
+  sourceId: string,
+  detail: FieldDetail,
+): string {
+  return `EXISTS (SELECT 1 FROM json_each(${sql.bind(JSON.stringify(detail.pairs))}) fj
+      WHERE NOT EXISTS (SELECT 1 FROM ${map.items} fi
+             WHERE fi.source_id = ${sql.bind(sourceId)} AND fi.field = ${sql.bind(detail.path)}
+               AND fi.device_id = json_extract(fj.value, '$[0]')
+               AND fi.generation = ${generationSql(sql, map, sourceId, detail, "json_extract(fj.value, '$[0]')")}
+               AND fi.item_id = json_extract(fj.value, '$[1]')))`;
+}
+
 /** The current generation of the list of `detail` for the device `deviceSql`. */
 export function generationSql(
   sql: SqlBuilder,
@@ -778,6 +809,14 @@ function branches(
             `(json_type(${meta}, ${sql.bind(detail.jsonPath)}) IS NOT 'text' OR json_extract(${meta}, ${sql.bind(detail.jsonPath)}) = '')`,
           index,
           "absent",
+        );
+      }
+      if (hidesThroughTree(compiled, detail)) {
+        push(
+          "U",
+          (sql) => savedNodeMissingSql(sql, map, compiled.sourceId, detail),
+          index,
+          "not-listed",
         );
       }
       const personUsesList = compiled.details.some(
