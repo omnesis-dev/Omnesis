@@ -287,8 +287,10 @@ final class DesktopRecordingNoticeMountTests: XCTestCase {
                     priorDocument = document.bounds
                     return stable >= 3
                 }
-                XCTAssertEqual(hosting.bounds.size, NSSize(width: 680, height: 650))
                 let screen = try XCTUnwrap(window.screen)
+                // AppKit fits the window to a short display, so the requested height is capped by the screen.
+                let available = window.contentRect(forFrameRect: screen.visibleFrame).height
+                XCTAssertEqual(hosting.bounds.size, NSSize(width: 680, height: min(650, available)))
                 self.restoreContains(window.frame, in: screen.visibleFrame, pixel: 1 / window.backingScaleFactor)
                 let clip = window.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
                 let pixel = 1 / window.backingScaleFactor

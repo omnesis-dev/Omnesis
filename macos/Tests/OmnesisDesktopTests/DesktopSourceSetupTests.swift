@@ -1284,6 +1284,12 @@ final class DesktopSourceSetupTests: XCTestCase {
                     sheetFrame.contains(doneFrame),
                     "Done AX frame \(doneFrame) must fit its owned sheet frame \(sheetFrame)"
                 )
+                // The real sheet window, including its toolbar, is the visual evidence for where Done renders.
+                try await DesktopSnapshotRenderer.captureOwnedWindow(
+                    sheet, output: URL(fileURLWithPath: "/tmp/omnesis-macos-snapshots", isDirectory: true),
+                    name: initiallyBusy ? "source-settings-escape-busy-sheet" : "source-settings-escape-idle-sheet",
+                    appearance: XCTUnwrap(sheet.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]))
+                )
                 if !sheetFrame.contains(doneFrame) {
                     // Failure-only native observations follow the unchanged cached AX assertion.
                     // Times are relative to this receipt; the original cached reads precede it.

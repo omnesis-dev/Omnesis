@@ -34,6 +34,18 @@ final class DesktopWelcomeAccessibilityAuditUITests: XCTestCase {
         }
 
         // These audit types are available on macOS 14 and do not certify VoiceOver interaction.
-        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .parentChild, .action])
+        // Every issue still fails the test; the handler only records which element it concerns.
+        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .parentChild, .action]) { issue in
+            let element = issue.element.map { element in
+                "type=\(element.elementType.rawValue) identifier=\(element.identifier) label=\(element.label) " +
+                    "frame=\(element.frame)\n\(element.debugDescription)"
+            } ?? "no element"
+            let attachment = XCTAttachment(string: "\(issue.compactDescription)\n\(issue.detailedDescription)\n\(element)")
+            attachment.name = "accessibility-audit-issue"
+            attachment.lifetime = .keepAlways
+            self.add(attachment)
+            print("accessibility-audit-issue: \(issue.compactDescription) | \(element.replacingOccurrences(of: "\n", with: " | "))")
+            return false
+        }
     }
 }
