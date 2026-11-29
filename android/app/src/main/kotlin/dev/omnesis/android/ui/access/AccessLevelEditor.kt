@@ -139,8 +139,8 @@ internal fun AccessLevelEditor(
         banner = if (conflict) { { AccessBanner(ACCESS_LEVEL_CONFLICT_MESSAGE, "Load the latest version and discard my changes", enabled = !state.loading, onAction = reload) } } else null,
     ) {
         if (state.loading) { AccessProgressLine("Saving…"); AccessGap(16.dp) }
-        // A conflict's own code is said by the banner; any other refusal is said here.
-        state.error?.takeIf { !conflict || it != "stale-revision" }?.let { message ->
+        // The banner says a conflict; only a level deleted elsewhere adds a sentence of its own.
+        state.error?.takeIf { !conflict || it == ACCESS_LEVEL_GONE_MESSAGE }?.let { message ->
             AccessNotice(message, error = true)
             if (!conflict && page == AccessLevelPage.REVIEW && state.errorCode == "level-in-use") {
                 original?.rules?.firstOrNull { it.capability == AccessCapability.ANSWER }?.let { answer ->
