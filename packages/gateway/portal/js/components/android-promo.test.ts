@@ -12,6 +12,8 @@ vi.mock("../lib/router.js", () => ({ navigate: vi.fn() }));
 import { navigate } from "../lib/router.js";
 import {
   ANDROID_PLAY_URL,
+  ANDROID_TESTER_GROUP_URL,
+  ANDROID_OPT_IN_URL,
   ANDROID_PAIR_PATH,
   ANDROID_LOGO_URL,
   // @ts-expect-error — portal is plain JS without sibling declarations.
@@ -40,7 +42,7 @@ describe("AndroidPromoCard", () => {
     else globalThis.window = originalWindow;
   });
 
-  test("links the Google Play listing in a new tab and deep-links pairing with android preselected", async () => {
+  test("links the stable listing and the beta tester group and opt-in in new tabs and deep-links pairing with android preselected", async () => {
     await act(async () => {
       render(h(AndroidPromoCard, {}), host);
     });
@@ -52,16 +54,22 @@ describe("AndroidPromoCard", () => {
       learnMore.click();
     });
     expect(host.querySelector(".modal-panel")?.getAttribute("role")).toBe("dialog");
-    expect(host.textContent).toContain("Install it from Google Play");
+    expect(host.textContent?.replace(/\s+/g, " ")).toContain(
+      "Choose the stable app from Google Play, or the beta: join the tester group, then opt in with the same Google account.",
+    );
     const logo = host.querySelector("img.ext-promo-logo") as HTMLImageElement;
     expect(logo?.getAttribute("src")).toBe(ANDROID_LOGO_URL);
     expect(logo?.classList.contains("ext-promo-logo-apple")).toBe(false);
     const install = host.querySelector("a.android-promo-install") as HTMLAnchorElement;
     expect(install.getAttribute("href")).toBe(ANDROID_PLAY_URL);
-    expect(install.textContent).toBe("Google Play");
+    expect(install.textContent).toBe("Google Play (stable)");
     expect(install.getAttribute("target")).toBe("_blank");
     expect(install.getAttribute("rel")).toContain("noopener");
-    expect(host.querySelector(".promo-modal-steps")).toBeNull();
+    for (const url of [ANDROID_TESTER_GROUP_URL, ANDROID_OPT_IN_URL]) {
+      const link = host.querySelector(`.promo-modal p a[href="${url}"]`) as HTMLAnchorElement;
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toContain("noopener");
+    }
     const pairLink = host.querySelector(`a[href="${ANDROID_PAIR_PATH}"]`) as HTMLAnchorElement;
     expect(pairLink.textContent).toContain("Already have it? Pair it");
     await act(async () => {

@@ -8991,6 +8991,7 @@ a.ext-promo-open { text-decoration: none; }
  */
 .promo-modal { font-size: 13px; line-height: 1.55; color: var(--text-secondary); }
 .promo-modal p { margin: 0 0 12px; }
+.promo-modal p a { color: var(--text-link); }
 .promo-modal-actions {
   display: flex;
   align-items: center;

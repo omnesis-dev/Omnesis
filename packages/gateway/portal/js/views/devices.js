@@ -35,7 +35,7 @@ import { accessLevels, accessRules, errorMessage, overviewPolicies } from "./acc
 import { answerPrivacySummary, reachSummary } from "./access/terms.js";
 import { CHROME_WEB_STORE_URL } from "../lib/extension-links.js";
 import { APP_STORE_URL, TESTFLIGHT_URL } from "../lib/ios-links.js";
-import { ANDROID_PLAY_URL } from "../lib/android-links.js";
+import { ANDROID_OPT_IN_URL, ANDROID_PLAY_URL, ANDROID_TESTER_GROUP_URL } from "../lib/android-links.js";
 import { KindIcon, PairKindIcon } from "../lib/device-kind-icon.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
 import { WaitingDevices } from "../components/waiting-devices.js";
@@ -334,7 +334,9 @@ export function PhoneAppInstall({ kind }) {
     ${kind === "ios"
       ? html`Choose ${external(APP_STORE_URL, "App Store (stable)")} or${" "}
           ${external(TESTFLIGHT_URL, "TestFlight (beta)")}.`
-      : html`Install it from ${external(ANDROID_PLAY_URL, "Google Play")}.`}${" "}
+      : html`Choose ${external(ANDROID_PLAY_URL, "Google Play (stable)")} or the beta:${" "}
+          ${external(ANDROID_TESTER_GROUP_URL, "join the tester group")}, then${" "}
+          ${external(ANDROID_OPT_IN_URL, "opt in")} with the same Google account.`}${" "}
     ${external(MOBILE_APPS_DOCS_URL, "Getting the apps in the docs")}
   </p>`;
 }
