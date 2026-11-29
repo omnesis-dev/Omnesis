@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import AppKit
+import Darwin
 import DesktopCore
 import Foundation
 @testable import OmnesisDesktop
@@ -1283,6 +1284,81 @@ final class DesktopSourceSetupTests: XCTestCase {
                     sheetFrame.contains(doneFrame),
                     "Done AX frame \(doneFrame) must fit its owned sheet frame \(sheetFrame)"
                 )
+                if !sheetFrame.contains(doneFrame) {
+                    // Failure-only native observations follow the unchanged cached AX assertion.
+                    // Times are relative to this receipt; the original cached reads precede it.
+                    let began = ProcessInfo.processInfo.systemUptime
+                    let candidateView = (done.object as? NSView) ?? (done.object as? NSCell)?.controlView
+                    let ownedView = candidateView.flatMap { $0.window === sheet ? $0 : nil }
+                    let cell = done.object as? NSCell
+                    let nativeReadBegan = ProcessInfo.processInfo.systemUptime - began
+                    let nativeBounds = ownedView?.bounds
+                    let nativeFrame = ownedView?.frame
+                    let nativeScreen = ownedView.map { sheet.convertToScreen($0.convert($0.bounds, to: nil)) }
+                    let contentBounds = content.bounds
+                    let contentFrame = content.frame
+                    let contentLayout = sheet.contentLayoutRect
+                    let parentFrame = window.frame
+                    let nativeReadEnded = ProcessInfo.processInfo.systemUptime - began
+                    let typeName = String(String(reflecting: type(of: done.object)).prefix(96))
+                        .filter { $0.isASCII && ($0.isLetter || $0.isNumber || "._$".contains($0)) }
+                    @MainActor func rect(_ value: NSRect?) -> Any {
+                        guard let value else { return NSNull() }
+                        let numbers = [value.minX, value.minY, value.width, value.height]
+                        guard numbers.allSatisfy(\.isFinite) else { return NSNull() }
+                        return numbers
+                    }
+                    @MainActor func state(_ value: Bool?) -> Any {
+                        value.map { $0 as Any } ?? NSNull()
+                    }
+                    let receipt: [String: Any] = [
+                        "format": 1, "phase": "doneGeometry", "initiallyBusy": initiallyBusy,
+                        "cachedReadTiming": "before-receipt-not-measured", "atomicSnapshot": false,
+                        "objectType": typeName,
+                        "objectKind": done.object is NSView ? "view" : cell != nil ? "cell" : "other",
+                        "viewPresent": candidateView != nil,
+                        "viewInOwnedSheet": state(candidateView.map { $0.window === sheet }),
+                        "cellControlPresent": state(cell.map { $0.controlView != nil }),
+                        "cellControlMatches": state(cell.flatMap { current in
+                            (current.controlView as? NSControl).map { $0.cell === current }
+                        }),
+                        "contentInOwnedSheet": content.window === sheet,
+                        "contentMatches": sheet.contentView === content,
+                        "sheetParentMatches": sheet.sheetParent === window,
+                        "parentAttachedMatches": window.attachedSheet === sheet,
+                        "doneAXCached": rect(doneFrame), "sheetCached": rect(sheetFrame),
+                        "viewBounds": rect(nativeBounds), "viewFrameInSuperview": rect(nativeFrame),
+                        "viewBoundsInScreen": rect(nativeScreen), "contentBounds": rect(contentBounds),
+                        "contentFrameInSuperview": rect(contentFrame), "sheetContentLayout": rect(contentLayout),
+                        "parentFrame": rect(parentFrame),
+                        "nativeReadStartSeconds": nativeReadBegan, "nativeReadEndSeconds": nativeReadEnded,
+                    ]
+                    enum ReceiptFailure: Error { case refused }
+                    do {
+                        let data = try JSONSerialization.data(withJSONObject: receipt, options: [.sortedKeys])
+                        guard data.count <= 4096 else { throw ReceiptFailure.refused }
+                        let directory = URL(fileURLWithPath: "/tmp/omnesis-macos-snapshots", isDirectory: true)
+                        try FileManager.default.createDirectory(
+                            at: directory, withIntermediateDirectories: true,
+                            attributes: [.posixPermissions: 0o700]
+                        )
+                        let attributes = try FileManager.default.attributesOfItem(atPath: directory.path)
+                        guard attributes[.type] as? FileAttributeType == .typeDirectory,
+                              (attributes[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(),
+                              let permissions = attributes[.posixPermissions] as? NSNumber,
+                              permissions.intValue & 0o022 == 0 else { throw ReceiptFailure.refused }
+                        let name = initiallyBusy ? "source-settings-escape-busy-native-frame.txt" : "source-settings-escape-idle-native-frame.txt"
+                        let file = directory.appendingPathComponent(name)
+                        let descriptor = open(file.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode_t(0o600))
+                        guard descriptor >= 0 else { throw ReceiptFailure.refused }
+                        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+                        defer { try? handle.close() }
+                        try handle.write(contentsOf: data)
+                    } catch {
+                        try? FileHandle.standardError
+                            .write(contentsOf: Data("source-settings-keyboard native-frame-receipt=refused\n".utf8))
+                    }
+                }
                 begin(.doneEnabled)
                 try await wait {
                     beginCheck()
