@@ -1016,12 +1016,18 @@ final class DataUsageLeaseTests: XCTestCase {
         exclusivePhase(.exclusiveSocketAbsentEnter)
         try await waitAbsent(socket)
         exclusivePhase(.exclusiveSocketAbsentReturned)
+        try FileManager.default.removeItem(at: receipt)
         exclusivePhase(.exclusiveAvailableStartEnter)
         let available = try start(exclusiveArguments())
         exclusivePhase(.exclusiveAvailableStartReturned)
+        let replacement = try trackChild(available, receipt: receipt, socket: socket)
         exclusivePhase(.exclusiveAvailableReadyEnter)
-        try await waitReady(available, until: available.bootstrapDeadline)
+        try await waitReady(available, catalog: replacement, until: available.bootstrapDeadline)
         exclusivePhase(.exclusiveAvailableReadyReturned)
+        XCTAssertNotEqual(try XCTUnwrap(replacement.identity), try XCTUnwrap(child.identity))
+        try await replacement.cleanup(observe: exclusiveCleanupPhase) { try self.sendExit(socket) }
+        XCTAssertFalse(available.process.isRunning)
+        XCTAssertTrue(available.diagnostics.text.contains("fixture-stage:catalog-child-joined"))
     }
 
     private let scrubModes = [

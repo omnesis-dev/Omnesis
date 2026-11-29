@@ -5,7 +5,8 @@ import { createHash } from "node:crypto";
 import { constants, writeSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { lstat, mkdir, open, readFile, realpath, writeFile } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { userInfo } from "node:os";
 import { fileURLToPath } from "node:url";
 import { acquireNodeArchive, extractNodeArchive, NODE_RUNTIME } from "./node-runtime.mjs";
 import { parseArguments } from "./arguments.mjs";
@@ -89,6 +90,48 @@ export async function ensureNativePackageCache(scratch) {
     if (error.code !== "EEXIST") throw error;
   }
   await requirePrivateDirectory(cache);
+  return cache;
+}
+
+async function requireOwnerDirectory(path) {
+  const info = await lstat(path);
+  if (
+    !info.isDirectory() ||
+    info.isSymbolicLink() ||
+    info.uid !== process.getuid() ||
+    (info.mode & 0o022) !== 0 ||
+    (await realpath(path)) !== path
+  )
+    throw new Error("The analytics cache requires a canonical owned home directory");
+  return info;
+}
+
+/** Persist engine artifacts; every package still performs full qualification. */
+export async function ensureNativeAnalyticsCache(scratch, ownerHome = userInfo().homedir) {
+  scratch = resolve(scratch);
+  await requirePackageScratch(scratch);
+  ownerHome = resolve(ownerHome);
+  const home = await requireOwnerDirectory(ownerHome);
+  const parent = join(ownerHome, ".cache");
+  const cache = join(parent, "omnesis-desktop-analytics");
+  if (cache === scratch || cache.startsWith(scratch + sep) || scratch.startsWith(cache + sep))
+    throw new Error("The analytics cache and disposable package scratch must not overlap");
+  try {
+    await mkdir(parent, { mode: 0o700 });
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+  const parentInfo = await requireOwnerDirectory(parent);
+  if (parentInfo.dev !== home.dev)
+    throw new Error("The analytics cache must remain on the account home device");
+  try {
+    await mkdir(cache, { mode: 0o700 });
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+  await requirePrivateDirectory(cache);
+  if ((await lstat(cache)).dev !== home.dev)
+    throw new Error("The analytics cache must remain on the account home device");
   return cache;
 }
 
@@ -421,6 +464,7 @@ export async function buildNativePackage(
   await mkdir(temporary, { mode: 0o700 });
   await createPackageNpmConfigs(home);
   const cache = await ensureNativePackageCache(scratch);
+  const analyticsCache = await ensureNativeAnalyticsCache(scratch);
   const archive = await acquireNodeArchive(architecture, cache);
   const distribution = join(output, "node-distribution");
   await extractNodeArchive(archive, architecture, distribution);
@@ -446,6 +490,8 @@ export async function buildNativePackage(
     join(artifact, "analytics-restore.json"),
     "--cache",
     cache,
+    "--analytics-cache",
+    analyticsCache,
     "--runtime-exec",
     join(scratch, "macos/build/Build/Products/Release/OmnesisRuntimeExec"),
   ]);

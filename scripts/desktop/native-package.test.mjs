@@ -21,6 +21,7 @@ import {
   observeNativePackageStage,
   packageEnvironment,
   ensureNativePackageCache,
+  ensureNativeAnalyticsCache,
   createPackageNpmConfigs,
   preserveAnalyticsRestoreReceipt,
   preserveAnalyticsRestoreFailure,
@@ -596,3 +597,136 @@ test("package stage observations reject arbitrary content and cannot throw write
     }),
   ).toBe(false);
 });
+
+posixTest(
+  "analytics code cache stays private on the owner home device across scratch retirement",
+  async () => {
+    const scratch = await scratchFixture();
+    const replacement = await scratchFixture();
+    const home = await realpath(await mkdtemp(join(tmpdir(), "omnesis-package-owner-home-")));
+    try {
+      await chmod(home, 0o755);
+      const cache = await ensureNativeAnalyticsCache(scratch, home);
+      expect(cache).toBe(join(home, ".cache/omnesis-desktop-analytics"));
+      const before = await lstat(cache, { bigint: true });
+      expect(before.dev).toBe((await lstat(home, { bigint: true })).dev);
+      expect(before.mode & 0o777n).toBe(0o700n);
+      await writeFile(join(cache, "invented-preserved-code"), "invented immutable code", {
+        mode: 0o600,
+      });
+      await rm(scratch, { recursive: true });
+      expect(await ensureNativeAnalyticsCache(replacement, home)).toBe(cache);
+      const after = await lstat(cache, { bigint: true });
+      expect([after.dev, after.ino, after.mode]).toEqual([before.dev, before.ino, before.mode]);
+      expect(await readFile(join(cache, "invented-preserved-code"), "utf8")).toBe(
+        "invented immutable code",
+      );
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+      await rm(replacement, { recursive: true, force: true });
+      await rm(home, { recursive: true, force: true });
+    }
+  },
+);
+
+posixTest.each(["file", "symlink", "public-directory", "writable-parent"])(
+  "persistent analytics cache refuses %s without adoption or chmod",
+  async (kind) => {
+    const scratch = await scratchFixture();
+    const home = await realpath(await mkdtemp(join(tmpdir(), "omnesis-package-owner-home-")));
+    try {
+      const parent = join(home, ".cache");
+      const cache = join(parent, "omnesis-desktop-analytics");
+      await mkdir(parent, { mode: 0o700 });
+      if (kind === "file") await writeFile(cache, "invented conflict", { mode: 0o600 });
+      if (kind === "symlink") {
+        const outside = join(home, "other-owned-directory");
+        await mkdir(outside, { mode: 0o700 });
+        await symlink(outside, cache);
+      }
+      if (kind === "public-directory") {
+        await mkdir(cache, { mode: 0o700 });
+        await chmod(cache, 0o755);
+      }
+      if (kind === "writable-parent") await chmod(parent, 0o777);
+      const observed = kind === "writable-parent" ? parent : cache;
+      const before = await lstat(observed, { bigint: true });
+      await expect(ensureNativeAnalyticsCache(scratch, home)).rejects.toThrow(
+        /canonical|owned|private/,
+      );
+      const after = await lstat(observed, { bigint: true });
+      expect([after.dev, after.ino, after.mode]).toEqual([before.dev, before.ino, before.mode]);
+      if (kind === "file") expect(await readFile(cache, "utf8")).toBe("invented conflict");
+      if (kind === "writable-parent")
+        await expect(lstat(cache)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+      await rm(home, { recursive: true, force: true });
+    }
+  },
+);
+
+posixTest(
+  "unclaimed scratch, aliased home and scratch-contained analytics caches are refused",
+  async () => {
+    const scratch = await scratchFixture();
+    const home = await realpath(await mkdtemp(join(tmpdir(), "omnesis-package-owner-home-")));
+    const alias = home + "-alias";
+    try {
+      await symlink(home, alias);
+      await expect(ensureNativeAnalyticsCache(scratch, alias)).rejects.toThrow(
+        "canonical owned home",
+      );
+      await expect(ensureNativeAnalyticsCache(scratch, scratch)).rejects.toThrow(
+        "must not overlap",
+      );
+      await rm(join(scratch, ".omnesis-desktop-scratch"));
+      await expect(ensureNativeAnalyticsCache(scratch, home)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      await expect(lstat(join(home, ".cache"))).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await rm(alias, { force: true });
+      await rm(scratch, { recursive: true, force: true });
+      await rm(home, { recursive: true, force: true });
+    }
+  },
+);
+
+posixTest(
+  "claimed scratch beneath the analytics cache is refused without changing the retained cache",
+  async () => {
+    const home = await realpath(await mkdtemp(join(tmpdir(), "omnesis-package-owner-home-")));
+    try {
+      const cache = join(home, ".cache/omnesis-desktop-analytics");
+      await mkdir(cache, { recursive: true, mode: 0o700 });
+      await writeFile(join(cache, "invented-retained-code"), "invented immutable code", {
+        mode: 0o600,
+      });
+      const scratch = join(cache, "invented-content-key");
+      await mkdir(scratch, { mode: 0o700 });
+      await writeFile(join(scratch, ".omnesis-desktop-scratch"), "desktop-native-v1\n", {
+        mode: 0o600,
+      });
+      const before = await lstat(cache, { bigint: true });
+      const claimed = await lstat(scratch, { bigint: true });
+      await expect(ensureNativeAnalyticsCache(scratch, home)).rejects.toThrow("must not overlap");
+      const after = await lstat(cache, { bigint: true });
+      const retained = await lstat(scratch, { bigint: true });
+      expect([after.dev, after.ino, after.mode]).toEqual([before.dev, before.ino, before.mode]);
+      expect([retained.dev, retained.ino, retained.mode]).toEqual([
+        claimed.dev,
+        claimed.ino,
+        claimed.mode,
+      ]);
+      expect(await readFile(join(cache, "invented-retained-code"), "utf8")).toBe(
+        "invented immutable code",
+      );
+      expect(await readFile(join(scratch, ".omnesis-desktop-scratch"), "utf8")).toBe(
+        "desktop-native-v1\n",
+      );
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  },
+);

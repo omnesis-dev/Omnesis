@@ -42,6 +42,7 @@ export async function prepareRuntime({
   architecture = process.arch,
   output,
   cache,
+  analyticsCache,
   runtimeExec,
   build = true,
   analyticsReceipt,
@@ -147,7 +148,7 @@ export async function prepareRuntime({
     });
     const analytics = await buildDesktopAnalytics({
       architecture,
-      cache: cache ? join(resolve(cache), "analytics") : undefined,
+      cache: analyticsCache ?? (cache ? join(resolve(cache), "analytics") : undefined),
     });
     await stageDesktopAnalytics({ target, architecture, build: analytics });
     cpSync(runtimeExec, join(target, "runtime-exec"));
@@ -192,13 +193,14 @@ export async function prepareRuntime({
 
 if (import.meta.main) {
   const args = parseArguments(process.argv.slice(2), {
-    values: ["out", "cache", "arch", "runtime-exec", "analytics-receipt"],
+    values: ["out", "cache", "arch", "runtime-exec", "analytics-receipt", "analytics-cache"],
     booleans: ["no-build"],
     required: ["out", "cache", "runtime-exec"],
   });
   await prepareRuntime({
     output: args.get("out"),
     cache: args.get("cache"),
+    analyticsCache: args.get("analytics-cache"),
     architecture: args.get("arch") ?? process.arch,
     runtimeExec: args.get("runtime-exec"),
     build: !args.has("no-build"),

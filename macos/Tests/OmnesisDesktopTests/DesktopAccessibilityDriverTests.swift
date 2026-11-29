@@ -136,8 +136,9 @@ final class DesktopAccessibilityDriverTests: XCTestCase {
             beginNativePhase(.windowReady)
             try await waitForNativeFixture {
                 self.observeNativeWindow(window, root: root, controls: controls)
-                return window.contentView === root && window.isVisible && window.isKeyWindow && NSApp.keyWindow === window &&
-                    NSApp.isActive && controls.allSatisfy { $0.window === window && $0.isDescendant(of: root) }
+                // Read-only native metadata requires a visible owned mount, not keyboard focus or capture readiness.
+                return window.contentView === root && window.isVisible &&
+                    controls.allSatisfy { $0.window === window && $0.isDescendant(of: root) }
             }
             try await validate(root, window)
         } catch {

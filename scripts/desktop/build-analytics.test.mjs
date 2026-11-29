@@ -2,7 +2,18 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
-import { link, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  cp,
+  link,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
@@ -314,3 +325,99 @@ test("a universal upstream input never authorizes a universal replacement engine
     "incomplete or changed",
   );
 });
+
+test.skipIf(process.platform === "win32" || !["arm64", "x64"].includes(process.arch))(
+  "persistent cache reuses verified native code and stages fresh runtimes after whole scratch retirement",
+  async () => {
+    const { ensureNativeAnalyticsCache } = await import("./native-package.mjs");
+    const { stageDesktopAnalytics } = await import("./stage-analytics.mjs");
+    const { readAnalyticsBuildPins } = await import("./analytics-sources.mjs");
+    const home = await directory();
+    const first = await directory();
+    const second = await directory();
+    for (const scratch of [first, second])
+      await writeFile(join(scratch, ".omnesis-desktop-scratch"), "desktop-native-v1\n", {
+        mode: 0o600,
+      });
+    const cache = await ensureNativeAnalyticsCache(first, home);
+    const pins = await readAnalyticsBuildPins();
+    const current = {
+      ...identity,
+      architecture: process.arch,
+      recipeSha256: hash(
+        Buffer.concat(
+          await Promise.all(
+            ["./build-analytics.mjs", "./analytics-sources.mjs", "./analytics-notices.mjs"].map(
+              (path) => readFile(new URL(path, import.meta.url)),
+            ),
+          ),
+        ),
+      ),
+      sourcePinsSha256: hash(JSON.stringify(pins)),
+      duckdbVersion: pins.duckdbVersion,
+      minimumMacOS: pins.minimumMacOS,
+    };
+    const fixture = await cachedBuild();
+    fixture.library.writeUInt32BE(process.arch === "arm64" ? 0x0100000c : 0x01000007, 4);
+    Object.assign(fixture.record, current, { librarySha256: hash(fixture.library) });
+    await writeFile(join(fixture.root, "libduckdb.dylib"), fixture.library);
+    await writeFile(join(fixture.root, "provenance.json"), JSON.stringify(fixture.record), {
+      mode: 0o600,
+    });
+    const entry = join(cache, hash(JSON.stringify(current)));
+    await cp(fixture.root, entry, { recursive: true });
+    const before = await lstat(entry, { bigint: true });
+    const run = (command, args) => {
+      if (command === "/usr/bin/xcrun" && args.join(" ") === "--sdk macosx --show-sdk-version")
+        return current.sdkVersion;
+      if (command === "/usr/bin/xcrun" && args.join(" ") === "--sdk macosx --show-sdk-path")
+        return "/InventedSDK/MacOSX.sdk";
+      if (command === "/usr/bin/xcrun" && args.join(" ") === "clang --version")
+        return current.compilerVersion;
+      throw new Error("A complete matching cache must not invoke a compiler or downloader");
+    };
+    for (const scratch of [first, second]) {
+      expect(await ensureNativeAnalyticsCache(scratch, home)).toBe(cache);
+      const build = await buildDesktopAnalytics(
+        { architecture: process.arch, cache },
+        { platform: "darwin", run },
+      );
+      expect(build.directory).toBe(entry);
+      expect(build.provenance).toEqual(fixture.record);
+      const target = join(scratch, "fresh-runtime");
+      const binding = join(target, "node_modules/@duckdb", "node-bindings-darwin-" + process.arch);
+      await mkdir(binding, { recursive: true });
+      await mkdir(join(target, "packages/gateway/duckdb-extensions"), { recursive: true });
+      await writeFile(
+        join(binding, "package.json"),
+        JSON.stringify({
+          name: "@duckdb/node-bindings-darwin-" + process.arch,
+          version: pins.nodeBindingsVersion,
+        }),
+      );
+      const original = Buffer.from(fixture.library);
+      original[31] ^= 1;
+      await writeFile(join(binding, "libduckdb.dylib"), original);
+      expect(original).not.toEqual(fixture.library);
+      await stageDesktopAnalytics({ target, architecture: process.arch, build });
+      expect(await readFile(join(binding, "libduckdb.dylib"))).toEqual(fixture.library);
+      expect(
+        JSON.parse(await readFile(join(target, "packages/gateway/desktop-analytics.json"), "utf8")),
+      ).toEqual(fixture.record);
+      expect(
+        await readFile(
+          join(target, "packages/gateway/desktop-analytics-notices/httpfs/LICENSE"),
+          "utf8",
+        ),
+      ).toBe("Invented httpfs notice fixture\n");
+      await rm(scratch, { recursive: true });
+      expect(await readFile(join(entry, "libduckdb.dylib"))).toEqual(fixture.library);
+    }
+    const after = await lstat(entry, { bigint: true });
+    expect([after.dev, after.ino]).toEqual([before.dev, before.ino]);
+    await writeFile(join(entry, "licenses/httpfs/LICENSE"), "changed invented notice");
+    await expect(
+      buildDesktopAnalytics({ architecture: process.arch, cache }, { platform: "darwin", run }),
+    ).rejects.toThrow("incomplete or changed");
+  },
+);

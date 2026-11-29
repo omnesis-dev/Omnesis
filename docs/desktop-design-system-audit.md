@@ -37,8 +37,12 @@ observed both pickers with native static-title associations in Light and Dark.
 The component images were inspected separately. The contrast-fixture correction
 mounts real controls and checks their represented cells, preserving role,
 unique identity, explicit-label authority and selected-value rejection. Its
-local execution still failed before proving those contrasts; no passing result
-is claimed from source review.
+local execution still failed before proving those contrasts. Its cached facts
+show a visible mounted window without an active app or key window; no cell role
+had been queried. The follow-up removes focus prerequisites only from these
+read-only metadata fixtures, retaining exact mounted control/tree identity,
+positive frames, title authority, role checks and deadlines. Capture and keyboard
+readiness are unchanged. Corrected metadata execution remains pending.
 
 The current phone matrix passed all sixteen cases. All sixteen native images
 were inspected: every active or many-device case contains the complete QR and
@@ -48,8 +52,9 @@ expectation from the same nonlocalized error enum instead of requiring the
 server explanation. Long server-message presentation therefore remains
 unverified. The follow-up displays the typed human error envelope, retains
 existing safe local and security guidance, and uses an operation-specific
-fallback for raw or unknown failures. Its independent long-message assertion
-and owned HTTP refusal cases remain unrun. Eight current long account-move
+fallback for raw or unknown failures. Both new owned HTTP methods passed,
+covering human envelopes, safe fallbacks and security refusals. The independent
+long-message native matrix remains unrun. Eight current long account-move
 images were also inspected: the complete move
 consequence is initially visible, including the paused notice in all four
 paused-source cases. These results qualify only the rendered fixture sizes and
@@ -84,7 +89,8 @@ sheet did not become the key window. These are distinct failures; neither
 establishes a permission, signing or session cause. Bounded observations retain
 all event authority and readiness requirements. A separate Return fixture sends
 one local key event through the actual focused composer and requires exactly
-one scripted HTTP submission and completion; native execution is pending.
+one scripted HTTP submission and completion. Its first native attempt failed at
+an unidentified readiness predicate; no successful key dispatch is established.
 A separately named external Welcome test now invokes Apple's native
 [accessibility audit](<https://developer.apple.com/documentation/xcuiautomation/xcuiapplication/performaccessibilityaudit(for:_:)>)
 for sufficient descriptions, parent/child relationships and actions. It requires
@@ -93,14 +99,29 @@ setup, suppressing issues or changing system settings. Execution is pending;
 this narrow audit does not establish VoiceOver interaction or whole-app
 accessibility. VoiceOver remains unverified.
 
-Current focused packaging and workflow checks passed 113 tests across four
-files. Current local lint passed; the full affected gate continues. The
-preceding published source `27c81ffa47fdcfb0cdbabef262b1ee467d7481fb` passed full
-local unit and type checks. At that source, compiled staged encrypted analytics
-restore passed, but whole package qualification exceeded its existing deadline
-after assembly returned. Copy-on-write requests with ordinary-copy fallback and
-closed package-phase observations are implemented and narrowly tested; actual
-package performance and complete qualification remain unproved.
+At source `624b6cda49f34272c25403f0fcf4f51c0747aab0`, local full unit,
+typecheck and lint jobs passed. Both selected E2E phases passed: 97 files with
+394 cases, then six serial files with 91 cases. The affected coordinator returned
+143 independently of those passing child jobs, so this is not a complete
+affected-gate pass; the final coherent source still needs its own gate.
+
+The current package attempt passed compiled staged encrypted analytics restore
+and the raw runtime smoke. Assembly returned, but assembled-runtime smoke did
+not return before the existing command deadline. Whole package qualification
+remains failed. A separate analytics cache now retains verified engine code
+outside disposable package scratch, with owned canonical private directories,
+same-device checks and guards against either overlap direction. Every package
+still performs full qualification. Five focused script suites passed all 125
+cases, including real temporary-filesystem retirement, verification, fresh
+staging and tamper refusal. Modeled native headers in that regression are not an
+executed database engine; a real warm-cache package result remains pending.
+
+The cancelled Intel Core run last recorded a parent-kill fixture entering process
+join; its exact blocking cause remains unknown. Source inspection independently
+found that the fixture's replacement worker lacked its own cleanup owner. The
+corrected fixture registers and drains that exact replacement. Its safe control
+failed the intended two assertions and completed teardown; the corrected case
+passed on ARM. Broader Core and Intel requalification remain pending.
 
 These are scoped results. The complete Settings family, display-scale, pointer,
 keyboard, VoiceOver, system accessibility preferences and installed-app
