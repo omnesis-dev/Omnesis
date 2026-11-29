@@ -55,7 +55,7 @@ final class SourceSettingsSheetLayoutTests: XCTestCase {
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         var measured = 0
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let flow = try DesktopSourceSettingsFlow(source: source, descriptor: descriptor, api: api)
+            let flow = DesktopSourceSettingsFlow(source: source, descriptor: descriptor, api: api)
             // The prepared-error seam keeps the sheet from loading, as in the keyboard test.
             flow.error = "Fictional settings are unavailable."
             let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
