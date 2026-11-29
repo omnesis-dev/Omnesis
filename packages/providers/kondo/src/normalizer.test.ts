@@ -114,9 +114,9 @@ describe("normalizeChat", () => {
   test("a participant Kondo gave no member id leaves participantProfileIds empty", () => {
     const [doc] = normalizeChat(
       chat({
-        participants: [OWNER, { fullName: "Alex Example" }],
+        participants: [OWNER, { fullName: "David Lin" }],
         messages: [
-          { sender: "Alex Example", self: false, time: "2026-03-08T09:15:00.000Z", text: "Hi" },
+          { sender: "David Lin", self: false, time: "2026-03-08T09:15:00.000Z", text: "Hi" },
         ],
       }),
       ctx,
