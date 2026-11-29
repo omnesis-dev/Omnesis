@@ -71,7 +71,7 @@ struct DesktopRootView: View {
                     prerequisiteBanners
                     failureBanner
                     DesktopOnboardingView()
-                }.accessibilityElement(children: .contain).accessibilityLabel("Omnesis setup")
+                }
             }
         }
         .omnesisSheet(isPresented: $store.presentAccess, onDismiss: { store.accessFocus = nil }) { DesktopAccessCoach().environment(store) }
