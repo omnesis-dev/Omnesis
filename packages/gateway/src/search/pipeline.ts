@@ -454,13 +454,22 @@ export class SearchPipeline {
    * `index.db` + usearch read handle; the only observable difference is that
    * main's event loop blocks for that one query. Search is therefore never
    * failed by a worker problem — it degrades to pre-Slice-3B behaviour.
+   *
+   * Once `signal` aborts the search fails with its reason: a call still queued
+   * for a worker is withdrawn, never falls back to the main thread, and an
+   * inline run stops at its next stage boundary.
    */
-  private async candidateGen(req: CandidateGenRequest): Promise<CandidateGenResult> {
+  private async candidateGen(
+    req: CandidateGenRequest,
+    signal: AbortSignal | undefined,
+  ): Promise<CandidateGenResult> {
+    const checkpoint = () => signal?.throwIfAborted();
     const pool = this.searchWorkerPool;
     if (pool && pool.isReady && pool.inflightCount < pool.maxInflightBeforeFallback) {
       try {
-        return await pool.candidateGen(req);
+        return await pool.candidateGen(req, signal);
       } catch (err) {
+        checkpoint();
         // Worker crashed / exited / init-failed / call rejected. Never fail the
         // search on a dead worker — degrade to the identical main-thread code.
         this.searchWorkerFallbacks.error += 1;
@@ -469,12 +478,12 @@ export class SearchPipeline {
             err instanceof Error ? err.message : String(err)
           }`,
         );
-        return runCandidateGen(this.mainResources(), req);
+        return runCandidateGen(this.mainResources(), req, checkpoint);
       }
     }
     // Saturated (or not-yet-ready / disposed) pool, or no pool at all.
     this.searchWorkerFallbacks[pool ? "saturated" : "unconfigured"] += 1;
-    return runCandidateGen(this.mainResources(), req);
+    return runCandidateGen(this.mainResources(), req, checkpoint);
   }
 
   /**
@@ -495,6 +504,7 @@ export class SearchPipeline {
     text: string,
     timeZone: string,
     referenceTime: string | undefined,
+    signal: AbortSignal | undefined,
   ): Promise<TemporalIntent | null> {
     const reference = referenceTime ? Date.parse(referenceTime) : Date.now();
     if (Number.isNaN(reference)) return null;
@@ -510,8 +520,10 @@ export class SearchPipeline {
       pool.inflightCount < pool.maxInflightBeforeFallback
     ) {
       try {
-        return await pool.temporalIntent(text, options);
+        return await pool.temporalIntent(text, options, signal);
       } catch (err) {
+        // A search given up on fails at its next checkpoint; read nothing more for it.
+        if (signal?.aborted) return null;
         log.warn(
           `search-worker temporal intent failed, reading on main: ${
             err instanceof Error ? err.message : String(err)
@@ -543,8 +555,15 @@ export class SearchPipeline {
       graphContext?: boolean;
       /** Resolved in the provenance read's snapshot; see `AgentSearchProvenanceOptions`. */
       excludeExternalDocuments?: readonly ExternalDocumentKey[];
+      /**
+       * The caller giving up. The search then fails with its reason: before
+       * candidate generation, while waiting for a search worker, or between
+       * its stages. The query embedding is not interrupted.
+       */
+      signal?: AbortSignal;
     },
   ): Promise<SearchResponse> {
+    options?.signal?.throwIfAborted();
     return this.generationGate.read(() => this.searchGeneration(query, authorization, options));
   }
 
@@ -575,6 +594,7 @@ export class SearchPipeline {
     authorization: Parameters<SearchPipeline["search"]>[1],
     options: Parameters<SearchPipeline["search"]>[2],
   ): Promise<SearchResponse> {
+    const signal = options?.signal;
     const startMs = Date.now();
     // Capture the scheduler's inflight state at search start so we can
     // attribute a slow search to whatever writer / background work was
@@ -703,7 +723,7 @@ export class SearchPipeline {
     // event-time read wait for the reading.
     const reading: Promise<TemporalIntent | null> =
       mode === "hybrid" && temporalConfig.enabled
-        ? this.readTemporalIntent(effectiveText, timeZone, query.temporal?.referenceTime)
+        ? this.readTemporalIntent(effectiveText, timeZone, query.temporal?.referenceTime, signal)
         : Promise.resolve(null);
 
     let queryVector: Float32Array | null = null;
@@ -772,6 +792,7 @@ export class SearchPipeline {
       eventDocuments,
       reading,
     ]);
+    signal?.throwIfAborted();
     const temporalWindows = temporalIntent?.windows.map((w) => ({
       start: new Date(w.startMs).toISOString(),
       endExclusive: new Date(w.endExclusiveMs).toISOString(),
@@ -788,39 +809,42 @@ export class SearchPipeline {
           }
         : undefined;
 
-    const cg = await this.candidateGen({
-      mode,
-      bm25Text: effectiveText,
-      prefixLastToken: options?.prefixLastToken,
-      embedderPresent: !!this.embedder && !this.vectorUnavailableReason && !embedFailure,
-      queryVector,
-      ...(this.vectorUnavailableReason
-        ? { vectorUnavailableReason: this.vectorUnavailableReason }
-        : {}),
-      ...(embedFailure ? { queryEmbedFailure: embedFailure } : {}),
-      embedMs,
-      // The query-model / active-generation compare that closes the
-      // same-dimension embedder-swap hole is wired through the core (see
-      // `runVector`), but stays inert here: the pipeline's `embeddingModelId`
-      // is the catalog id, while the active generation's `embed_model` is the
-      // canonical `(name, dim)` stamp (a file name for a local model) — two
-      // namespaces that do not compare equal even in the healthy steady
-      // state, so passing it would false-positive-degrade a healthy embedder.
-      // Plumbing the canonical query-model identity (including across
-      // `setEmbedder` swaps) belongs with a later slice; until then this
-      // is null and the compare is a no-op.
-      queryModelId: null,
-      filters,
-      allowedDocumentIds,
-      candidateLimit: ctx.candidateLimit,
-      limit: ctx.limit,
-      settings,
-      vectorConfig: ctx.vectorConfig,
-      sourcePriors: ctx.sourcePriors,
-      diversity: ctx.diversity,
-      commonTokenThreshold: ctx.commonTokenThreshold,
-      ...(temporal ? { temporal } : {}),
-    });
+    const cg = await this.candidateGen(
+      {
+        mode,
+        bm25Text: effectiveText,
+        prefixLastToken: options?.prefixLastToken,
+        embedderPresent: !!this.embedder && !this.vectorUnavailableReason && !embedFailure,
+        queryVector,
+        ...(this.vectorUnavailableReason
+          ? { vectorUnavailableReason: this.vectorUnavailableReason }
+          : {}),
+        ...(embedFailure ? { queryEmbedFailure: embedFailure } : {}),
+        embedMs,
+        // The query-model / active-generation compare that closes the
+        // same-dimension embedder-swap hole is wired through the core (see
+        // `runVector`), but stays inert here: the pipeline's `embeddingModelId`
+        // is the catalog id, while the active generation's `embed_model` is the
+        // canonical `(name, dim)` stamp (a file name for a local model) — two
+        // namespaces that do not compare equal even in the healthy steady
+        // state, so passing it would false-positive-degrade a healthy embedder.
+        // Plumbing the canonical query-model identity (including across
+        // `setEmbedder` swaps) belongs with a later slice; until then this
+        // is null and the compare is a no-op.
+        queryModelId: null,
+        filters,
+        allowedDocumentIds,
+        candidateLimit: ctx.candidateLimit,
+        limit: ctx.limit,
+        settings,
+        vectorConfig: ctx.vectorConfig,
+        sourcePriors: ctx.sourcePriors,
+        diversity: ctx.diversity,
+        commonTokenThreshold: ctx.commonTokenThreshold,
+        ...(temporal ? { temporal } : {}),
+      },
+      signal,
+    );
 
     // Merge the core's outputs back onto the shared context so the downstream
     // main-thread stages and the response mapping see them as if the stages had

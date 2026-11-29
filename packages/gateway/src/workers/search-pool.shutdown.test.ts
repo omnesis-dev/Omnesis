@@ -238,11 +238,13 @@ describe.skipIf(process.platform === "win32")("SearchWorkerPool shutdown", () =>
     while (!stopped) await releaseFifo(fifo, () => stopped);
     await disposed;
 
+    // A worker runs one call at a time, so the calls behind the running one
+    // wait in the pool's queue, which disposal empties without sending them.
     const [, ...behindIt] = await settled;
     expect(
       behindIt.map((outcome) =>
         outcome.status === "rejected" ? (outcome.reason as Error).message : "ran",
       ),
-    ).toEqual(["search-worker shutting down", "search-worker shutting down"]);
+    ).toEqual(["search worker pool shut down", "search worker pool shut down"]);
   });
 });

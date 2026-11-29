@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+/**
+ * A caller that gives up on a search frees its place at once.
+ *
+ * The worker is a scripted stand-in that speaks the pool's protocol: a call's
+ * `bm25Text` names how long it blocks its thread (`slow:400` holds it for
+ * 400 ms, as a real candidate generation holds it inside one SQLite
+ * statement), and it logs through the pool when it takes a call and when it
+ * finishes one, with whether the call's cancel flag was raised by then. The
+ * pool under test is the real one; its observables are each call's
+ * settlement, `inflightCount` and those log lines, captured through the
+ * structured logger's file sink.
+ */
+
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { LogLevel, setLogFile, setLogLevel } from "@omnesis/core";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+
+import { SearchWorkerPool } from "./search-pool.js";
+import type { CandidateGenRequest, CandidateGenResult } from "../search/candidate-gen.js";
+
+const WORKER = new URL(
+  `data:text/javascript,${encodeURIComponent(`
+    import { parentPort } from "node:worker_threads";
+    const post = (msg) => parentPort.postMessage(msg);
+    const say = (message) => post({ type: "log", level: "info", component: "scripted", message });
+    const block = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    parentPort.on("message", (msg) => {
+      switch (msg.type) {
+        case "init": post({ type: "ready" }); break;
+        case "call": {
+          const text = msg.request.bm25Text;
+          say("took " + text);
+          const ms = Number(text.split(":")[1] ?? 0);
+          if (ms > 0) block(ms);
+          const cancelled = Atomics.load(new Int32Array(msg.cancelled), 0) === 1;
+          say("finished " + text + " cancelled=" + cancelled);
+          post({ type: "result", id: msg.id, ok: true, value: { text }, queueMs: 0, execMs: ms,
+                 cpuUserUs: 0, cpuSystemUs: 0 });
+          break;
+        }
+        case "shutdown": post({ type: "shutdownComplete" }); break;
+      }
+    });`)}`,
+);
+
+/** A call the scripted worker runs for `ms` milliseconds; `name` tells calls apart in the log. */
+function call(name: string, ms = 0): CandidateGenRequest {
+  return { bm25Text: `${name}:${ms}` } as CandidateGenRequest;
+}
+
+function textOf(result: CandidateGenResult): string {
+  return (result as unknown as { text: string }).text;
+}
+
+async function waitFor(what: string, cond: () => boolean, timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!cond()) {
+    if (Date.now() > deadline)
+      throw new Error(`Timed out after ${timeoutMs}ms waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
+describe("SearchWorkerPool — callers that give up", () => {
+  let dir: string;
+  let logPath: string;
+  let pool: SearchWorkerPool | undefined;
+
+  const poolLog = (): string => readFileSync(logPath, "utf8");
+  const logged = (line: string) => () => poolLog().includes(line);
+
+  const start = async (concurrency: number): Promise<SearchWorkerPool> => {
+    pool = new SearchWorkerPool({
+      indexDbPath: join(dir, "index.db"),
+      configDir: dir,
+      concurrency,
+      workerUrl: WORKER,
+      workerExecArgv: [],
+    });
+    await pool.start();
+    return pool;
+  };
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "omnesis-swabort-"));
+    logPath = join(dir, "pool.log");
+    setLogLevel(LogLevel.INFO);
+    setLogFile(logPath);
+  });
+
+  afterEach(async () => {
+    await pool?.dispose();
+    pool = undefined;
+    setLogFile(null);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("a queued call whose caller gives up is rejected at once with the signal's reason and never sent", async () => {
+    const p = await start(1);
+    const running = p.candidateGen(call("first", 400));
+    await waitFor("the first call to start", logged("took first:400"));
+
+    const controller = new AbortController();
+    const queued = p.candidateGen(call("abandoned"), controller.signal);
+    expect(p.inflightCount).toBe(2);
+    const reason = new Error("tool budget spent");
+    controller.abort(reason);
+    await expect(queued).rejects.toBe(reason);
+    // Rejected while the worker is still busy with the first call.
+    expect(poolLog()).not.toContain("finished first:400");
+    expect(p.inflightCount).toBe(1);
+
+    expect(textOf(await running)).toBe("first:400");
+    // The worker is free again, and the withdrawn call never reached it.
+    expect(textOf(await p.candidateGen(call("after")))).toBe("after:0");
+    expect(poolLog()).not.toContain("took abandoned");
+    expect(p.inflightCount).toBe(0);
+  });
+
+  test("the next queued call runs as soon as a worker frees, past the withdrawn one", async () => {
+    const p = await start(1);
+    const first = p.candidateGen(call("first", 300));
+    await waitFor("the first call to start", logged("took first:300"));
+    const controller = new AbortController();
+    const abandoned = p.candidateGen(call("abandoned"), controller.signal);
+    const next = p.candidateGen(call("next"));
+    controller.abort(new Error("gone"));
+    await expect(abandoned).rejects.toThrow("gone");
+
+    let firstAt = 0;
+    void first.then(() => (firstAt = Date.now()));
+    await next;
+    const nextAt = Date.now();
+    expect(firstAt).toBeGreaterThan(0);
+    expect(nextAt - firstAt).toBeLessThan(250);
+    expect(poolLog()).toContain("took next:0");
+    expect(poolLog()).not.toContain("took abandoned");
+  });
+
+  test("a queued call goes to whichever worker frees first, not behind a slow one", async () => {
+    const p = await start(2);
+    const settled: string[] = [];
+    const track = (promise: Promise<CandidateGenResult>) =>
+      promise.then((r) => {
+        settled.push(textOf(r));
+      });
+    const slow = track(p.candidateGen(call("slow", 1_500)));
+    const quick = track(p.candidateGen(call("quick", 100)));
+    await waitFor("both workers to be busy", () => logged("took slow")() && logged("took quick")());
+    const queued = track(p.candidateGen(call("queued")));
+    await Promise.all([quick, queued]);
+    expect(settled).toEqual(["quick:100", "queued:0"]);
+    await slow;
+    expect(settled).toEqual(["quick:100", "queued:0", "slow:1500"]);
+  });
+
+  test("a running call's caller is rejected at once, its worker is told, and the late answer is discarded", async () => {
+    const p = await start(1);
+    const controller = new AbortController();
+    const running = p.candidateGen(call("long", 300), controller.signal);
+    await waitFor("the call to start", logged("took long:300"));
+    const reason = new Error("caller gone");
+    controller.abort(reason);
+    await expect(running).rejects.toBe(reason);
+    expect(poolLog()).not.toContain("finished long:300");
+    // It still holds its worker until it returns.
+    expect(p.inflightCount).toBe(1);
+
+    await waitFor("the late answer", logged("given up on"));
+    expect(poolLog()).toContain("finished long:300 cancelled=true");
+    expect(p.inflightCount).toBe(0);
+    expect(textOf(await p.candidateGen(call("after")))).toBe("after:0");
+  });
+
+  test("a signal that has already fired is refused before anything is queued", async () => {
+    const p = await start(1);
+    const reason = new Error("already gone");
+    await expect(p.candidateGen(call("never"), AbortSignal.abort(reason))).rejects.toBe(reason);
+    await expect(
+      p.temporalIntent(
+        "budget last week",
+        { nowMs: 0, timeZone: "UTC" } as never,
+        AbortSignal.abort(reason),
+      ),
+    ).rejects.toBe(reason);
+    expect(p.inflightCount).toBe(0);
+    expect(textOf(await p.candidateGen(call("after")))).toBe("after:0");
+    expect(poolLog()).not.toContain("took never");
+  });
+
+  test("a call answered before its caller gives up is unaffected by a later abort", async () => {
+    const p = await start(1);
+    const controller = new AbortController();
+    expect(textOf(await p.candidateGen(call("done"), controller.signal))).toBe("done:0");
+    controller.abort(new Error("late"));
+    expect(p.inflightCount).toBe(0);
+    expect(poolLog()).not.toContain("given up on");
+  });
+});
