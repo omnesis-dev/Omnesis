@@ -52,11 +52,14 @@ data class AccessLevelDraft(
             return retained.copy(rules = retained.rules.filterNot { it.capability == capability }, removedRules = removedRules + (capability to current))
         }
         if (rule(capability) != null) return this
-        removedRules[capability]?.let { return setRule(it).copy(removedRules = removedRules - capability) }
+        // Answer added beside a Direct that already has its own accounts leaves them as they are rather than linking
+        // Direct to Answer's list.
+        val base = if (capability == AccessCapability.ANSWER && rule(AccessCapability.DIRECT) != null) copy(directSameAsAnswer = false) else this
+        base.removedRules[capability]?.let { return base.setRule(it).copy(removedRules = base.removedRules - capability) }
         val boundary = AccessSourceBoundary(AccessSourceMode.ALLOWLIST, emptyList())
         // The gateway fences filter edits on the revision the saved level holds for this capability.
         val savedRevision = originalLevel?.rules?.firstOrNull { it.capability == capability }?.filterRevision
-        val changed = setRule(when (capability) {
+        val changed = base.setRule(when (capability) {
             AccessCapability.NOTES -> AccessGrantRule.notes()
             AccessCapability.DIRECT -> AccessGrantRule.direct(boundary)
             AccessCapability.ANSWER -> startingAnswer(overview)

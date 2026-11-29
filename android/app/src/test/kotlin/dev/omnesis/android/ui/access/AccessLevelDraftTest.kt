@@ -33,6 +33,14 @@ class AccessLevelDraftTest {
         assertEquals(listOf(second), draft.rule(AccessCapability.ANSWER)!!.scopePolicies)
         assertEquals(listOf("maya@example.org"), second.rules.single().match.single().identifiers!!.map { it.value })
     }
+    @Test fun answerSwitchedBackOnLeavesTheDirectAccountsChosenWhileItWasOff() {
+        val own = AccessSourceBoundary(AccessSourceMode.ALLOWLIST, listOf("scope-chat:two"))
+        val draft = AccessLevelDraft.opening(null, overview).enabled(AccessCapability.ANSWER, false, overview)
+            .enabled(AccessCapability.DIRECT, true, overview).setBoundary(own, AccessCapability.DIRECT, true)
+            .enabled(AccessCapability.ANSWER, true, overview)
+        assertFalse(draft.directSameAsAnswer)
+        assertEquals(own, draft.serializedRules.first { it.capability == AccessCapability.DIRECT }.sources)
+    }
     @Test fun newDirectLinkMaterializesIndependentPolicyAudience() {
         val draft = AccessLevelDraft.opening(null, overview).enabled(AccessCapability.DIRECT, true, overview).setBoundary(AccessSourceBoundary(AccessSourceMode.ALLOWLIST, listOf(policy.sourceId)), AccessCapability.ANSWER, true)
             .setPolicy(policy.copy(audience = FilterAudience("new", "answer")), policy.sourceId, AccessCapability.ANSWER)
