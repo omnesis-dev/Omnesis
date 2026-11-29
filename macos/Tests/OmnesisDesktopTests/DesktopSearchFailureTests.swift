@@ -67,6 +67,9 @@ final class DesktopSearchFailureTests: XCTestCase {
             line += " " + field.rawValue + "Observed=" + String(facts[field] != nil)
             line += " " + field.rawValue + "=" + String(facts[field] ?? false)
         }
+        // XCTest can report a later framework teardown error instead of the caught one, so the
+        // test's own failure names the phase and whether the caught error was a wait timeout.
+        XCTFail("Search fixture failed in phase \(phase.rawValue); caught timeout: \((error as? URLError)?.code == .timedOut)")
         line += "\n"
         if line.utf8.count <= 2048 { try? FileHandle.standardError.write(contentsOf: Data(line.utf8)) }
     }

@@ -33,8 +33,24 @@ struct DesktopSearchView: View {
                     .accessibilityIdentifier("library-search-submit")
             }.padding(DesktopDesignTokens.Layout.pageMargin)
             if searching { ProgressView("Searching…") }
-            if let error { Text(error).foregroundStyle(DesktopTheme.danger).padding() }
-            if results.isEmpty, !searching, error == nil {
+            if let error {
+                // The error replaces the results area and scrolls on its own, so a long gateway
+                // message never pushes the query field or the Search button out of the window.
+                ScrollView {
+                    Label {
+                        Text(error).accessibilityIdentifier("library-search-error")
+                            .fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: "exclamationmark.circle").foregroundStyle(DesktopTheme.danger)
+                            .accessibilityHidden(true)
+                    }
+                    .foregroundStyle(DesktopTheme.ink).textSelection(.enabled)
+                    .frame(maxWidth: DesktopDesignTokens.Layout.readingWidth, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, DesktopDesignTokens.Layout.pageMargin)
+                    .padding(.bottom, DesktopDesignTokens.Layout.pageMargin)
+                }.accessibilityIdentifier("library-search-error-scroll")
+            } else if results.isEmpty, !searching {
                 if let completedQuery {
                     ContentUnavailableView(
                         "No results for “\(completedQuery)”",

@@ -77,13 +77,23 @@ gate remain open.
 
 Search now preserves the gateway's typed human error message, distinguishes an
 unauthorized connection from a missing search grant, and uses a content-free
-fallback for unknown errors. The two new mounted HTTP regressions cover error
-copy, explicit retry and library replacement. Their initial old-product run
-compiled but reported two unexpected `Gestures.GesturePhaseQueue` transition
-errors without a source boundary. This is not a demonstrated functional
-regression baseline or a passing fix. Failure-only phase observations were added
-to retain cached facts before cleanup; that follow-up and the Search projection
-still require execution. Existing Search and reader regressions are unchanged.
+fallback for unknown errors. The two mounted HTTP regressions in
+`DesktopSearchFailureTests` cover error copy, explicit retry and library
+replacement. With identical test bytes they fail against the previous Search
+projection (each waits for the human message after the request was sent, and
+times out) and pass against the current one. A failing run now reports its
+phase and whether the caught error was a wait timeout, because XCTest can
+surface a later `Gestures.GesturePhaseQueue` teardown error instead.
+
+A Search error now replaces the results area in its own scroll view instead of
+sitting above an empty results list. `DesktopSearchLongErrorLayoutTests` serves
+a 40-line gateway message at the 860×600 Library minimum. In the light
+appearance it measured the message overflowing and wrapping without horizontal
+scrolling, starting inside its viewport below the query field, reaching its end
+by scrolling, and the query field and Search button staying in place. The
+captures, the dark appearance and the explicit retry did not run: the session
+was locked, and screen capture refused to start. Visual acceptance of the long
+error remains open.
 
 Caller-only session observations compiled and serialized their documented
 Boolean fields in an unchanged document capture. The inquiries succeeded, while
