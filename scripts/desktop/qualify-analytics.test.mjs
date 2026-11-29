@@ -20,6 +20,7 @@ import {
   analyticsRestoreDiagnostic,
   projectAnalyticsRestoreFailure,
   qualifyDesktopAnalytics,
+  qualifyDesktopAnalyticsLifecycle,
   qualifyDesktopAnalyticsRestore,
 } from "./qualify-analytics.mjs";
 
@@ -526,5 +527,40 @@ process.stdin.resume();process.stdin.on('end',()=>{
     } finally {
       if (failure?.cleanupFailure !== undefined) roots.splice(roots.indexOf(f.scratch), 1);
     }
+  },
+);
+
+test("a missing native JSON schema function refuses before admitting lifecycle or encrypted probes", async () => {
+  const failure = new Error("Invented native function failure with private diagnostic content");
+  const conn = {
+    runAndReadAll: vi
+      .fn()
+      .mockResolvedValueOnce({ getRowObjects: () => [{ version: "v1.5.6" }] })
+      .mockRejectedValueOnce(failure),
+    start: vi.fn(),
+  };
+  await expect(qualifyDesktopAnalyticsLifecycle(conn, "v1.5.6")).rejects.toBe(failure);
+  expect(conn.start).not.toHaveBeenCalled();
+  expect(conn.runAndReadAll).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+  { columns: undefined },
+  { columns: '["content","id"]' },
+  { columns: ["id", "content"] },
+])(
+  "a mismatched native JSON result refuses before lifecycle admission (%j)",
+  async ({ columns }) => {
+    const conn = {
+      runAndReadAll: vi
+        .fn()
+        .mockResolvedValueOnce({ getRowObjects: () => [{ version: "v1.5.6" }] })
+        .mockResolvedValueOnce({ getRowObjects: () => [{ columns }] }),
+      start: vi.fn(),
+    };
+    await expect(qualifyDesktopAnalyticsLifecycle(conn, "v1.5.6")).rejects.toThrow(
+      "required analytics schema capability unavailable",
+    );
+    expect(conn.start).not.toHaveBeenCalled();
   },
 );

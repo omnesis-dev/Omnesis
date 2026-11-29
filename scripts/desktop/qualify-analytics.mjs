@@ -14,6 +14,12 @@ export async function qualifyDesktopAnalyticsLifecycle(conn, engineVersion) {
   const version = (await conn.runAndReadAll("SELECT version() AS version")).getRowObjects()[0]
     ?.version;
   if (version !== engineVersion) throw new Error("unexpected analytics engine");
+  // Restore's constrained catalog reader requires JSON even with extension auto-loading disabled.
+  const columns = (
+    await conn.runAndReadAll("SELECT to_json(['id','content'])::VARCHAR AS columns")
+  ).getRowObjects()[0]?.columns;
+  if (columns !== '["id","content"]')
+    throw new Error("required analytics schema capability unavailable");
   const pending = await conn.start("SELECT i FROM range(4096) AS rows(i)");
   pending.closeSync();
   pending.closeSync();

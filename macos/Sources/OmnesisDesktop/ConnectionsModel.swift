@@ -93,10 +93,48 @@ final class DesktopPhonePairing {
     }
 
     private var withdrawals: [Withdrawal: Task<Void, Never>] = [:]
+    private var presentationClosed = false
+    private var creation: Task<Void, Never>?
+    private var closing: Task<Void, Never>?
+
+    /// Presentation owns the whole Create operation, including its connection lookup.
+    @discardableResult
+    func requestCode(context: DesktopAPIContext, connections: DesktopConnections) -> Task<Void, Never>? {
+        guard !presentationClosed, creation == nil, context.isCurrent else { return nil }
+        let task = context.run { [self] scope in
+            defer { creation = nil }
+            guard !presentationClosed, !Task.isCancelled else { return }
+            // Reusable model cancellation must not join this creation task itself.
+            await cancel()
+            guard !presentationClosed, scope.isCurrent, !Task.isCancelled else { return }
+            await connections.load(context: scope)
+            guard !presentationClosed, scope.isCurrent, !Task.isCancelled,
+                  let origin = connections.gatewayOrigin else { return }
+            await start(context: scope, gatewayOrigin: origin)
+        }
+        creation = task
+        return task
+    }
+
+    /// Revoke presentation authority now; join its producer before retiring any issued code.
+    @discardableResult
+    func closePresentation() -> Task<Void, Never> {
+        if let closing { return closing }
+        presentationClosed = true
+        let previous = creation
+        previous?.cancel()
+        let task = Task { @MainActor [self] in
+            await previous?.value
+            await cancel()
+        }
+        closing = task
+        return task
+    }
 
     func start(context: DesktopAPIContext, gatewayOrigin: URL) async {
+        guard !presentationClosed else { return }
         await cancel()
-        guard context.isCurrent, !Task.isCancelled else { return }
+        guard !presentationClosed, context.isCurrent, !Task.isCancelled else { return }
         let api = context.api
         let attempt = UUID()
         generation = attempt

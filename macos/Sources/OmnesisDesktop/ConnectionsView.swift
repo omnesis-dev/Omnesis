@@ -142,6 +142,7 @@ struct DesktopPhonePairingView: View {
     @State private var bodyHeight: CGFloat?
     private static let maximumBodyHeight: CGFloat = 320
     var body: some View {
+        let presentedPairing = pairing
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.large) {
             Text("Connect your phone").font(DesktopDesignTokens.Typography.pageTitle).accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("phone-pairing-title")
@@ -158,26 +159,21 @@ struct DesktopPhonePairingView: View {
             }
             .accessibilityIdentifier("phone-pairing-content")
             HStack {
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).accessibilityIdentifier("phone-pairing-done")
+                Button("Done") {
+                    presentedPairing.closePresentation()
+                    dismiss()
+                }.keyboardShortcut(.cancelAction).accessibilityIdentifier("phone-pairing-done")
                 Spacer()
                 Group {
                     Button(pairing.pending == nil ? "Create a scan code" : "Create a new code") {
-                        context?.run { scope in
-                            await pairing.cancel()
-                            guard scope.isCurrent else { return }
-                            await connections.load(context: scope)
-                            if let origin = connections.gatewayOrigin, scope.isCurrent { await pairing.start(
-                                context: scope,
-                                gatewayOrigin: origin
-                            ) }
-                        }
+                        if let context { presentedPairing.requestCode(context: context, connections: connections) }
                     }.buttonStyle(DesktopButtonStyle(primary: true)).disabled(pairing.working || connections.loading)
                         .accessibilityIdentifier("phone-pairing-create")
                 }
             }
         }.padding(DesktopDesignTokens.Space.section).frame(width: 500).fixedSize(horizontal: false, vertical: true)
             .task(id: context?.id) { if let context { await connections.load(context: context) } }
-            .onDisappear { Task { await pairing.cancel() } }
+            .onDisappear { presentedPairing.closePresentation() }
             .onChange(of: pairing.observedPhones.map(\.id)) { Task { await store.refresh() } }
     }
 
@@ -185,6 +181,12 @@ struct DesktopPhonePairingView: View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.large) {
             Text("Install Omnesis on your phone and sign in with the same account. You can also scan a one-time code below.")
                 .foregroundStyle(DesktopTheme.secondary)
+            if let payload = pairing.payload, pairing.pending != nil {
+                HStack { Spacer()
+                    QRCodeView(payload: payload).accessibilityIdentifier("phone-pairing-qr")
+                    Spacer()
+                }
+            }
             Picker("Phone", selection: $pairing.kind) {
                 Text("iPhone").tag("ios")
                 Text("Android").tag("android")
@@ -197,11 +199,7 @@ struct DesktopPhonePairingView: View {
                 Link("Get Omnesis on Google Play", destination: URL(string: "https://play.google.com/apps/testing/dev.omnesis.android")!)
                     .desktopTextLink()
             }
-            if let payload = pairing.payload, let pending = pairing.pending {
-                HStack { Spacer()
-                    QRCodeView(payload: payload).accessibilityIdentifier("phone-pairing-qr")
-                    Spacer()
-                }
+            if pairing.payload != nil, let pending = pairing.pending {
                 Text("In the Omnesis phone app, choose Scan a code and point the camera here.")
                 Text("The code includes your secure Omnesis address. It works at home and away.")
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)

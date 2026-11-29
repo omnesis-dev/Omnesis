@@ -129,7 +129,7 @@ unmodified; its version and per-platform checksums are pinned in
 MIT, copyright the DuckDB Foundation, and statically links OpenSSL, licensed under
 Apache-2.0 (<https://www.openssl.org/source/license.html>).
 
-The macOS desktop runtime instead builds DuckDB with `httpfs` linked into
+The macOS desktop runtime instead builds DuckDB with `httpfs` and `json` linked into
 `libduckdb.dylib`, including static OpenSSL and curl, so its encryption module
 can be signed as ordinary native library code. The reviewed source revisions
 and checksums are recorded in `scripts/desktop/analytics-build.json`.

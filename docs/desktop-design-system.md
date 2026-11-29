@@ -112,6 +112,9 @@ semantic accent and an underline while enabled, preserving native activation,
 the destination and the inherited disabled state. Keep button-styled links and
 navigation controls in their existing control styles. Do not recolor all text
 to make links visible or replace `Link` with a custom tap gesture.
+Inline Markdown links in answers also retain an underline. Preserve their parsed
+destinations and other text attributes; fenced code remains literal. Accent color
+alone does not identify a link within body text in both appearances.
 
 Mark actual page and section headings with `accessibilityAddTraits(.isHeader)`;
 font size alone is insufficient. The shared GroupBox style marks its label,

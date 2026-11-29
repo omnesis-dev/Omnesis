@@ -46,7 +46,8 @@ final class DataUsageLeaseTests: XCTestCase {
     static func observesExclusiveOperation(_ name: String) -> Bool {
         switch DesktopCoreLifecycleMetadata.normalize(name) {
         case "DataUsageLeaseTests.testExclusiveDescriptorSurvivesOperationParentKillThroughWorkerMapping",
-             "DataUsageLeaseTests.testControllerDoesNotDeadlockItsOwnExclusiveErase": true
+             "DataUsageLeaseTests.testControllerDoesNotDeadlockItsOwnExclusiveErase",
+             "DataUsageLeaseTests.testExclusiveDataDescriptorCannotScrubEnvironmentAndEnterBackgroundControl": true
         default: false
         }
     }
@@ -1054,13 +1055,27 @@ final class DataUsageLeaseTests: XCTestCase {
     }
 
     func testExclusiveDataDescriptorCannotScrubEnvironmentAndEnterBackgroundControl() async throws {
+        exclusivePhase(.exclusiveScrubMethodEnter)
+        defer { exclusivePhase(.exclusiveScrubMethodExit) }
+        exclusivePhase(.exclusiveRuntimePrepareEnter)
         try makeRuntime(host: scrubbedBackgroundModesScript())
+        exclusivePhase(.exclusiveRuntimePrepareReturned)
+        exclusivePhase(.exclusiveRetireEnter)
         try retire()
+        exclusivePhase(.exclusiveRetireReturned)
+        exclusivePhase(.exclusiveOperationStartEnter)
         let operation = try start(exclusiveArguments())
+        exclusivePhase(.exclusiveOperationStartReturned)
+        exclusivePhase(.exclusiveScrubInitializedEnter)
         try await waitReady(operation, marker: "scrub-initialized", until: operation.bootstrapDeadline)
+        exclusivePhase(.exclusiveScrubInitializedReturned)
         let performedBy = ContinuousClock.now.advanced(by: .seconds(5))
+        exclusivePhase(.exclusiveScrubPerformWriteEnter)
         try operation.input.fileHandleForWriting.write(contentsOf: Data("perform\n".utf8))
+        exclusivePhase(.exclusiveScrubPerformWriteReturned)
+        exclusivePhase(.exclusiveOperationReadyEnter)
         try await waitReady(operation, until: performedBy)
+        exclusivePhase(.exclusiveOperationReadyReturned)
     }
 
     func testExclusiveScrubInitializationRejectsEarlyEOF() async throws {
@@ -1920,6 +1935,7 @@ final class DataUsageLeaseTests: XCTestCase {
                 return observed() && (catalog == nil || catalog?.identity != nil)
             }
         ) { _ in
+            exclusivePhase(.exclusiveFailureDiagnosticEnter)
             let state = running.process.isRunning ? "running" :
                 "exited status=\(running.process.terminationStatus) reason=\(running.process.terminationReason.rawValue)"
             let failure = "Ready marker absent; stage=\(running.readinessStage); controller \(state); elapsed=\(started.duration(to: .now)); expected=\(marker ?? "ready"); \(readinessDiagnostics(running, catalog: catalog))"
@@ -1928,6 +1944,7 @@ final class DataUsageLeaseTests: XCTestCase {
             } else { running.diagnosticTarget }
             let observation = await DesktopReadinessFailureDiagnostic
                 .collect(target: target) { observed() }
+            exclusivePhase(.exclusiveFailureDiagnosticReturned)
             // The shared waiter latched failure before this diagnostic callback.
             throw TestFailure
                 .diagnostics(failure + "; " + observation + "; postSample[" + readinessDiagnostics(running, catalog: catalog) + "]")

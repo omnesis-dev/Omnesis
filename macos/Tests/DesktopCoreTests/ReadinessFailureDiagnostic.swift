@@ -416,6 +416,118 @@ enum DesktopReadinessFailureDiagnostic {
               try DesktopCanonicalPath.resolve(directory.path) == directory.path else { throw SampleFailure.refused }
     }
 
+    struct SamplerProgress {
+        enum Refusal: String { case none, unjoined, file, oversize, read, changed, encoding }
+        static let maximumBytes = 8192
+        var refusal: Refusal = .unjoined
+        var bytes = 0
+        var samplingStarted = false, samplingCompleted = false, reportWritten = false
+        var unknownLines = 0
+        var oversizeDiscarded = false, removed = false, directoryRemoved = false, cleanupRefused = false
+
+        var summary: String {
+            "bytes=\(bytes),samplingStarted=\(samplingStarted),samplingCompleted=\(samplingCompleted),reportWritten=\(reportWritten),unknownLines=\(unknownLines),refusal=\(refusal.rawValue),oversizeDiscarded=\(oversizeDiscarded),removed=\(removed),directoryRemoved=\(directoryRemoved),cleanupRefused=\(cleanupRefused)"
+        }
+
+        static func parse(_ data: Data, targetPID: Int32, output: URL) -> Self {
+            var result = Self()
+            result.bytes = min(data.count, maximumBytes + 1)
+            guard data.count <= maximumBytes else { result.refusal = .oversize
+                return result
+            }
+            guard let text = String(data: data, encoding: .utf8) else { result.refusal = .encoding
+                return result
+            }
+            result.refusal = .none
+            for raw in text.utf8.split(separator: 10) {
+                let bytes = raw.last == 13 ? raw.dropLast() : raw
+                let line = String(decoding: bytes, as: UTF8.self)
+                if line == "Sampling process \(targetPID) for 1 second with 1 millisecond of run time between samples" {
+                    result.samplingStarted = true
+                } else if line == "Sampling completed, processing symbols..." {
+                    result.samplingCompleted = true
+                } else if line == "Sample analysis of process \(targetPID) written to file \(output.path)" {
+                    result.reportWritten = true
+                } else { result.unknownLines = min(maximumBytes, result.unknownLines + 1) }
+            }
+            return result
+        }
+    }
+
+    /// Same exact-file validation used by the original stack reader and the new stderr leaf.
+    private static func ownedFileState(_ fd: Int32, path: URL, original: stat) -> stat? {
+        var info = stat(), published = stat()
+        guard fstat(fd, &info) == 0, lstat(path.path, &published) == 0,
+              info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(),
+              info.st_mode & 0o077 == 0, info.st_nlink == 1,
+              info.st_dev == original.st_dev, info.st_ino == original.st_ino,
+              info.st_dev == published.st_dev, info.st_ino == published.st_ino else { return nil }
+        return info
+    }
+
+    static func samplerProgress(
+        _ fd: Int32, path: URL, original: stat, physicallyJoined: Bool, targetPID: Int32, output: URL,
+        afterRead: (() -> Void)? = nil
+    )
+        -> SamplerProgress {
+        var result = SamplerProgress()
+        // No file I/O or truncation until the same fresh sampler has physically joined.
+        guard physicallyJoined else { return result }
+        guard let before = ownedFileState(fd, path: path, original: original),
+              before.st_mode & 0o7777 == 0o600, before.st_size >= 0 else { result.refusal = .file
+            return result
+        }
+        result.bytes = Int(min(Int64(before.st_size), Int64(SamplerProgress.maximumBytes + 1)))
+        guard before.st_size <= SamplerProgress.maximumBytes else {
+            result.refusal = .oversize
+            // Discard only our held, verified original inode; never truncate a replacement path.
+            result.oversizeDiscarded = ftruncate(fd, 0) == 0
+            return result
+        }
+        var bytes = [UInt8](repeating: 0, count: max(1, Int(before.st_size)))
+        let count = Darwin.pread(fd, &bytes, Int(before.st_size), 0)
+        guard Int64(count) == Int64(before.st_size) else { result.refusal = .read
+            return result
+        }
+        afterRead?()
+        guard let after = ownedFileState(fd, path: path, original: original),
+              after.st_mode == before.st_mode, after.st_size == before.st_size,
+              after.st_mtimespec.tv_sec == before.st_mtimespec.tv_sec,
+              after.st_mtimespec.tv_nsec == before.st_mtimespec.tv_nsec,
+              after.st_ctimespec.tv_sec == before.st_ctimespec.tv_sec,
+              after.st_ctimespec.tv_nsec == before.st_ctimespec.tv_nsec else { result.refusal = .changed
+            return result
+        }
+        return SamplerProgress.parse(Data(bytes.prefix(count)), targetPID: targetPID, output: output)
+    }
+
+    /// Only after the exact child joined. Refused progress/extra leaves retain the directory.
+    /// Cleanup facts never replace the primary tool result (notably stack oversize).
+    static func retireSamplerTemporaryFiles(
+        progressFD: Int32, progressURL: URL, progressOriginal: stat,
+        directory: URL, discardStack: Bool, physicallyJoined: Bool, progress: inout SamplerProgress
+    ) {
+        guard physicallyJoined else { progress.cleanupRefused = true
+            return
+        }
+        if discardStack, Darwin.unlink(directory.appendingPathComponent("stack.txt").path) != 0 {
+            progress.cleanupRefused = true
+        }
+        if Darwin.unlink(directory.appendingPathComponent("sampler-owner.json").path) != 0 {
+            progress.cleanupRefused = true
+        }
+        if let retained = ownedFileState(progressFD, path: progressURL, original: progressOriginal),
+           retained.st_mode & 0o7777 == 0o600, retained.st_size <= SamplerProgress.maximumBytes {
+            progress.removed = Darwin.unlink(progressURL.path) == 0
+            if !progress.removed { progress.cleanupRefused = true }
+        } else { progress.cleanupRefused = true }
+        // Nonrecursive: unexpected files are evidence to retain, never authority to remove them.
+        if !progress.cleanupRefused {
+            progress.directoryRemoved = Darwin.rmdir(directory.path) == 0
+            if !progress.directoryRemoved { progress.cleanupRefused = true }
+        }
+    }
+
     private enum SampleFailure: Error { case refused }
 
     /// One fixed public tool, only after a failed assertion. Raw output remains outside upload
@@ -427,6 +539,7 @@ enum DesktopReadinessFailureDiagnostic {
         let manager = FileManager.default
         var temporary: URL?
         var receipt = SamplerReceipt()
+        var progress = SamplerProgress()
         do {
             let parent = try URL(fileURLWithPath: DesktopCanonicalPath.resolve(manager.temporaryDirectory.path), isDirectory: true)
             let directory = parent.appendingPathComponent("omnesis-owned-readiness-" + UUID().uuidString, isDirectory: true)
@@ -440,14 +553,14 @@ enum DesktopReadinessFailureDiagnostic {
             var original = stat()
             guard fstat(fd, &original) == 0 else { throw SampleFailure.refused }
             func fileState() -> stat? {
-                var info = stat(), published = stat()
-                guard fstat(fd, &info) == 0, lstat(output.path, &published) == 0,
-                      info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(),
-                      info.st_mode & 0o077 == 0, info.st_nlink == 1,
-                      info.st_dev == original.st_dev, info.st_ino == original.st_ino,
-                      info.st_dev == published.st_dev, info.st_ino == published.st_ino else { return nil }
-                return info
+                ownedFileState(fd, path: output, original: original)
             }
+            let progressURL = directory.appendingPathComponent("sampler-progress.txt")
+            let progressFD = Darwin.open(progressURL.path, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0o600)
+            guard progressFD >= 0 else { throw SampleFailure.refused }
+            defer { Darwin.close(progressFD) }
+            var progressOriginal = stat()
+            guard fstat(progressFD, &progressOriginal) == 0 else { throw SampleFailure.refused }
             let owner = directory.appendingPathComponent("sampler-owner.json")
             let ownerFD = Darwin.open(owner.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
             guard ownerFD >= 0 else { throw SampleFailure.refused }
@@ -455,7 +568,7 @@ enum DesktopReadinessFailureDiagnostic {
             var actions: posix_spawn_file_actions_t?
             guard posix_spawn_file_actions_init(&actions) == 0 else { throw SampleFailure.refused }
             defer { posix_spawn_file_actions_destroy(&actions) }
-            for descriptor in [STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO] {
+            for descriptor in [STDIN_FILENO, STDOUT_FILENO] {
                 guard posix_spawn_file_actions_addopen(
                     &actions,
                     descriptor,
@@ -464,6 +577,7 @@ enum DesktopReadinessFailureDiagnostic {
                     0
                 ) == 0 else { throw SampleFailure.refused }
             }
+            guard posix_spawn_file_actions_adddup2(&actions, progressFD, STDERR_FILENO) == 0 else { throw SampleFailure.refused }
             let command = "/usr/bin/sample"
             let argumentStrings: [String] = [command, String(target.identity.pid), "1", "-file", output.path]
             let environmentStrings = ["PATH=/usr/bin:/bin"]
@@ -494,7 +608,7 @@ enum DesktopReadinessFailureDiagnostic {
             var exitReconciled = false
             func diagnostic(_ result: String) -> String {
                 result + "; exitReconciled=\(exitReconciled); sampler[" + acquisition
-                    .summary(elapsed: began.duration(to: .now)) + "]; receipt[" + receipt.summary + "]"
+                    .summary(elapsed: began.duration(to: .now)) + "]; receipt[" + receipt.summary + "]; stderr[" + progress.summary + "]"
             }
             var reason: String?, status: Int32 = 0
             // Retain only this spawned child's kernel binding if join cannot be confirmed.
@@ -578,6 +692,10 @@ enum DesktopReadinessFailureDiagnostic {
                 }
             }
             guard didJoin else { return diagnostic("result=join-unconfirmed,joined=false,privateRetained=true") }
+            progress = samplerProgress(
+                progressFD, path: progressURL, original: progressOriginal, physicallyJoined: didJoin,
+                targetPID: target.identity.pid, output: output
+            )
             guard acquisition.hasVerifiedOutputBinding else {
                 receipt.iteration(
                     .zero,
@@ -596,9 +714,11 @@ enum DesktopReadinessFailureDiagnostic {
             reason = reason ?? refusal(bytes: Int64(final.st_size), elapsed: began.duration(to: .now), ownedFile: true)
             if let reason {
                 receipt.iteration(.zero, bound: acquisition.binding != nil, elapsed: began.duration(to: .now), reason: reason)
-                if reason == "oversize" { try manager.removeItem(at: output)
-                    try manager.removeItem(at: owner)
-                    try manager.removeItem(at: directory)
+                if reason == "oversize" {
+                    retireSamplerTemporaryFiles(
+                        progressFD: progressFD, progressURL: progressURL, progressOriginal: progressOriginal,
+                        directory: directory, discardStack: true, physicallyJoined: didJoin, progress: &progress
+                    )
                 }
                 return diagnostic("result=\(reason),joined=true")
             }
@@ -632,12 +752,14 @@ enum DesktopReadinessFailureDiagnostic {
                   retained.st_ino == original.st_ino, retained.st_mode & S_IFMT == S_IFREG,
                   retained.st_uid == getuid(), retained.st_mode & 0o077 == 0,
                   retained.st_nlink == 1, retained.st_size == final.st_size else { throw SampleFailure.refused }
-            try manager.removeItem(at: owner)
-            try manager.removeItem(at: directory)
+            retireSamplerTemporaryFiles(
+                progressFD: progressFD, progressURL: progressURL, progressOriginal: progressOriginal,
+                directory: directory, discardStack: false, physicallyJoined: didJoin, progress: &progress
+            )
             didPublish?(published)
             return diagnostic("result=collected,joined=true; " + stackFacts(Data(bytes.prefix(count))))
         } catch {
-            return "result=io-refused,privateRetained=\(temporary != nil); receipt[" + receipt.summary + "]"
+            return "result=io-refused,privateRetained=\(temporary != nil); receipt[" + receipt.summary + "]; stderr[" + progress.summary + "]"
         }
     }
 

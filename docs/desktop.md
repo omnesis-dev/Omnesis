@@ -47,6 +47,13 @@ remain pending before changing the chat or consuming that request. A callback
 for an older observation cannot adopt a replacement library or draft. A request
 without a current library remains pending; preparing a local draft never sends it.
 
+The phone setup presentation owns its entire code-creation task, including the
+connection lookup. Done retires that presentation synchronously, cancels its
+producer and joins it before the existing unused-code cleanup. Disappearance
+keeps an idempotent fallback bound to the model captured while rendering;
+cleanup still uses only the exact code and API that issued it. Closing this
+sheet does not retire the library context or cancel another panel's work.
+
 Presentation and lifecycle authority have separate responsibilities:
 
 | Owner                    | Responsibilities                                                                                                                             |

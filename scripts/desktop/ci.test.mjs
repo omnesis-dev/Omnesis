@@ -364,10 +364,17 @@ test("external AX diagnosis has an independent hosted job and runner-only opt-in
     diagnostic.steps.find((step) => step.name === "Verify production network isolation").if,
   ).toBe("${{ always() && steps.production-network.outcome == 'success' }}");
   const upload = diagnostic.steps.find(
-    (step) => step.name === "Upload bounded diagnostic receipts",
+    (step) => step.name === "Upload diagnostic receipts and XCTest result",
   );
   expect(upload.if).toBe("always()");
-  expect(upload.with.path).toBe("evidence/external-ax-control/");
+  const resultPaths = [...selected.run.matchAll(/-resultBundlePath\s+([^\s]+)/gu)].map(
+    (match) => match[1],
+  );
+  expect(resultPaths).toEqual(["build/ExternalAXControl.xcresult"]);
+  expect(upload.with.path.trim().split(/\r?\n/u)).toEqual([
+    "evidence/external-ax-control/",
+    `${selected["working-directory"]}/${resultPaths[0]}/`,
+  ]);
 });
 
 test.skipIf(process.platform === "win32").each([

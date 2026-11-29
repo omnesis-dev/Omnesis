@@ -203,7 +203,7 @@ export async function buildDesktopAnalytics(
     const extensionConfig = join(work, "extensions.cmake");
     await writeFile(
       extensionConfig,
-      `duckdb_extension_load(httpfs SOURCE_DIR "${paths.httpfs}" EXTENSION_VERSION "${pins.sources.httpfs.revision}")\n`,
+      `duckdb_extension_load(httpfs SOURCE_DIR "${paths.httpfs}" EXTENSION_VERSION "${pins.sources.httpfs.revision}")\nduckdb_extension_load(json)\n`,
       { mode: 0o600 },
     );
     const databaseBuild = join(work, "duckdb-build");

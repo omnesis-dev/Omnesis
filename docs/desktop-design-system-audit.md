@@ -401,6 +401,61 @@ live appearance/control states, keyboard/VoiceOver, pointer states, real sheet
 geometry and the full size/display-scale matrix remain open. No full native or
 full affected-gate pass is claimed.
 
+The subsequent inline-answer audit found that Dark accent versus body text was
+approximately 1.82:1, so color alone did not distinguish a Markdown link. The
+prepared answer now adds an underline only to parsed link ranges, preserving
+URLs, emphasis and literal fenced code. Four focused hosted methods passed;
+paired prepared-inline Text components were inspected in Light and Dark. This
+qualifies that component, not full answer lifecycle, native chrome or keyboard
+and VoiceOver operation.
+
+The subsequent portable Core run passed all 350 methods, including the diagnostic
+privacy and owned-process sampling controls. The diagnostic follow-up observes
+bounded joined-tool progress without publishing raw stderr or extending sampling
+budgets. That scoped pass does not explain an earlier sampler deadline or the
+separate hosted ARM deadline.
+
+The newer package run still failed, now localized to analytics schema reconstruction.
+Its compiler inventory omitted JSON, which the existing constraint reader needs.
+The build now links JSON from the pinned database source, and existing actual-engine
+qualification probes require its list-to-JSON operation with runtime autoload and
+install disabled. Full custom-engine build, compiled restore and current affected
+validation remain pending for this correction.
+
+The newer Intel hosted run passed 390 of 391 application methods. All 66
+retained window receipts in the affected sheet families matched their own
+active, key, frontmost, on-screen window. Seven representative originals were
+inspected directly and eight independently. The phone method stopped after two
+of its 16 cases: its active scan code was clipped on arrival, and its withdrawal
+wait expired after successful status replies without a recorded DELETE. A
+separate mounted control reproduced both assertions without native capture.
+
+The scan code is now placed before the platform controls and download links,
+keeping its existing size, quiet zone and 320-point scrolling body. Full native
+clip containment is required before manual scrolling. Another controlled test
+reproduced a code being minted after Done when an already-admitted connection
+lookup returned. The presentation now owns and cancels that producer and starts
+its close operation before dismissal. The mounted ordinary/long-roster behavior,
+held-lookup cancellation and same-parent/context reopening methods passed. The
+reopen case created and withdrew two distinct codes with the same library epoch.
+Both prepared component rasters were inspected directly and independently: the
+full code and quiet zone remain visible with the title and actions intact.
+
+The four-method phone class still failed overall: the original 16-case visual
+method stopped at its first ScreenCaptureKit `-3811` capture failure. No native
+capture, Dark/compact matrix or physical scan result is established by the new
+component rasters. This remains a visual qualification gap; no permissions,
+signing, screen-lock or OS cause was proved.
+
+The expanded Core suite passed all 351 methods, including the exact third-case
+operation-journal selection and fixed-phase privacy checks. The new hosted ARM
+callback identifies the admitted scrub case, not its blocked operation; that
+failure remains unresolved. The package's JSON-enabled engine compiled, but its
+qualification run was interrupted by SIGTERM. No sender or complete packaged
+restore result was established. The older affected run was superseded after its
+full unit and typecheck passes; a complete final-source affected gate is still
+required.
+
 ## Coverage dimensions
 
 Use supported minimum windows, a typical laptop window and a wide fitted window.

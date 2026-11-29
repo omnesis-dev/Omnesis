@@ -55,7 +55,7 @@ struct DesktopAnswerText: View {
     }
 }
 
-private struct DesktopPreparedAnswer: Sendable {
+struct DesktopPreparedAnswer: Sendable {
     let blocks: [DesktopAnswerBlock]
     var inline: [String: AttributedString] = [:]
     init(_ text: String) {
@@ -68,7 +68,10 @@ private struct DesktopPreparedAnswer: Sendable {
             case .paragraph(let value), .heading(let value), .bullet(let value), .quote(let value), .numbered(_, let value): raw = value
             case .code: continue
             }
-            inline[raw] = (try? AttributedString(markdown: raw, options: options)) ?? AttributedString(raw)
+            var value = (try? AttributedString(markdown: raw, options: options)) ?? AttributedString(raw)
+            let linkRanges = value.runs.compactMap { run in run.link == nil ? nil : run.range }
+            for range in linkRanges { value[range].underlineStyle = .single }
+            inline[raw] = value
         }
     }
 }

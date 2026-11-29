@@ -9,6 +9,14 @@ import XCTest
 /// Latest fixed phase only; an I/O failure disables observation, never fixture cleanup.
 final class DesktopFixturePhaseJournal: @unchecked Sendable {
     enum Phase: String, Codable {
+        case exclusiveScrubMethodEnter = "exclusive-scrub-method-enter"
+        case exclusiveScrubMethodExit = "exclusive-scrub-method-exit"
+        case exclusiveScrubInitializedEnter = "exclusive-scrub-initialized-enter"
+        case exclusiveScrubInitializedReturned = "exclusive-scrub-initialized-returned"
+        case exclusiveScrubPerformWriteEnter = "exclusive-scrub-perform-write-enter"
+        case exclusiveScrubPerformWriteReturned = "exclusive-scrub-perform-write-returned"
+        case exclusiveFailureDiagnosticEnter = "exclusive-failure-diagnostic-enter"
+        case exclusiveFailureDiagnosticReturned = "exclusive-failure-diagnostic-returned"
         case catalogParentKillMethodEnter = "catalog-parent-kill-method-enter"
         case catalogParentKillMethodExit = "catalog-parent-kill-method-exit"
         case catalogParentKillFixtureEnter = "catalog-parent-kill-fixture-enter"
@@ -301,6 +309,34 @@ final class DesktopFixturePhaseJournalTests: XCTestCase {
         }
         let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: bytes) as? [String: Any])
         XCTAssertEqual(Set(object.keys), ["format", "phase", "sequence", "elapsedMs", "mainThread"])
+    }
+
+    func testExclusiveScrubAndFailureDiagnosticPhasesPublishOnlyClosedMetadata() throws {
+        let root = try isolatedRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let journal = try DesktopFixturePhaseJournal(checkout: root)
+        let phases: [DesktopFixturePhaseJournal.Phase] = [
+            .exclusiveScrubMethodEnter,
+            .exclusiveScrubMethodExit,
+            .exclusiveScrubInitializedEnter,
+            .exclusiveScrubInitializedReturned,
+            .exclusiveScrubPerformWriteEnter,
+            .exclusiveScrubPerformWriteReturned,
+            .exclusiveFailureDiagnosticEnter,
+            .exclusiveFailureDiagnosticReturned,
+        ]
+        for (index, phase) in phases.enumerated() {
+            XCTAssertTrue(journal.record(phase))
+            let bytes = try Data(contentsOf: journal.directory.appendingPathComponent("latest.json"))
+            XCTAssertLessThanOrEqual(bytes.count, 1024)
+            let record = try JSONDecoder().decode(DesktopFixturePhaseJournal.Record.self, from: bytes)
+            XCTAssertEqual(record.phase, phase)
+            XCTAssertEqual(record.sequence, index + 1)
+            XCTAssertEqual(record.format, 1)
+            XCTAssertNil(record.lifecycle)
+            let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+            XCTAssertEqual(Set(object.keys), ["format", "phase", "sequence", "elapsedMs", "mainThread"])
+        }
     }
 
     func testRemovedScratchIsNeverRecreatedByTheInitializedJournal() throws {

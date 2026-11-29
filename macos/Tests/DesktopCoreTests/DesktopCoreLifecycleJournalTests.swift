@@ -266,12 +266,14 @@ final class DesktopExclusiveOperationSelectionTests: XCTestCase {
     private let selected: Set<String> = [
         "DataUsageLeaseTests.testExclusiveDescriptorSurvivesOperationParentKillThroughWorkerMapping",
         "DataUsageLeaseTests.testControllerDoesNotDeadlockItsOwnExclusiveErase",
+        "DataUsageLeaseTests.testExclusiveDataDescriptorCannotScrubEnvironmentAndEnterBackgroundControl",
     ]
 
     func testEveryCanonicalSpellingIsSelectedButUnrelatedOrMalformedNamesAreNot() {
         for method in [
             "testExclusiveDescriptorSurvivesOperationParentKillThroughWorkerMapping",
             "testControllerDoesNotDeadlockItsOwnExclusiveErase",
+            "testExclusiveDataDescriptorCannotScrubEnvironmentAndEnterBackgroundControl",
         ] {
             for name in [
                 "DataUsageLeaseTests." + method,
@@ -297,7 +299,7 @@ final class DesktopExclusiveOperationSelectionTests: XCTestCase {
         }
     }
 
-    func testNativeDiscoveredDataCaseNamesIncludeExactlyTwoSelectedOperations() throws {
+    func testNativeDiscoveredDataCaseNamesIncludeExactlyThreeSelectedOperations() throws {
         let discovered = DataUsageLeaseTests.defaultTestSuite.tests
         XCTAssertFalse(discovered.isEmpty, "Native Data discovery must expose its cases")
         var expectedMatches = 0, actualMatches = 0
@@ -315,8 +317,8 @@ final class DesktopExclusiveOperationSelectionTests: XCTestCase {
             }
             if actual { actualMatches += 1 }
         }
-        XCTAssertEqual(expectedMatches, 2, "Native discovery must canonically identify both selected operations")
-        XCTAssertEqual(actualMatches, 2, "The actual setup selector must admit exactly those two operations")
+        XCTAssertEqual(expectedMatches, 3, "Native discovery must canonically identify all three selected operations")
+        XCTAssertEqual(actualMatches, 3, "The actual setup selector must admit exactly those three operations")
         XCTAssertEqual(matchesByIdentity, Dictionary(uniqueKeysWithValues: selected.map { ($0, 1) }))
     }
 }

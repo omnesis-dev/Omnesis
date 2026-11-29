@@ -338,12 +338,14 @@ jobs:
             process.exitCode = 1;
           }
           NODE
-      - name: Upload bounded diagnostic receipts
+      - name: Upload diagnostic receipts and XCTest result
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: macos-desktop-external-ax-control-intel
-          path: evidence/external-ax-control/
+          path: |
+            evidence/external-ax-control/
+            macos/build/ExternalAXControl.xcresult/
           if-no-files-found: warn
           retention-days: 7
       - name: Verify production network isolation
