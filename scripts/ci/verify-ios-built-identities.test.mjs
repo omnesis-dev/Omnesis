@@ -31,6 +31,7 @@ with tempfile.TemporaryDirectory(prefix="omnesis-built-identities-") as temporar
         "omnesis", "com.googleusercontent.apps.123-example"
     ]}]
     info["OmnesisCloudRelayURL"] = "https://relay.example.org"
+    info["OmnesisSafariAccessGroup"] = f"EXAMPLE.{base}.safari"
     bundles = {
         "": info,
         "PlugIns/OmnesisNotificationService.appex": {
@@ -40,6 +41,11 @@ with tempfile.TemporaryDirectory(prefix="omnesis-built-identities-") as temporar
         },
         "PlugIns/OmnesisWidgets.appex": {
             "CFBundleIdentifier": f"{base}.widgets",
+            "NSLocalNetworkUsageDescription": "Connect to the paired gateway.",
+        },
+        "PlugIns/OmnesisSafariExtension.appex": {
+            "CFBundleIdentifier": f"{base}.safari-extension",
+            "OmnesisSafariAccessGroup": info["OmnesisSafariAccessGroup"],
             "NSLocalNetworkUsageDescription": "Connect to the paired gateway.",
         },
         "Watch/OmnesisWatch.app": {
@@ -55,6 +61,7 @@ with tempfile.TemporaryDirectory(prefix="omnesis-built-identities-") as temporar
         bundle.mkdir(parents=True, exist_ok=True)
         with (bundle / "Info.plist").open("wb") as stream:
             plistlib.dump(metadata, stream)
+    (app / "PlugIns/OmnesisSafariExtension.appex/manifest.json").write_text("{}")
     result = subprocess.run([
         sys.executable, str(root / "ios/scripts/verify-built-identities.py"),
         str(products), base,

@@ -1261,6 +1261,7 @@ write("", {
     "OmnesisGoogleClientID": "fixture.apps.googleusercontent.com",
     "CFBundleURLTypes": [{"CFBundleURLSchemes": ["omnesis", "com.googleusercontent.apps.fixture"]}],
     "OmnesisCloudRelayURL": "https://relay.example.com",
+    "OmnesisSafariAccessGroup": f"EXAMPLETEAM.{base}.safari",
 })
 for name, suffix in [("OmnesisNotificationService", "notification-service"), ("OmnesisWidgets", "widgets")]:
     write(f"PlugIns/{name}.appex", {
@@ -1268,6 +1269,12 @@ for name, suffix in [("OmnesisNotificationService", "notification-service"), ("O
         "OmnesisKeychainAccessGroup": group,
         "NSLocalNetworkUsageDescription": "Connect to a fictional gateway.",
     })
+write("PlugIns/OmnesisSafariExtension.appex", {
+    "CFBundleIdentifier": f"{base}.safari-extension",
+    "OmnesisSafariAccessGroup": f"EXAMPLETEAM.{base}.safari",
+    "NSLocalNetworkUsageDescription": "Connect to a fictional gateway.",
+})
+(Path(products) / "Omnesis.app/PlugIns/OmnesisSafariExtension.appex/manifest.json").write_text("{}")
 write("Watch/OmnesisWatch.app", {
     "CFBundleIdentifier": f"{base}.watchkitapp", "WKCompanionAppBundleIdentifier": base,
 })
