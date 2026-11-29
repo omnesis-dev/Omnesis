@@ -561,9 +561,11 @@ describe("tree: a record's container against the saved nodes and everything insi
     expectVerdicts([folder("clients")], LEDGER, { "f-version-2": ["O", "O"] });
   });
 
-  it("treats a saved folder the list no longer holds as matching nothing listed", () => {
+  it("shares nothing from a saved folder the list no longer holds, and hides the whole account under it", () => {
+    // Under "hide", what used to sit beneath the folder can no longer be told
+    // apart, so nothing of the account is shared until the entry is removed.
     expectVerdicts([folder("vanished")], LEDGER, {
-      "f-clients": ["N", "R"],
+      "f-clients": ["N", "U"],
       "f-unlisted": ["U", "U"],
     });
   });
@@ -579,6 +581,23 @@ describe("tree: a record's container against the saved nodes and everything insi
     ]);
     syncFilterCopy(fixture);
     expectVerdicts([folder("finance")], LEDGER, { "f-clients": ["R", "H"] });
+  });
+
+  it("keeps hiding a folder's contents when the list drops the folder and keeps what was inside it", () => {
+    expectVerdicts([folder("finance")], LEDGER, { "f-invoices": ["R", "H"] });
+    // The account now lists "invoices" at the top, as a source does when the
+    // folders it reads are narrowed to one inside the hidden one.
+    publishList(fixture.db, { sourceId: LEDGER, field: "extra.folderIds" }, [
+      { id: "invoices", label: "Invoices" },
+      { id: "invoices-2027", label: "2027", parentId: "invoices" },
+      { id: "clients", label: "Clients" },
+    ]);
+    syncFilterCopy(fixture);
+    expectVerdicts([folder("finance")], LEDGER, {
+      "f-invoices": ["N", "U"],
+      "f-deep": ["N", "U"],
+      "f-clients": ["N", "U"],
+    });
   });
 
   it("ends on a list whose parents loop", () => {
@@ -599,7 +618,7 @@ describe("tree: a record's container against the saved nodes and everything insi
     syncFilterCopy(fixture);
     expectVerdicts([folder("finance")], LEDGER, {
       "f-invoices": ["U", "U"],
-      "f-nowhere": ["N", "R"],
+      "f-nowhere": ["N", "U"],
     });
   });
 });
