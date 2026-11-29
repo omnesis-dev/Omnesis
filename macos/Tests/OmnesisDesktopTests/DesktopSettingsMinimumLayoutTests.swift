@@ -149,7 +149,8 @@ final class DesktopSettingsMinimumLayoutTests: XCTestCase {
                     XCTAssertEqual(tabs.count, 1)
                     let button = try XCTUnwrap(tabs.first)
                     XCTAssertTrue(button.isAccessibilityEnabled())
-                    self.contains(button.accessibilityFrame(), in: windowViewport, pixel: pixel)
+                    // Native Settings tabs live in window chrome, outside the form content rectangle.
+                    self.contains(button.accessibilityFrame(), in: window.frame, pixel: pixel)
                     XCTAssertTrue(button.accessibilityPerformPress())
                     try await self.wait {
                         guard store.settingsTab == tab else { return false }

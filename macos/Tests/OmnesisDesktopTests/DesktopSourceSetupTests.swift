@@ -1105,6 +1105,29 @@ final class DesktopSourceSetupTests: XCTestCase {
             case sheetPresent, contentPresent, parentMatches, keyMatches, sheetKey, appActive, runningActive
             case currentAPI, doneFound, doneEnabled, expectedEnabled, matchesExpected, attached, presented, notPresented, busy, detached
         }
+        enum OwnWindowField: String, CaseIterable {
+            case keyPresent, keyIsSheet, keyIsParent, keyIsOtherOwned, appActive, runningActive, parentKey, parentVisible
+            case sheetKey, sheetCanKey, sheetVisible, sheetMiniaturized, sheetOnActiveSpace, sheetOcclusionVisible
+            case sheetParentMatches, parentAttachedMatches, sheetIsOwned, parentIsOwned
+        }
+        var ownWindowObservations: [OwnWindowField: Bool] = [:]
+        @MainActor func observeOwnedWindows(_ sheet: NSWindow, parent: NSWindow) {
+            let key = NSApp.keyWindow
+            let owned = NSApp.windows
+            ownWindowObservations = [
+                .keyPresent: key != nil, .keyIsSheet: key === sheet, .keyIsParent: key === parent,
+                .keyIsOtherOwned: key.map { candidate in
+                    candidate !== sheet && candidate !== parent && owned.contains { $0 === candidate }
+                } ?? false,
+                .appActive: NSApp.isActive, .runningActive: NSRunningApplication.current.isActive,
+                .parentKey: parent.isKeyWindow, .parentVisible: parent.isVisible,
+                .sheetKey: sheet.isKeyWindow, .sheetCanKey: sheet.canBecomeKey, .sheetVisible: sheet.isVisible,
+                .sheetMiniaturized: sheet.isMiniaturized, .sheetOnActiveSpace: sheet.isOnActiveSpace,
+                .sheetOcclusionVisible: sheet.occlusionState.contains(.visible),
+                .sheetParentMatches: sheet.sheetParent === parent, .parentAttachedMatches: parent.attachedSheet === sheet,
+                .sheetIsOwned: owned.contains { $0 === sheet }, .parentIsOwned: owned.contains { $0 === parent },
+            ]
+        }
         var phase = Phase.materialize
         var initiallyBusyCase = false
         var checkEvaluated = false
@@ -1121,6 +1144,11 @@ final class DesktopSourceSetupTests: XCTestCase {
                 line += " " + field.rawValue + "Observed=" + String(value != nil)
                 line += " " + field.rawValue + "=" + String(value ?? false)
             }
+            for field in OwnWindowField.allCases {
+                let value = ownWindowObservations[field]
+                line += " own_" + field.rawValue + "Observed=" + String(value != nil)
+                line += " own_" + field.rawValue + "=" + String(value ?? false)
+            }
             line += "\n"
             try? FileHandle.standardError.write(contentsOf: Data(line.utf8))
         }
@@ -1128,11 +1156,13 @@ final class DesktopSourceSetupTests: XCTestCase {
             phase = next
             checkEvaluated = false
             observations.removeAll(keepingCapacity: true)
+            ownWindowObservations.removeAll(keepingCapacity: true)
             emit(.entered)
         }
         @MainActor func beginCheck() {
             checkEvaluated = true
             observations.removeAll(keepingCapacity: true)
+            ownWindowObservations.removeAll(keepingCapacity: true)
         }
         @MainActor func wait(_ condition: () throws -> Bool) async throws {
             let deadline = ContinuousClock.now + .seconds(3)
@@ -1228,6 +1258,7 @@ final class DesktopSourceSetupTests: XCTestCase {
                     guard fact(candidate != nil, .sheetPresent), let sheet = candidate else { return false }
                     let candidateContent = sheet.contentView
                     guard fact(candidateContent != nil, .contentPresent), let content = candidateContent else { return false }
+                    observeOwnedWindows(sheet, parent: window)
                     return fact(sheet.sheetParent === window, .parentMatches) && fact(NSApp.keyWindow === sheet, .keyMatches) &&
                         fact(sheet.isKeyWindow, .sheetKey) && fact(NSApp.isActive, .appActive) &&
                         fact(NSRunningApplication.current.isActive, .runningActive) &&
@@ -1244,9 +1275,14 @@ final class DesktopSourceSetupTests: XCTestCase {
                 let done = try DesktopAccessibilityDriver.element("source-settings-done", in: content)
                 XCTAssertEqual(done.accessibilityRole(), .button)
                 XCTAssertEqual(done.accessibilityLabel(), "Done")
-                XCTAssertGreaterThan(done.accessibilityFrame().width, 0)
-                XCTAssertGreaterThan(done.accessibilityFrame().height, 0)
-                XCTAssertTrue(sheet.frame.contains(done.accessibilityFrame()))
+                let doneFrame = done.accessibilityFrame()
+                let sheetFrame = sheet.frame
+                XCTAssertGreaterThan(doneFrame.width, 0)
+                XCTAssertGreaterThan(doneFrame.height, 0)
+                XCTAssertTrue(
+                    sheetFrame.contains(doneFrame),
+                    "Done AX frame \(doneFrame) must fit its owned sheet frame \(sheetFrame)"
+                )
                 begin(.doneEnabled)
                 try await wait {
                     beginCheck()

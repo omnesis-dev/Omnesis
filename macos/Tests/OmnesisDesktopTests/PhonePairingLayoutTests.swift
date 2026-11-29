@@ -438,8 +438,7 @@ final class PhonePairingLayoutTests: XCTestCase {
             )
             if scenario == "error" {
                 let error = try DesktopAccessibilityDriver.element("phone-pairing-error", in: content)
-                let expected = GatewayClient.Error.serverError(status: 500, body: "{\"error\":\"" + message + "\"}").localizedDescription
-                XCTAssertEqual(error.accessibilityTextValue() ?? error.accessibilityLabel(), expected)
+                XCTAssertEqual(error.accessibilityTextValue() ?? error.accessibilityLabel(), message)
                 let errorFrame = error.accessibilityFrame()
                 let initialBody = sheet.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
                 XCTAssertTrue([errorFrame.minX, errorFrame.minY, errorFrame.width, errorFrame.height].allSatisfy(\.isFinite))

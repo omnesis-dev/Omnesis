@@ -20,62 +20,90 @@ session causes from a capture error.
 
 ## Latest measured checkpoint
 
-Published source `27c81ffa47fdcfb0cdbabef262b1ee467d7481fb` passed all 351
-portable Core cases on both hosted architectures. Both hosted application suites
-passed 398 of 399 methods; the sole failed method was the new AI form fixture's
-control-name lookup. The native image contains both pickers and the disabled
-Connect action. A separate mounted tree of the same production form exposes
-separate static labels and pop-up values. A missing direct label does not prove
-that a native title association or VoiceOver name is missing. The follow-up
-lookup and bounded relationship observations preserve the control role, unique
-identity, geometry and original eight-state capture requirements.
+Published source `624b6cda49f34272c25403f0fcf4f51c0747aab0` passed all 351
+portable Core cases on hosted ARM. The application suite executed 405 methods;
+four methods failed with 18 assertions. Ten assertions came from two newly added
+accessibility contrast fixtures targeting detached AppKit view wrappers rather
+than represented cells. Six came from the new minimum Settings containment
+helper, and two from the new Escape fixture's Done-button frame check. The
+whole application suite remains failed.
 
-The ARM run passed the original 16-case phone sheet method and all four phone
-methods. All sixteen owned-window images and their state receipts were inspected:
-QR codes and their quiet zones fit in both appearances and parent sizes. All four
-issuance-error images still put the error below the long phone roster. The
-follow-up moves the complete error and its existing browser repair before
-variable details; it retains the bounded body and all code-creation, withdrawal
-and dismissal behavior. Initial error visibility and separate error-end and
-final-roster reachability now have explicit assertions. Their new native
-execution remains pending.
+The original eight-state AI form method passed. All sixteen native top/end
+images and their ownership receipts were inspected: fresh controls fit and
+restored forms expose lower provider controls through real scrolling. The
+contrast variants use an injected preference, not an observed OS setting or a
+numerical contrast measurement. Its separate production-form metadata case
+observed both pickers with native static-title associations in Light and Dark.
+The component images were inspected separately. The contrast-fixture correction
+mounts real controls and checks their represented cells, preserving role,
+unique identity, explicit-label authority and selected-value rejection. Its
+local execution still failed before proving those contrasts; no passing result
+is claimed from source review.
 
-All 68 selected sheet images from preceding source `1661eae728365455b3fa9f491dbe9a71f5970865`
-were inspected: 66 owned native captures and two explicitly identified component
-rasters. Long account and destination names put move consequences and the
-paused-source notice below the initial viewport. The follow-up moves those
-unchanged explanations before the variable details inside the same bounded
-scroll area and requires their complete initial containment. Its native
-execution remains pending.
+The current phone matrix passed all sixteen cases. All sixteen native images
+were inspected: every active or many-device case contains the complete QR and
+quiet zone, and all four issuance-error cases now show the rendered error
+initially. That error is a generic Swift failure: the fixture derives its
+expectation from the same nonlocalized error enum instead of requiring the
+server explanation. Long server-message presentation therefore remains
+unverified. The follow-up displays the typed human error envelope, retains
+existing safe local and security guidance, and uses an operation-specific
+fallback for raw or unknown failures. Its independent long-message assertion
+and owned HTTP refusal cases remain unrun. Eight current long account-move
+images were also inspected: the complete move
+consequence is initially visible, including the paused notice in all four
+paused-source cases. These results qualify only the rendered fixture sizes and
+states, not physical phone scanning or the entire Devices workflow.
 
-The local/remote access-copy follow-up passed its mounted regression and all
-four component rasters were inspected. Remote recovery names the collecting
-computer without macOS app-attribution advice or local Settings/restart actions.
-Local recovery retains those controls and its unverified-app warning. The local
-Dark component also contains the status left by the preceding injected
-navigation action; the pair is not an identical-state color comparison. No
-actual permission grant or native-window result is claimed by this fixture.
+All four local/remote access component images were inspected. Remote recovery
+names the collecting computer without local macOS app-attribution instructions;
+local recovery retains the warning and repair controls. No actual permission
+grant or native-window qualification is claimed by this component fixture.
 
-All five ordinary external UI methods passed on hosted ARM. The five Intel
-methods timed out on snapshot queries; Intel's separate standard-AppKit control
-also timed out before querying Omnesis. Its full XCTest result is retained and
-bounded matching-tool result export is added for diagnosis. A separate local
-Escape fixture timed out without identifying its predicate; its follow-up keeps
-the original guards and deadlines, explicitly activates the owned application,
-and records closed phase facts. No permission, signing, session or product
-keyboard cause is established by these failures.
+Twelve current minimum Settings native captures were inspected: General,
+Privacy and AI at their initial and end positions in both appearances. Required
+startup guidance, full privacy explanations and lower form actions are visible
+or reachable through the real scroll surface. Native tabs occupy titlebar
+chrome outside the content layout rectangle. Checking those tabs against the
+body-only rectangle is incorrect; the follow-up uses the exact owned window
+frame for tabs and retains all body, clip, screen-fit and scroll assertions.
+The six generic failures did not record individual frames, so attributing all
+six to that call remains an inference until the correction passes. A separate
+minimum fixture now covers Backups, Memory and Storage through their real HTTP
+reads and native tabs. Backups intentionally retains the lower recovery
+service’s genuine unavailable-runtime state; it does not claim a working local
+recovery catalogue. These six additional visits and captures remain unrun.
 
-Full local unit and type checks passed at the published source; the broader
-affected gate continues. The compiled staged encrypted analytics restore also
-passed, but whole package qualification exceeded its existing deadline after
-assembly had returned. The follow-up requests copy-on-write for private runtime
-copies with ordinary-copy fallback and records fixed package phases with
-process-relative elapsed time. It preserves inventories, independent file
-identities, process authority and all qualification requirements. Its performance
-and complete package result remain unproved.
+All five ordinary external UI methods passed on current hosted ARM. A separate
+current Intel comparison passed its standard AppKit and Omnesis queries in one
+method (48.868 seconds). This does not replace the Intel product suite or explain
+the preceding source’s timeout. The hosted Escape method reached its guarded key events, retained the busy sheet and
+completed dismissal, but failed both Done-frame containment assertions. Its
+local run instead stopped before sending any key event because the attached
+sheet did not become the key window. These are distinct failures; neither
+establishes a permission, signing or session cause. Bounded observations retain
+all event authority and readiness requirements. A separate Return fixture sends
+one local key event through the actual focused composer and requires exactly
+one scripted HTTP submission and completion; native execution is pending.
+A separately named external Welcome test now invokes Apple's native
+[accessibility audit](<https://developer.apple.com/documentation/xcuiautomation/xcuiapplication/performaccessibilityaudit(for:_:)>)
+for sufficient descriptions, parent/child relationships and actions. It requires
+the actual incomplete Debug app's Welcome and runtime refusal, without starting
+setup, suppressing issues or changing system settings. Execution is pending;
+this narrow audit does not establish VoiceOver interaction or whole-app
+accessibility. VoiceOver remains unverified.
 
-These are scoped results. Full Settings minimum-size, display-scale, pointer,
-keyboard, VoiceOver, system accessibility preference and installed-app
+Current focused packaging and workflow checks passed 113 tests across four
+files. Current local lint passed; the full affected gate continues. The
+preceding published source `27c81ffa47fdcfb0cdbabef262b1ee467d7481fb` passed full
+local unit and type checks. At that source, compiled staged encrypted analytics
+restore passed, but whole package qualification exceeded its existing deadline
+after assembly returned. Copy-on-write requests with ordinary-copy fallback and
+closed package-phase observations are implemented and narrowly tested; actual
+package performance and complete qualification remain unproved.
+
+These are scoped results. The complete Settings family, display-scale, pointer,
+keyboard, VoiceOver, system accessibility preferences and installed-app
 qualification remain open. Only the separately recorded documentation acceptance
 item is complete.
 

@@ -65,7 +65,7 @@ final class DesktopConnections {
             guard context.isCurrent else { return }
             mcpURL = nil
             gatewayOrigin = nil
-            failure = error.localizedDescription
+            failure = connectionFailureMessage(error, fallback: "Your library connection could not be checked. Try again.")
         }
     }
 }
@@ -205,7 +205,9 @@ final class DesktopPhonePairing {
                     failure = "Your passkey is needed to connect a new phone. Continue on your library’s secure page to confirm it’s you."
                 } else if StepUpRefusal(error) == .unavailable {
                     failure = "Your library’s security lock is on. Connect this phone from your library server."
-                } else { failure = error.localizedDescription }
+                } else {
+                    failure = connectionFailureMessage(error, fallback: "This phone could not be connected. Try creating a new code.")
+                }
                 issued = nil
             }
         }
@@ -425,4 +427,14 @@ final class DesktopAgentAuthorization {
             if isCurrent(identity, code: enteredCode, context: context) { failure = error.localizedDescription }
         }
     }
+}
+
+/// Only the gateway's human error envelope and known local guidance are displayable here.
+private func connectionFailureMessage(_ error: Error, fallback: String) -> String {
+    if let message = (error as? GatewayClient.Error)?.gatewayMessage,
+       !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return message }
+    if let api = error as? DesktopAPIError, let message = api.errorDescription,
+       !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return message }
+    if let address = error as? DesktopRelayAddress.Failure { return address.localizedDescription }
+    return fallback
 }
