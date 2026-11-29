@@ -83,6 +83,17 @@ enum DeviceEnrollmentContract {
         ])
     }
 
+    /// What a paired device signs to put its device key on its own device row. The bearer
+    /// token names the device, so no gateway TLS key is bound in.
+    static func deviceKeyBindingTranscript(deviceId: String, challenge: String, devicePublicKey: String) throws -> Data {
+        try transcript([
+            "omnesis-device-key-binding-v1",
+            deviceId,
+            challenge,
+            thumbprint(devicePublicKey: devicePublicKey),
+        ])
+    }
+
     /// `JSON.stringify` of an array of ASCII strings. Written out rather than left to a
     /// JSON encoder, whose spacing and slash escaping are not part of this contract.
     /// Anything that JavaScript would escape is refused instead of being signed.

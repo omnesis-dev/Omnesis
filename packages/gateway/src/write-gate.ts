@@ -489,6 +489,8 @@ import {
   type PendingPairing,
   type DevicePairingRedemption,
   type DeviceTokenRotation,
+  type DeviceKeyBinding,
+  type DeviceRevocationInitiator,
   bootstrapSelfFromDevices,
   clearApnsToken,
   clearFcmToken,
@@ -510,6 +512,7 @@ import {
   consumePairing,
   redeemDevicePairing,
   rotateDeviceToken,
+  bindDeviceKey,
   revokePairing,
   redeemAgentIntegrationPairing,
   cleanupExpiredPairings,
@@ -1449,6 +1452,7 @@ export interface WriteGate extends KnowledgeWriteGate {
     id: DeviceId,
     pairingFence?: PairingGenerationFence,
     expectedImpactFingerprint?: string,
+    revokedBy?: DeviceRevocationInitiator,
   ): Promise<boolean>;
   /** Display rename; refused when the name is taken. See renameDevice. */
   renameDevice(id: DeviceId, name: string): Promise<RenameDeviceResult>;
@@ -1565,6 +1569,8 @@ export interface WriteGate extends KnowledgeWriteGate {
   }): Promise<DevicePairingRedemption>;
   revokePairing(pairingCode: string): Promise<boolean>;
   rotateDeviceToken(input: Parameters<typeof rotateDeviceToken>[1]): Promise<DeviceTokenRotation>;
+  /** Put a paired device's proven key on its own row. See bindDeviceKey. */
+  bindDeviceKey(id: DeviceId, devicePublicKey: string): Promise<DeviceKeyBinding>;
   redeemAgentIntegrationPairing(
     input: Parameters<typeof redeemAgentIntegrationPairing>[1],
   ): Promise<AgentIntegrationPairingResult>;
@@ -2798,8 +2804,8 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     createDevice: (opts) => call("devices.createDevice", [opts]),
     createOrAdoptDevice: (input) => call("devices.createOrAdoptDevice", [input]),
     deleteDevice: (id, options) => call("devices.deleteDevice", [id, options]),
-    revokeDevice: (id, pairingFence, expectedImpactFingerprint) =>
-      call("devices.revokeDevice", [id, pairingFence, expectedImpactFingerprint]),
+    revokeDevice: (id, pairingFence, expectedImpactFingerprint, revokedBy) =>
+      call("devices.revokeDevice", [id, pairingFence, expectedImpactFingerprint, revokedBy]),
     renameDevice: (id, name) => call("devices.renameDevice", [id, name]),
     replaceDeviceForRepair: (oldId, opts) => call("devices.replaceDeviceForRepair", [oldId, opts]),
     updateDeviceCapabilities: (id, caps, protocolVersion) =>
@@ -2836,6 +2842,7 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
       call("devices.consumePairing", [pairingCode, expectedKind]),
     redeemDevicePairing: (input) => call("devices.redeemDevicePairing", [input]),
     rotateDeviceToken: (input) => call("devices.rotateDeviceToken", [input]),
+    bindDeviceKey: (id, devicePublicKey) => call("devices.bindDeviceKey", [id, devicePublicKey]),
     revokePairing: (pairingCode) => call("devices.revokePairing", [pairingCode]),
     redeemAgentIntegrationPairing: (input) =>
       call("devices.redeemAgentIntegrationPairing", [input]),
@@ -3474,9 +3481,15 @@ export function directWriteGate(db: Db): WriteGate {
     createDevice: async (opts) => createDevice(db, opts),
     createOrAdoptDevice: async (input) => createOrAdoptDevice(db, input),
     deleteDevice: async (id, options) => forgetDeviceWithPermissionInvalidation(db, id, options),
-    revokeDevice: async (id, pairingFence, expectedImpactFingerprint) =>
+    revokeDevice: async (id, pairingFence, expectedImpactFingerprint, revokedBy) =>
       withPairingGenerationFence(db, pairingFence, () =>
-        revokeDeviceWithPermissionInvalidation(db, id, Date.now(), expectedImpactFingerprint),
+        revokeDeviceWithPermissionInvalidation(
+          db,
+          id,
+          Date.now(),
+          expectedImpactFingerprint,
+          revokedBy,
+        ),
       ),
     renameDevice: async (id, name) => renameDevice(db, id, name),
     replaceDeviceForRepair: async (oldId, opts) => replaceDeviceForRepair(db, oldId, opts),
@@ -3529,6 +3542,7 @@ export function directWriteGate(db: Db): WriteGate {
       consumePairing(db, pairingCode, expectedKind),
     redeemDevicePairing: async (input) => redeemDevicePairing(db, input),
     rotateDeviceToken: async (input) => rotateDeviceToken(db, input),
+    bindDeviceKey: async (id, devicePublicKey) => bindDeviceKey(db, id, devicePublicKey),
     revokePairing: async (pairingCode) => revokePairing(db, pairingCode),
     redeemAgentIntegrationPairing: async (input) => redeemAgentIntegrationPairing(db, input),
     cleanupExpiredPairings: async () => cleanupExpiredPairings(db),

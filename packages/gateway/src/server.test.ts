@@ -486,6 +486,7 @@ describe("health endpoint", () => {
         sourceContract: SOURCE_CONTRACT_WIRE_RANGE,
         taskConversations: { min: 1, max: 1 },
         taskNoteCapture: { min: 1, max: 1 },
+        deviceKeyBinding: { min: 1, max: 1 },
       });
 
       process.env.OMNESIS_SYNTHETIC = "1";
@@ -504,6 +505,7 @@ describe("health endpoint", () => {
         sourceContract: SOURCE_CONTRACT_WIRE_RANGE,
         taskConversations: { min: 1, max: 1 },
         taskNoteCapture: { min: 1, max: 1 },
+        deviceKeyBinding: { min: 1, max: 1 },
         browserNotes: { min: 1, max: 1 },
         browserFind: { min: 1, max: 2 },
         browserFindSuggest: { min: 1, max: 1 },
@@ -1907,7 +1909,7 @@ describe("device management endpoints", () => {
 
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: "DEVICE_REVOCATION_IMPACT_CHANGED" });
-    expect(revokeDevice).toHaveBeenCalledWith(device.id, undefined, "a".repeat(64));
+    expect(revokeDevice).toHaveBeenCalledWith(device.id, undefined, "a".repeat(64), "device");
     expect(db.prepare("SELECT revoked_at FROM devices WHERE id = ?").get(device.id)).toEqual({
       revoked_at: null,
     });
@@ -9538,11 +9540,12 @@ describe("GET /status", () => {
     expect(body.watchCapture).toMatchObject({ supported: true, enabled: true, active: false });
   });
 
-  test("advertises task conversations and task capture context to authenticated clients", async () => {
+  test("advertises task conversations, task capture context and device-key binding to authenticated clients", async () => {
     const body = await (await req("/status")).json();
     expect(body.capabilities).toEqual({
       taskConversations: { min: 1, max: 1 },
       taskNoteCapture: { min: 1, max: 1 },
+      deviceKeyBinding: { min: 1, max: 1 },
     });
   });
 

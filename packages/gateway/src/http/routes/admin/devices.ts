@@ -390,9 +390,12 @@ export function mountDeviceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
       c.req.header("omnesis-pairing-generation"),
       c.get("auth"),
     );
+    // A device revoking itself is unpairing: it left on its own, so a later
+    // sign-in with its device key may land back on this row.
+    const revokedBy = c.get("auth").deviceId === id ? "device" : "owner";
     let ok: boolean;
     try {
-      ok = await w.revokeDevice(id, pairingFence, query.impactFingerprint);
+      ok = await w.revokeDevice(id, pairingFence, query.impactFingerprint, revokedBy);
     } catch (error) {
       if (isStaleDeviceRevocationImpactError(error)) {
         return c.json(
@@ -413,7 +416,11 @@ export function mountDeviceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     // "currently online".
     wsServer?.disconnectDevice(id);
     await sourceService.releaseDeviceLeases(id);
-    log.info(`Device revoked: ${existing.name} (${existing.kind}) id=${id}`);
+    log.info(
+      revokedBy === "device"
+        ? `Device unpaired itself: ${existing.name} (${existing.kind}) id=${id}`
+        : `Device revoked: ${existing.name} (${existing.kind}) id=${id}`,
+    );
     statusCache.bump();
     return c.json({ ok: true, revoked: true });
   });
