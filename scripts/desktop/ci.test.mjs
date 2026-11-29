@@ -334,7 +334,15 @@ test("external AX control app is reachable only from the testing scheme action",
 
 test("external AX diagnosis has an independent hosted job and runner-only opt-in", () => {
   const diagnostic = workflow.jobs["external-ax-control"];
-  expect(diagnostic["runs-on"]).toBe("macos-26-intel");
+  expect(diagnostic["runs-on"]).toBe("${{ matrix.os }}");
+  expect(diagnostic.strategy["fail-fast"]).toBe(false);
+  expect(diagnostic.strategy.matrix.include).toEqual([
+    { arch: "arm64", os: "macos-26", label: "Apple silicon", artifact: "arm64" },
+    { arch: "x64", os: "macos-26-intel", label: "Intel", artifact: "intel" },
+  ]);
+  expect(diagnostic.steps.find((step) => step.name === "Verify runner architecture").env).toEqual({
+    EXPECTED_NODE_ARCH: "${{ matrix.arch }}",
+  });
   expect(diagnostic["timeout-minutes"]).toBe(20);
   expect(diagnostic).not.toHaveProperty("needs");
   expect(diagnostic).not.toHaveProperty("continue-on-error");
@@ -632,7 +640,7 @@ test("native chrome audit is separately selected after the unprimed comparison a
     "evidence/native-chrome-audit-control/",
     "macos/build/NativeChromeAuditControl.xcresult/",
   ]);
-  expect(upload.with.name).toBe("macos-desktop-native-chrome-audit-control-intel");
+  expect(upload.with.name).toBe("macos-desktop-native-chrome-audit-control-${{ matrix.artifact }}");
 });
 
 test.skipIf(process.platform === "win32").each([

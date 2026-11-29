@@ -190,6 +190,6 @@ final class DesktopExternalAXControlUITests: XCTestCase {
         guard XCTWaiter.wait(for: [ready], timeout: 10) == .completed else {
             return XCTFail("The exact foreground AppKit control must expose its visible label and native zoom button before auditing")
         }
-        try control.performAccessibilityAudit(for: [.sufficientElementDescription, .parentChild, .action])
+        try auditRecordingIssues(control, for: [.sufficientElementDescription, .parentChild, .action])
     }
 }
