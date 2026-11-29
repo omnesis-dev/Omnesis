@@ -4,8 +4,7 @@
 import { request } from "node:https";
 import { readFileSync, writeFileSync, renameSync, rmSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { isEntryScript } from "../lib/is-entry-script.mjs";
 
 function localGateway(value) {
   const url = new URL(value);
@@ -103,7 +102,7 @@ export function writeNativeConfig(path, config) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryScript(import.meta.url)) {
   const [gatewayURL, tokenFile, certFile, kind, output, tlsFingerprint] = process.argv.slice(2);
   try {
     const config = await pairNativeOwner({
