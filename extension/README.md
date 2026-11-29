@@ -58,7 +58,7 @@ as an ordinary `PUT /documents/preview` request behind its page. In both
 browsers a shot missed because the tab was not in view waits per tab and is
 tried again when the tab comes back into view (`chrome/screenshot-scheduler.ts`).
 
-`npm run build:safari -w extension` writes the bundle to
+`npm --prefix extension run build:safari` writes the bundle to
 `ios/Sources/OmnesisSafariExtension/Resources/`, where it is committed so an
 Xcode build needs no Node toolchain. `bundle.test.ts` rebuilds it and fails when
 the committed copy differs, so run the build after changing anything the Safari

@@ -80,8 +80,8 @@ The demo app does not publish credentials to the production widgets.
 
 The production app embeds a Safari Web Extension (`OmnesisSafariExtension`) that
 saves the pages read in Safari to the gateway's Web Pages source. Its JavaScript
-is the browser extension's capture code, built by `npm run build:safari -w
-extension` into `Sources/OmnesisSafariExtension/Resources/` and committed, so an
+is the browser extension's capture code, built by `npm --prefix extension run
+build:safari` into `Sources/OmnesisSafariExtension/Resources/` and committed, so an
 Xcode build needs no Node toolchain; `extension/src/safari/bundle.test.ts` fails
 when the committed copy is stale.
 

@@ -267,7 +267,7 @@ Scan the printed QR from the Omnesis Demo app. Production app stays paired to yo
 
 `OmnesisSafariExtension` ships the browser extension's capture code to Safari. Its
 `Resources/` directory is build output: change `extension/src/safari` (or anything
-it imports), run `npm run build:safari -w extension`, and commit the result;
+it imports), run `npm --prefix extension run build:safari`, and commit the result;
 `extension/src/safari/bundle.test.ts` compares the two byte for byte. The script
 reaches the gateway only through `SafariWebExtensionHandler`; the requests it may
 ask for are listed twice, in `SafariBridgeRequest.swift` and
