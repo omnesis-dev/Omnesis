@@ -32,7 +32,6 @@ export function capturePolicy(overrides: Partial<WebCapturePolicy> = {}): WebCap
     excludedDomains: [],
     screenshots: { enabled: false },
     ownedDomains: [],
-    ownSites: [],
     rules: { skipPasswordForms: true, skipPathSegments: [] },
     removedPages: [],
     removedPagesTruncated: false,

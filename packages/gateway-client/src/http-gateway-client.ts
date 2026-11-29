@@ -712,7 +712,6 @@ export class HttpGatewayClient implements GatewayClient {
         body: form,
         signal: AbortSignal.timeout(PREVIEW_UPLOAD_TIMEOUT_MS),
       });
-      await assertNotCloudflareAccessRefusal(`${this.baseUrl}${path}`, res);
     } catch (err) {
       return { outcome: "transient", reason: toErrorMessage(err) };
     }

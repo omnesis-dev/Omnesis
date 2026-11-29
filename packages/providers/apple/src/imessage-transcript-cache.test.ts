@@ -149,8 +149,8 @@ describe("IMessageTranscriptCache", () => {
       reopened.setExtraction("scan", 4096, 2000, 50_000, { text: "Retaken", truncated: false });
       expect(reopened.getExtraction("scan", 2048, 1234, 50_000)).toBeUndefined();
       expect(reopened.getExtraction("scan", 4096, 2000, 50_000)?.text).toBe("Retaken");
-      // Forgetting unreadable clips, as a resync does, keeps every extraction.
-      reopened.forgetUnreadable();
+      // Forgetting rejected clips, as a resync does, keeps every extraction.
+      reopened.forgetRejected();
       expect(reopened.getExtraction("blank", 512, 99, 50_000)?.noText).toBe(true);
     } finally {
       reopened.close();

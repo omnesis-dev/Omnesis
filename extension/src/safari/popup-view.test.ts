@@ -106,10 +106,10 @@ describe("popupModel", () => {
   it("explains a page its own script will not read", () => {
     const signIn = popupModel(paired, "https://shop.example.org/checkout", NOW, {
       state: "excluded",
-      reason: "sensitive-field",
+      reason: "password-field",
     });
     expect(signIn.headline).toBe("This page is not captured");
-    expect(signIn.detail).toContain("sign-in");
+    expect(signIn.detail).toContain("password field");
     expect(
       popupModel(paired, "https://news.example.org/story", NOW, { state: "watching" }).headline,
     ).toBe("Saving pages you read");

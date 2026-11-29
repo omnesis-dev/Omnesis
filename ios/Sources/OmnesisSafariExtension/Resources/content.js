@@ -13,11 +13,11 @@
       throw mod = 0, e;
     }
   };
-  var __copyProps = (to, from2, except, desc) => {
-    if (from2 && typeof from2 === "object" || typeof from2 === "function") {
-      for (let key of __getOwnPropNames(from2))
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
         if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from2[key], enumerable: !(desc = __getOwnPropDesc(from2, key)) || desc.enumerable });
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
     }
     return to;
   };
@@ -40,7 +40,11 @@
         var t = { 2640(t2, e2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.TW_ARBITRARY_RE = e2.TW_SPECIAL_CLASS_RE = e2.TW_COLOR_CLASS_RE = e2.TAILWIND_SPECIAL = e2.TAILWIND_COLORS = e2.ALLOWED_ATTRIBUTES_DEBUG = e2.ALLOWED_ATTRIBUTES = e2.ALLOWED_EMPTY_ELEMENTS = e2.FOOTNOTE_LIST_SELECTORS = e2.FOOTNOTE_INLINE_REFERENCES = e2.TEST_ATTRIBUTES_SELECTOR = e2.PARTIAL_SELECTORS_ANCHORED_REGEX = e2.PARTIAL_SELECTORS_REGEX = e2.PARTIAL_SELECTORS = e2.TEST_ATTRIBUTES = e2.EXACT_SELECTORS_JOINED = e2.EXACT_SELECTORS = e2.HIDDEN_EXACT_SKIP_SELECTOR = e2.HIDDEN_EXACT_SELECTOR = e2.CONTENT_ELEMENT_SELECTOR = e2.INLINE_ELEMENTS = e2.PRESERVE_ELEMENTS = e2.BLOCK_LEVEL_ELEMENTS = e2.BLOCK_ELEMENTS_SET = e2.BLOCK_ELEMENTS_SELECTOR = e2.BLOCK_ELEMENTS = e2.MOBILE_WIDTH = e2.ENTRY_POINT_ELEMENTS = void 0, e2.ENTRY_POINT_ELEMENTS = ["#post", ".post-content", ".post-body", ".article-content", "#article-content", ".js-article-content", ".article_post", ".article-wrapper", ".entry-content", ".content-article", ".instapaper_body", ".post", ".markdown-body", "article", '[role="article"]', "main", '[role="main"]', ".article-body", "#content", "body"], e2.MOBILE_WIDTH = 600, e2.BLOCK_ELEMENTS = ["div", "section", "article", "main", "aside", "header", "footer", "nav", "content"], e2.BLOCK_ELEMENTS_SELECTOR = e2.BLOCK_ELEMENTS.join(","), e2.BLOCK_ELEMENTS_SET = new Set(e2.BLOCK_ELEMENTS), e2.BLOCK_LEVEL_ELEMENTS = /* @__PURE__ */ new Set([...e2.BLOCK_ELEMENTS, "p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "dl", "dt", "dd", "pre", "blockquote", "figure", "figcaption", "table", "thead", "tbody", "tfoot", "tr", "td", "th", "details", "summary", "address", "hr", "form", "fieldset"]), e2.PRESERVE_ELEMENTS = /* @__PURE__ */ new Set(["pre", "code", "table", "thead", "tbody", "tr", "td", "th", "ul", "ol", "li", "dl", "dt", "dd", "figure", "figcaption", "picture", "details", "summary", "blockquote", "form", "fieldset"]), e2.INLINE_ELEMENTS = /* @__PURE__ */ new Set(["a", "span", "strong", "em", "i", "b", "u", "code", "br", "small", "sub", "sup", "mark", "date", "del", "ins", "q", "abbr", "cite", "relative-time", "time", "font"]), e2.CONTENT_ELEMENT_SELECTOR = ["math", "[data-mathml]", ".katex", ".katex-mathml", ".katex-display", ".MathJax", ".MathJax_Display", ".MathJax_SVG", "mjx-container", "pre", "code", "table", "img", "picture", "video", "blockquote", "figure"].join(", ");
           const r2 = ["[hidden]", '[aria-hidden="true"]', ".hidden", ".invisible"], n2 = r2.map(((t3) => '[aria-hidden="true"]' === t3 ? '[aria-hidden="true"]:not([class*="math"]):not(svg):not([class*="paywall"])' : t3));
-          e2.HIDDEN_EXACT_SELECTOR = n2.join(","), e2.HIDDEN_EXACT_SKIP_SELECTOR = r2.join(","), e2.EXACT_SELECTORS = ["noscript", 'script:not([type^="math/"])', "style", "meta", "link", "audio:not([src]):not(:has(source))", "video:not([src]):not(:has(source))", ".jwplayer", '.ad:not([class*="gradient"])', '[class^="ad-" i]', '[class$="-ad" i]', "[data-ad-wrapper]", '[id^="ad-" i]', '[id$="-ad" i]', '[role="banner" i]', '[alt*="advert" i]', ".promo", ".Promo", "#barrier-page", ".alert", '[rel="sponsored" i]', '[href*="source=promotion" i]', '[id="comments" i]', '[id="comment" i]', 'div[class*="cover-"]', 'div[id*="cover-"]', "ads-breadcrumbs", "header:not(:has(p + p)):not(:has(img))", 'header[class~="fixed"]', 'header[class~="sticky"]', ".header:not(.banner)", "#header", "#Header", "#banner", "#Banner", "nav", ".navigation", "#navigation", '[role="navigation" i]', '[role="dialog" i]', '[role="alertdialog" i]', '[role*="complementary" i]', '[class*="pagination" i]', ".menu", "#siteSub", ".previous", ".author", ".Author", '[class$="_bio"]', "#categories", ".contributor", ".date", "#date", "[data-date]", ".entry-meta", ".meta", ".tags", "#tags", '[rel="tag"]', ".headline", "#headline", "#title", "#Title", "#articleTag", '[href*="/author/"]', '[href*="/author?"]', '[href$="/author"]', 'a[href*="copyright.com"]', 'a[href*="google.com/preferences"]', '[href="#top"]', '[href="#Top"]', '[href="#page-header"]', '[href="#content"]', '[href="#site-content"]', '[href="#main-content"]', '[href^="#main"]', '[src*="author"]', ".toc", ".Toc", "#toc", '[href*="#toc"]', "footer", "ignore", ".aside", 'aside:not([class*="callout"])', "button", "canvas", "date", "dialog", "fieldset", "form", 'input:not([type="checkbox"])', 'input[type="checkbox"][class*="sidebar" i]', 'input[type="checkbox"][id*="sidebar" i]', 'input[type="checkbox"][class*="drawer" i]', 'input[type="checkbox"][id*="drawer" i]', 'input[type="checkbox"][class*="hamburger" i]', 'input[type="checkbox"][id*="hamburger" i]', 'input[type="checkbox"][class*="toggle" i]', 'input[type="checkbox"][id*="toggle" i]', 'input[type="checkbox"][class*="trigger" i]', 'input[type="checkbox"][id*="trigger" i]', "label", "option", "select", '[role="listbox"]', '[role="option"]', "textarea", ...n2, "instaread-player", "iframe:not([src])", 'iframe[src*="blink.net"]', 'iframe[src*="giscus.app"]', 'iframe[src*="tinypass.com"]', 'iframe[src*="trinitymedia.ai"]', '[class="logo" i]', "#logo", "#Logo", "#newsletter", "#Newsletter", ".subscribe", '[data-component-name="ButtonCreateButton"]', '[data-component-name="DigestPostEmbed"]', '[data-component-name="SubscribeWidgetToDOM"]', '[class*="digestPostEmbed"]', ".noprint", '[data-print-layout="hide" i]', '[data-block="donotprint" i]', '[class*="clickable-icon" i]', 'li span[class*="ltx_tag" i][class*="ltx_tag_item" i]', 'a[href^="#"][class*="anchor" i]', 'a[href^="#"][class*="ref" i]:not(.ltx_ref):not(.footnote-backref)', '[data-container*="most-viewed" i]', ".sidebar", ".Sidebar", "#sidebar", "#Sidebar", "#side-bar", "#secondary", "#sitesub", '[href*="/sitemap/sitemap.xml"]', '[data-link-name*="skip" i]', '[aria-label*="skip" i]', '[title^="Share on" i]', '[aria-label="Dismiss" i]', '[aria-label="Close" i]', "svg[data-icon]", '[data-testid="load-more-posts"] + div', ".copyright", "#copyright", ".licensebox", "#page-info", "#rss", "#feed", ".gutter", "#primaryaudio", "#NYT_ABOVE_MAIN_CONTENT_REGION", '[data-testid="photoviewer-children-figure"] > span', "table.infobox", '[data-optimizely="related-articles-section" i]', '[data-orientation="vertical"]', ".gh-header-sticky", '[data-testid="issue-metadata-sticky"]'], e2.EXACT_SELECTORS_JOINED = e2.EXACT_SELECTORS.join(","), e2.TEST_ATTRIBUTES = ["class", "id", "data-component", "data-test", "data-testid", "data-test-id", "data-qa", "data-cy"], e2.PARTIAL_SELECTORS = ["a-statement", "(?<!main-)access-wall", "activitypub", "actioncall", "adcontainer", "addcomment", "addtoany", "advert", "adlayout", "ad-tldr", "ad-placement", "adplacehold", "ads-container", "_ad_", "AdBlock_", "AdUnit", "after_content", "after_main_article", "afterpost", "allterms", "-alert-", "alert-box", "_archive", "around-the-web", "aroundpages", "article-author", "article-badges", "article-banner", "article-bottom-section", "article-bottom", "article-category", "article-card", "article-citation", "article-continues", "article__copy", "article_date", "article-date", "article-end ", "articleheader", "article_header", "article-header", "article__header", "article__hero", "article__info", "article-info", "article-meta", "article_meta", "article__meta", "articlename", "article-subject", "article_subject", "article-snippet", "article-separator", "article--share", "article-share", "article--topics", "article-tools", "articletags", "article-tags", "article_tags", "articletitle", "article-title", "article_title", "articletopics", "article-topics", "article-actions", "article--lede", "articlewell", "associated-people", "ambient-video__button", "audio-card", "beyondwords", "about-author", "author-bio", "author-box", "author-info", "author_info", "authorm", "author-mini-bio", "author-name", "author-publish-info", "authored-by", "avatar", "back-to-top", "backlink_container", "backlinks-section", "bio-block", "biobox", "blog-pager", "bookmark-", "-bookmark", "bottominfo", "bottomnav", "bottom-of-article", "bottom-wrapper", "brand-bar", "bcrumb", "breadcrumb", "brdcrumb", "crumbs", "bubblewrapper", "button-wrapper", "buttons-container", "btn-", "-btn", "byline", "captcha", "card-text", "card-media", "card-post", "carouselcontainer", "carousel-container", "cat_header", "cat-overlay", "catlinks", "_categories", "card-author", "card-content", "chapter-list", "collections", "comments", "-comment\\b", "commentbox", "comment-button", "commentcomp", "comment-content", "comment-count", "comment-form", "comment-number", "comment-respond", "comment-thread", "comment-wrap", "complementary", "consent", "contact-", "contactus", "cookie.law", "content-card", "copycontent", "copy-tooltip", "content-topics", "contentpromo", "context-bar", "context-widget", "core-collateral", "cover-image", "cover-photo", "cover-wrap", "created-date", "creative-commons_", "c-subscribe", "_cta", "-cta", "cta-", "cta_", "current-issue", "custom-list-number", "dateline", "dateheader", "date-header", "date-pub", "disclaimer", "disclosure", "discussion", "discuss_", "-dismiss", "disqus", "donate", "donation", "dropdown", "editorial_contact", "editorial-contact", "element-invisible", "elementor-shortcode", "eletters", "emailsignup", "emoji-bar", "engagement-widget", "enhancement-", "entry-author-info", "entry-categories", "entry-date", "entry-title", "entry-utility", "-error", "error-", "eyebrow", "expand-reduce", "external-anchor", "externallinkembedwrapper", "extra-services", "extra-title", "facebook", "fancy-box", "favorite", "featured-content", "feature_feed", "feedback", "feed-links", "field-site-sections", "filed", "fixheader", "floating-vid", "follower", "footer", "footnote-back", "footnoteback", "form-group", "for-you", "frontmatter", "further-reading", "fullbleedheader", "gallery-count", "gated-popup", "gh-feed", "gist-meta", "goog-", "graph-view", "hamburger", "hawk-", "header-pattern", "hero[_\\-a-z]", "hide-for-print", "hide-print", "hide-when-no-script", "hidden-print", "hidden-sidenote", "hidden-accessibility", "home-link", "icon-sidebar", "inarticle-ad", "infoline", "inline-topic", "instacartIntegration", "interlude", "interaction", "itemendrow", "intro-date", "invisible", "jp-no-solution", "jp-relatedposts", "jswarning", "js-warning", "jumplink", "jumpto", "jump-to-", "js-skip-to-content", "keepreading", "keep-reading", "keep_reading", "keyword_wrap", "kicker", "labstab", "-labels", "language-name", "lastupdated", "latest-content", "-ledes-", "-license", "license-", "lightbox-popup", "like-button", "link-box", "links-grid", "links-title", "listing-dynamic-terms", "list-tags", "live-blog-header-live-label", "listinks", "loading", "loa-info", "(?:(?<![\\w-])logo|logo(?![\\w-]))", "ltx_role_refnum", "ltx_tag_bibitem", "ltx_error", "masthead", "marketing", "media-card", "media-inquiry", "-menu", "menu-", "metadata", "meta-bottom", "meta-date", "meta-row", "might-like", "minibio", "more-about", "mod-paywall", "_modal", "-modal", "more-", "morenews", "morestories", "more_wrapper", "most-read", "move-helper", "mw-editsection", "mw-cite-backlink", "mw-indicators", "mw-jump-link", "nav-", "nav_", "navcontainer", "navigation-post", "next-", "next_prev", "no-script", "newsgallery", "news-story-title", "newsletter_", "newsletterbanner", "newslettercontainer", "newsletter-form", "newsletter-signup", "newslettersignup", "newsletterwidget", "newsletterwrapper", "not-found", "notessection", "nomobile", "noprint", "onward-journey", "open-slideshow", "originally-published", "osano-cm", "other-blogs", "outline-view", "pagefoot", "pagehead", "page-header", "page-title", "paywall_message", "-partners", "permission-", "plea", "popular", "popup_links", "pop_stories", "pop-up", "post__author", "post-author", "post-bottom", "post__category", "postcomment", "postdate", "post-date", "post_date", "post-details", "post-feeds", "postinfo", "post-info", "post_info", "post-inline-date", "post-links", "postlist", "post_list", "post_meta", "post-meta", "postmeta", "post_more", "postnavi", "post-navigation", "postpath", "post-preview", "postsnippet", "post_snippet", "post-snippet", "post-subject", "posttax", "post-tax", "post_tax", "posttag", "post-tag", "post_time", "posttitle", "post-title", "post_title", "post__title", "post-ufi-button", "prev-post", "prevnext", "prev_next", "prev-next", "previousnext", "press-inquiries", "print-none", "print-header", "print:hidden", "privacy-notice", "privacy-settings", "profile", "promo_article", "promo-bar", "promo-box", "pubdate", "pub_date", "pub-date", "publish_date", "publish-date", "publication-date", "publicationName", "qr-code", "qr_code", "quick_up", "_rail", "ratingscontainer", "ratingssection", "reactions", "read_also", "readmore", "read-next", "read_next", "read_time", "read-time", "reading_time", "reading-time", "reading-list", "recent-", "recent-articles", "recentpost", "recent_post", "recent-post", "recommend", "redirectedfrom", "recirc", "register", "(?<!h[1-6]-)related", "-relance", "relevant", "relposts", "reversefootnote", "rightcol", "\\bnocontent\\b", "_rss", "rss-link", "rubricwrapper", "scroll_to", "scroll-to", "_search", "-search", "section-nav", "series-banner", "share-box", "sharedaddy", "share-icons", "sharelinks", "share-links", "share-post", "share-print", "share-section", "share-text", "sharing_", "shariff-", "shortcode-id", "show-for-print", "sidebartitle", "sidebar-content", "sidebar-element", "sidebar-wrapper", "sideitems", "sidebar-author", "sidebar-item", "side-box", "sign-in-gate", "similar-", "similar_", "similars-", "site-index", "site-header", "siteheader", "site-name", "site-wordpress", "skip-content", "skip-to-content", "skip-link", "c-skip-link", "_skip-link", "-slider", "slug-wrap", "social-author", "social-button", "social-shar", "social-date", "speechify-ignore", "speedbump", "sponsor", "springercitation", "_stats", "sticky-social", "story-date", "story-navigation", "storyreadtime", "storysmall", "storypublishdate", "subject-label", "submenu", "-subscribe-", "subscriber-drive", "subscription-", "_tags", "tags__item", "tag_list", "tag-list", "tag-module", "takeaways", "taxonomy", "table-of-contents", "tblc", "tabs-", "terminaltout", "time-rubric", "timestamp", "time-read", "time-to-read", "tip_off", "-ticker", "tiptout", "-tout-", "toc-container", "toggle-caption", "tooltip-content", "topbar", "subnavbar", "topic-authors", "topic-footer", "topic-list", "topic-subnav", "top-wrapper", "tree-item", "trending", "trust-feat", "trust-badge", "trust-project", "chakra-badge", "twiblock", "u-hide", "upsell", "vid_carousel", "viewbottom", "view-language", "yarpp-related", "welcomebox", "widget_pages", "window__widget", "w-form-done", "w-form-fail"], e2.PARTIAL_SELECTORS_REGEX = new RegExp(e2.PARTIAL_SELECTORS.join("|"), "i"), e2.PARTIAL_SELECTORS_ANCHORED_REGEX = new RegExp("^(?:" + e2.PARTIAL_SELECTORS.join("|") + ")$", "i"), e2.TEST_ATTRIBUTES_SELECTOR = e2.TEST_ATTRIBUTES.map(((t3) => `[${t3}]`)).join(","), e2.FOOTNOTE_INLINE_REFERENCES = ["sup.reference", "cite.ltx_cite", 'sup[id^="fnr"]', 'span[id^="fnr"]', 'span[class*="footnote_ref"]', 'span[class*="footnote-ref"]', "span.footnote-link", "a.citation", 'a[id^="ref-link"]', 'a[href^="#fn"]', 'a[href^="#cite"]', 'a[href^="#reference"]', 'a[href^="#footnote"]', 'a[href^="#r"]', 'a[href^="#b"]', 'a[href*="cite_note"]', 'a[href*="cite_ref"]', "a.footnote-anchor", "span.footnote-hovercard-target a", 'a[role="doc-biblioref"]', 'a[id^="fnref"]', 'a[id^="ref-link"]', "sup.footnoteref", "sup.footnote-reference", 'sup[data-fn] > a[href^="#"]', 'sup[id^="ftnt_ref"] a[href^="#ftnt"]', 'span.easy-footnote > a[href^="#easy-footnote-bottom-"]', 'a.footnote[href^="#"]', 'a[data-type="noteref"]'].join(","), e2.FOOTNOTE_LIST_SELECTORS = ["div.footnote ol", "div.footnotes ol", 'div[role="doc-endnotes"]', 'div[role="doc-footnotes"]', "ol.footnotes-list", "ol.footnotes", "ol.references", 'ol[class*="article-references"]', "section.footnotes ol", 'section[role="doc-endnotes"]', 'section[role="doc-footnotes"]', 'section[role="doc-bibliography"]', "ul.footnotes-list", "ul.ltx_biblist", 'div.footnote[data-component-name="FootnoteToDOM"]', "div.footnotes-footer", "div.footnote-definitions", "div.footnote-definition", "ol.wp-block-footnotes", "ol.easy-footnotes-wrapper", "div.footnotes-segment", "#footnotes"].join(","), e2.ALLOWED_EMPTY_ELEMENTS = /* @__PURE__ */ new Set(["area", "audio", "base", "br", "circle", "col", "defs", "ellipse", "embed", "figure", "g", "hr", "iframe", "img", "input", "line", "link", "mask", "meta", "object", "param", "path", "pattern", "picture", "polygon", "polyline", "rect", "source", "stop", "svg", "td", "th", "track", "use", "video", "wbr"]), e2.ALLOWED_ATTRIBUTES = /* @__PURE__ */ new Set(["alt", "allow", "allowfullscreen", "aria-label", "checked", "colspan", "controls", "data-latex", "data-src", "data-srcset", "data-callout", "data-callout-fold", "data-callout-title", "data-lang", "dir", "display", "frameborder", "headers", "height", "href", "kind", "label", "lang", "role", "rowspan", "sandbox", "src", "srclang", "srcset", "start", "title", "type", "width", "accent", "accentunder", "align", "columnalign", "columnlines", "columnspacing", "columnspan", "data-mjx-texclass", "depth", "displaystyle", "fence", "frame", "framespacing", "linethickness", "lspace", "mathsize", "mathvariant", "maxsize", "minsize", "movablelimits", "notation", "rowalign", "rowlines", "rowspacing", "rowspan", "rspace", "scriptlevel", "separator", "stretchy", "symmetric", "voffset", "xmlns"]), e2.ALLOWED_ATTRIBUTES_DEBUG = /* @__PURE__ */ new Set(["class", "id"]), e2.TAILWIND_COLORS = { slate: { 50: "#f8fafc", 100: "#f1f5f9", 200: "#e2e8f0", 300: "#cbd5e1", 400: "#94a3b8", 500: "#64748b", 600: "#475569", 700: "#334155", 800: "#1e293b", 900: "#0f172a", 950: "#020617" }, gray: { 50: "#f9fafb", 100: "#f3f4f6", 200: "#e5e7eb", 300: "#d1d5db", 400: "#9ca3af", 500: "#6b7280", 600: "#4b5563", 700: "#374151", 800: "#1f2937", 900: "#111827", 950: "#030712" }, zinc: { 50: "#fafafa", 100: "#f4f4f5", 200: "#e4e4e7", 300: "#d4d4d8", 400: "#a1a1aa", 500: "#71717a", 600: "#52525b", 700: "#3f3f46", 800: "#27272a", 900: "#18181b", 950: "#09090b" }, neutral: { 50: "#fafafa", 100: "#f5f5f5", 200: "#e5e5e5", 300: "#d4d4d4", 400: "#a3a3a3", 500: "#737373", 600: "#525252", 700: "#404040", 800: "#262626", 900: "#171717", 950: "#0a0a0a" }, stone: { 50: "#fafaf9", 100: "#f5f5f4", 200: "#e7e5e4", 300: "#d6d3d1", 400: "#a8a29e", 500: "#78716c", 600: "#57534e", 700: "#44403c", 800: "#292524", 900: "#1c1917", 950: "#0c0a09" }, red: { 50: "#fef2f2", 100: "#fee2e2", 200: "#fecaca", 300: "#fca5a5", 400: "#f87171", 500: "#ef4444", 600: "#dc2626", 700: "#b91c1c", 800: "#991b1b", 900: "#7f1d1d", 950: "#450a0a" }, orange: { 50: "#fff7ed", 100: "#ffedd5", 200: "#fed7aa", 300: "#fdba74", 400: "#fb923c", 500: "#f97316", 600: "#ea580c", 700: "#c2410c", 800: "#9a3412", 900: "#7c2d12", 950: "#431407" }, amber: { 50: "#fffbeb", 100: "#fef3c7", 200: "#fde68a", 300: "#fcd34d", 400: "#fbbf24", 500: "#f59e0b", 600: "#d97706", 700: "#b45309", 800: "#92400e", 900: "#78350f", 950: "#451a03" }, yellow: { 50: "#fefce8", 100: "#fef9c3", 200: "#fef08a", 300: "#fde047", 400: "#facc15", 500: "#eab308", 600: "#ca8a04", 700: "#a16207", 800: "#854d0e", 900: "#713f12", 950: "#422006" }, lime: { 50: "#f7fee7", 100: "#ecfccb", 200: "#d9f99d", 300: "#bef264", 400: "#a3e635", 500: "#84cc16", 600: "#65a30d", 700: "#4d7c0f", 800: "#3f6212", 900: "#365314", 950: "#1a2e05" }, green: { 50: "#f0fdf4", 100: "#dcfce7", 200: "#bbf7d0", 300: "#86efac", 400: "#4ade80", 500: "#22c55e", 600: "#16a34a", 700: "#15803d", 800: "#166534", 900: "#14532d", 950: "#052e16" }, emerald: { 50: "#ecfdf5", 100: "#d1fae5", 200: "#a7f3d0", 300: "#6ee7b7", 400: "#34d399", 500: "#10b981", 600: "#059669", 700: "#047857", 800: "#065f46", 900: "#064e3b", 950: "#022c22" }, teal: { 50: "#f0fdfa", 100: "#ccfbf1", 200: "#99f6e4", 300: "#5eead4", 400: "#2dd4bf", 500: "#14b8a6", 600: "#0d9488", 700: "#0f766e", 800: "#115e59", 900: "#134e4a", 950: "#042f2e" }, cyan: { 50: "#ecfeff", 100: "#cffafe", 200: "#a5f3fc", 300: "#67e8f9", 400: "#22d3ee", 500: "#06b6d4", 600: "#0891b2", 700: "#0e7490", 800: "#155e75", 900: "#164e63", 950: "#083344" }, sky: { 50: "#f0f9ff", 100: "#e0f2fe", 200: "#bae6fd", 300: "#7dd3fc", 400: "#38bdf8", 500: "#0ea5e9", 600: "#0284c7", 700: "#0369a1", 800: "#075985", 900: "#0c4a6e", 950: "#082f49" }, blue: { 50: "#eff6ff", 100: "#dbeafe", 200: "#bfdbfe", 300: "#93c5fd", 400: "#60a5fa", 500: "#3b82f6", 600: "#2563eb", 700: "#1d4ed8", 800: "#1e40af", 900: "#1e3a8a", 950: "#172554" }, indigo: { 50: "#eef2ff", 100: "#e0e7ff", 200: "#c7d2fe", 300: "#a5b4fc", 400: "#818cf8", 500: "#6366f1", 600: "#4f46e5", 700: "#4338ca", 800: "#3730a3", 900: "#312e81", 950: "#1e1b4b" }, violet: { 50: "#f5f3ff", 100: "#ede9fe", 200: "#ddd6fe", 300: "#c4b5fd", 400: "#a78bfa", 500: "#8b5cf6", 600: "#7c3aed", 700: "#6d28d9", 800: "#5b21b6", 900: "#4c1d95", 950: "#2e1065" }, purple: { 50: "#faf5ff", 100: "#f3e8ff", 200: "#e9d5ff", 300: "#d8b4fe", 400: "#c084fc", 500: "#a855f7", 600: "#9333ea", 700: "#7e22ce", 800: "#6b21a8", 900: "#581c87", 950: "#3b0764" }, fuchsia: { 50: "#fdf4ff", 100: "#fae8ff", 200: "#f5d0fe", 300: "#f0abfc", 400: "#e879f9", 500: "#d946ef", 600: "#c026d3", 700: "#a21caf", 800: "#86198f", 900: "#701a75", 950: "#4a044e" }, pink: { 50: "#fdf2f8", 100: "#fce7f3", 200: "#fbcfe8", 300: "#f9a8d4", 400: "#f472b6", 500: "#ec4899", 600: "#db2777", 700: "#be185d", 800: "#9d174d", 900: "#831843", 950: "#500724" }, rose: { 50: "#fff1f2", 100: "#ffe4e6", 200: "#fecdd3", 300: "#fda4af", 400: "#fb7185", 500: "#f43f5e", 600: "#e11d48", 700: "#be123c", 800: "#9f1239", 900: "#881337", 950: "#4c0519" } }, e2.TAILWIND_SPECIAL = { black: "#000", white: "#fff", transparent: "transparent", current: "currentColor" }, e2.TW_COLOR_CLASS_RE = /^(fill|stroke)-([a-z]+)-(\d{2,3})(?:\/(\d+))?$/, e2.TW_SPECIAL_CLASS_RE = /^(fill|stroke)-(black|white|transparent|current)$/, e2.TW_ARBITRARY_RE = /^text-\[(.+)\]$/;
+          function o(t3, e3 = (t4) => t4) {
+            const r3 = (t4) => /\(\?<[=!]/.test(t4), n3 = [t3.filter(((t4) => !r3(t4))), t3.filter(r3)].filter(((t4) => t4.length > 0)).map(((t4) => new RegExp(e3(t4.join("|")), "i")));
+            return { test: (t4) => n3.some(((e4) => e4.test(t4))) };
+          }
+          e2.HIDDEN_EXACT_SELECTOR = n2.join(","), e2.HIDDEN_EXACT_SKIP_SELECTOR = r2.join(","), e2.EXACT_SELECTORS = ["noscript", 'script:not([type^="math/"])', "style", "meta", "link", "audio:not([src]):not(:has(source))", "video:not([src]):not(:has(source))", ".jwplayer", '.ad:not([class*="gradient"])', '[class^="ad-" i]', '[class$="-ad" i]:not([class~="with-ad" i])', "[data-ad-wrapper]", '[id^="ad-" i]', '[id$="-ad" i]', '[role="banner" i]', '[alt*="advert" i]', ".promo", ".Promo", "#barrier-page", ".alert", '[rel="sponsored" i]', '[href*="source=promotion" i]', '[id="comments" i]', '[id="comment" i]', 'div[class*="cover-"]', 'div[id*="cover-"]', "ads-breadcrumbs", "header:not(:has(p + p)):not(:has(img))", 'header[class~="fixed"]', 'header[class~="sticky"]', ".header:not(.banner)", "#header", "#Header", "#banner", "#Banner", "nav", ".navigation", "#navigation", '[role="navigation" i]', '[role="dialog" i]', '[role="alertdialog" i]', '[role*="complementary" i]', '[class*="pagination" i]', ".menu", "#siteSub", ".previous", ".author", ".Author", '[class$="_bio"]', "#categories", ".contributor", ".date", "#date", ".entry-meta", ".meta", ".tags", "#tags", '[rel="tag"]', ".headline", "#headline", "#title", "#Title", "#articleTag", '[href*="/author/"]', '[href*="/author?"]', '[href$="/author"]', 'a[href*="copyright.com"]', 'a[href*="google.com/preferences"]', '[href="#top"]', '[href="#Top"]', '[href="#page-header"]', '[href="#content"]', '[href="#site-content"]', '[href="#main-content"]', '[href^="#main"]', '[src*="author"]', ".toc", ".Toc", "#toc", '[href*="#toc"]', "footer", "ignore", ".aside", 'aside:not([class*="callout"])', "button", "canvas", "date", "dialog", "fieldset", "form", 'input:not([type="checkbox"])', 'input[type="checkbox"][class*="sidebar" i]', 'input[type="checkbox"][id*="sidebar" i]', 'input[type="checkbox"][class*="drawer" i]', 'input[type="checkbox"][id*="drawer" i]', 'input[type="checkbox"][class*="hamburger" i]', 'input[type="checkbox"][id*="hamburger" i]', 'input[type="checkbox"][class*="toggle" i]', 'input[type="checkbox"][id*="toggle" i]', 'input[type="checkbox"][class*="trigger" i]', 'input[type="checkbox"][id*="trigger" i]', "label", "option", "select", '[role="listbox"]', '[role="option"]', "textarea", ...n2, "instaread-player", "iframe:not([src])", 'iframe[src*="blink.net"]', 'iframe[src*="giscus.app"]', 'iframe[src*="tinypass.com"]', 'iframe[src*="trinitymedia.ai"]', '[class="logo" i]', "#logo", "#Logo", "#newsletter", "#Newsletter", ".subscribe", '[data-component-name="ButtonCreateButton"]', '[data-component-name="DigestPostEmbed"]', '[data-component-name="SubscribeWidgetToDOM"]', '[class*="digestPostEmbed"]', '[aria-label="Voiceover player"]', ".noprint", '[data-print-layout="hide" i]', '[data-block="donotprint" i]', '[class*="clickable-icon" i]', 'li span[class*="ltx_tag" i][class*="ltx_tag_item" i]', 'a[href^="#"][class*="anchor" i]', 'a[href^="#"][class*="ref" i]:not(.ltx_ref):not(.footnote-backref):not(.reference)', '[data-container*="most-viewed" i]', ".sidebar", ".Sidebar", "#sidebar", "#Sidebar", "#side-bar", "#secondary", "#sitesub", '[href*="/sitemap/sitemap.xml"]', '[data-link-name*="skip" i]', '[aria-label*="skip" i]', '[title^="Share on" i]', '[aria-label="Dismiss" i]', '[aria-label="Close" i]', "svg[data-icon]", '[data-testid="load-more-posts"] + div', ".copyright", "#copyright", ".licensebox", "#page-info", "#rss", "#feed", ".gutter", "#primaryaudio", "#NYT_ABOVE_MAIN_CONTENT_REGION", '[data-testid="photoviewer-children-figure"] > span', "table.infobox", '[data-optimizely="related-articles-section" i]', '[data-orientation="vertical"]', ".gh-header-sticky", '[data-testid="issue-metadata-sticky"]'], e2.EXACT_SELECTORS_JOINED = e2.EXACT_SELECTORS.join(","), e2.TEST_ATTRIBUTES = ["class", "id", "data-component", "data-test", "data-testid", "data-test-id", "data-qa", "data-cy"], e2.PARTIAL_SELECTORS = ["a-statement", "(?<!main-)access-wall", "activitypub", "actioncall", "adcontainer", "addcomment", "addtoany", "advert", "adlayout", "ad-tldr", "ad-placement", "adplacehold", "ads-container", "_ad_", "AdBlock_", "AdUnit", "after_content", "after_main_article", "afterpost", "allterms", "-alert-", "alert-box", "_archive", "around-the-web", "aroundpages", "article-author", "article-badges", "article-banner", "article-bottom-section", "article-bottom", "article-category", "article-card", "article-citation", "article-continues", "article__copy", "article_date", "article-date", "article-end ", "articleheader", "article_header", "article-header", "article__header", "article__hero", "article__info", "article-info", "article-meta", "article_meta", "article__meta", "articlename", "article-subject", "article_subject", "article-snippet", "article-separator", "article--share", "article-share", "article--topics", "article-tools", "articletags", "article-tags", "article_tags", "articletitle", "article-title", "article_title", "articletopics", "article-topics", "article-actions", "article--lede", "articlewell", "associated-people", "ambient-video__button", "audio-card", "beyondwords", "about-author", "author-bio", "author-box", "author-info", "author_info", "authorm", "author-mini-bio", "author-name", "author-publish-info", "authored-by", "avatar", "back-to-top", "backlink_container", "backlinks-section", "bio-block", "biobox", "blog-pager", "bookmark-", "-bookmark", "bottominfo", "bottomnav", "bottom-of-article", "bottom-wrapper", "brand-bar", "bcrumb", "breadcrumb", "brdcrumb", "crumbs", "bubblewrapper", "button-wrapper", "buttons-container", "btn-", "-btn", "byline", "captcha", "card-text", "card-media", "card-post", "carouselcontainer", "carousel-container", "cat_header", "cat-overlay", "catlinks", "_categories", "card-author", "card-content", "chapter-list", "collections", "comments", "-comment\\b", "commentbox", "comment-button", "commentcomp", "comment-content", "comment-count", "comment-form", "comment-number", "comment-respond", "comment-thread", "comment-wrap", "complementary", "consent", "contact-", "contactus", "cookie.law", "content-card", "copycontent", "copy-tooltip", "content-topics", "contentpromo", "context-bar", "context-widget", "core-collateral", "cover-image", "cover-photo", "cover-wrap", "created-date", "creative-commons_", "c-subscribe", "_cta", "-cta", "cta-", "cta_", "current-issue", "custom-list-number", "dateline", "dateheader", "date-header", "date-pub", "disclaimer", "disclosure", "discussion", "discuss_", "-dismiss", "disqus", "donate", "donation", "dropdown", "editorial_contact", "editorial-contact", "element-invisible", "elementor-shortcode", "eletters", "emailsignup", "emoji-bar", "engagement-widget", "enhancement-", "entry-author-info", "entry-categories", "entry-date", "entry-title", "entry-utility", "-error", "error-", "eyebrow", "expand-reduce", "external-anchor", "externallinkembedwrapper", "extra-services", "extra-title", "facebook", "fancy-box", "favorite", "featured-content", "feature_feed", "feedback", "feed-links", "field-site-sections", "filed", "fixheader", "floating-vid", "follower", "footer", "footnote-back", "footnoteback", "form-group", "for-you", "frontmatter", "further-reading", "fullbleedheader", "gallery-count", "gated-popup", "gh-feed", "gist-meta", "goog-", "graph-view", "hamburger", "hawk-", "header-pattern", "hero[_\\-a-z]", "hide-for-print", "hide-print", "hide-when-no-script", "hidden-print", "hidden-sidenote", "hidden-accessibility", "home-link", "icon-sidebar", "inarticle-ad", "infoline", "inline-topic", "instacartIntegration", "interlude", "interaction", "itemendrow", "intro-date", "invisible", "jp-no-solution", "jp-relatedposts", "jswarning", "js-warning", "jumplink", "(?<![a-z0-9])jumpto(?![a-z0-9])", "jump-to-", "js-skip-to-content", "keepreading", "keep-reading", "keep_reading", "keyword_wrap", "kicker", "labstab", "-labels", "language-name", "lastupdated", "latest-content", "-ledes-", "-license", "license-", "lightbox-popup", "like-button", "link-box", "links-grid", "links-title", "listing-dynamic-terms", "list-tags", "live-blog-header-live-label", "listinks", "loading", "loa-info", "(?:(?<![\\w-])logo|logo(?![\\w-]))", "ltx_role_refnum", "ltx_tag_bibitem", "ltx_error", "masthead", "marketing", "media-card", "media-inquiry", "-menu", "menu-", "metadata", "meta-bottom", "meta-date", "meta-row", "might-like", "minibio", "more-about", "mod-paywall", "_modal", "-modal", "more-", "morenews", "morestories", "more_wrapper", "most-read", "move-helper", "mw-editsection", "mw-cite-backlink", "mw-indicators", "mw-jump-link", "nav-", "nav_", "navcontainer", "navigation-post", "next-", "next_prev", "no-script", "newsgallery", "news-story-title", "newsletter_", "newsletterbanner", "newslettercontainer", "newsletter-form", "newsletter-signup", "newslettersignup", "newsletterwidget", "newsletterwrapper", "not-found", "notessection", "nomobile", "noprint", "onward-journey", "open-slideshow", "originally-published", "osano-cm", "other-blogs", "outline-view", "pagefoot", "pagehead", "page-header", "page-title", "paywall_message", "-partners", "permission-", "plea", "popular", "popup_links", "pop_stories", "pop-up", "post__author", "post-author", "post-bottom", "post__category", "postcomment", "postdate", "post-date", "post_date", "post-details", "post-feeds", "postinfo", "post-info", "post_info", "post-inline-date", "post-links", "postlist", "post_list", "post_meta", "post-meta", "postmeta", "post_more", "postnavi", "post-navigation", "postpath", "post-preview", "postsnippet", "post_snippet", "post-snippet", "post-subject", "posttax", "post-tax", "post_tax", "posttag", "post-tag", "post_time", "posttitle", "post-title", "post_title", "post__title", "post-ufi-button", "prev-post", "prevnext", "prev_next", "prev-next", "previousnext", "press-inquiries", "print-none", "print-header", "print:hidden", "privacy-notice", "privacy-settings", "profile", "promo_article", "promo-bar", "promo-box", "pubdate", "pub_date", "pub-date", "publish_date", "publish-date", "publication-date", "publicationName", "qr-code", "qr_code", "quick_up", "_rail", "ratingscontainer", "ratingssection", "reactions", "read_also", "readmore", "read-next", "read_next", "read_time", "read-time", "reading_time", "reading-time", "reading-list", "recent-", "recent-articles", "recentpost", "recent_post", "recent-post", "recommend", "redirectedfrom", "recirc", "register", "(?<!h[1-6]-)related", "-relance", "relevant", "relposts", "reversefootnote", "rightcol", "\\bnocontent\\b", "_rss", "rss-link", "rubricwrapper", "scroll_to", "scroll-to", "_search", "-search", "section-nav", "series-banner", "share-box", "sharedaddy", "share-icons", "sharelinks", "share-links", "share-post", "share-print", "share-section", "share-text", "sharing_", "shariff-", "shortcode-id", "show-for-print", "sidebartitle", "sidebar-content", "sidebar-element", "sidebar-wrapper", "sideitems", "sidebar-author", "sidebar-item", "side-box", "sign-in-gate", "similar-", "similar_", "similars-", "site-index", "site-header", "siteheader", "site-name", "site-wordpress", "skip-content", "skip-to-content", "skip-link", "c-skip-link", "_skip-link", "-slider", "slug-wrap", "social-author", "social-button", "social-shar", "social-date", "speechify-ignore", "speedbump", "sponsor", "springercitation", "_stats", "sticky-social", "story-date", "story-navigation", "storyreadtime", "storysmall", "storypublishdate", "subject-label", "submenu", "-subscribe-", "subscriber-drive", "subscription-", "_tags", "tags__item", "tag_list", "tag-list", "tag-module", "takeaways", "taxonomy", "table-of-contents", "tblc", "tabs-", "terminaltout", "time-rubric", "timestamp", "time-read", "time-to-read", "tip_off", "-ticker", "tiptout", "-tout-", "toc-container", "toggle-caption", "tooltip-content", "topbar", "subnavbar", "topic-authors", "topic-footer", "topic-list", "topic-subnav", "top-wrapper", "tree-item", "trending", "trust-feat", "trust-badge", "trust-project", "chakra-badge", "twiblock", "u-hide", "upsell", "vid_carousel", "viewbottom", "view-language", "yarpp-related", "welcomebox", "widget_pages", "window__widget", "w-form-done", "w-form-fail"], e2.PARTIAL_SELECTORS_REGEX = o(e2.PARTIAL_SELECTORS), e2.PARTIAL_SELECTORS_ANCHORED_REGEX = o(e2.PARTIAL_SELECTORS, ((t3) => "^(?:" + t3 + ")$")), e2.TEST_ATTRIBUTES_SELECTOR = e2.TEST_ATTRIBUTES.map(((t3) => `[${t3}]`)).join(","), e2.FOOTNOTE_INLINE_REFERENCES = ["sup.reference", "cite.ltx_cite", 'sup[id^="fnr"]', 'span[id^="fnr"]', 'span[class*="footnote_ref"]', 'span[class*="footnote-ref"]', "span.footnote-link", "a.citation", 'a[id^="ref-link"]', 'a[href^="#fn"]', 'a[href^="#cite"]', 'a[href^="#reference"]', 'a[href^="#footnote"]', 'a[href^="#r"]', 'a[href^="#b"]', 'a[href*="cite_note"]', 'a[href*="cite_ref"]', "a.footnote-anchor", "span.footnote-hovercard-target a", 'a[role="doc-biblioref"]', 'a[id^="fnref"]', 'a[id^="ref-link"]', "sup.footnoteref", "sup.footnote-reference", 'sup[data-fn] > a[href^="#"]', 'sup[id^="ftnt_ref"] a[href^="#ftnt"]', 'span.easy-footnote > a[href^="#easy-footnote-bottom-"]', 'a.footnote[href^="#"]', 'a[data-type="noteref"]'].join(","), e2.FOOTNOTE_LIST_SELECTORS = ["div.footnote ol", "div.footnotes ol", 'div[role="doc-endnotes"]', 'div[role="doc-footnotes"]', "ol.footnotes-list", "ol.footnotes", "ol.references", 'ol[class*="article-references"]', "section.footnotes ol", 'section[role="doc-endnotes"]', 'section[role="doc-footnotes"]', 'section[role="doc-bibliography"]', "ul.footnotes-list", "ul.ltx_biblist", 'div.footnote[data-component-name="FootnoteToDOM"]', "div.footnotes-footer", "div.footnote-definitions", "div.footnote-definition", "ol.wp-block-footnotes", "ol.easy-footnotes-wrapper", "div.footnotes-segment", "#footnotes"].join(","), e2.ALLOWED_EMPTY_ELEMENTS = /* @__PURE__ */ new Set(["area", "audio", "base", "br", "circle", "col", "defs", "ellipse", "embed", "figure", "g", "hr", "iframe", "img", "input", "line", "link", "mask", "meta", "object", "param", "path", "pattern", "picture", "polygon", "polyline", "rect", "source", "stop", "svg", "td", "th", "track", "use", "video", "wbr"]), e2.ALLOWED_ATTRIBUTES = /* @__PURE__ */ new Set(["alt", "allow", "allowfullscreen", "aria-label", "checked", "colspan", "controls", "data-latex", "data-src", "data-srcset", "data-callout", "data-callout-fold", "data-callout-title", "data-lang", "dir", "display", "frameborder", "headers", "height", "href", "kind", "label", "lang", "role", "rowspan", "sandbox", "src", "srclang", "srcset", "start", "title", "type", "width", "accent", "accentunder", "align", "columnalign", "columnlines", "columnspacing", "columnspan", "data-mjx-texclass", "depth", "displaystyle", "fence", "frame", "framespacing", "linethickness", "lspace", "mathsize", "mathvariant", "maxsize", "minsize", "movablelimits", "notation", "rowalign", "rowlines", "rowspacing", "rowspan", "rspace", "scriptlevel", "separator", "stretchy", "symmetric", "voffset", "xmlns"]), e2.ALLOWED_ATTRIBUTES_DEBUG = /* @__PURE__ */ new Set(["class", "id"]), e2.TAILWIND_COLORS = { slate: { 50: "#f8fafc", 100: "#f1f5f9", 200: "#e2e8f0", 300: "#cbd5e1", 400: "#94a3b8", 500: "#64748b", 600: "#475569", 700: "#334155", 800: "#1e293b", 900: "#0f172a", 950: "#020617" }, gray: { 50: "#f9fafb", 100: "#f3f4f6", 200: "#e5e7eb", 300: "#d1d5db", 400: "#9ca3af", 500: "#6b7280", 600: "#4b5563", 700: "#374151", 800: "#1f2937", 900: "#111827", 950: "#030712" }, zinc: { 50: "#fafafa", 100: "#f4f4f5", 200: "#e4e4e7", 300: "#d4d4d8", 400: "#a1a1aa", 500: "#71717a", 600: "#52525b", 700: "#3f3f46", 800: "#27272a", 900: "#18181b", 950: "#09090b" }, neutral: { 50: "#fafafa", 100: "#f5f5f5", 200: "#e5e5e5", 300: "#d4d4d4", 400: "#a3a3a3", 500: "#737373", 600: "#525252", 700: "#404040", 800: "#262626", 900: "#171717", 950: "#0a0a0a" }, stone: { 50: "#fafaf9", 100: "#f5f5f4", 200: "#e7e5e4", 300: "#d6d3d1", 400: "#a8a29e", 500: "#78716c", 600: "#57534e", 700: "#44403c", 800: "#292524", 900: "#1c1917", 950: "#0c0a09" }, red: { 50: "#fef2f2", 100: "#fee2e2", 200: "#fecaca", 300: "#fca5a5", 400: "#f87171", 500: "#ef4444", 600: "#dc2626", 700: "#b91c1c", 800: "#991b1b", 900: "#7f1d1d", 950: "#450a0a" }, orange: { 50: "#fff7ed", 100: "#ffedd5", 200: "#fed7aa", 300: "#fdba74", 400: "#fb923c", 500: "#f97316", 600: "#ea580c", 700: "#c2410c", 800: "#9a3412", 900: "#7c2d12", 950: "#431407" }, amber: { 50: "#fffbeb", 100: "#fef3c7", 200: "#fde68a", 300: "#fcd34d", 400: "#fbbf24", 500: "#f59e0b", 600: "#d97706", 700: "#b45309", 800: "#92400e", 900: "#78350f", 950: "#451a03" }, yellow: { 50: "#fefce8", 100: "#fef9c3", 200: "#fef08a", 300: "#fde047", 400: "#facc15", 500: "#eab308", 600: "#ca8a04", 700: "#a16207", 800: "#854d0e", 900: "#713f12", 950: "#422006" }, lime: { 50: "#f7fee7", 100: "#ecfccb", 200: "#d9f99d", 300: "#bef264", 400: "#a3e635", 500: "#84cc16", 600: "#65a30d", 700: "#4d7c0f", 800: "#3f6212", 900: "#365314", 950: "#1a2e05" }, green: { 50: "#f0fdf4", 100: "#dcfce7", 200: "#bbf7d0", 300: "#86efac", 400: "#4ade80", 500: "#22c55e", 600: "#16a34a", 700: "#15803d", 800: "#166534", 900: "#14532d", 950: "#052e16" }, emerald: { 50: "#ecfdf5", 100: "#d1fae5", 200: "#a7f3d0", 300: "#6ee7b7", 400: "#34d399", 500: "#10b981", 600: "#059669", 700: "#047857", 800: "#065f46", 900: "#064e3b", 950: "#022c22" }, teal: { 50: "#f0fdfa", 100: "#ccfbf1", 200: "#99f6e4", 300: "#5eead4", 400: "#2dd4bf", 500: "#14b8a6", 600: "#0d9488", 700: "#0f766e", 800: "#115e59", 900: "#134e4a", 950: "#042f2e" }, cyan: { 50: "#ecfeff", 100: "#cffafe", 200: "#a5f3fc", 300: "#67e8f9", 400: "#22d3ee", 500: "#06b6d4", 600: "#0891b2", 700: "#0e7490", 800: "#155e75", 900: "#164e63", 950: "#083344" }, sky: { 50: "#f0f9ff", 100: "#e0f2fe", 200: "#bae6fd", 300: "#7dd3fc", 400: "#38bdf8", 500: "#0ea5e9", 600: "#0284c7", 700: "#0369a1", 800: "#075985", 900: "#0c4a6e", 950: "#082f49" }, blue: { 50: "#eff6ff", 100: "#dbeafe", 200: "#bfdbfe", 300: "#93c5fd", 400: "#60a5fa", 500: "#3b82f6", 600: "#2563eb", 700: "#1d4ed8", 800: "#1e40af", 900: "#1e3a8a", 950: "#172554" }, indigo: { 50: "#eef2ff", 100: "#e0e7ff", 200: "#c7d2fe", 300: "#a5b4fc", 400: "#818cf8", 500: "#6366f1", 600: "#4f46e5", 700: "#4338ca", 800: "#3730a3", 900: "#312e81", 950: "#1e1b4b" }, violet: { 50: "#f5f3ff", 100: "#ede9fe", 200: "#ddd6fe", 300: "#c4b5fd", 400: "#a78bfa", 500: "#8b5cf6", 600: "#7c3aed", 700: "#6d28d9", 800: "#5b21b6", 900: "#4c1d95", 950: "#2e1065" }, purple: { 50: "#faf5ff", 100: "#f3e8ff", 200: "#e9d5ff", 300: "#d8b4fe", 400: "#c084fc", 500: "#a855f7", 600: "#9333ea", 700: "#7e22ce", 800: "#6b21a8", 900: "#581c87", 950: "#3b0764" }, fuchsia: { 50: "#fdf4ff", 100: "#fae8ff", 200: "#f5d0fe", 300: "#f0abfc", 400: "#e879f9", 500: "#d946ef", 600: "#c026d3", 700: "#a21caf", 800: "#86198f", 900: "#701a75", 950: "#4a044e" }, pink: { 50: "#fdf2f8", 100: "#fce7f3", 200: "#fbcfe8", 300: "#f9a8d4", 400: "#f472b6", 500: "#ec4899", 600: "#db2777", 700: "#be185d", 800: "#9d174d", 900: "#831843", 950: "#500724" }, rose: { 50: "#fff1f2", 100: "#ffe4e6", 200: "#fecdd3", 300: "#fda4af", 400: "#fb7185", 500: "#f43f5e", 600: "#e11d48", 700: "#be123c", 800: "#9f1239", 900: "#881337", 950: "#4c0519" } }, e2.TAILWIND_SPECIAL = { black: "#000", white: "#fff", transparent: "transparent", current: "currentColor" }, e2.TW_COLOR_CLASS_RE = /^(fill|stroke)-([a-z]+)-(\d{2,3})(?:\/(\d+))?$/, e2.TW_SPECIAL_CLASS_RE = /^(fill|stroke)-(black|white|transparent|current)$/, e2.TW_ARBITRARY_RE = /^text-\[(.+)\]$/;
         }, 4467(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.findContentStart = function t3(e3, r3) {
             const o2 = (function(t4, e4) {
@@ -129,10 +133,19 @@
             }));
           };
           Object.defineProperty(e2, "__esModule", { value: true }), e2.Defuddle = void 0;
-          const o = r2(1608), i = r2(1917), s = r2(2640), a = r2(4840), l = r2(3610), c = r2(7726), u = r2(3550), d = r2(2408), h = r2(8983), m = r2(7393), f = r2(3172), p = r2(662), g = r2(2552), v = r2(639), y = /* @__PURE__ */ new Set(["title", "author", "published", "site", "description", "image", "language"]);
-          class b {
+          const o = r2(1608), i = r2(1917), s = r2(2640), a = r2(4840), l = r2(3610), c = r2(7726), u = r2(2649), d = r2(3550), h = r2(2408), m = r2(8983), f = r2(7393), p = r2(3172), g = r2(662), v = r2(2552), y = r2(639), b = /* @__PURE__ */ new Set(["title", "author", "published", "site", "description", "image", "language"]), x = /^(?:large|medium|small|thumb|thumbnail|full|original|scaled|\d+x\d+|\d+x|[wh]\d+|\d+[wh])$/;
+          function S(t3) {
+            let e3 = t3;
+            try {
+              const r3 = new URL(t3, "https://example.invalid"), n3 = r3.searchParams.get("url");
+              e3 = n3 ? new URL(n3, r3).pathname : r3.pathname;
+            } catch (t4) {
+            }
+            return (e3.split("/").pop() || "").toLowerCase().replace(/\.[a-z0-9]+$/, "").split(/[-_.@]+/).filter(((t4) => t4 && !x.test(t4))).join("-");
+          }
+          class C {
             constructor(t3, e3 = {}) {
-              this._parseErrors = /* @__PURE__ */ new Set(), this._schemaOrgData = void 0, this._schemaOrgExtracted = false, this._inExtractorPipelineRun = false, this.doc = t3, this.options = e3, this.debug = e3.debug || false;
+              this._parseErrors = /* @__PURE__ */ new Set(), this._schemaOrgData = void 0, this._schemaOrgExtracted = false, this._pipelineExtractor = null, this.doc = t3, this.options = e3, this.debug = e3.debug || false;
             }
             getSchemaOrgData() {
               return this._schemaOrgExtracted || (this._schemaOrgData = this._extractSchemaOrgData(this.doc), this._schemaOrgExtracted = true), this._schemaOrgData;
@@ -153,14 +166,14 @@
             _parseWithRetries() {
               var t3, e3, r3, n3, o2, i2;
               const s2 = Date.now();
-              this.doc.body && (this._normalizeAttributes(this.doc.body), this._resolveNoscriptImages(this.doc.body));
               let a2 = this.parseInternal();
-              if ((null !== (t3 = null == a2 ? void 0 : a2.wordCount) && void 0 !== t3 ? t3 : 0) < 200) {
+              const l2 = !!(null == a2 ? void 0 : a2.extractorType);
+              if (!l2 && (null !== (t3 = null == a2 ? void 0 : a2.wordCount) && void 0 !== t3 ? t3 : 0) < 200) {
                 this._log("Initial parse returned very little content, trying again");
                 const t4 = this.parseInternal({ removePartialSelectors: false });
                 t4 && (!a2 || t4.wordCount > 2 * a2.wordCount) && (this._log("Retry produced more content"), a2 = t4);
               }
-              if ((null !== (e3 = null == a2 ? void 0 : a2.wordCount) && void 0 !== e3 ? e3 : 0) < 50) {
+              if (!l2 && (null !== (e3 = null == a2 ? void 0 : a2.wordCount) && void 0 !== e3 ? e3 : 0) < 50) {
                 this._log("Still very little content, retrying without hidden-element removal");
                 const t4 = this.parseInternal({ removeHiddenElements: false });
                 let e4;
@@ -176,26 +189,26 @@
                   t5 && (!a2 || t5.wordCount > a2.wordCount || t5.wordCount > Math.max(20, 0.7 * a2.wordCount) && t5.content.length < a2.content.length) && (this._log("Hidden-selector retry produced better focused content"), a2 = t5);
                 }
               }
-              if ((null !== (r3 = null == a2 ? void 0 : a2.wordCount) && void 0 !== r3 ? r3 : 0) < 50) {
+              if (!l2 && (null !== (r3 = null == a2 ? void 0 : a2.wordCount) && void 0 !== r3 ? r3 : 0) < 50) {
                 this._log("Still very little content, retrying without scoring/partial selectors (possible index page)");
                 const t4 = this.parseInternal({ removeLowScoring: false, removePartialSelectors: false, removeContentPatterns: false });
                 t4 && (!a2 || t4.wordCount > a2.wordCount) && (this._log("Index page retry produced more content"), a2 = t4);
               }
-              const l2 = this._getSchemaText(null !== (n3 = null == a2 ? void 0 : a2.schemaOrgData) && void 0 !== n3 ? n3 : null === (o2 = this._metadata) || void 0 === o2 ? void 0 : o2.schemaOrgData);
-              if (l2 && this.countHtmlWords(l2) > 1.5 * (null !== (i2 = null == a2 ? void 0 : a2.wordCount) && void 0 !== i2 ? i2 : 0)) {
+              const c2 = this._getSchemaText(null !== (n3 = null == a2 ? void 0 : a2.schemaOrgData) && void 0 !== n3 ? n3 : null === (o2 = this._metadata) || void 0 === o2 ? void 0 : o2.schemaOrgData);
+              if (c2 && this.countHtmlWords(c2) > 1.5 * (null !== (i2 = null == a2 ? void 0 : a2.wordCount) && void 0 !== i2 ? i2 : 0)) {
                 const t4 = this.doc;
                 try {
                   const e4 = t4.cloneNode(true);
-                  this._stripUnsafeElements(e4.body), this.doc = e4;
-                  const r4 = this._findElementBySchemaText(this.doc.body, l2);
+                  this._stripUnsafeElements(e4.body), this._prepareImages(e4.body), this.doc = e4;
+                  const r4 = this._findElementBySchemaText(this.doc.body, c2);
                   if (r4) {
                     const t5 = this.getElementSelector(r4);
                     this._log("Schema.org suggests a better content element, retrying with selector:", t5);
                     const e5 = this.parseInternal({ contentSelector: t5 });
-                    e5 && (a2 = e5);
+                    e5 && (!a2 || e5.wordCount > a2.wordCount) && (a2 = e5);
                   } else {
                     this._log("Using schema.org text as content (DOM element not found)");
-                    const t5 = this._sanitizeExtractorHtml(l2);
+                    const t5 = this._sanitizeExtractorHtml(c2);
                     a2 ? (a2.content = t5, a2.wordCount = this.countHtmlWords(t5)) : a2 = this._metadataResponse(t5, s2);
                   }
                 } catch (t5) {
@@ -254,50 +267,63 @@
             _serializeFallbackBody() {
               if (!this.doc.body) return "";
               const t3 = this.doc.body.cloneNode(true);
-              return this._stripUnsafeElements(t3), this.resolveContentUrls((0, v.serializeHTML)(t3));
+              if (this.options.removeImages) this.removeImages(t3);
+              else try {
+                this._prepareImages(t3);
+              } catch (t4) {
+                this._recordError(t4);
+              }
+              return this._stripUnsafeElements(t3), this.resolveContentUrls((0, y.serializeHTML)(t3));
             }
             _stripUnsafeElements(t3) {
-              return !!t3 && (0, v.stripUnsafeElements)(t3);
+              return !!t3 && (0, y.stripUnsafeElements)(t3);
             }
             _deduplicateImages(t3) {
-              for (const e4 of t3.querySelectorAll("figure")) {
-                const t4 = Array.from(e4.querySelectorAll("img")).filter(((t5) => !t5.closest("noscript") && t5.parentElement));
+              var e3;
+              for (const r4 of t3.querySelectorAll("figure")) {
+                const t4 = Array.from(r4.querySelectorAll("img")).filter(((t5) => !t5.closest("noscript") && t5.parentElement));
                 if (t4.length < 2) continue;
-                const r3 = /* @__PURE__ */ new Map();
-                for (const e5 of t4) {
-                  const t5 = e5.getAttribute("src") || "";
+                const n3 = /* @__PURE__ */ new Map(), o2 = /* @__PURE__ */ new Map();
+                for (const e4 of t4) {
+                  const t5 = e4.getAttribute("src") || (0, u.extractLargestUrlFromSrcset)(e4.getAttribute("srcset") || "") || "";
                   if (!t5 || t5.startsWith("data:")) continue;
-                  const n3 = (e5.getAttribute("alt") || "").trim() || null, o2 = r3.get(n3) || [];
-                  o2.push(e5), r3.set(n3, o2);
+                  const r5 = (e4.getAttribute("alt") || "").trim(), i2 = S(t5), s2 = r5 ? n3 : o2, a2 = r5 ? `${r5}
+${i2}` : i2;
+                  s2.set(a2, [...s2.get(a2) || [], e4]);
                 }
-                for (const [t5, e5] of r3) e5.length < 2 || null !== t5 && e5.every(((t6) => t6.getAttribute("src") === e5[0].getAttribute("src"))) || this._keepBestImage(e5);
+                for (const [t5, e4] of o2) {
+                  const r5 = Array.from(n3.keys()).find(((e5) => e5.endsWith(`
+${t5}`)));
+                  r5 ? n3.get(r5).push(...e4) : n3.set(t5, e4);
+                }
+                for (const t5 of n3.values()) t5.length < 2 || (null === (e3 = t5[0].getAttribute("alt")) || void 0 === e3 ? void 0 : e3.trim()) && t5.every(((e4) => e4.getAttribute("src") === t5[0].getAttribute("src"))) || this._keepBestImage(t5);
               }
-              const e3 = Array.from(t3.querySelectorAll("img"));
-              for (let t4 = 0; t4 < e3.length - 1; t4++) {
-                const r3 = e3[t4];
-                if (!r3.parentElement) continue;
-                if (r3.closest("noscript") || r3.closest("figure")) continue;
-                const n3 = (r3.getAttribute("alt") || "").trim();
+              const r3 = Array.from(t3.querySelectorAll("img"));
+              for (let t4 = 0; t4 < r3.length - 1; t4++) {
+                const e4 = r3[t4];
+                if (!e4.parentElement) continue;
+                if (e4.closest("noscript") || e4.closest("figure")) continue;
+                const n3 = (e4.getAttribute("alt") || "").trim();
                 if (!n3) continue;
-                const o2 = r3.getAttribute("src") || "";
+                const o2 = e4.getAttribute("src") || "";
                 if (!o2 || o2.startsWith("data:")) continue;
-                const i2 = e3[t4 + 1];
+                const i2 = r3[t4 + 1];
                 if (!i2.parentElement) continue;
                 if (i2.closest("noscript") || i2.closest("figure")) continue;
                 if ((i2.getAttribute("alt") || "").trim() !== n3) continue;
                 const s2 = i2.getAttribute("src") || "";
-                s2 && !s2.startsWith("data:") && (s2 !== o2 && this._noVisibleContentBetween(r3, i2) && this._keepBestImage([r3, i2]));
+                s2 && !s2.startsWith("data:") && (s2 !== o2 && this._noVisibleContentBetween(e4, i2) && this._keepBestImage([e4, i2]));
               }
               for (const e4 of Array.from(t3.querySelectorAll("img"))) {
                 if (!e4.parentElement) continue;
                 if (e4.closest("a, figure, noscript")) continue;
                 const t4 = e4.getAttribute("src") || "";
                 if (!t4 || t4.startsWith("data:")) continue;
-                const r3 = e4.parentElement, n3 = this._normalizeSrc(t4);
-                for (const t5 of r3.querySelectorAll(":scope > a[href]")) {
+                const r4 = e4.parentElement, n3 = this._normalizeSrc(t4);
+                for (const t5 of r4.querySelectorAll(":scope > a[href]")) {
                   if (!t5.querySelector("img")) continue;
-                  const r4 = t5.getAttribute("href") || "";
-                  if (n3 === this._normalizeSrc(r4)) {
+                  const r5 = t5.getAttribute("href") || "";
+                  if (n3 === this._normalizeSrc(r5)) {
                     e4.remove();
                     break;
                   }
@@ -305,10 +331,15 @@
               }
             }
             _keepBestImage(t3) {
-              let e3 = t3[0];
-              for (let r3 = 1; r3 < t3.length; r3++) {
-                const n3 = this._pickBestImage(e3, t3[r3]);
-                (n3 === e3 ? t3[r3] : e3).remove(), e3 = n3;
+              var e3, r3;
+              let n3 = t3[0];
+              for (let o2 = 1; o2 < t3.length; o2++) {
+                const i2 = this._pickBestImage(n3, t3[o2]), s2 = i2 === n3 ? t3[o2] : n3;
+                for (const t4 of ["alt", "src"]) {
+                  const n4 = null === (e3 = s2.getAttribute(t4)) || void 0 === e3 ? void 0 : e3.trim();
+                  n4 && !(null === (r3 = i2.getAttribute(t4)) || void 0 === r3 ? void 0 : r3.trim()) && i2.setAttribute(t4, n4);
+                }
+                s2.remove(), n3 = i2;
               }
             }
             _noVisibleContentBetween(t3, e3) {
@@ -342,12 +373,15 @@
             _pickBestImage(t3, e3) {
               const r3 = t3.getAttribute("srcset") ? 2 : t3.closest("picture") ? 1 : 0, n3 = e3.getAttribute("srcset") ? 2 : e3.closest("picture") ? 1 : 0;
               if (r3 !== n3) return r3 > n3 ? t3 : e3;
-              const o2 = b._urlWidth(t3), i2 = b._urlWidth(e3);
+              const o2 = C._urlWidth(t3), i2 = C._urlWidth(e3);
               return o2 !== i2 ? o2 > i2 ? t3 : e3 : t3;
             }
             static _urlWidth(t3) {
-              const e3 = (t3.getAttribute("src") || "").match(b._urlWidthPattern);
+              const e3 = (t3.getAttribute("src") || "").match(C._urlWidthPattern);
               return e3 ? parseInt(e3[1], 10) : 0;
+            }
+            _prepareImages(t3) {
+              t3 && (this._normalizeAttributes(t3), this._resolveNoscriptImages(t3));
             }
             _normalizeAttributes(t3) {
               const e3 = [["srcSet", "srcset"]], r3 = t3.querySelectorAll("img, source");
@@ -358,42 +392,42 @@
             }
             _resolveNoscriptImages(t3) {
               const e3 = t3.querySelectorAll("noscript");
-              for (const t4 of e3) {
-                let e4 = t4.querySelector("img");
+              for (const r3 of e3) {
+                let e4 = r3.querySelector("img");
                 if (!e4) {
-                  let r4 = t4.innerHTML || "";
-                  if (r4.includes("<img") || (r4 = t4.textContent || ""), !r4.includes("<img")) continue;
-                  e4 = (0, v.parseHTML)(this.doc, r4).querySelector("img");
+                  let n4 = r3.innerHTML || "";
+                  if (n4.includes("<img") || (n4 = r3.textContent || ""), !n4.includes("<img")) continue;
+                  e4 = (0, y.parseHTML)(t3.ownerDocument, n4).querySelector("img");
                 }
                 if (!e4) continue;
-                const r3 = e4.getAttribute("src") || "";
-                if (!r3 || r3.startsWith("data:")) continue;
-                const n3 = e4.getAttribute("alt"), o2 = t4.parentElement;
-                if (!o2) continue;
-                let i2 = false;
-                const s2 = o2.querySelectorAll(":scope > img");
-                for (const t5 of s2) {
-                  if (!(t5.getAttribute("src") || "").startsWith("data:")) continue;
-                  if (!n3 || t5.getAttribute("alt") !== n3) continue;
-                  t5.setAttribute("src", r3);
-                  const o3 = e4.getAttribute("srcset") || "";
-                  o3 && t5.setAttribute("srcset", o3), i2 = true;
+                const n3 = e4.getAttribute("src") || "";
+                if (!n3 || n3.startsWith("data:")) continue;
+                const o2 = e4.getAttribute("alt"), i2 = r3.parentElement;
+                if (!i2) continue;
+                let s2 = false;
+                const a2 = i2.querySelectorAll(":scope > img");
+                for (const t4 of a2) {
+                  if (!(t4.getAttribute("src") || "").startsWith("data:")) continue;
+                  if (!o2 || t4.getAttribute("alt") !== o2) continue;
+                  t4.setAttribute("src", n3);
+                  const r4 = e4.getAttribute("srcset") || "";
+                  r4 && t4.setAttribute("srcset", r4), s2 = true;
                   break;
                 }
-                if (!i2 && this._isLazyImageContext(t4)) {
-                  const r4 = (t4.closest("figure") || o2).querySelectorAll("img");
+                if (!s2 && this._isLazyImageContext(r3)) {
+                  const t4 = (r3.closest("figure") || i2).querySelectorAll("img");
                   let n4 = false;
-                  for (const t5 of r4) {
-                    if (t5.closest("noscript")) continue;
-                    const e5 = t5.getAttribute("src") || "";
-                    if (e5 && !e5.startsWith("data:")) {
+                  for (const e5 of t4) {
+                    if (e5.closest("noscript")) continue;
+                    const t5 = e5.getAttribute("src") || "";
+                    if (t5 && !t5.startsWith("data:")) {
                       n4 = true;
                       break;
                     }
                   }
                   if (!n4) {
-                    const r5 = e4.cloneNode(true);
-                    o2.insertBefore(r5, t4);
+                    const t5 = e4.cloneNode(true);
+                    i2.insertBefore(t5, r3);
                   }
                 }
               }
@@ -402,8 +436,8 @@
               if (t3.closest("figure")) return true;
               const e3 = t3.parentElement;
               if (e3) {
-                for (const r4 of e3.children) if (r4 !== t3 && (0, v.getClassName)(r4).toLowerCase().includes("lazy")) return true;
-                const r3 = (0, v.getClassName)(e3).toLowerCase();
+                for (const r4 of e3.children) if (r4 !== t3 && (0, y.getClassName)(r4).toLowerCase().includes("lazy")) return true;
+                const r3 = (0, y.getClassName)(e3).toLowerCase();
                 if (r3.includes("image") || r3.includes("img") || r3.includes("picture") || r3.includes("photo") || r3.includes("media")) return true;
               }
               return false;
@@ -412,14 +446,14 @@
               var r3;
               const n3 = ((null === (r3 = e3.split(/\n\s*\n/)[0]) || void 0 === r3 ? void 0 : r3.trim()) || "").substring(0, 100).trim();
               if (!n3) return null;
-              const o2 = (0, g.countWords)(e3);
+              const o2 = (0, v.countWords)(e3);
               let i2 = null, s2 = 1 / 0;
               const a2 = t3.querySelectorAll("*");
               for (const e4 of a2) {
                 if (e4 === t3) continue;
                 const r4 = e4.textContent || "";
                 if (!r4.includes(n3)) continue;
-                const a3 = (0, g.countWords)(r4);
+                const a3 = (0, v.countWords)(r4);
                 a3 >= 0.8 * o2 && a3 < s2 && (s2 = a3, i2 = e4);
               }
               return i2;
@@ -427,13 +461,13 @@
             findLargestHiddenContentSelector() {
               if (!this.doc.body) return;
               const t3 = this.doc.cloneNode(true);
-              this.flattenShadowRoots(this.doc, t3), this.resolveStreamedContent(t3);
+              this.flattenShadowRoots(this.doc, t3), this._prepareImages(t3.body), this.resolveStreamedContent(t3);
               const e3 = t3.body;
               if (!e3) return;
               const r3 = Array.from(e3.querySelectorAll(s.HIDDEN_EXACT_SKIP_SELECTOR)).filter(((t4) => !(t4.getAttribute("class") || "").includes("math")));
               let n3 = null, o2 = 0;
               for (const t4 of r3) {
-                const e4 = (0, g.countWords)(t4.textContent || "");
+                const e4 = (0, v.countWords)(t4.textContent || "");
                 e4 > o2 && (n3 = t4, o2 = e4);
               }
               return !n3 || o2 < 30 ? void 0 : this.getElementSelector(n3);
@@ -496,62 +530,61 @@
               }));
             }
             parseInternal(t3 = {}) {
-              var e3, r3, n3, o2, s2, g2, v2;
-              const y2 = Date.now(), b2 = {}, x = null !== (e3 = this.options.profile) && void 0 !== e3 && e3, C = (t4, e4) => {
-                if (!x) return e4();
+              var e3, r3, n3, o2, s2, u2, v2, y2;
+              const b2 = Date.now(), x2 = {}, S2 = null !== (e3 = this.options.profile) && void 0 !== e3 && e3, C2 = (t4, e4) => {
+                if (!S2) return e4();
                 const r4 = performance.now(), n4 = e4();
-                return b2[t4] = Math.round(performance.now() - r4), n4;
+                return x2[t4] = Math.round(performance.now() - r4), n4;
               };
-              if (!this.doc.documentElement) return Object.assign(Object.assign({ content: "" }, this._emptyMetadata()), { parseTime: Date.now() - y2, wordCount: 0 });
-              const S = Object.assign(Object.assign({ removeExactSelectors: true, removePartialSelectors: true, removeHiddenElements: true, removeLowScoring: true, removeSmallImages: true, removeContentPatterns: true, standardize: true, includeReplies: "extractors" }, this.options), t3), E = [], A = this.getSchemaOrgData();
+              if (!this.doc.documentElement) return Object.assign(Object.assign({ content: "" }, this._emptyMetadata()), { parseTime: Date.now() - b2, wordCount: 0 });
+              const E = Object.assign(Object.assign({ removeExactSelectors: true, removePartialSelectors: true, removeHiddenElements: true, removeLowScoring: true, removeSmallImages: true, removeContentPatterns: true, standardize: true, includeReplies: "extractors" }, this.options), t3), A = [], w = this.getSchemaOrgData();
               this._ensureMetadata();
-              const w = this._metaTags, T = this._metadata;
-              S.removeImages && this.removeImages(this.doc);
+              const T = this._metaTags, _ = Object.assign({}, this._metadata);
               try {
-                const t4 = S.url || this.doc.URL, e4 = { includeReplies: S.includeReplies, language: S.language, fetch: S.fetch };
-                if (!this._inExtractorPipelineRun) {
-                  const a2 = i.ExtractorRegistry.findExtractor(this.doc, t4, A, e4);
+                const t4 = E.url || this.doc.URL, e4 = { includeReplies: E.includeReplies, language: E.language, fetch: E.fetch };
+                if (!this._pipelineExtractor) {
+                  const a2 = i.ExtractorRegistry.findExtractor(this.doc, t4, w, e4);
                   if (a2 && a2.canExtract()) {
                     const t5 = a2.extract();
                     if (t5.contentSelector) {
-                      this._inExtractorPipelineRun = true;
+                      this._pipelineExtractor = a2;
                       try {
                         const e5 = this.parseInternal({ contentSelector: t5.contentSelector, removeLowScoring: false, removeHiddenElements: false });
                         if (!e5) return null;
                         const i2 = this.getExtractorVariables(t5.variables);
-                        return Object.assign(Object.assign(Object.assign({}, e5), { title: (null === (r3 = t5.variables) || void 0 === r3 ? void 0 : r3.title) || e5.title, description: (null === (n3 = t5.variables) || void 0 === n3 ? void 0 : n3.description) || e5.description, author: (null === (o2 = t5.variables) || void 0 === o2 ? void 0 : o2.author) || e5.author, published: (null === (s2 = t5.variables) || void 0 === s2 ? void 0 : s2.published) || e5.published, site: (null === (g2 = t5.variables) || void 0 === g2 ? void 0 : g2.site) || e5.site, language: (null === (v2 = t5.variables) || void 0 === v2 ? void 0 : v2.language) || e5.language, extractorType: a2.constructor.name.replace("Extractor", "").toLowerCase() }), i2 ? { variables: i2 } : {});
+                        return Object.assign(Object.assign(Object.assign({}, e5), { title: (null === (r3 = t5.variables) || void 0 === r3 ? void 0 : r3.title) || e5.title, description: (null === (n3 = t5.variables) || void 0 === n3 ? void 0 : n3.description) || e5.description, author: (null === (o2 = t5.variables) || void 0 === o2 ? void 0 : o2.author) || e5.author, published: (null === (s2 = t5.variables) || void 0 === s2 ? void 0 : s2.published) || e5.published, site: (null === (u2 = t5.variables) || void 0 === u2 ? void 0 : u2.site) || e5.site, language: (null === (v2 = t5.variables) || void 0 === v2 ? void 0 : v2.language) || e5.language, extractorType: a2.constructor.name.replace("Extractor", "").toLowerCase() }), i2 ? { variables: i2 } : {});
                       } finally {
-                        this._inExtractorPipelineRun = false;
+                        this._pipelineExtractor = null;
                       }
                     }
-                    return this.buildExtractorResponse(t5, T, y2, a2, w);
+                    return this.buildExtractorResponse(t5, _, b2, a2, T);
                   }
                 }
                 this._mobileStyles || (this._mobileStyles = this._evaluateMediaQueries(this.doc));
-                const _ = this._mobileStyles;
-                this._smallImages || (this._smallImages = (0, d.findSmallImages)(this.doc, this.debug));
-                const L = this._smallImages;
+                const L = this._mobileStyles;
+                this._smallImages || (this._smallImages = (0, h.findSmallImages)(this.doc, this.debug));
+                const N = this._smallImages;
                 let q;
-                C("cloneDocument", (() => {
+                C2("cloneDocument", (() => {
                   var t5;
                   q = this.doc.cloneNode(true), null === (t5 = q.body) || void 0 === t5 || t5.normalize();
-                })), C("flattenShadowRoots", (() => this.flattenShadowRoots(this.doc, q))), C("resolveStreamedContent", (() => this.resolveStreamedContent(q))), C("applyMobileStyles", (() => this.applyMobileStyles(q, _)));
-                const N = C("findMainContent", (() => {
+                })), C2("flattenShadowRoots", (() => this.flattenShadowRoots(this.doc, q))), null === (y2 = this._pipelineExtractor) || void 0 === y2 || y2.prepareDocument(q), C2("prepareImages", (() => this._prepareImages(q.body))), C2("resolveStreamedContent", (() => this.resolveStreamedContent(q))), E.removeImages && this.removeImages(q), C2("applyMobileStyles", (() => this.applyMobileStyles(q, L)));
+                const k = C2("findMainContent", (() => {
                   let t5 = null;
-                  if (S.contentSelector) {
+                  if (E.contentSelector) {
                     try {
-                      t5 = q.querySelector(S.contentSelector);
+                      t5 = q.querySelector(E.contentSelector);
                     } catch (t6) {
-                      this._log("Invalid contentSelector, falling back to auto-detection:", S.contentSelector, t6), this._parseErrors.add(`Invalid contentSelector "${S.contentSelector}": ${String(t6)}`);
+                      this._log("Invalid contentSelector, falling back to auto-detection:", E.contentSelector, t6), this._parseErrors.add(`Invalid contentSelector "${E.contentSelector}": ${String(t6)}`);
                     }
-                    this._log("Using contentSelector:", S.contentSelector, t5 ? "found" : "not found");
+                    this._log("Using contentSelector:", E.contentSelector, t5 ? "found" : "not found");
                   }
                   if (t5 || (t5 = this.findMainContent(q)), t5) {
                     const e5 = t5.closest("[data-defuddle]");
                     e5 && (t5 = e5);
                   }
                   if (t5 && "body" === t5.tagName.toLowerCase()) {
-                    const e5 = this._getSchemaText(A);
+                    const e5 = this._getSchemaText(w);
                     if (e5) {
                       const r4 = this._findElementBySchemaText(q.body, e5);
                       r4 && (this._log("Found content element via schema.org text"), t5 = r4);
@@ -559,43 +592,43 @@
                   }
                   return t5;
                 }));
-                if (!N) return null;
-                const k = this.debug ? this.getElementSelector(N) : "";
-                C("removeMetadataBlock", (() => {
-                  (T.published || T.author) && (0, p.removeMetadataBlock)(N), N.querySelectorAll("wbr").forEach(((t5) => t5.remove()));
-                })), C("adoptExternalFootnotes", (() => {
-                  S.standardize && this.adoptExternalFootnotes(N, q);
-                })), C("standardizeFootnotesCallouts", (() => {
-                  S.standardize && ((0, l.standardizeFootnotes)(N), (0, c.standardizeCallouts)(N));
-                })), C("removeSmallImages", (() => {
-                  S.removeSmallImages && (0, d.removeSmallImages)(q, L, this.debug);
-                })), C("removeHiddenElements", (() => {
-                  S.removeHiddenElements && (0, h.removeHiddenElements)(q, this.debug, E);
-                })), C("removeEyebrowLabel", (() => {
-                  S.removeContentPatterns && N && (0, f.removeEyebrowLabel)(N, this.debug, E);
-                })), C("removeBySelector", (() => {
-                  (S.removeExactSelectors || S.removePartialSelectors) && (0, m.removeBySelector)(q, this.debug, S.removeExactSelectors, S.removePartialSelectors, N, E, false === S.removeHiddenElements);
-                })), C("removeLowScoring", (() => {
-                  S.removeLowScoring && u.ContentScorer.scoreAndRemove(q, this.debug, E, N);
-                })), C("removeByContentPattern", (() => {
-                  if (S.removeContentPatterns && N) {
+                if (!k) return null;
+                const $ = this.debug ? this.getElementSelector(k) : "";
+                C2("removeMetadataBlock", (() => {
+                  (_.published || _.author) && (0, g.removeMetadataBlock)(k), k.querySelectorAll("wbr").forEach(((t5) => t5.remove()));
+                })), C2("adoptExternalFootnotes", (() => {
+                  E.standardize && this.adoptExternalFootnotes(k, q);
+                })), C2("standardizeFootnotesCallouts", (() => {
+                  E.standardize && ((0, l.standardizeFootnotes)(k), (0, c.standardizeCallouts)(k));
+                })), C2("removeSmallImages", (() => {
+                  E.removeSmallImages && (0, h.removeSmallImages)(q, N, this.debug);
+                })), C2("removeHiddenElements", (() => {
+                  E.removeHiddenElements && (0, m.removeHiddenElements)(q, this.debug, A);
+                })), C2("removeEyebrowLabel", (() => {
+                  E.removeContentPatterns && k && (0, p.removeEyebrowLabel)(k, this.debug, A);
+                })), C2("removeBySelector", (() => {
+                  (E.removeExactSelectors || E.removePartialSelectors) && (0, f.removeBySelector)(q, this.debug, E.removeExactSelectors, E.removePartialSelectors, k, A, false === E.removeHiddenElements);
+                })), C2("removeLowScoring", (() => {
+                  E.removeLowScoring && d.ContentScorer.scoreAndRemove(q, this.debug, A, k);
+                })), C2("removeByContentPattern", (() => {
+                  if (E.removeContentPatterns && k) {
                     const t5 = this.options.url || this.doc.URL || "";
-                    (0, f.removeByContentPattern)(N, this.debug, t5, T.title || "", T.description || "", E);
+                    (0, p.removeByContentPattern)(k, this.debug, t5, _.title || "", _.description || "", A);
                   }
-                })), C("standardizeContent", (() => {
-                  S.standardize && (0, a.standardizeContent)(N, T, this.doc, this.debug, x ? b2 : void 0);
-                })), C("resolveRelativeUrls", (() => this.resolveRelativeUrls(N))), this._deduplicateImages(N);
-                const $ = this._removeCoverImage(N, T.image || "");
-                $ && (T.image = $);
-                const P = this._stripUnsafeElements(N) ? "" : N.outerHTML, O = Date.now(), M = Object.assign(Object.assign({ content: P }, T), { wordCount: this.countHtmlWords(P), parseTime: Math.round(O - y2), metaTags: w });
-                return this.debug && (M.debug = { contentSelector: k, removals: E }), this.options.profile && (M.profile = b2), M;
+                })), C2("standardizeContent", (() => {
+                  E.standardize && (0, a.standardizeContent)(k, _, this.doc, this.debug, S2 ? x2 : void 0);
+                })), C2("resolveRelativeUrls", (() => this.resolveRelativeUrls(k))), this._deduplicateImages(k);
+                const P = this._removeCoverImage(k, _.image || "");
+                P && (_.image = P);
+                const I = this._stripUnsafeElements(k) ? "" : k.outerHTML, O = Date.now(), M = Object.assign(Object.assign({ content: I }, _), { wordCount: this.countHtmlWords(I), parseTime: Math.round(O - b2), metaTags: T });
+                return this.debug && (M.debug = { contentSelector: $, removals: A }), this.options.profile && (M.profile = x2), M;
               } catch (t4) {
                 return this._recordError(t4), null;
               }
             }
             countHtmlWords(t3) {
               const e3 = t3.replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#\d+;/g, " ").replace(/&\w+;/g, " ");
-              return (0, g.countWords)(e3);
+              return (0, v.countWords)(e3);
             }
             _log(...t3) {
               this.debug && console.log("Defuddle:", ...t3);
@@ -649,17 +682,14 @@
               }));
             }
             removeImages(t3) {
-              const e3 = t3.getElementsByTagName("img");
-              Array.from(e3).forEach(((t4) => {
-                t4.remove();
-              }));
+              t3.querySelectorAll("img").forEach(((t4) => t4.remove()));
             }
             findMainContent(t3) {
               const e3 = [];
               if (s.ENTRY_POINT_ELEMENTS.forEach(((r4, n4) => {
                 t3.querySelectorAll(r4).forEach(((t4) => {
                   let r5 = 40 * (s.ENTRY_POINT_ELEMENTS.length - n4);
-                  r5 += u.ContentScorer.scoreElement(t4), e3.push({ element: t4, score: r5, selectorIndex: n4 });
+                  r5 += d.ContentScorer.scoreElement(t4), e3.push({ element: t4, score: r5, selectorIndex: n4 });
                 }));
               })), 0 === e3.length) return this.findContentByScoring(t3);
               if (e3.sort(((t4, e4) => e4.score - t4.score)), this.debug && this._log("Content candidates:", e3.map(((t4) => ({ element: t4.element.tagName, selector: this.getElementSelector(t4.element), score: t4.score })))), 1 === e3.length && "body" === e3[0].element.tagName.toLowerCase()) {
@@ -669,7 +699,7 @@
               const r3 = e3[0];
               let n3 = r3;
               for (let t4 = 1; t4 < e3.length; t4++) {
-                const o2 = e3[t4], i2 = (0, g.countWords)(o2.element.textContent || "");
+                const o2 = e3[t4], i2 = (0, v.countWords)(o2.element.textContent || "");
                 if (o2.selectorIndex < n3.selectorIndex && n3.element.contains(o2.element) && i2 > 50) {
                   let t5 = 0;
                   for (const n4 of e3) if (n4.selectorIndex === o2.selectorIndex && r3.element.contains(n4.element) && ++t5 > 1) break;
@@ -682,21 +712,21 @@
             findTableBasedContent(t3) {
               const e3 = Array.from(t3.getElementsByTagName("table")).some(((t4) => {
                 var e4;
-                const r4 = parseInt(t4.getAttribute("width") || "0"), n4 = this.getComputedStyle(t4), o2 = (0, v.getClassName)(t4).toLowerCase();
+                const r4 = parseInt(t4.getAttribute("width") || "0"), n4 = this.getComputedStyle(t4), o2 = (0, y.getClassName)(t4).toLowerCase();
                 return r4 > 400 || (null === (e4 = null == n4 ? void 0 : n4.width) || void 0 === e4 ? void 0 : e4.includes("px")) && parseInt(n4.width) > 400 || "center" === t4.getAttribute("align") || o2.includes("content") || o2.includes("article") || Array.from(t4.getElementsByTagName("tr")).some(((t5) => {
                   const e5 = Array.from(t5.children).filter(((t6) => "TD" === t6.tagName));
                   return e5.length >= 2 && e5.some(((t6) => t6.getAttribute("width")));
                 }));
               }));
               if (!e3) return null;
-              const r3 = Array.from(t3.getElementsByTagName("td")), n3 = u.ContentScorer.findBestElement(r3);
+              const r3 = Array.from(t3.getElementsByTagName("td")), n3 = d.ContentScorer.findBestElement(r3);
               if (!n3) return null;
-              return 2 * (0, g.countWords)(n3.textContent || "") < (0, g.countWords)((t3.body || t3.documentElement).textContent || "") ? null : n3;
+              return 2 * (0, v.countWords)(n3.textContent || "") < (0, v.countWords)((t3.body || t3.documentElement).textContent || "") ? null : n3;
             }
             findContentByScoring(t3) {
               const e3 = [];
               return t3.querySelectorAll(s.BLOCK_ELEMENTS_SELECTOR).forEach(((t4) => {
-                const r3 = u.ContentScorer.scoreElement(t4);
+                const r3 = d.ContentScorer.scoreElement(t4);
                 r3 > 0 && e3.push({ score: r3, element: t4 });
               })), e3.length > 0 ? e3.sort(((t4, e4) => e4.score - t4.score))[0].element : null;
             }
@@ -705,8 +735,8 @@
               let r3 = t3;
               for (; r3 && r3 !== this.doc.documentElement; ) {
                 let t4 = r3.tagName.toLowerCase();
-                const n3 = r3.id ? (0, v.classOrIdSelector)("id", r3.id) : null, o2 = n3 ? [] : (0, v.getClassName)(r3).split(/[\t\n\f\r ]+/).filter(((t5) => null !== (0, v.classOrIdSelector)("class", t5)));
-                if (t4 += null != n3 ? n3 : o2.map(((t5) => (0, v.classOrIdSelector)("class", t5))).join(""), !n3 && r3.parentElement) {
+                const n3 = r3.id ? (0, y.classOrIdSelector)("id", r3.id) : null, o2 = n3 ? [] : (0, y.getClassName)(r3).split(/[\t\n\f\r ]+/).filter(((t5) => null !== (0, y.classOrIdSelector)("class", t5)));
+                if (t4 += null != n3 ? n3 : o2.map(((t5) => (0, y.classOrIdSelector)("class", t5))).join(""), !n3 && r3.parentElement) {
                   const e4 = Array.from(r3.parentElement.children), n4 = r3.tagName, i2 = e4.filter(((t5) => t5.tagName === n4));
                   i2.filter(((t5) => o2.every(((e5) => t5.classList.contains(e5))))).length > 1 && (t4 += `:nth-of-type(${i2.indexOf(r3) + 1})`);
                 }
@@ -715,13 +745,13 @@
               return e3.join(" > ");
             }
             getComputedStyle(t3) {
-              return (0, g.getComputedStyle)(t3);
+              return (0, v.getComputedStyle)(t3);
             }
             adoptExternalFootnotes(t3, e3) {
               const r3 = e3.body || e3;
               r3 && t3 !== r3 && r3.querySelectorAll("div, section, aside").forEach(((e4) => {
                 var r4;
-                const n3 = (0, v.getClassName)(e4), o2 = e4.id || "";
+                const n3 = (0, y.getClassName)(e4), o2 = e4.id || "";
                 if (!/footnote/i.test(n3) && !/footnote/i.test(o2)) return;
                 if (t3.contains(e4) || e4.contains(t3)) return;
                 const i2 = e4.querySelector("h1, h2, h3, h4, h5, h6");
@@ -813,10 +843,10 @@
               else {
                 const t4 = [];
                 for (let e4 = 0; e4 < i2.length; e4++) {
-                  const r4 = i2[e4], n4 = r4.getAttribute("data-defuddle-shadow");
-                  if (!n4) continue;
-                  const o3 = s2[e4];
-                  o3 && (t4.push({ cloneEl: o3, html: n4 }), r4.removeAttribute("data-defuddle-shadow"), o3.removeAttribute("data-defuddle-shadow"));
+                  const r4 = i2[e4].getAttribute("data-defuddle-shadow");
+                  if (!r4) continue;
+                  const n4 = s2[e4];
+                  n4 && (t4.push({ cloneEl: n4, html: r4 }), n4.removeAttribute("data-defuddle-shadow"));
                 }
                 for (const { cloneEl: r4, html: n4 } of t4) this.replaceShadowHost(r4, n4, e3);
               }
@@ -854,7 +884,7 @@
             }
             replaceShadowHost(t3, e3, r3) {
               var n3;
-              const o2 = (0, v.parseHTML)(r3, e3);
+              const o2 = (0, y.parseHTML)(r3, e3);
               if (t3.tagName.includes("-")) {
                 const e4 = r3.createElement("div");
                 e4.appendChild(o2), null === (n3 = t3.parentNode) || void 0 === n3 || n3.replaceChild(e4, t3);
@@ -863,7 +893,7 @@
             resolveContentUrls(t3) {
               if (!(this.options.url || this.doc.URL)) return t3;
               const e3 = this.doc.createElement("div");
-              return e3.appendChild((0, v.parseHTML)(this.doc, t3)), this.resolveRelativeUrls(e3), (0, v.serializeHTML)(e3);
+              return e3.appendChild((0, y.parseHTML)(this.doc, t3)), this.resolveRelativeUrls(e3), (0, y.serializeHTML)(e3);
             }
             _extractSchemaOrgData(t3) {
               const e3 = t3.querySelectorAll('script[type="application/ld+json"]'), r3 = [];
@@ -898,7 +928,7 @@
               })), t3;
             }
             _decodeHTMLEntities(t3) {
-              return (0, v.decodeHTMLEntities)(this.doc, t3);
+              return (0, y.decodeHTMLEntities)(this.doc, t3);
             }
             buildExtractorResponse(t3, e3, r3, n3, o2) {
               var i2, s2, a2, l2, c2, u2;
@@ -908,17 +938,17 @@
             _sanitizeExtractorHtml(t3) {
               if (!t3) return t3;
               const e3 = this.doc.createElement("div");
-              return e3.appendChild((0, v.parseHTML)(this.doc, t3)), this._stripUnsafeElements(e3), this.resolveRelativeUrls(e3), (0, a.standardizeExtractorOutput)(e3, this.debug), (0, v.serializeHTML)(e3);
+              return e3.appendChild((0, y.parseHTML)(this.doc, t3)), this.options.removeImages && this.removeImages(e3), this._stripUnsafeElements(e3), this.resolveRelativeUrls(e3), (0, a.standardizeExtractorOutput)(e3, this.debug), (0, y.serializeHTML)(e3);
             }
             getExtractorVariables(t3) {
               if (!t3) return;
               const e3 = {};
               let r3 = false;
-              for (const [n3, o2] of Object.entries(t3)) y.has(n3) || (e3[n3] = o2, r3 = true);
+              for (const [n3, o2] of Object.entries(t3)) b.has(n3) || (e3[n3] = o2, r3 = true);
               return r3 ? e3 : void 0;
             }
           }
-          e2.Defuddle = b, b._urlWidthPattern = /(?:width[=:/]|[/,?&]w[_:=])(\d+)/;
+          e2.Defuddle = C, C._urlWidthPattern = /(?:width[=:/]|[/,?&]w[_:=])(\d+)/;
         }, 7726(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.standardizeCallouts = function(t3) {
             var e3, r3;
@@ -1026,10 +1056,16 @@
                 }
               }
             }
-            const u = (t4) => {
-              var e4;
-              if ((0, n2.isTextNode)(t4)) return (null === (e4 = t4.parentElement) || void 0 === e4 ? void 0 : e4.querySelector("[data-line], .line")) && !(t4.textContent || "").trim() ? "" : t4.textContent || "";
-              let r4 = "";
+            const u = /* @__PURE__ */ new WeakMap(), d = (t4) => {
+              if ((0, n2.isTextNode)(t4)) {
+                const e5 = t4.textContent || "", r4 = t4.parentElement;
+                if (!e5.trim() && r4) {
+                  let t5 = u.get(r4);
+                  if (void 0 === t5 && (t5 = !!r4.querySelector("[data-line], .line"), u.set(r4, t5)), t5) return "";
+                }
+                return e5;
+              }
+              let e4 = "";
               if ((0, n2.isElement)(t4)) {
                 if (t4.matches(".hover-info, .hover-container")) return "";
                 if ("BUTTON" === t4.tagName || "STYLE" === t4.tagName) return "";
@@ -1043,25 +1079,25 @@
                 if (t4.matches(".rouge-gutter")) return "";
                 if (("DIV" === t4.tagName || "SPAN" === t4.tagName) && 2 === t4.children.length) {
                   const e5 = (t4.children[0].textContent || "").trim();
-                  if (/^\d+$/.test(e5)) return u(t4.children[1]).replace(/\n$/, "") + "\n";
+                  if (/^\d+$/.test(e5)) return d(t4.children[1]).replace(/\n$/, "") + "\n";
                 }
                 if (t4.matches('div[class*="line"], span[class*="line"], .ec-line, [data-line-number], [data-line]')) {
                   const e5 = t4.querySelector('.code:not(.token), .content:not(.token), [class*="code-"], [class*="content-"]');
                   if (e5) return (e5.textContent || "").replace(/\n$/, "") + "\n";
-                  const r5 = t4.querySelector('.line-number, .gutter, [class*="line-number"], [class*="gutter"]');
-                  if (r5) {
-                    return Array.from(t4.childNodes).filter(((t5) => !r5.contains(t5))).map(((t5) => u(t5))).join("").replace(/\n$/, "") + "\n";
+                  const r4 = t4.querySelector('.line-number, .gutter, [class*="line-number"], [class*="gutter"]');
+                  if (r4) {
+                    return Array.from(t4.childNodes).filter(((t5) => !r4.contains(t5))).map(((t5) => d(t5))).join("").replace(/\n$/, "") + "\n";
                   }
                   return (t4.textContent || "").replace(/\n$/, "") + "\n";
                 }
                 t4.childNodes.forEach(((t5) => {
-                  r4 += u(t5);
+                  e4 += d(t5);
                 }));
               }
-              return r4;
+              return e4;
             };
-            let d = "";
-            if (t3.matches(".syntaxhighlighter, .wp-block-syntaxhighlighter-code") && (d = ((t4) => {
+            let h = "";
+            if (t3.matches(".syntaxhighlighter, .wp-block-syntaxhighlighter-code") && (h = ((t4) => {
               const e4 = t4.querySelector(".syntaxhighlighter table .code .container");
               if (e4) return Array.from(e4.children).map(((t5) => {
                 const e5 = Array.from(t5.querySelectorAll("code")).map(((t6) => {
@@ -1076,29 +1112,29 @@
                 const e5 = Array.from(t5.querySelectorAll("code")).map(((t6) => t6.textContent || "")).join("");
                 return e5 || t5.textContent || "";
               })).join("\n") : "";
-            })(t3)), !d && c) d = u(c);
-            else if (!d) {
+            })(t3)), !h && c) h = d(c);
+            else if (!h) {
               let e4 = t3;
               if ("PRE" !== t3.tagName && "CODE" !== t3.tagName) {
                 const r4 = Array.from(t3.querySelectorAll("pre")), n3 = r4.find(((t4) => t4.querySelector('code[data-lang], code[class*="language-"], .line, [data-line]'))) || r4.find(((t4) => t4.querySelector("span[class]") && !t4.classList.contains("lineno")));
                 n3 && (e4 = n3);
               }
-              d = u(e4);
+              h = d(e4);
             }
-            if (t3.matches("code.hl.block")) d = d.replace(/^[ \t]+|[ \t]+$/g, "").replace(/\t/g, "    ").replace(/\u00a0/g, " ").replace(/^\n+/, "");
+            if (t3.matches("code.hl.block")) h = h.replace(/^[ \t]+|[ \t]+$/g, "").replace(/\t/g, "    ").replace(/\u00a0/g, " ").replace(/^\n+/, "");
             else {
-              d = d.replace(/\t/g, "    ").replace(/\u00a0/g, " ");
-              const t4 = d.split("\n");
+              h = h.replace(/\t/g, "    ").replace(/\u00a0/g, " ");
+              const t4 = h.split("\n");
               let e4 = 1 / 0;
               for (const r4 of t4) {
                 const t5 = r4.search(/\S/);
                 t5 > -1 && (e4 = Math.min(e4, t5));
               }
-              e4 === 1 / 0 && (e4 = 0), e4 > 0 && (d = t4.map(((t5) => t5.slice(e4))).join("\n")), d = d.replace(/^\s+|\s+$/g, "").replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "").replace(/\n+$/, "");
+              e4 === 1 / 0 && (e4 = 0), e4 > 0 && (h = t4.map(((t5) => t5.slice(e4))).join("\n")), h = h.replace(/^\s+|\s+$/g, "").replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "").replace(/\n+$/, "");
             }
-            let h = t3;
-            for (let e4 = 0; e4 < 3 && h; e4++) {
-              const e5 = h.parentElement;
+            let m = t3;
+            for (let e4 = 0; e4 < 3 && m; e4++) {
+              const e5 = m.parentElement;
               if (!e5 || "BODY" === e5.tagName) break;
               if (e5.children.length > 5) break;
               if (null === (r3 = e5.closest) || void 0 === r3 ? void 0 : r3.call(e5, "[data-callout]")) break;
@@ -1110,18 +1146,18 @@
                 const o3 = (e6.textContent || "").trim();
                 (0, n2.countWords)(o3) <= 5 && !e6.querySelector("pre, code, img, svg, table, h1, h2, h3, h4, h5, h6, p, blockquote, ul, ol, hr") && e6.remove();
               }
-              h = e5;
+              m = e5;
             }
-            const m = e3.createElement("pre");
-            t3.matches("code.hl.block, pre.hl.lean.lean-output") && m.setAttribute("data-verso-code", "true");
-            const f = e3.createElement("code");
-            return a && (f.setAttribute("data-lang", a), f.setAttribute("class", `language-${a}`)), f.textContent = d, m.appendChild(f), m;
+            const f = e3.createElement("pre");
+            t3.matches("code.hl.block, pre.hl.lean.lean-output") && f.setAttribute("data-verso-code", "true");
+            const p = e3.createElement("code");
+            return a && (p.setAttribute("data-lang", a), p.setAttribute("class", `language-${a}`)), p.textContent = h, f.appendChild(p), f;
           } }];
         }, 3610(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.FOOTNOTE_SECTION_RE = void 0, e2.standardizeFootnotes = function(t3) {
             const e3 = t3.ownerDocument;
             if (!e3) return;
-            new h(e3).standardizeFootnotes(t3);
+            new m(e3).standardizeFootnotes(t3);
           };
           const n2 = r2(2640), o = r2(639), i = r2(2552), s = r2(4840);
           e2.FOOTNOTE_SECTION_RE = /^(foot\s*notes?|end\s*notes?|notes?|references?)$/i;
@@ -1130,7 +1166,10 @@
             var e3;
             return (null === (e3 = ((null == t3 ? void 0 : t3.getAttribute("href")) || "").split("#").pop()) || void 0 === e3 ? void 0 : e3.toLowerCase()) || "";
           }
-          const d = [{ selector: "sup.footnoteref", extract: (t3) => {
+          function d(...t3) {
+            return Math.max(0, ...t3.flatMap(((t4) => Object.keys(t4).map(Number)))) + 1;
+          }
+          const h = [{ selector: "sup.footnoteref", extract: (t3) => {
             var e3;
             const r3 = t3.querySelector('a[id^="footnoteref-"]');
             return (null === (e3 = null == r3 ? void 0 : r3.id.match(/^footnoteref-(\d+)$/)) || void 0 === e3 ? void 0 : e3[1]) || "";
@@ -1160,17 +1199,20 @@
             var e3;
             return (null === (e3 = t3.textContent) || void 0 === e3 ? void 0 : e3.trim()) || "";
           } }, { selector: 'a[id^="fnref"]', extract: (t3) => t3.id.replace("fnref", "").toLowerCase() }, { selector: 'a[data-type="noteref"]', extract: (t3) => u(t3) }];
-          class h {
+          class m {
             constructor(t3) {
-              this.pendingRemovals = [], this.doc = t3;
+              this.pendingRemovals = [], this.createdRefs = /* @__PURE__ */ new Set(), this.doc = t3;
             }
             makeRefId(t3, e3) {
               return e3 > 0 ? `fnref:${t3}-${e3 + 1}` : `fnref:${t3}`;
             }
-            mergeFootnotes(t3, e3) {
-              for (const [r3, n3] of Object.entries(e3)) {
-                const e4 = parseInt(r3);
-                t3[e4] || (t3[e4] = n3);
+            mergeFootnotes(t3, e3, r3) {
+              const n3 = new Set(Object.values(t3).map(((t4) => t4.originalId.toLowerCase())));
+              for (const [o2, i2] of Object.entries(e3)) {
+                const e4 = i2.originalId.toLowerCase();
+                if (n3.has(e4)) continue;
+                let s2 = parseInt(o2);
+                (t3[s2] || r3[s2]) && (s2 = d(t3, r3)), t3[s2] = i2, n3.add(e4);
               }
             }
             addFootnote(t3, e3, r3, n3) {
@@ -1302,10 +1344,10 @@
                 r4 >= 2 && r4 >= a2 && (a2 = r4, s2 = e4);
               })), !s2) return;
               const l2 = this.findMatchingFootnoteElements(s2, n3), d2 = new Set(l2.map((({ id: t4 }) => t4)));
-              let h2 = 0, m = 0;
+              let h2 = 0, m2 = 0;
               r3.forEach(((t4, e4) => {
-                t4.some(((t5) => s2.contains(t5))) || (h2++, d2.has(e4) && m++);
-              })), m < Math.max(2, Math.ceil(0.75 * h2)) && (s2 = null), l2.forEach((({ el: r4, id: i3 }) => {
+                t4.some(((t5) => s2.contains(t5))) || (h2++, d2.has(e4) && m2++);
+              })), m2 < Math.max(2, Math.ceil(0.75 * h2)) && (s2 = null), l2.forEach((({ el: r4, id: i3 }) => {
                 var s3, a3;
                 if (e3.processedIds.has(i3)) return;
                 const l3 = t3.ownerDocument.createElement("div"), c2 = r4.cloneNode(true), u2 = Array.from(c2.querySelectorAll("a[id]")).find(((t4) => t4.getAttribute("id") === i3));
@@ -1314,11 +1356,11 @@
                 d3 && (null === (a3 = d3.getAttribute("name")) || void 0 === a3 ? void 0 : a3.toLowerCase()) === i3 && d3.remove();
                 const h3 = c2.childNodes[0];
                 h3 && 3 === h3.nodeType && (h3.textContent = h3.textContent.replace(/^\d+\.\s*/, "").replace(/^\s+/, "")), c2.matches("li") ? (0, o.transferContent)(c2, l3) : l3.appendChild(c2);
-                let m2 = r4.nextElementSibling;
-                for (; m2 && !m2.id; ) {
-                  const t4 = this.getChildAnchorId(m2);
+                let m3 = r4.nextElementSibling;
+                for (; m3 && !m3.id; ) {
+                  const t4 = this.getChildAnchorId(m3);
                   if (t4 && n3.has(t4)) break;
-                  l3.appendChild(m2.cloneNode(true)), m2 = m2.nextElementSibling;
+                  l3.appendChild(m3.cloneNode(true)), m3 = m3.nextElementSibling;
                 }
                 this.addFootnote(e3, i3, l3);
               })), s2 && this.pendingRemovals.push(s2);
@@ -1635,7 +1677,7 @@
             }
             createFootnoteReference(t3, e3) {
               const r3 = this.doc.createElement("sup");
-              r3.id = e3;
+              this.createdRefs.add(r3), r3.id = e3;
               const n3 = this.doc.createElement("a");
               return n3.href = `#fn:${t3}`, n3.textContent = t3, r3.appendChild(n3), r3;
             }
@@ -1711,34 +1753,52 @@
                 })), e3[n3] = { content: s2, originalId: String(n3), refs: [] }, r4.remove();
               })), e3;
             }
-            collectHiddenAsideFootnotes(t3) {
-              const e3 = {}, r3 = Array.from(t3.querySelectorAll("span[data-definition]"));
-              if (0 === r3.length) return e3;
-              const n3 = /* @__PURE__ */ new Map();
+            collectHiddenAsideFootnotes(t3, e3) {
+              const r3 = {}, n3 = Array.from(t3.querySelectorAll("span[data-definition]"));
+              if (0 === n3.length) return r3;
+              const i2 = /* @__PURE__ */ new Map();
               t3.querySelectorAll("aside[id]").forEach(((t4) => {
-                n3.set(t4.id, t4);
+                i2.set(t4.id, t4);
               }));
-              let i2 = 1;
-              return r3.forEach(((t4) => {
-                const r4 = t4.getAttribute("data-definition");
-                if (!r4) return;
-                const s2 = n3.get(r4);
-                if (!s2) return;
+              let s2 = e3;
+              return n3.forEach(((t4) => {
+                const e4 = t4.getAttribute("data-definition");
+                if (!e4) return;
+                const n4 = i2.get(e4);
+                if (!n4) return;
                 const a2 = this.doc.createElement("div");
-                (0, o.transferContent)(s2, a2), s2.remove();
-                const l2 = String(i2), c2 = `fnref:${l2}`;
-                e3[i2] = { content: a2, originalId: r4.toLowerCase(), refs: [c2] }, t4.replaceWith(this.createFootnoteReference(l2, c2)), i2++;
-              })), e3;
+                (0, o.transferContent)(n4, a2), n4.remove();
+                const l2 = String(s2), c2 = `fnref:${l2}`;
+                r3[s2] = { content: a2, originalId: e4.toLowerCase(), refs: [c2] }, t4.replaceWith(this.createFootnoteReference(l2, c2)), s2++;
+              })), r3;
+            }
+            collectLatexmlFootnotes(t3, e3) {
+              let r3 = d(e3);
+              const n3 = /* @__PURE__ */ new Map();
+              t3.querySelectorAll("span.ltx_note.ltx_role_footnote").forEach(((t4) => {
+                var o2, i2, s2, a2;
+                const l2 = null === (o2 = t4.querySelector(".ltx_note_content")) || void 0 === o2 ? void 0 : o2.cloneNode(true);
+                if (!l2) return;
+                l2.querySelectorAll(".ltx_note_mark, .ltx_tag_note").forEach(((t5) => t5.remove())), this.trimLeadingWhitespace(l2);
+                const c2 = `${(null === (s2 = null === (i2 = t4.querySelector(".ltx_note_mark")) || void 0 === i2 ? void 0 : i2.textContent) || void 0 === s2 ? void 0 : s2.trim()) || ""}
+${null === (a2 = l2.textContent) || void 0 === a2 ? void 0 : a2.trim()}`, u2 = n3.get(c2);
+                if (void 0 !== u2) {
+                  const r4 = this.makeRefId(String(u2), e3[u2].refs.length);
+                  return e3[u2].refs.push(r4), void t4.replaceWith(this.createFootnoteReference(String(u2), r4));
+                }
+                n3.set(c2, r3), e3[r3] = { content: l2, originalId: t4.id, refs: [`fnref:${r3}`] }, t4.replaceWith(this.createFootnoteReference(String(r3), `fnref:${r3}`)), r3++;
+              }));
             }
             standardizeFootnotes(t3) {
-              const e3 = this.collectInlineSidenotes(t3), r3 = this.collectHiddenAsideFootnotes(t3);
-              this.mergeFootnotes(r3, this.collectFootnotes(t3)), this.mergeFootnotes(r3, this.collectSidenotesColumn(t3)), this.mergeFootnotes(r3, this.collectAsideFootnotes(t3));
+              const e3 = this.collectInlineSidenotes(t3), r3 = this.collectHiddenAsideFootnotes(t3, d(e3));
+              this.mergeFootnotes(r3, this.collectFootnotes(t3), e3), this.mergeFootnotes(r3, this.collectSidenotesColumn(t3), e3), this.mergeFootnotes(r3, this.collectAsideFootnotes(t3), e3);
               const o2 = t3.querySelectorAll(n2.FOOTNOTE_INLINE_REFERENCES), i2 = /* @__PURE__ */ new Map(), a2 = /* @__PURE__ */ new Map();
               Object.entries(r3).forEach((([t4, e4]) => {
                 a2.set(e4.originalId.toLowerCase(), [t4, e4]);
               })), o2.forEach(((t4) => {
                 var e4, r4;
                 if (!t4 || !t4.parentNode) return;
+                if (this.createdRefs.has(t4.closest("sup"))) return;
                 if (!(null === (e4 = t4.textContent) || void 0 === e4 ? void 0 : e4.trim())) return;
                 if (t4.matches("cite.ltx_cite")) {
                   const e5 = [];
@@ -1761,7 +1821,7 @@
                   return;
                 }
                 let n3 = "";
-                for (const { selector: e5, extract: r5 } of d) if (t4.matches(e5)) {
+                for (const { selector: e5, extract: r5 } of h) if (t4.matches(e5)) {
                   n3 = r5(t4);
                   break;
                 }
@@ -1816,100 +1876,121 @@
                   r4.appendChild(this.createFootnoteReference(t5, e5));
                 })), e4.replaceWith(r4);
               }));
-              const h2 = this.doc.createElement("div");
-              h2.id = "footnotes";
-              const m = this.doc.createElement("ol"), f = Object.assign(Object.assign({}, e3), r3);
-              Object.entries(f).forEach((([t4, e4]) => {
-                m.appendChild(this.createFootnoteItem(parseInt(t4), e4.content, e4.refs));
+              const m2 = this.doc.createElement("div");
+              m2.id = "footnotes";
+              const f = this.doc.createElement("ol"), p = Object.assign(Object.assign({}, e3), r3);
+              this.collectLatexmlFootnotes(t3, p), Object.entries(p).forEach((([t4, e4]) => {
+                f.appendChild(this.createFootnoteItem(parseInt(t4), e4.content, e4.refs));
               })), t3.querySelectorAll(n2.FOOTNOTE_LIST_SELECTORS).forEach(((t4) => t4.remove())), this.pendingRemovals.forEach(((t4) => {
                 t4.parentNode && t4.remove();
-              })), (0, s.removeOrphanedDividers)(t3), m.children.length > 0 && (h2.appendChild(m), t3.appendChild(h2));
+              })), (0, s.removeOrphanedDividers)(t3), f.children.length > 0 && (m2.appendChild(f), t3.appendChild(m2));
             }
           }
         }, 7864(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.headingRules = void 0, e2.removePermalinkAnchors = function(t3) {
             Array.from(t3.querySelectorAll("h1 a, h2 a, h3 a, h4 a, h5 a, h6 a, a.permalink, a.anchor-link, a.heading-anchor")).forEach(((t4) => {
-              o(t4) && t4.remove();
+              s(t4) && t4.remove();
             }));
-          }, e2.isPermalinkAnchor = o;
-          const n2 = r2(2640);
-          function o(t3) {
+          }, e2.isPermalinkAnchor = s;
+          const n2 = r2(2640), o = 'sup[id^="fnref:"]', i = `${o} > a[href^="#fn:"]`;
+          function s(t3) {
             if ("a" !== t3.tagName.toLowerCase()) return false;
+            if (t3.matches(i)) return false;
             const e3 = t3.getAttribute("href") || "", r3 = (t3.getAttribute("title") || "").toLowerCase(), n3 = (t3.getAttribute("class") || "").toLowerCase(), o2 = (t3.textContent || "").trim();
             if (e3.startsWith("#")) return true;
             if (r3.includes("permalink")) return true;
             return !!(n3.includes("permalink") || n3.includes("heading-anchor") || n3.includes("anchor-link")) || !!/^[#\xb6\xa7\ud83d\udd17\uFEFF]$/.test(o2);
           }
+          function a(t3, e3) {
+            Array.from(t3.childNodes).forEach(((t4) => {
+              if (3 === t4.nodeType) e3.appendChild(t4);
+              else if (1 === t4.nodeType) {
+                const r3 = t4;
+                r3.matches("math") || r3.matches(o) ? e3.appendChild(r3) : a(r3, e3);
+              }
+            }));
+          }
+          function l(t3) {
+            const e3 = t3.tagName.toLowerCase();
+            return "button" === e3 || (!("a" !== e3 || !s(t3)) || (!(!t3.classList.contains("anchor") && !t3.classList.contains("permalink-widget")) || !("span" !== e3 && "div" !== e3 || !Array.from(t3.querySelectorAll("a")).some(((t4) => s(t4))))));
+          }
           e2.headingRules = [{ selector: "h1, h2, h3, h4, h5, h6", element: "keep", transform: (t3) => {
-            var e3, r3;
-            const i = t3.ownerDocument;
-            if (!i) return t3;
-            const s = i.createElement(t3.tagName.toLowerCase());
+            var e3, r3, o2, i2;
+            const c = t3.ownerDocument;
+            if (!c) return t3;
+            const u = c.createElement(t3.tagName.toLowerCase());
             if (Array.from(t3.attributes).forEach(((t4) => {
-              n2.ALLOWED_ATTRIBUTES.has(t4.name) && s.setAttribute(t4.name, t4.value);
-            })), !t3.children.length) return s.textContent = (null === (e3 = t3.textContent) || void 0 === e3 ? void 0 : e3.trim()) || "", s;
-            const a = t3.cloneNode(true), l = /* @__PURE__ */ new Map(), c = [];
-            Array.from(a.querySelectorAll("*")).forEach(((t4) => {
-              var e4, r4, n3, i2;
-              if (!(function(t5) {
-                const e5 = t5.tagName.toLowerCase();
-                return "button" === e5 || !("a" !== e5 || !o(t5)) || !(!t5.classList.contains("anchor") && !t5.classList.contains("permalink-widget")) || !("span" !== e5 && "div" !== e5 || !Array.from(t5.querySelectorAll("a")).some(((t6) => o(t6))));
-              })(t4)) return;
-              l.set(t4, (null === (e4 = t4.textContent) || void 0 === e4 ? void 0 : e4.trim()) || "");
-              const s2 = t4.parentElement;
-              s2 && s2 !== a && (null === (r4 = s2.textContent) || void 0 === r4 ? void 0 : r4.trim()) === (null === (n3 = t4.textContent) || void 0 === n3 ? void 0 : n3.trim()) && l.set(s2, (null === (i2 = t4.textContent) || void 0 === i2 ? void 0 : i2.trim()) || ""), c.push(t4);
-            })), c.forEach(((t4) => t4.remove()));
-            let u = (null === (r3 = a.textContent) || void 0 === r3 ? void 0 : r3.trim()) || "";
-            return !u && l.size > 0 && (u = Array.from(l.values())[0]), s.textContent = u, s;
+              n2.ALLOWED_ATTRIBUTES.has(t4.name) && u.setAttribute(t4.name, t4.value);
+            })), !t3.children.length) return u.textContent = (null === (e3 = t3.textContent) || void 0 === e3 ? void 0 : e3.trim()) || "", u;
+            const d = t3.cloneNode(true), h = Array.from(d.querySelectorAll("*")).filter(l), m = null === (r3 = h[0]) || void 0 === r3 ? void 0 : r3.cloneNode(true);
+            if (m) {
+              const t4 = m.cloneNode(true);
+              t4.querySelectorAll("a").forEach(((t5) => {
+                s(t5) && t5.remove();
+              })), (null === (o2 = t4.textContent) || void 0 === o2 ? void 0 : o2.trim()) && m.replaceChildren(...Array.from(t4.childNodes));
+            }
+            h.forEach(((t4) => t4.remove()));
+            a(!(null === (i2 = d.textContent) || void 0 === i2 ? void 0 : i2.trim()) && m ? m : d, u);
+            const { firstChild: f, lastChild: p } = u;
+            return 3 === (null == f ? void 0 : f.nodeType) && (f.textContent = f.textContent.trimStart()), 3 === (null == p ? void 0 : p.nodeType) && (p.textContent = p.textContent.trimEnd()), u;
           } }];
         }, 2649(t2, e2, r2) {
-          Object.defineProperty(e2, "__esModule", { value: true }), e2.imageRules = void 0, e2.isBase64Placeholder = v;
+          Object.defineProperty(e2, "__esModule", { value: true }), e2.imageRules = void 0, e2.isBase64Placeholder = y, e2.extractLargestUrlFromSrcset = _;
           const n2 = r2(2552), o = r2(639), i = r2(2640), s = /^data:image\/([^;]+);base64,/, a = /\.(jpg|jpeg|png|webp|gif|avif)(\?.*)?$/i, l = /\s(\d+)w/, c = /dpr=(\d+(?:\.\d+)?)/, u = /^([^\s]+)/, d = /^[\w\-\.\/\\]+\.(jpg|jpeg|png|gif|webp|svg)$/i, h = /^\d{4}-\d{2}-\d{2}$/, m = [["src", ["data-src", "data-original", "data-lazy-src"]], ["srcset", ["data-srcset", "data-lazy-srcset"]]];
           function f(t3, e3, r3) {
+            const n3 = t3.closest("a");
+            if (!n3 || n3 === r3 || !r3.contains(n3)) return e3;
+            const o2 = n3.cloneNode(false);
+            return o2.appendChild(e3.cloneNode(true)), o2;
+          }
+          function p(t3, e3, r3) {
             const i2 = r3.createElement("figure");
-            i2.appendChild(t3.cloneNode(true));
+            for (const e4 of t3) i2.appendChild(e4.cloneNode(true));
             const s2 = r3.createElement("figcaption"), a2 = (function(t4) {
-              const e4 = [], r4 = /* @__PURE__ */ new Set(), i3 = (t5) => {
+              const e4 = [], r4 = /* @__PURE__ */ new Set();
+              let i3 = false;
+              const s3 = (t5) => {
                 var o2;
                 if ((0, n2.isTextNode)(t5)) {
                   const n3 = (null === (o2 = t5.textContent) || void 0 === o2 ? void 0 : o2.trim()) || "";
-                  n3 && !r4.has(n3) && (e4.push(n3), r4.add(n3));
+                  r4.has(n3) ? i3 = true : n3 && (e4.push(n3), n3.length >= 10 && r4.add(n3));
                 } else if ((0, n2.isElement)(t5)) {
                   const e5 = t5.childNodes;
-                  for (let t6 = 0; t6 < e5.length; t6++) i3(e5[t6]);
+                  for (let t6 = 0; t6 < e5.length; t6++) s3(e5[t6]);
                 }
-              }, s3 = t4.childNodes;
-              for (let t5 = 0; t5 < s3.length; t5++) i3(s3[t5]);
+              }, a3 = t4.childNodes;
+              for (let t5 = 0; t5 < a3.length; t5++) s3(a3[t5]);
+              if (!i3 && !t4.querySelector("img, picture, video, figure")) return (0, o.serializeHTML)(t4).trim();
               if (e4.length > 0) return e4.join(" ");
               return (0, o.serializeHTML)(t4);
             })(e3);
             return s2.appendChild((0, o.parseHTML)(r3, a2)), i2.appendChild(s2), i2;
           }
-          function p(t3, e3) {
+          function g(t3, e3) {
             e3.setAttribute("srcset", t3);
             const r3 = _(t3);
-            r3 && b(r3) && e3.setAttribute("src", r3);
+            r3 && x(r3) && e3.setAttribute("src", r3);
           }
-          function g(t3, e3, r3) {
+          function v(t3, e3, r3) {
             for (let n3 = 0; n3 < t3.attributes.length; n3++) {
               const o2 = t3.attributes[n3];
               r3.includes(o2.name) || e3.setAttribute(o2.name, o2.value);
             }
           }
-          function v(t3) {
+          function y(t3) {
             const e3 = t3.match(s);
             if (!e3) return false;
             if ("svg+xml" === e3[1]) return false;
             const r3 = e3[0].length;
             return t3.length - r3 < 133;
           }
-          function y(t3) {
+          function b(t3) {
             return t3.startsWith("data:image/svg+xml");
           }
-          function b(t3) {
+          function x(t3) {
             return !t3.startsWith("data:") && (!(!t3 || "" === t3.trim()) && (a.test(t3) || t3.includes("image") || t3.includes("img") || t3.includes("photo")));
           }
-          function x(t3) {
+          function S(t3) {
             if (C(t3)) return true;
             return t3.querySelectorAll("img, video, picture, source").length > 0;
           }
@@ -1917,24 +1998,17 @@
             const e3 = t3.tagName.toLowerCase();
             return "img" === e3 || "video" === e3 || "picture" === e3 || "source" === e3;
           }
-          function S(t3) {
-            if (C(t3)) return t3;
-            const e3 = t3.querySelectorAll("picture");
-            if (e3.length > 0) return e3[0];
-            const r3 = t3.querySelectorAll("img"), n3 = [];
-            for (let t4 = 0; t4 < r3.length; t4++) {
-              const e4 = r3[t4], o3 = e4.getAttribute("src") || "", i3 = e4.getAttribute("alt") || "";
-              y(o3) || (v(o3) || !i3.trim() && r3.length > 1 || n3.push(e4));
-            }
-            if (n3.length > 0) return n3[0];
-            const o2 = t3.querySelectorAll("video");
-            if (o2.length > 0) return o2[0];
-            const i2 = t3.querySelectorAll("source");
-            if (i2.length > 0) return i2[0];
-            const s2 = t3.querySelectorAll("img, picture, source, video");
-            return s2.length > 0 ? s2[0] : null;
-          }
           function E(t3) {
+            if (C(t3)) return [t3];
+            const e3 = Array.from(t3.querySelectorAll("picture, img")).filter(((t4) => "picture" === t4.tagName.toLowerCase() || !t4.closest("picture") && !(function(t5) {
+              const e4 = t5.getAttribute("src") || "";
+              return b(e4) || y(e4);
+            })(t4)));
+            if (e3.length > 0) return e3;
+            const r3 = t3.querySelector("video") || t3.querySelector("source") || t3.querySelector("img, picture, source, video");
+            return r3 ? [r3] : [];
+          }
+          function A(t3) {
             var e3, r3, n3, o2;
             const i2 = t3.querySelector("figcaption");
             if (i2) return i2;
@@ -1990,47 +2064,14 @@
             }
             return null;
           }
-          function A(t3) {
+          function w(t3) {
             var e3;
             const r3 = (null === (e3 = t3.textContent) || void 0 === e3 ? void 0 : e3.trim()) || "";
             return !(r3.length < 10 || r3.startsWith("http://") || r3.startsWith("https://")) && (!d.test(r3) && (!r3.match(/^\d+$/) && !h.test(r3)));
           }
-          function w(t3, e3) {
-            const r3 = t3.tagName.toLowerCase();
-            if ("img" === r3) return T(t3, e3);
-            if ("picture" === r3) {
-              const r4 = t3.querySelector("img");
-              return r4 ? T(r4, e3) : t3.cloneNode(true);
-            }
-            return "source" === r3 ? (function(t4, e4) {
-              const r4 = e4.createElement("img"), n3 = t4.getAttribute("srcset");
-              n3 && p(n3, r4);
-              const o2 = t4.parentElement;
-              if (o2) {
-                const t5 = o2.querySelectorAll("img"), e5 = [];
-                for (let r5 = 0; r5 < t5.length; r5++) {
-                  const n4 = t5[r5], o3 = n4.getAttribute("src") || "";
-                  v(o3) || y(o3) || "" === o3 || e5.push(n4);
-                }
-                if (e5.length > 0) {
-                  if (g(e5[0], r4, ["src", "srcset"]), !r4.hasAttribute("src") || !b(r4.getAttribute("src") || "")) {
-                    const t6 = e5[0].getAttribute("src");
-                    t6 && b(t6) && r4.setAttribute("src", t6);
-                  }
-                } else {
-                  const t6 = o2.querySelector("img[data-src]");
-                  if (t6 && (g(t6, r4, ["src", "srcset"]), !r4.hasAttribute("src") || !b(r4.getAttribute("src") || ""))) {
-                    const e6 = t6.getAttribute("data-src");
-                    e6 && b(e6) && r4.setAttribute("src", e6);
-                  }
-                }
-              }
-              return r4;
-            })(t3, e3) : t3.cloneNode(true);
-          }
           function T(t3, e3) {
             const r3 = t3.getAttribute("src") || "";
-            if (v(r3) || y(r3)) {
+            if (y(r3) || b(r3)) {
               const r4 = t3.parentElement;
               if (r4) {
                 const n3 = r4.querySelectorAll("source"), o2 = [];
@@ -2040,7 +2081,7 @@
                 }
                 if (o2.length > 0) {
                   const r5 = e3.createElement("img"), n4 = t3.getAttribute("data-src");
-                  return n4 && !y(n4) && r5.setAttribute("src", n4), g(t3, r5, ["src"]), r5;
+                  return n4 && !b(n4) && r5.setAttribute("src", n4), v(t3, r5, ["src"]), r5;
                 }
               }
             }
@@ -2048,14 +2089,18 @@
           }
           function _(t3) {
             if (!t3 || !t3.trim()) return null;
-            const e3 = t3.trim(), r3 = /(.+?)\s+(\d+(?:\.\d+)?[wx])/g;
-            let n3, o2 = 0;
+            const e3 = t3.trim(), r3 = /(.+?)\s+(\d+(?:\.\d+)?)[wx]/g;
+            let n3, o2 = 0, i2 = null, s2 = -1;
             for (; null !== (n3 = r3.exec(e3)); ) {
               let t4 = n3[1].trim();
-              if (o2 > 0 && (t4 = t4.replace(/^,\s*/, "")), o2 = r3.lastIndex, t4 && !y(t4)) return t4;
+              if (o2 > 0 && (t4 = t4.replace(/^,\s*/, "")), o2 = r3.lastIndex, !t4) continue;
+              if (b(t4)) continue;
+              const e4 = parseFloat(n3[2]);
+              e4 > s2 && (s2 = e4, i2 = t4);
             }
-            const i2 = e3.match(u);
-            return i2 && i2[1] && !y(i2[1]) ? i2[1] : null;
+            if (i2) return i2;
+            const a2 = e3.match(u);
+            return a2 && a2[1] && !b(a2[1]) ? a2[1] : null;
           }
           function L(t3) {
             if (0 === t3.length) return null;
@@ -2081,7 +2126,7 @@
                 const r4 = n4.getAttribute("srcset");
                 if (r4) {
                   const n5 = e3.createElement("img");
-                  return p(r4, n5), t3.replaceChildren(n5), t3;
+                  return g(r4, n5), t3.replaceChildren(n5), t3;
                 }
               }
               return t3;
@@ -2091,10 +2136,10 @@
               const t4 = L(r3);
               t4 && (o2 = t4.getAttribute("srcset"), o2 && (i2 = _(o2)));
             }
-            if (o2 && n3.setAttribute("srcset", o2), i2 && b(i2)) n3.setAttribute("src", i2);
-            else if (!n3.hasAttribute("src") || !b(n3.getAttribute("src") || "")) {
+            if (o2 && n3.setAttribute("srcset", o2), i2 && x(i2)) n3.setAttribute("src", i2);
+            else if (!n3.hasAttribute("src") || !x(n3.getAttribute("src") || "")) {
               const t4 = _(n3.getAttribute("srcset") || o2 || "");
-              t4 && b(t4) && n3.setAttribute("src", t4);
+              t4 && x(t4) && n3.setAttribute("src", t4);
             }
             return r3.forEach(((t4) => t4.remove())), t3;
           } }, { selector: "uni-image-full-width", element: "figure", transform: (t3, e3) => {
@@ -2105,10 +2150,10 @@
             const l2 = s2.getAttribute("data-loading");
             if (l2) try {
               const t4 = JSON.parse(l2);
-              t4.desktop && b(t4.desktop) && (a2 = t4.desktop);
+              t4.desktop && x(t4.desktop) && (a2 = t4.desktop);
             } catch (t4) {
             }
-            if (!a2 || !b(a2)) return n3;
+            if (!a2 || !x(a2)) return n3;
             i2.setAttribute("src", a2);
             let c2 = s2.getAttribute("alt");
             c2 || (c2 = t3.getAttribute("alt-text")), c2 && i2.setAttribute("alt", c2), n3.appendChild(i2);
@@ -2132,34 +2177,60 @@
               for (const e5 of r4) t3.removeAttribute(e5);
             }
             const r3 = t3.getAttribute("src") || "", n3 = null === (e3 = t3.getAttribute("data-image-loader")) || void 0 === e3 ? void 0 : e3.trim();
-            return !n3 || (0, o.isDangerousUrl)(n3) || r3 && !v(r3) && !y(r3) || t3.setAttribute("src", n3), t3.removeAttribute("data-image-loader"), t3.classList.remove("lazy", "lazyload"), t3.removeAttribute("data-ll-status"), t3.removeAttribute("loading"), t3;
+            return !n3 || (0, o.isDangerousUrl)(n3) || r3 && !y(r3) && !b(r3) || t3.setAttribute("src", n3), t3.removeAttribute("data-image-loader"), t3.classList.remove("lazy", "lazyload"), t3.removeAttribute("data-ll-status"), t3.removeAttribute("loading"), t3;
           } }, { selector: "span:has(img)", element: "span", transform: (t3, e3) => {
             try {
-              if (!x(t3)) return t3;
+              if (!S(t3)) return t3;
               for (const e4 of t3.children) if (i.BLOCK_LEVEL_ELEMENTS.has(e4.tagName.toLowerCase())) return t3;
-              const r3 = S(t3);
-              if (!r3) return t3;
-              const n3 = E(t3), o2 = w(r3, e3);
-              if (n3 && A(n3)) {
-                const t4 = f(o2, n3, e3);
+              const r3 = E(t3);
+              if (0 === r3.length) return t3;
+              const n3 = A(t3), o2 = r3.map(((r4) => f(r4, (function(t4, e4) {
+                const r5 = t4.tagName.toLowerCase();
+                if ("img" === r5) return T(t4, e4);
+                if ("picture" === r5) {
+                  const r6 = t4.querySelector("img");
+                  return r6 ? T(r6, e4) : t4.cloneNode(true);
+                }
+                if ("source" === r5) return (function(t5, e5) {
+                  const r6 = e5.createElement("img"), n4 = t5.getAttribute("srcset");
+                  n4 && g(n4, r6);
+                  const o3 = t5.parentElement;
+                  if (o3) {
+                    const t6 = o3.querySelectorAll("img"), e6 = [];
+                    for (let r7 = 0; r7 < t6.length; r7++) {
+                      const n5 = t6[r7], o4 = n5.getAttribute("src") || "";
+                      y(o4) || b(o4) || "" === o4 || e6.push(n5);
+                    }
+                    if (e6.length > 0) {
+                      if (v(e6[0], r6, ["src", "srcset"]), !r6.hasAttribute("src") || !x(r6.getAttribute("src") || "")) {
+                        const t7 = e6[0].getAttribute("src");
+                        t7 && x(t7) && r6.setAttribute("src", t7);
+                      }
+                    } else {
+                      const t7 = o3.querySelector("img[data-src]");
+                      if (t7 && (v(t7, r6, ["src", "srcset"]), !r6.hasAttribute("src") || !x(r6.getAttribute("src") || ""))) {
+                        const e7 = t7.getAttribute("data-src");
+                        e7 && x(e7) && r6.setAttribute("src", e7);
+                      }
+                    }
+                  }
+                  return r6;
+                })(t4, e4);
+                return t4.cloneNode(true);
+              })(r4, e3), t3)));
+              if (n3 && w(n3)) {
+                const t4 = p(o2, n3, e3);
                 return n3.parentNode && n3.parentNode.removeChild(n3), t4;
               }
-              return o2;
+              return 1 === o2.length ? o2[0] : t3;
             } catch (e4) {
               return t3;
             }
           } }, { selector: 'figure, p:has([class*="caption"])', element: "figure", transform: (t3, e3) => {
             try {
-              if (!x(t3)) return t3;
-              const r3 = S(t3);
-              if (!r3) return t3;
-              const n3 = E(t3);
-              if (n3 && A(n3)) {
-                const o2 = S(t3);
-                let i2;
-                return i2 = o2 || w(r3, e3), f(i2, n3, e3);
-              }
-              return t3;
+              if (!S(t3) || t3.querySelector("figure")) return t3;
+              const r3 = E(t3), n3 = A(t3);
+              return 0 !== r3.length && n3 && w(n3) ? p(r3.map(((e4) => f(e4, e4, t3))), n3, e3) : t3;
             } catch (e4) {
               return t3;
             }
@@ -2202,7 +2273,7 @@
             if (t3.querySelector(e2.mathFastCheck)) return;
             const s2 = [];
             !(function t4(e3) {
-              if (!(0, o.isElement)(e3) || !C.has(e3.tagName)) if ((0, o.isTextNode)(e3)) s2.push(e3);
+              if (!(0, o.isElement)(e3) || !S.has(e3.tagName)) if ((0, o.isTextNode)(e3)) s2.push(e3);
               else for (let r4 = e3.firstChild; r4; r4 = r4.nextSibling) t4(r4);
             })(t3);
             for (const t4 of s2) {
@@ -2407,7 +2478,7 @@
           }
           e2.LOOKS_LIKE_LATEX_RE = /\\[a-zA-Z]{2,}/;
           const y = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\$([^\s$][^$]*[^\s$]|[^\s$])\$|\\\(([\s\S]+?)\\\)/g, b = /\\[a-zA-Z]/, x = /[_^{}]/;
-          const C = /* @__PURE__ */ new Set(["PRE", "CODE", "SCRIPT", "STYLE", "MATH", "SVG", "TEXTAREA"]);
+          const S = /* @__PURE__ */ new Set(["PRE", "CODE", "SCRIPT", "STYLE", "MATH", "SVG", "TEXTAREA"]);
           e2.createMathElement = (t3, e3, r3, o2, i2) => {
             const s2 = o2.createElement("math");
             if (s2.setAttribute("xmlns", "http://www.w3.org/1998/Math/MathML"), s2.setAttribute("display", r3 ? "block" : "inline"), s2.setAttribute("data-latex", e3 || ""), null == t3 ? void 0 : t3.mathml) {
@@ -2430,10 +2501,10 @@
           e2.createCleanMathEl = (t3, e3, r3, o) => (0, n2.createMathElement)(t3, e3, r3, o), e2.mathRules = (0, n2.createMathRules)(n2.getBasicLatexFromElement);
         }, 1917(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.ExtractorRegistry = void 0;
-          const n2 = r2(5959), o = r2(2248), i = r2(1064), s = r2(3258), a = r2(9759), l = r2(2458), c = r2(8632), u = r2(8397), d = r2(3020), h = r2(4732), m = r2(3588), f = r2(5666), p = r2(3055), g = r2(27), v = r2(6581), y = r2(8090), b = r2(2144), x = r2(8477), C = r2(9970), S = r2(5654), E = r2(4454), A = r2(1756), w = r2(7228), T = r2(7278), _ = r2(9964), L = r2(4501);
-          class q {
+          const n2 = r2(5959), o = r2(2248), i = r2(1064), s = r2(3258), a = r2(9759), l = r2(2458), c = r2(8632), u = r2(8397), d = r2(3020), h = r2(4732), m = r2(3588), f = r2(5666), p = r2(3055), g = r2(27), v = r2(6581), y = r2(8090), b = r2(2144), x = r2(8477), S = r2(9970), C = r2(5654), E = r2(4454), A = r2(1756), w = r2(7228), T = r2(7278), _ = r2(9964), L = r2(4501);
+          class N {
             static initialize() {
-              this.register({ patterns: ["x.com", "twitter.com"], extractor: i.XArticleExtractor }), this.register({ patterns: ["twitter.com", /\/x\.com\/.*/], extractor: o.TwitterExtractor }), this.register({ patterns: ["x.com", "twitter.com"], extractor: f.XOembedExtractor }), this.register({ patterns: ["mail.google.com"], extractor: L.GmailExtractor }), this.register({ patterns: ["reddit.com", "old.reddit.com", "new.reddit.com", /^https:\/\/[^\/]+\.reddit\.com/], extractor: n2.RedditExtractor }), this.register({ patterns: ["youtube.com", "youtu.be", /youtube\.com\/watch\?v=.*/, /youtu\.be\/.*/], extractor: s.YoutubeExtractor }), this.register({ patterns: ["bilibili.com", /www\.bilibili\.com\/video\/BV[0-9A-Za-z]+/], extractor: a.BilibiliExtractor }), this.register({ patterns: ["news.ycombinator.com"], extractor: l.HackerNewsExtractor }), this.register({ patterns: [/^https?:\/\/chatgpt\.com\/(c|share)\/.*/], extractor: c.ChatGPTExtractor }), this.register({ patterns: ["claude.ai", /^https?:\/\/claude\.ai\/(chat|share)\/.*/], extractor: u.ClaudeExtractor }), this.register({ patterns: [/^https?:\/\/grok\.com\/(chat|share)(\/.*)?$/], extractor: d.GrokExtractor }), this.register({ patterns: [/^https?:\/\/gemini\.google\.com\/app\/.*/], extractor: h.GeminiExtractor }), this.register({ patterns: ["github.com", /^https?:\/\/github\.com\/.*/], extractor: m.GitHubExtractor }), this.register({ patterns: ["linkedin.com"], extractor: x.LinkedInExtractor }), this.register({ patterns: ["threads.net", "www.threads.com", "threads.com"], extractor: C.ThreadsExtractor }), this.register({ patterns: ["bsky.app"], extractor: S.BlueskyExtractor }), this.register({ patterns: ["medium.com", /\.medium\.com/], extractor: A.MediumExtractor }), this.register({ patterns: ["wiki.c2.com"], extractor: g.C2WikiExtractor }), this.register({ patterns: [/^https?:\/\/substack\.com\/@[^/]+\/note\/.+/, /^https?:\/\/substack\.com\/home\/post\/p-\d+/, "substack.com"], extractor: v.SubstackExtractor }), this.register({ patterns: ["nytimes.com"], extractor: y.NytimesExtractor }), this.register({ patterns: ["wikipedia.org"], extractor: b.WikipediaExtractor }), this.register({ patterns: [/\/@[^/]+\/\d+/], extractor: _.MastodonExtractor }), this.register({ patterns: [/\/t\/[^/]+\/\d+/], extractor: E.DiscourseExtractor }), this.register({ patterns: ["leetcode.com"], extractor: w.LeetCodeExtractor }), this.register({ patterns: ["lwn.net"], extractor: T.LwnExtractor }), this.register({ patterns: [/.*/], extractor: p.BbcodeDataExtractor });
+              this.register({ patterns: ["x.com", "twitter.com"], extractor: i.XArticleExtractor }), this.register({ patterns: ["twitter.com", /\/x\.com\/.*/], extractor: o.TwitterExtractor }), this.register({ patterns: ["x.com", "twitter.com"], extractor: f.XOembedExtractor }), this.register({ patterns: ["mail.google.com"], extractor: L.GmailExtractor }), this.register({ patterns: ["reddit.com", "old.reddit.com", "new.reddit.com", /^https:\/\/[^\/]+\.reddit\.com/], extractor: n2.RedditExtractor }), this.register({ patterns: ["youtube.com", "youtu.be", /youtube\.com\/watch\?v=.*/, /youtu\.be\/.*/], extractor: s.YoutubeExtractor }), this.register({ patterns: ["bilibili.com", /www\.bilibili\.com\/video\/BV[0-9A-Za-z]+/], extractor: a.BilibiliExtractor }), this.register({ patterns: ["news.ycombinator.com"], extractor: l.HackerNewsExtractor }), this.register({ patterns: [/^https?:\/\/chatgpt\.com\/(c|share)\/.*/], extractor: c.ChatGPTExtractor }), this.register({ patterns: ["claude.ai", /^https?:\/\/claude\.ai\/(chat|share)\/.*/], extractor: u.ClaudeExtractor }), this.register({ patterns: [/^https?:\/\/grok\.com\/(chat|share)(\/.*)?$/], extractor: d.GrokExtractor }), this.register({ patterns: [/^https?:\/\/gemini\.google\.com\/app\/.*/], extractor: h.GeminiExtractor }), this.register({ patterns: ["github.com", /^https?:\/\/github\.com\/.*/], extractor: m.GitHubExtractor }), this.register({ patterns: ["linkedin.com"], extractor: x.LinkedInExtractor }), this.register({ patterns: ["threads.net", "www.threads.com", "threads.com"], extractor: S.ThreadsExtractor }), this.register({ patterns: ["bsky.app"], extractor: C.BlueskyExtractor }), this.register({ patterns: ["medium.com", /\.medium\.com/], extractor: A.MediumExtractor }), this.register({ patterns: ["wiki.c2.com"], extractor: g.C2WikiExtractor }), this.register({ patterns: [/^https?:\/\/substack\.com\/@[^/]+\/note\/.+/, /^https?:\/\/substack\.com\/home\/post\/p-\d+/, "substack.com"], extractor: v.SubstackExtractor }), this.register({ patterns: ["nytimes.com"], extractor: y.NytimesExtractor }), this.register({ patterns: ["wikipedia.org"], extractor: b.WikipediaExtractor }), this.register({ patterns: [/\/@[^/]+\/\d+/], extractor: _.MastodonExtractor }), this.register({ patterns: [/\/t\/[^/]+\/\d+/], extractor: E.DiscourseExtractor }), this.register({ patterns: ["leetcode.com"], extractor: w.LeetCodeExtractor }), this.register({ patterns: ["lwn.net"], extractor: T.LwnExtractor }), this.register({ patterns: [/.*/], extractor: p.BbcodeDataExtractor });
             }
             static register(t3) {
               this.mappings.push(t3);
@@ -2462,40 +2533,48 @@
               }
             }
           }
-          e2.ExtractorRegistry = q, q.mappings = [], q.initialize();
-        }, 2279(t2, e2) {
-          var r2 = this && this.__awaiter || function(t3, e3, r3, n2) {
-            return new (r3 || (r3 = Promise))((function(o, i) {
+          e2.ExtractorRegistry = N, N.mappings = [], N.initialize();
+        }, 2279(t2, e2, r2) {
+          var n2 = this && this.__awaiter || function(t3, e3, r3, n3) {
+            return new (r3 || (r3 = Promise))((function(o2, i) {
               function s(t4) {
                 try {
-                  l(n2.next(t4));
+                  l(n3.next(t4));
                 } catch (t5) {
                   i(t5);
                 }
               }
               function a(t4) {
                 try {
-                  l(n2.throw(t4));
+                  l(n3.throw(t4));
                 } catch (t5) {
                   i(t5);
                 }
               }
               function l(t4) {
                 var e4;
-                t4.done ? o(t4.value) : (e4 = t4.value, e4 instanceof r3 ? e4 : new r3((function(t5) {
+                t4.done ? o2(t4.value) : (e4 = t4.value, e4 instanceof r3 ? e4 : new r3((function(t5) {
                   t5(e4);
                 }))).then(s, a);
               }
-              l((n2 = n2.apply(t3, e3 || [])).next());
+              l((n3 = n3.apply(t3, e3 || [])).next());
             }));
           };
           Object.defineProperty(e2, "__esModule", { value: true }), e2.BaseExtractor = void 0;
-          e2.BaseExtractor = class {
-            constructor(t3, e3, r3, n2) {
-              this.document = t3, this.url = e3, this.schemaOrgData = r3, this.options = n2 || {};
+          const o = r2(639);
+          e2.BaseExtractor = class BaseExtractor {
+            constructor(t3, e3, r3, n3) {
+              this.document = t3, this.url = e3, this.schemaOrgData = r3, this.options = n3 || {};
             }
             get fetch() {
               return (this.options.fetch || globalThis.fetch).bind(globalThis);
+            }
+            prepareDocument(t3) {
+            }
+            appendWrapper(t3, e3, r3) {
+              if (!r3 || !t3.body) return;
+              const n3 = t3.createElement("div");
+              n3.setAttribute(e3, ""), n3.appendChild((0, o.parseHTML)(t3, r3)), t3.body.appendChild(n3);
             }
             postTitle(t3, e3) {
               return `Post by ${t3} on ${e3}`;
@@ -2507,7 +2586,7 @@
               return false;
             }
             extractAsync() {
-              return r2(this, void 0, void 0, (function* () {
+              return n2(this, void 0, void 0, (function* () {
                 return this.extract();
               }));
             }
@@ -2515,14 +2594,14 @@
         }, 5181(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.ConversationExtractor = void 0;
           const n2 = r2(2279), o = r2(5628), i = r2(639);
-          class s extends n2.BaseExtractor {
+          class ConversationExtractor extends n2.BaseExtractor {
             getFootnotes() {
               return [];
             }
             extract() {
               var t3;
-              const e3 = this.extractMessages(), r3 = this.getMetadata(), n3 = this.getFootnotes(), s2 = this.createContentHtml(e3, n3), a = this.createTemporaryDocument(), l = a.createElement("article");
-              l.appendChild((0, i.parseHTML)(a, s2)), a.body.appendChild(l);
+              const e3 = this.extractMessages(), r3 = this.getMetadata(), n3 = this.getFootnotes(), s = this.createContentHtml(e3, n3), a = this.createTemporaryDocument(), l = a.createElement("article");
+              l.appendChild((0, i.parseHTML)(a, s)), a.body.appendChild(l);
               const c = new o.Defuddle(a, { url: "about:blank" }).parse(), u = c.content;
               return { content: u, contentHtml: u, extractedContent: { messageCount: e3.length.toString() }, variables: { title: r3.title || "Conversation", site: r3.site, description: r3.description || `${r3.site} conversation with ${e3.length} messages`, wordCount: (null === (t3 = c.wordCount) || void 0 === t3 ? void 0 : t3.toString()) || "" } };
             }
@@ -2536,9 +2615,9 @@
             }
             createContentHtml(t3, e3) {
               return `${t3.map(((e4, r3) => {
-                const n3 = e4.timestamp ? `<div class="message-timestamp">${(0, i.escapeHtml)(e4.timestamp)}</div>` : "", o2 = /<p[^>]*>[\s\S]*?<\/p>/i.test(e4.content) ? e4.content : `<p>${e4.content}</p>`, s2 = e4.metadata ? Object.entries(e4.metadata).filter((([t4]) => /^[a-z][a-z0-9-]*$/i.test(t4))).map((([t4, e5]) => `data-${t4}="${(0, i.escapeHtml)(e5)}"`)).join(" ") : "";
+                const n3 = e4.timestamp ? `<div class="message-timestamp">${(0, i.escapeHtml)(e4.timestamp)}</div>` : "", o2 = /<p[^>]*>[\s\S]*?<\/p>/i.test(e4.content) ? e4.content : `<p>${e4.content}</p>`, s = e4.metadata ? Object.entries(e4.metadata).filter((([t4]) => /^[a-z][a-z0-9-]*$/i.test(t4))).map((([t4, e5]) => `data-${t4}="${(0, i.escapeHtml)(e5)}"`)).join(" ") : "";
                 return `
-			<div class="message message-${(0, i.escapeHtml)(e4.author.toLowerCase())}" ${s2}>
+			<div class="message message-${(0, i.escapeHtml)(e4.author.toLowerCase())}" ${s}>
 				<div class="message-header">
 					<p class="message-author"><strong>${(0, i.escapeHtml)(e4.author)}</strong></p>
 					${n3}
@@ -2562,11 +2641,11 @@ ${e3.length > 0 ? `
 			</div>` : ""}`.trim();
             }
           }
-          e2.ConversationExtractor = s;
+          e2.ConversationExtractor = ConversationExtractor;
         }, 3055(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.BbcodeDataExtractor = void 0;
           const n2 = r2(2279), o = r2(6618);
-          class i extends n2.BaseExtractor {
+          class BbcodeDataExtractor extends n2.BaseExtractor {
             constructor() {
               super(...arguments), this.eventData = void 0;
             }
@@ -2575,8 +2654,8 @@ ${e3.length > 0 ? `
               return !!(null === (e3 = null === (t3 = this.getEventData()) || void 0 === t3 ? void 0 : t3.announcement_body) || void 0 === e3 ? void 0 : e3.body);
             }
             extract() {
-              const t3 = this.getEventData(), e3 = t3.announcement_body, r3 = (0, o.bbcodeToHtml)(e3.body || ""), n3 = e3.headline || t3.event_name || "", i2 = e3.posttime ? new Date(1e3 * e3.posttime).toISOString() : "";
-              return { content: r3, contentHtml: r3, extractedContent: {}, variables: { title: n3, author: this.getGroupName(), published: i2 } };
+              const t3 = this.getEventData(), e3 = t3.announcement_body, r3 = (0, o.bbcodeToHtml)(e3.body || ""), n3 = e3.headline || t3.event_name || "", i = e3.posttime ? new Date(1e3 * e3.posttime).toISOString() : "";
+              return { content: r3, contentHtml: r3, extractedContent: {}, variables: { title: n3, author: this.getGroupName(), published: i } };
             }
             getEventData() {
               var t3;
@@ -2597,7 +2676,7 @@ ${e3.length > 0 ? `
               }
             }
           }
-          e2.BbcodeDataExtractor = i;
+          e2.BbcodeDataExtractor = BbcodeDataExtractor;
         }, 9759(t2, e2, r2) {
           var n2 = this && this.__awaiter || function(t3, e3, r3, n3) {
             return new (r3 || (r3 = Promise))((function(o2, i2) {
@@ -2626,7 +2705,7 @@ ${e3.length > 0 ? `
           };
           Object.defineProperty(e2, "__esModule", { value: true }), e2.BilibiliExtractor = void 0;
           const o = r2(2279), i = r2(639), s = r2(1497), a = 4e3, l = /[\u4E00-\u9FFF]/;
-          class c extends o.BaseExtractor {
+          class BilibiliExtractor extends o.BaseExtractor {
             constructor(t3, e3, r3, n3) {
               super(t3, e3, r3, n3);
             }
@@ -2649,18 +2728,16 @@ ${e3.length > 0 ? `
                 if (!e3) return this.buildResult();
                 const r3 = yield this.fetchViewData(e3);
                 if (!r3) return this.buildResult();
-                const { aid: n3, pages: o2 = [] } = r3, i2 = this.getPageNumber(), s2 = o2.length > 0 ? null !== (t3 = o2[i2 - 1]) && void 0 !== t3 ? t3 : o2[0] : void 0, a2 = null == s2 ? void 0 : s2.cid, l2 = this.normalizeLanguageCode(this.options.language), u = n3 && a2 ? `${e3}:${a2}:${l2}` : "";
-                let d;
+                const { aid: n3, pages: o2 = [] } = r3, i2 = this.getPageNumber(), s2 = o2.length > 0 ? null !== (t3 = o2[i2 - 1]) && void 0 !== t3 ? t3 : o2[0] : void 0, a2 = null == s2 ? void 0 : s2.cid, l2 = this.normalizeLanguageCode(this.options.language), c = n3 && a2 ? `${e3}:${a2}:${l2}` : "";
+                let u;
                 if (n3 && a2) {
-                  if (u && c.transcriptCache.has(u)) {
-                    const t4 = c.transcriptCache.get(u);
-                    d = null != t4 ? t4 : void 0;
-                  } else if (d = yield this.fetchTranscript(n3, a2, e3), u && (c.transcriptCache.set(u, null != d ? d : null), c.transcriptCache.size > 300)) {
-                    const t4 = c.transcriptCache.keys().next().value;
-                    t4 && c.transcriptCache.delete(t4);
+                  if (c && BilibiliExtractor.transcriptCache.has(c)) u = BilibiliExtractor.transcriptCache.get(c);
+                  else if (u = yield this.fetchTranscript(n3, a2, e3), c && u && (BilibiliExtractor.transcriptCache.set(c, u), BilibiliExtractor.transcriptCache.size > 300)) {
+                    const t4 = BilibiliExtractor.transcriptCache.keys().next().value;
+                    t4 && BilibiliExtractor.transcriptCache.delete(t4);
                   }
                 }
-                return this.buildResult(d, r3, s2, i2);
+                return this.buildResult(u, r3, s2, i2);
               }));
             }
             getBvid() {
@@ -2691,10 +2768,10 @@ ${e3.length > 0 ? `
             }
             buildResult(t3, e3, r3, n3) {
               var o2;
-              const i2 = this.getBvid(), s2 = (null == e3 ? void 0 : e3.title) || this.document.title || "", a2 = (null === (o2 = null == e3 ? void 0 : e3.owner) || void 0 === o2 ? void 0 : o2.name) || "", l2 = (null == e3 ? void 0 : e3.desc) || "", c2 = l2.slice(0, 200).trim(), u = (null == e3 ? void 0 : e3.pic) || "", d = (null == e3 ? void 0 : e3.pubdate) ? new Date(1e3 * e3.pubdate).toISOString() : "";
+              const i2 = this.getBvid(), s2 = (null == e3 ? void 0 : e3.title) || this.document.title || "", a2 = (null === (o2 = null == e3 ? void 0 : e3.owner) || void 0 === o2 ? void 0 : o2.name) || "", l2 = (null == e3 ? void 0 : e3.desc) || "", c = l2.slice(0, 200).trim(), u = (null == e3 ? void 0 : e3.pic) || "", d = (null == e3 ? void 0 : e3.pubdate) ? new Date(1e3 * e3.pubdate).toISOString() : "";
               let h = "";
               i2 && (h += this.buildEmbedHtml(i2, n3 || this.getPageNumber())), l2 && (h += this.formatDescription(l2)), (null == t3 ? void 0 : t3.html) && (h += t3.html);
-              const m = { title: s2, author: a2, site: "Bilibili", image: u, published: d, description: c2 };
+              const m = { title: s2, author: a2, site: "Bilibili", image: u, published: d, description: c };
               return (null == r3 ? void 0 : r3.part) && (m.part = r3.part), (null == t3 ? void 0 : t3.text) && (m.transcript = t3.text), (null == t3 ? void 0 : t3.languageCode) && (m.language = t3.languageCode), { content: h, contentHtml: h, extractedContent: Object.assign({ videoId: i2 }, (null == r3 ? void 0 : r3.cid) ? { cid: String(r3.cid) } : {}), variables: m };
             }
             normalizeLanguageCode(t3) {
@@ -2727,7 +2804,7 @@ ${e3.length > 0 ? `
             fetchViewData(t3) {
               return n2(this, void 0, void 0, (function* () {
                 try {
-                  const e3 = `https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(t3)}`, r3 = yield this.fetch(e3, { headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 (compatible; Defuddle/1.0)" }, credentials: "include", signal: AbortSignal.timeout(a) });
+                  const e3 = `https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(t3)}`, r3 = yield this.fetch(e3, { headers: { Accept: "application/json" }, credentials: "include", signal: AbortSignal.timeout(a) });
                   if (!r3.ok) return;
                   const n3 = yield r3.json();
                   if (0 !== (null == n3 ? void 0 : n3.code)) return;
@@ -2748,7 +2825,7 @@ ${e3.length > 0 ? `
             }
             fetchPlayerV2(t3) {
               return n2(this, void 0, void 0, (function* () {
-                const e3 = yield this.fetch(t3, { headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 (compatible; Defuddle/1.0)" }, credentials: "include", signal: AbortSignal.timeout(a) });
+                const e3 = yield this.fetch(t3, { headers: { Accept: "application/json" }, credentials: "include", signal: AbortSignal.timeout(a) });
                 if (!e3.ok) return { tracks: [], code: e3.status, message: `http_${e3.status}` };
                 const r3 = yield e3.json(), n3 = "number" == typeof (null == r3 ? void 0 : r3.code) ? r3.code : void 0, o2 = "string" == typeof (null == r3 ? void 0 : r3.message) ? r3.message : void 0;
                 return 0 !== n3 ? { tracks: [], code: n3, message: o2 } : { tracks: this.parseSubtitleTracks(r3), code: n3, message: o2 };
@@ -2767,10 +2844,10 @@ ${e3.length > 0 ? `
                   if (!Array.isArray(s2) || 0 === s2.length) return;
                   const l2 = this.pickSubtitleTrack(s2, this.options.language);
                   if (!(null == l2 ? void 0 : l2.subtitle_url)) return;
-                  const c2 = this.normalizeSubtitleUrl(l2.subtitle_url);
-                  if (!c2) return;
-                  if (!this.isAllowedSubtitleHost(c2)) return;
-                  const u = yield this.fetch(c2.toString(), { headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 (compatible; Defuddle/1.0)" }, signal: AbortSignal.timeout(a) });
+                  const c = this.normalizeSubtitleUrl(l2.subtitle_url);
+                  if (!c) return;
+                  if (!this.isAllowedSubtitleHost(c)) return;
+                  const u = yield this.fetch(c.toString(), { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(a) });
                   if (!u.ok) return;
                   const d = yield u.json(), h = this.parseSubtitleJson(d);
                   if (!h) return;
@@ -2823,11 +2900,11 @@ ${e3.length > 0 ? `
               return `${r3} ${n3}`;
             }
           }
-          e2.BilibiliExtractor = c, c.transcriptCache = /* @__PURE__ */ new Map();
+          e2.BilibiliExtractor = BilibiliExtractor, BilibiliExtractor.transcriptCache = /* @__PURE__ */ new Map();
         }, 5654(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.BlueskyExtractor = void 0;
           const n2 = r2(2279), o = r2(639), i = r2(6077);
-          class s extends n2.BaseExtractor {
+          class BlueskyExtractor extends n2.BaseExtractor {
             constructor(t3, e3, r3, n3) {
               super(t3, e3, r3, n3), this.postItems = [], this.threadScreen = t3.querySelector('[data-testid="postThreadScreen"]'), this.threadScreen && (this.postItems = Array.from(this.threadScreen.querySelectorAll('[data-testid^="postThreadItem-by-"]')));
             }
@@ -2841,15 +2918,15 @@ ${e3.length > 0 ? `
                 const i2 = this.getHandle(o3);
                 n3 || i2 !== t3 ? (n3 = true, r3.push(o3)) : e3.push(o3);
               }
-              const o2 = e3.map(((t4) => this.extractPostContent(t4))).join("\n<hr>\n"), s2 = false !== this.options.includeReplies ? this.extractComments(r3) : "", a = (0, i.buildContentHtml)("bluesky", o2, s2), l = `@${t3}`, c = this.getDisplayName(this.postItems[0]), u = this.createDescription(this.postItems[0]), d = this.getPublishedDate(), h = this.postTitle(c || l, "Bluesky");
+              const o2 = e3.map(((t4) => this.extractPostContent(t4))).join("\n<hr>\n"), s = false !== this.options.includeReplies ? this.extractComments(r3) : "", a = (0, i.buildContentHtml)("bluesky", o2, s), l = `@${t3}`, c = this.getDisplayName(this.postItems[0]), u = this.createDescription(this.postItems[0]), d = this.getPublishedDate(), h = this.postTitle(c || l, "Bluesky");
               return { content: a, contentHtml: a, extractedContent: { postAuthor: t3 }, variables: Object.assign({ title: h, author: c || l, site: "Bluesky", description: u }, d && { published: d }) };
             }
             extractComments(t3) {
               if (0 === t3.length) return "";
               let e3 = 0;
               const r3 = t3.map(((t4) => {
-                const r4 = this.getHandle(t4), n3 = this.getDisplayName(t4), o2 = this.extractPostContent(t4), i2 = this.getReplyDate(t4), s2 = this.getPermalink(t4);
-                return this.hasTopConnector(t4) ? e3++ : e3 = 0, { author: n3 ? `${n3} @${r4}` : `@${r4}`, date: i2, content: o2, depth: e3, url: s2 || void 0 };
+                const r4 = this.getHandle(t4), n3 = this.getDisplayName(t4), o2 = this.extractPostContent(t4), i2 = this.getReplyDate(t4), s = this.getPermalink(t4);
+                return this.hasTopConnector(t4) ? e3++ : e3 = 0, { author: n3 ? `${n3} @${r4}` : `@${r4}`, date: i2, content: o2, depth: e3, url: s || void 0 };
               }));
               return (0, i.buildCommentTree)(r3);
             }
@@ -2973,8 +3050,8 @@ ${e3.length > 0 ? `
               const e3 = t3.querySelectorAll('[data-testid^="postThreadItem-by-"]');
               for (const r3 of Array.from(e3)) {
                 if (r3 === t3) continue;
-                const e4 = this.getHandle(r3), n3 = this.getDisplayName(r3), o2 = r3.querySelector('div[data-word-wrap="1"]'), s2 = o2 ? this.cleanText(o2) : "";
-                return (0, i.buildQuotedPost)({ author: n3 ? `${n3} @${e4}` : `@${e4}`, content: s2 });
+                const e4 = this.getHandle(r3), n3 = this.getDisplayName(r3), o2 = r3.querySelector('div[data-word-wrap="1"]'), s = o2 ? this.cleanText(o2) : "";
+                return (0, i.buildQuotedPost)({ author: n3 ? `${n3} @${e4}` : `@${e4}`, content: s });
               }
               return "";
             }
@@ -2983,7 +3060,7 @@ ${e3.length > 0 ? `
               return e3 ? (e3.textContent || "").replace(/[\u200E\u200F\u200B]/g, "").trim().slice(0, 140).replace(/\s+/g, " ") : "";
             }
           }
-          e2.BlueskyExtractor = s;
+          e2.BlueskyExtractor = BlueskyExtractor;
         }, 27(t2, e2, r2) {
           var n2 = this && this.__awaiter || function(t3, e3, r3, n3) {
             return new (r3 || (r3 = Promise))((function(o2, i2) {
@@ -2994,7 +3071,7 @@ ${e3.length > 0 ? `
                   i2(t5);
                 }
               }
-              function a2(t4) {
+              function a(t4) {
                 try {
                   l(n3.throw(t4));
                 } catch (t5) {
@@ -3005,14 +3082,14 @@ ${e3.length > 0 ? `
                 var e4;
                 t4.done ? o2(t4.value) : (e4 = t4.value, e4 instanceof r3 ? e4 : new r3((function(t5) {
                   t5(e4);
-                }))).then(s2, a2);
+                }))).then(s2, a);
               }
               l((n3 = n3.apply(t3, e3 || [])).next());
             }));
           };
           Object.defineProperty(e2, "__esModule", { value: true }), e2.C2WikiExtractor = void 0;
           const o = r2(2279), i = r2(639);
-          class s extends o.BaseExtractor {
+          class C2WikiExtractor extends o.BaseExtractor {
             canExtract() {
               return false;
             }
@@ -3029,7 +3106,7 @@ ${e3.length > 0 ? `
               return n2(this, void 0, void 0, (function* () {
                 const t3 = this.getPageTitle();
                 if (!t3) return { content: "", contentHtml: "" };
-                const e3 = yield this.fetch("https://c2.com/wiki/remodel/pages/" + t3).then(((t4) => t4.json()));
+                const e3 = yield this.fetch("https://c2.com/wiki/remodel/pages/" + t3, { signal: AbortSignal.timeout(4e3) }).then(((t4) => t4.json()));
                 if (!e3 || !e3.text) return { content: "", contentHtml: "" };
                 const r3 = t3.replace(/([a-z])([A-Z])/g, "$1 $2"), n3 = this.renderPage(e3);
                 return { content: n3, contentHtml: n3, variables: Object.assign({ title: r3, site: "C2 Wiki" }, e3.date ? { published: e3.date } : {}) };
@@ -3063,7 +3140,8 @@ ${e3.length > 0 ? `
               let n3 = "";
               const o2 = (t4, e4) => {
                 for (; r3.length > t4; ) n3 += `</${r3.pop()}>`;
-                e4 && r3.length < t4 ? (n3 += `<${e4}>`, r3.push(e4)) : e4 && r3.length === t4 && r3[t4 - 1] !== e4 && (n3 += `</${r3.pop()}><${e4}>`, r3.push(e4));
+                if (e4 && r3.length < t4) for (; r3.length < t4; ) n3 += `<${e4}>`, r3.push(e4);
+                else e4 && r3.length === t4 && r3[t4 - 1] !== e4 && (n3 += `</${r3.pop()}><${e4}>`, r3.push(e4));
               };
               if (/^\s*$/.test(t3)) {
                 return r3.some(((t4) => "ul" === t4 || "ol" === t4 || "dl" === t4)) ? { html: "", openTags: r3 } : (o2(0), { html: n3 + "<p></p>", openTags: r3 });
@@ -3073,23 +3151,23 @@ ${e3.length > 0 ? `
               if (i2) return o2(i2[1].length, "dl"), { html: n3 + `<dt>${i2[2]}<dd>` + t3.slice(i2[0].length), openTags: r3 };
               const s2 = t3.match(/^(\t+)\*/);
               if (s2) return o2(s2[1].length, "ul"), { html: n3 + "<li>" + t3.slice(s2[0].length), openTags: r3 };
-              const a2 = t3.match(/^(\*+)/);
-              if (a2) return o2(a2[1].length, "ul"), { html: n3 + "<li>" + t3.slice(a2[0].length), openTags: r3 };
+              const a = t3.match(/^(\*+)/);
+              if (a) return o2(a[1].length, "ul"), { html: n3 + "<li>" + t3.slice(a[0].length), openTags: r3 };
               const l = t3.match(/^(\t+)\d+\.?/);
               return l ? (o2(l[1].length, "ol"), { html: n3 + "<li>" + t3.slice(l[0].length), openTags: r3 }) : /^\s/.test(t3) ? (o2(1, "pre"), { html: n3 + t3, openTags: r3 }) : (o2(0), { html: n3 + t3, openTags: r3 });
             }
             applyInline(t3) {
-              return t3.replace(/'''(.*?)'''/g, "<strong>$1</strong>").replace(/''(.*?)''/g, "<em>$1</em>").replace(/\b(https?|ftp|mailto|file|telnet|news):(?:(?!&(?:lt|gt|quot);)[^\s<>[\]"'()])*(?:(?!&(?:lt|gt|quot);)[^\s<>[\]"'(),.?])/g, ((t4) => (0, i.isDangerousUrl)(t4) ? t4 : /\.(gif|jpg|jpeg|png)$/i.test(t4) ? `<img src="${a(t4)}">` : `<a href="${a(t4)}" rel="nofollow" target="_blank">${t4}</a>`));
+              return t3.replace(/'''(.*?)'''/g, "<strong>$1</strong>").replace(/''(.*?)''/g, "<em>$1</em>").replace(/\b(https?|ftp|mailto|file|telnet|news):(?:(?!&(?:lt|gt|quot);)[^\s<>[\]"'()])*(?:(?!&(?:lt|gt|quot);)[^\s<>[\]"'(),.?])/g, ((t4) => (0, i.isDangerousUrl)(t4) ? t4 : /\.(gif|jpg|jpeg|png)$/i.test(t4) ? `<img src="${s(t4)}">` : `<a href="${s(t4)}" rel="nofollow" target="_blank">${t4}</a>`));
             }
           }
-          function a(t3) {
+          function s(t3) {
             return t3.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
           }
-          e2.C2WikiExtractor = s;
+          e2.C2WikiExtractor = C2WikiExtractor;
         }, 8632(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.ChatGPTExtractor = void 0;
           const n2 = r2(5181), o = r2(639);
-          class i extends n2.ConversationExtractor {
+          class ChatGPTExtractor extends n2.ConversationExtractor {
             constructor(t3, e3, r3, n3) {
               super(t3, e3, r3, n3), this.cachedMessages = null, this.turns = t3.querySelectorAll('[data-testid^="conversation-turn-"]'), this.footnotes = [], this.footnoteCounter = 0;
             }
@@ -3101,7 +3179,7 @@ ${e3.length > 0 ? `
               const t3 = [];
               return this.footnotes = [], this.footnoteCounter = 0, this.turns ? (this.turns.forEach(((e3) => {
                 var r3, n3;
-                const i2 = e3.querySelector("h4.sr-only, h5.sr-only, h6.sr-only"), s = (null === (n3 = null === (r3 = null == i2 ? void 0 : i2.textContent) || void 0 === r3 ? void 0 : r3.trim()) || void 0 === n3 ? void 0 : n3.replace(/:\s*$/, "")) || "", a = Array.from(e3.querySelectorAll("[data-message-author-role]")).filter(((t4) => t4.closest('[data-testid^="conversation-turn-"]') === e3)), l = a[0], c = (null == l ? void 0 : l.getAttribute("data-message-author-role")) || "", u = a.flatMap(((t4) => {
+                const i = e3.querySelector("h4.sr-only, h5.sr-only, h6.sr-only"), s = (null === (n3 = null === (r3 = null == i ? void 0 : i.textContent) || void 0 === r3 ? void 0 : r3.trim()) || void 0 === n3 ? void 0 : n3.replace(/:\s*$/, "")) || "", a = Array.from(e3.querySelectorAll("[data-message-author-role]")).filter(((t4) => t4.closest('[data-testid^="conversation-turn-"]') === e3)), l = a[0], c = (null == l ? void 0 : l.getAttribute("data-message-author-role")) || "", u = a.flatMap(((t4) => {
                   const e4 = this.getMessageContentElements(t4);
                   return e4.length > 0 ? e4.map(((t5) => (0, o.serializeHTML)(t5))) : [(0, o.serializeHTML)(t4)];
                 }));
@@ -3110,9 +3188,9 @@ ${e3.length > 0 ? `
                 const h = this.document.createElement("div");
                 h.appendChild((0, o.parseHTML)(this.document, d)), h.querySelectorAll("h4.sr-only, h5.sr-only, h6.sr-only").forEach(((t4) => t4.remove())), d = (0, o.serializeHTML)(h);
                 d = d.replace(/(&ZeroWidthSpace;)?(<span[^>]*?>\s*(?:<span[^>]*?>\s*)*<a(?=[^>]*?href="([^"]+)")(?=[^>]*?target="_blank")(?=[^>]*?rel="noopener")[^>]*?>[\s\S]*?<\/a>\s*(?:<\/span>\s*)+)/gi, ((t4, e4, r4, n4) => {
-                  let i3 = "", s2 = "";
+                  let i2 = "", s2 = "";
                   try {
-                    i3 = new URL(n4).hostname.replace(/^www\./, "");
+                    i2 = new URL(n4).hostname.replace(/^www\./, "");
                     const t5 = n4.split("#:~:text=");
                     if (t5.length > 1) {
                       s2 = decodeURIComponent(t5[1]), s2 = s2.replace(/%2C/g, ",");
@@ -3120,10 +3198,10 @@ ${e3.length > 0 ? `
                       s2 = e5.length > 1 && e5[0].trim() ? ` — ${e5[0].trim()}...` : e5[0].trim() ? ` — ${s2.trim()}` : "";
                     }
                   } catch (t5) {
-                    console.error(`Failed to parse URL: ${n4}`, t5), i3 = n4;
+                    console.error(`Failed to parse URL: ${n4}`, t5), i2 = n4;
                   }
                   let a2, l2 = this.footnotes.findIndex(((t5) => t5.url === n4));
-                  return -1 === l2 ? (this.footnoteCounter++, a2 = this.footnoteCounter, this.footnotes.push({ url: n4, text: `<a href="${(0, o.escapeHtml)(n4)}">${(0, o.escapeHtml)(i3)}</a>${(0, o.escapeHtml)(s2)}` })) : a2 = l2 + 1, `<sup id="fnref:${a2}"><a href="#fn:${a2}">${a2}</a></sup>`;
+                  return -1 === l2 ? (this.footnoteCounter++, a2 = this.footnoteCounter, this.footnotes.push({ url: n4, text: `<a href="${(0, o.escapeHtml)(n4)}">${(0, o.escapeHtml)(i2)}</a>${(0, o.escapeHtml)(s2)}` })) : a2 = l2 + 1, `<sup id="fnref:${a2}"><a href="#fn:${a2}">${a2}</a></sup>`;
                 }));
                 const m = this.document.createElement("div");
                 m.appendChild((0, o.parseHTML)(this.document, d)), m.querySelectorAll('span[data-state="closed"]').forEach(((t4) => t4.remove())), d = (0, o.serializeHTML)(m), d = d.replace(/<p[^>]*>\s*<\/p>/g, ""), t3.push({ author: s, content: d.trim(), metadata: { role: c || "unknown" } });
@@ -3152,11 +3230,11 @@ ${e3.length > 0 ? `
               return "ChatGPT Conversation";
             }
           }
-          e2.ChatGPTExtractor = i;
+          e2.ChatGPTExtractor = ChatGPTExtractor;
         }, 8397(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.ClaudeExtractor = void 0;
           const n2 = r2(5181), o = r2(639);
-          class i extends n2.ConversationExtractor {
+          class ClaudeExtractor extends n2.ConversationExtractor {
             constructor(t3, e3, r3, n3) {
               super(t3, e3, r3, n3), this.articles = t3.querySelectorAll('div[data-testid="user-message"], div[data-testid="assistant-message"], div.font-claude-response');
             }
@@ -3187,8 +3265,8 @@ ${e3.length > 0 ? `
             }
             getTitle() {
               var t3, e3, r3, n3, o2;
-              const i2 = null === (t3 = this.document.title) || void 0 === t3 ? void 0 : t3.trim();
-              if (i2 && "Claude" !== i2) return i2.replace(/ - Claude$/, "");
+              const i = null === (t3 = this.document.title) || void 0 === t3 ? void 0 : t3.trim();
+              if (i && "Claude" !== i) return i.replace(/ - Claude$/, "");
               const s = null === (r3 = null === (e3 = this.document.querySelector("header .font-tiempos")) || void 0 === e3 ? void 0 : e3.textContent) || void 0 === r3 ? void 0 : r3.trim();
               if (s) return s;
               const a = null === (o2 = null === (n3 = this.articles) || void 0 === n3 ? void 0 : n3.item(0)) || void 0 === o2 ? void 0 : o2.querySelector('[data-testid="user-message"]');
@@ -3199,11 +3277,11 @@ ${e3.length > 0 ? `
               return "Claude Conversation";
             }
           }
-          e2.ClaudeExtractor = i;
+          e2.ClaudeExtractor = ClaudeExtractor;
         }, 4454(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.DiscourseExtractor = void 0;
           const n2 = r2(2279), o = r2(639), i = r2(6077);
-          class s extends n2.BaseExtractor {
+          class DiscourseExtractor extends n2.BaseExtractor {
             constructor(t3, e3, r3, n3) {
               var o2;
               super(t3, e3, r3, n3);
@@ -3215,8 +3293,8 @@ ${e3.length > 0 ? `
             }
             extract() {
               var t3, e3, r3, n3;
-              const o2 = this.getTopicTitle(), s2 = (null === (t3 = this.document.querySelector('meta[property="og:site_name"]')) || void 0 === t3 ? void 0 : t3.getAttribute("content")) || "", a = (null === (r3 = null === (e3 = this.document.querySelector(".badge-category__name")) || void 0 === e3 ? void 0 : e3.textContent) || void 0 === r3 ? void 0 : r3.trim()) || "", l = this.getTags(), c = this.getPublishedDate(), u = Array.from(this.document.querySelectorAll(".topic-post")), d = u.find(((t4) => t4.classList.contains("topic-owner"))), h = d ? this.extractPostContent(d) : "", m = d ? this.getAuthor(d) : "", f = u.filter(((t4) => t4 !== d)), p = false !== this.options.includeReplies ? this.extractComments(f) : "", g = (0, i.buildContentHtml)("discourse", h, p), v = m || this.getAuthor(u[0]), y = d ? this.getPostText(d).slice(0, 140).replace(/\s+/g, " ") : "";
-              return { content: g, contentHtml: g, extractedContent: { topicId: (null === (n3 = this.document.querySelector("h1[data-topic-id]")) || void 0 === n3 ? void 0 : n3.getAttribute("data-topic-id")) || "", category: a, tags: l.join(", ") }, variables: Object.assign({ title: o2, author: v, site: s2 || "Discourse", description: y }, c && { published: c }) };
+              const o2 = this.getTopicTitle(), s = (null === (t3 = this.document.querySelector('meta[property="og:site_name"]')) || void 0 === t3 ? void 0 : t3.getAttribute("content")) || "", a = (null === (r3 = null === (e3 = this.document.querySelector(".badge-category__name")) || void 0 === e3 ? void 0 : e3.textContent) || void 0 === r3 ? void 0 : r3.trim()) || "", l = this.getTags(), c = this.getPublishedDate(), u = Array.from(this.document.querySelectorAll(".topic-post")), d = u.find(((t4) => t4.classList.contains("topic-owner"))), h = d ? this.extractPostContent(d) : "", m = d ? this.getAuthor(d) : "", f = u.filter(((t4) => t4 !== d)), p = false !== this.options.includeReplies ? this.extractComments(f) : "", g = (0, i.buildContentHtml)("discourse", h, p), v = m || this.getAuthor(u[0]), y = d ? this.getPostText(d).slice(0, 140).replace(/\s+/g, " ") : "";
+              return { content: g, contentHtml: g, extractedContent: { topicId: (null === (n3 = this.document.querySelector("h1[data-topic-id]")) || void 0 === n3 ? void 0 : n3.getAttribute("data-topic-id")) || "", category: a, tags: l.join(", ") }, variables: Object.assign({ title: o2, author: v, site: s || "Discourse", description: y }, c && { published: c }) };
             }
             getTopicTitle() {
               var t3, e3;
@@ -3298,11 +3376,11 @@ ${e3.length > 0 ? `
               return (0, i.buildCommentTree)(e3);
             }
           }
-          e2.DiscourseExtractor = s;
+          e2.DiscourseExtractor = DiscourseExtractor;
         }, 4732(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.GeminiExtractor = void 0;
           const n2 = r2(5181), o = r2(639);
-          class i extends n2.ConversationExtractor {
+          class GeminiExtractor extends n2.ConversationExtractor {
             constructor(t3, e3, r3, n3) {
               super(t3, e3, r3, n3), this.messageCount = null, this.conversationContainers = t3.querySelectorAll("div.conversation-container"), this.footnotes = [];
             }
@@ -3337,10 +3415,10 @@ ${e3.length > 0 ? `
             extractSources() {
               const t3 = this.document.querySelectorAll("browse-item");
               t3 && t3.length > 0 && t3.forEach(((t4) => {
-                var e3, r3, n3, i2;
+                var e3, r3, n3, i;
                 const s = t4.querySelector("a");
                 if (s instanceof HTMLAnchorElement) {
-                  const t5 = s.href, a = (null === (r3 = null === (e3 = s.querySelector(".domain")) || void 0 === e3 ? void 0 : e3.textContent) || void 0 === r3 ? void 0 : r3.trim()) || "", l = (null === (i2 = null === (n3 = s.querySelector(".title")) || void 0 === n3 ? void 0 : n3.textContent) || void 0 === i2 ? void 0 : i2.trim()) || "";
+                  const t5 = s.href, a = (null === (r3 = null === (e3 = s.querySelector(".domain")) || void 0 === e3 ? void 0 : e3.textContent) || void 0 === r3 ? void 0 : r3.trim()) || "", l = (null === (i = null === (n3 = s.querySelector(".title")) || void 0 === n3 ? void 0 : n3.textContent) || void 0 === i ? void 0 : i.trim()) || "";
                   t5 && (a || l) && this.footnotes.push({ url: t5, text: (0, o.escapeHtml)(l ? `${a}: ${l}` : a) });
                 }
               }));
@@ -3355,8 +3433,8 @@ ${e3.length > 0 ? `
             }
             getTitle() {
               var t3, e3, r3, n3, o2;
-              const i2 = null === (t3 = this.document.title) || void 0 === t3 ? void 0 : t3.trim();
-              if (i2 && "Gemini" !== i2 && !i2.includes("Gemini")) return i2;
+              const i = null === (t3 = this.document.title) || void 0 === t3 ? void 0 : t3.trim();
+              if (i && "Gemini" !== i && !i.includes("Gemini")) return i;
               const s = null === (r3 = null === (e3 = this.document.querySelector(".title-text")) || void 0 === e3 ? void 0 : e3.textContent) || void 0 === r3 ? void 0 : r3.trim();
               if (s) return s;
               const a = null === (o2 = null === (n3 = this.conversationContainers) || void 0 === n3 ? void 0 : n3.item(0)) || void 0 === o2 ? void 0 : o2.querySelector(".query-text");
@@ -3367,11 +3445,11 @@ ${e3.length > 0 ? `
               return "Gemini Conversation";
             }
           }
-          e2.GeminiExtractor = i;
+          e2.GeminiExtractor = GeminiExtractor;
         }, 3588(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.GitHubExtractor = void 0;
           const n2 = r2(2279), o = r2(639), i = r2(6077);
-          class s extends n2.BaseExtractor {
+          class GitHubExtractor extends n2.BaseExtractor {
             constructor(t3, e3, r3, n3) {
               super(t3, e3, r3, n3), this.isIssue = /\/issues\/\d+/.test(e3), this.isPR = /\/pull\/\d+/.test(e3);
             }
@@ -3379,8 +3457,8 @@ ${e3.length > 0 ? `
               return !!['meta[name="expected-hostname"][content="github.com"]', 'meta[name="octolytics-url"]', 'meta[name="github-keyboard-shortcuts"]', ".js-header-wrapper", "#js-repo-pjax-container"].some(((t3) => null !== this.document.querySelector(t3))) && (this.isIssue ? ['[data-testid="issue-metadata-sticky"]', '[data-testid="issue-title"]'].some(((t3) => null !== this.document.querySelector(t3))) : !!this.isPR && [".pull-discussion-timeline", ".discussion-timeline", ".gh-header-title", ".js-issue-title"].some(((t3) => null !== this.document.querySelector(t3))));
             }
             extract() {
-              const t3 = this.extractRepoInfo(), e3 = this.extractNumber(), r3 = this.isPR ? "pull" : "issue", n3 = this.isPR ? this.getPRBody() : null, { content: o2, author: i2, published: s2 } = this.isPR ? this.getPRContent(n3) : this.getIssueContent(), a = false !== this.options.includeReplies ? this.isPR ? this.extractPRComments(n3) : this.extractComments() : "", l = this.createContentHtml(o2, a);
-              return { content: l, contentHtml: l, extractedContent: { type: r3, number: e3, repository: t3.repo, owner: t3.owner }, variables: { title: this.document.title, author: i2, published: s2, site: `GitHub - ${t3.owner}/${t3.repo}`, description: this.createDescription(l) } };
+              const t3 = this.extractRepoInfo(), e3 = this.extractNumber(), r3 = this.isPR ? "pull" : "issue", n3 = this.isPR ? this.getPRBody() : null, { content: o2, author: i2, published: s } = this.isPR ? this.getPRContent(n3) : this.getIssueContent(), a = false !== this.options.includeReplies ? this.isPR ? this.extractPRComments(n3) : this.extractComments() : "", l = this.createContentHtml(o2, a);
+              return { content: l, contentHtml: l, extractedContent: { type: r3, number: e3, repository: t3.repo, owner: t3.owner }, variables: { title: this.document.title, author: i2, published: s, site: `GitHub - ${t3.owner}/${t3.repo}`, description: this.createDescription(l) } };
             }
             createContentHtml(t3, e3) {
               return (0, i.buildContentHtml)("github", t3, e3);
@@ -3400,7 +3478,7 @@ ${e3.length > 0 ? `
                 const o2 = n3.getAttribute("data-wrapper-timeline-id");
                 if (!o2 || e3.has(o2)) continue;
                 e3.add(o2);
-                const i2 = this.extractAuthor(t4, [".ActivityHeader-module__AuthorLink--iofTU", 'a[data-testid="avatar-link"]', 'a[href^="/"][data-hovercard-url*="/users/"]']), s2 = t4.querySelector("relative-time"), a = (null == s2 ? void 0 : s2.getAttribute("datetime")) || "", l = a ? new Date(a).toISOString().split("T")[0] : "", c = t4.querySelector(".markdown-body");
+                const i2 = this.extractAuthor(t4, [".ActivityHeader-module__AuthorLink--iofTU", 'a[data-testid="avatar-link"]', 'a[href^="/"][data-hovercard-url*="/users/"]']), s = t4.querySelector("relative-time"), a = (null == s ? void 0 : s.getAttribute("datetime")) || "", l = a ? new Date(a).toISOString().split("T")[0] : "", c = t4.querySelector(".markdown-body");
                 if (!c) continue;
                 const u = this.cleanBodyContent(c);
                 u && r3.push({ author: i2, date: l, content: u });
@@ -3412,15 +3490,15 @@ ${e3.length > 0 ? `
             }
             getPRContent(t3) {
               var e3;
-              const r3 = (null == t3 ? void 0 : t3.querySelector(".comment-body.markdown-body")) || this.document.querySelector(".comment-body.markdown-body"), n3 = r3 ? this.cleanBodyContent(r3) : "", o2 = (null == t3 ? void 0 : t3.querySelector(".author")) || this.document.querySelector(".gh-header-meta .author"), i2 = (null === (e3 = null == o2 ? void 0 : o2.textContent) || void 0 === e3 ? void 0 : e3.trim()) || "", s2 = null == t3 ? void 0 : t3.querySelector("relative-time");
-              return { content: n3, author: i2, published: (null == s2 ? void 0 : s2.getAttribute("datetime")) || "" };
+              const r3 = (null == t3 ? void 0 : t3.querySelector(".comment-body.markdown-body")) || this.document.querySelector(".comment-body.markdown-body"), n3 = r3 ? this.cleanBodyContent(r3) : "", o2 = (null == t3 ? void 0 : t3.querySelector(".author")) || this.document.querySelector(".gh-header-meta .author"), i2 = (null === (e3 = null == o2 ? void 0 : o2.textContent) || void 0 === e3 ? void 0 : e3.trim()) || "", s = null == t3 ? void 0 : t3.querySelector("relative-time");
+              return { content: n3, author: i2, published: (null == s ? void 0 : s.getAttribute("datetime")) || "" };
             }
             extractPRComments(t3) {
               var e3;
               const r3 = Array.from(this.document.querySelectorAll(".timeline-comment, .review-comment")), n3 = [];
               for (const o2 of r3) {
                 if (t3 && (o2 === t3 || t3.contains(o2))) continue;
-                const r4 = o2.querySelector(".author"), i2 = (null === (e3 = null == r4 ? void 0 : r4.textContent) || void 0 === e3 ? void 0 : e3.trim()) || "", s2 = o2.querySelector("relative-time"), a = (null == s2 ? void 0 : s2.getAttribute("datetime")) || "", l = a ? new Date(a).toISOString().split("T")[0] : "", c = o2.querySelector(".comment-body.markdown-body");
+                const r4 = o2.querySelector(".author"), i2 = (null === (e3 = null == r4 ? void 0 : r4.textContent) || void 0 === e3 ? void 0 : e3.trim()) || "", s = o2.querySelector("relative-time"), a = (null == s ? void 0 : s.getAttribute("datetime")) || "", l = a ? new Date(a).toISOString().split("T")[0] : "", c = o2.querySelector(".comment-body.markdown-body");
                 if (!c) continue;
                 const u = this.cleanBodyContent(c);
                 u && n3.push({ author: i2, date: l, content: u });
@@ -3450,8 +3528,8 @@ ${e3.length > 0 ? `
                 if (!e4) return;
                 const r3 = e4.className.match(/highlight-source-(\w+)/), n3 = (null == r3 ? void 0 : r3[1]) || "", o2 = e4.getAttribute("data-snippet-clipboard-copy-content") || t4.textContent || "", i2 = this.document.createElement("code");
                 n3 && (i2.setAttribute("class", `language-${n3}`), i2.setAttribute("data-lang", n3)), i2.textContent = o2;
-                const s2 = this.document.createElement("pre");
-                s2.appendChild(i2), e4.replaceWith(s2);
+                const s = this.document.createElement("pre");
+                s.appendChild(i2), e4.replaceWith(s);
               })), (0, o.serializeHTML)(e3).trim();
             }
             extractNumber() {
@@ -3474,11 +3552,11 @@ ${e3.length > 0 ? `
               return r3.appendChild((0, o.parseHTML)(this.document, t3)), (null === (e3 = r3.textContent) || void 0 === e3 ? void 0 : e3.trim().slice(0, 140).replace(/\s+/g, " ")) || "";
             }
           }
-          e2.GitHubExtractor = s;
+          e2.GitHubExtractor = GitHubExtractor;
         }, 4501(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.GmailExtractor = void 0;
           const n2 = r2(2279), o = r2(639), i = r2(2552), s = r2(2640), a = r2(6077);
-          class l extends n2.BaseExtractor {
+          class GmailExtractor extends n2.BaseExtractor {
             canExtract() {
               return !!this.document.querySelector(".adn.ads");
             }
@@ -3490,8 +3568,8 @@ ${e3.length > 0 ? `
               const t3 = [];
               return this.document.querySelectorAll(".adn.ads").forEach(((e3) => {
                 var r3, n3, o2;
-                const i2 = e3.querySelector(".gD"), s2 = (null === (r3 = null == i2 ? void 0 : i2.getAttribute("name")) || void 0 === r3 ? void 0 : r3.trim()) || (null === (n3 = null == i2 ? void 0 : i2.textContent) || void 0 === n3 ? void 0 : n3.trim()) || "Unknown", a2 = (null === (o2 = null == i2 ? void 0 : i2.getAttribute("email")) || void 0 === o2 ? void 0 : o2.trim()) || "", l2 = this.getMessageBody(e3);
-                l2 && t3.push({ author: s2, email: a2, date: this.getDate(e3), content: l2 });
+                const i2 = e3.querySelector(".gD"), s2 = (null === (r3 = null == i2 ? void 0 : i2.getAttribute("name")) || void 0 === r3 ? void 0 : r3.trim()) || (null === (n3 = null == i2 ? void 0 : i2.textContent) || void 0 === n3 ? void 0 : n3.trim()) || "Unknown", a2 = (null === (o2 = null == i2 ? void 0 : i2.getAttribute("email")) || void 0 === o2 ? void 0 : o2.trim()) || "", l = this.getMessageBody(e3);
+                l && t3.push({ author: s2, email: a2, date: this.getDate(e3), content: l });
               })), t3;
             }
             getDate(t3) {
@@ -3510,16 +3588,16 @@ ${e3.length > 0 ? `
               const e3 = t3.querySelector(".a3s");
               if (!e3) return "";
               const r3 = e3.cloneNode(true);
-              return r3.querySelectorAll(l.REMOVE_SELECTORS).forEach(((t4) => t4.remove())), l.stripPlainTextQuotes(r3), l.trimTrailingBlanks(r3), (0, o.serializeHTML)(r3).trim();
+              return r3.querySelectorAll(GmailExtractor.REMOVE_SELECTORS).forEach(((t4) => t4.remove())), GmailExtractor.stripPlainTextQuotes(r3), GmailExtractor.trimTrailingBlanks(r3), (0, o.serializeHTML)(r3).trim();
             }
             static isBlank(t3) {
               var e3;
-              return (0, i.isElement)(t3) ? !(t3.textContent || "").trim() && !((null === (e3 = t3.matches) || void 0 === e3 ? void 0 : e3.call(t3, l.MEDIA_SELECTOR)) || t3.querySelector(l.MEDIA_SELECTOR)) : !(t3.textContent || "").trim();
+              return (0, i.isElement)(t3) ? !(t3.textContent || "").trim() && !((null === (e3 = t3.matches) || void 0 === e3 ? void 0 : e3.call(t3, GmailExtractor.MEDIA_SELECTOR)) || t3.querySelector(GmailExtractor.MEDIA_SELECTOR)) : !(t3.textContent || "").trim();
             }
             static trimTrailingBlanks(t3) {
-              for (; t3.lastChild && l.isBlank(t3.lastChild); ) t3.removeChild(t3.lastChild);
+              for (; t3.lastChild && GmailExtractor.isBlank(t3.lastChild); ) t3.removeChild(t3.lastChild);
               const e3 = t3.lastChild;
-              e3 && (0, i.isElement)(e3) && l.trimTrailingBlanks(e3);
+              e3 && (0, i.isElement)(e3) && GmailExtractor.trimTrailingBlanks(e3);
             }
             static stripPlainTextQuotes(t3) {
               const e3 = [];
@@ -3534,7 +3612,7 @@ ${e3.length > 0 ? `
                 Array.from(t4.childNodes).forEach(((t5) => {
                   if (!(0, i.isElement)(t5)) return void r3.push(t5);
                   const e4 = t5.tagName.toLowerCase();
-                  "br" === e4 ? (r3.push(t5), n3()) : l.INLINE_TAGS.has(e4) ? o2.has(t5) ? s2(t5) : r3.push(t5) : (n3(), s2(t5), n3());
+                  "br" === e4 ? (r3.push(t5), n3()) : GmailExtractor.INLINE_TAGS.has(e4) ? o2.has(t5) ? s2(t5) : r3.push(t5) : (n3(), s2(t5), n3());
                 }));
               };
               s2(t3), n3(), e3.forEach(((t4) => {
@@ -3552,11 +3630,11 @@ ${e3.length > 0 ? `
               return ((null === (r3 = this.document.title) || void 0 === r3 ? void 0 : r3.trim()) || "").replace(/ - [^-]+ - Gmail$/, "").trim() || "Gmail thread";
             }
           }
-          e2.GmailExtractor = l, l.REMOVE_SELECTORS = [".gmail_quote", ".gmail_attr", ".gmail_extra", 'blockquote[type="cite"]', ".moz-cite-prefix", 'blockquote[style*="border-left"]', ".yahoo_quoted", ".a6S", ".adL", ".h5", ".adm", ".ajR", ".ajT", ".h4", ".yj6qo"].join(", "), l.MEDIA_SELECTOR = "img, picture, video, audio, iframe, svg, canvas, object, embed", l.INLINE_TAGS = /* @__PURE__ */ new Set([...s.INLINE_ELEMENTS, "bdi", "bdo", "big", "img", "kbd", "label", "s", "samp", "strike", "tt", "var", "wbr"]);
+          e2.GmailExtractor = GmailExtractor, GmailExtractor.REMOVE_SELECTORS = [".gmail_quote", ".gmail_attr", ".gmail_extra", 'blockquote[type="cite"]', ".moz-cite-prefix", 'blockquote[style*="border-left"]', ".yahoo_quoted", ".a6S", ".adL", ".h5", ".adm", ".ajR", ".ajT", ".h4", ".yj6qo"].join(", "), GmailExtractor.MEDIA_SELECTOR = "img, picture, video, audio, iframe, svg, canvas, object, embed", GmailExtractor.INLINE_TAGS = /* @__PURE__ */ new Set([...s.INLINE_ELEMENTS, "bdi", "bdo", "big", "img", "kbd", "label", "s", "samp", "strike", "tt", "var", "wbr"]);
         }, 3020(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.GrokExtractor = void 0;
           const n2 = r2(5181), o = r2(639);
-          class i extends n2.ConversationExtractor {
+          class GrokExtractor extends n2.ConversationExtractor {
             constructor(t3, e3, r3, n3) {
               super(t3, e3, r3, n3), this.messageContainerSelector = ".relative.group.flex.flex-col.justify-center.w-full", this.messageBubbles = t3.querySelectorAll(this.messageContainerSelector), this.footnotes = [], this.footnoteCounter = 0;
             }
@@ -3567,13 +3645,13 @@ ${e3.length > 0 ? `
               const t3 = [];
               return this.footnotes = [], this.footnoteCounter = 0, this.messageBubbles && 0 !== this.messageBubbles.length ? (this.messageBubbles.forEach(((e3) => {
                 var r3;
-                const n3 = e3.classList.contains("items-end"), i2 = e3.classList.contains("items-start");
-                if (!n3 && !i2) return;
+                const n3 = e3.classList.contains("items-end"), i = e3.classList.contains("items-start");
+                if (!n3 && !i) return;
                 const s = e3.querySelector(".message-bubble");
                 if (!s) return;
                 let a = "", l = "", c = "";
                 if (n3) a = s.textContent || "", l = "user", c = "You";
-                else if (i2) {
+                else if (i) {
                   l = "assistant", c = "Grok";
                   const t4 = s.cloneNode(true);
                   null === (r3 = t4.querySelector(".relative.border.border-border-l1.bg-surface-base")) || void 0 === r3 || r3.remove(), a = (0, o.serializeHTML)(t4), a = this.processFootnotes(a);
@@ -3623,11 +3701,11 @@ ${e3.length > 0 ? `
               }));
             }
           }
-          e2.GrokExtractor = i;
+          e2.GrokExtractor = GrokExtractor;
         }, 2458(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.HackerNewsExtractor = void 0;
           const n2 = r2(2279), o = r2(639), i = r2(6077);
-          class s extends n2.BaseExtractor {
+          class HackerNewsExtractor extends n2.BaseExtractor {
             constructor(t3, e3, r3, n3) {
               super(t3, e3, r3, n3), this.mainPost = t3.querySelector(".fatitem"), this.isListingPage = this.detectListingPage(), this.isCommentPage = this.detectCommentPage(), this.mainComment = this.isCommentPage ? this.findMainComment() : null;
             }
@@ -3648,8 +3726,8 @@ ${e3.length > 0 ? `
             }
             extract() {
               if (this.isListingPage) return this.extractListing();
-              const t3 = this.getPostContent(), e3 = false !== this.options.includeReplies ? this.extractComments() : "", r3 = this.createContentHtml(t3, e3), n3 = this.getPostTitle(), o2 = this.getPostAuthor(), i2 = this.createDescription(), s2 = this.getPostDate();
-              return { content: r3, contentHtml: r3, extractedContent: { postId: this.getPostId(), postAuthor: o2 }, variables: { title: n3, author: o2, site: "Hacker News", description: i2, published: s2 } };
+              const t3 = this.getPostContent(), e3 = false !== this.options.includeReplies ? this.extractComments() : "", r3 = this.createContentHtml(t3, e3), n3 = this.getPostTitle(), o2 = this.getPostAuthor(), i2 = this.createDescription(), s = this.getPostDate();
+              return { content: r3, contentHtml: r3, extractedContent: { postId: this.getPostId(), postAuthor: o2 }, variables: { title: n3, author: o2, site: "Hacker News", description: i2, published: s } };
             }
             getMoreLink() {
               var t3;
@@ -3663,12 +3741,12 @@ ${e3.length > 0 ? `
               return { content: n3, contentHtml: n3, extractedContent: {}, variables: { title: (null === (t3 = this.document.title) || void 0 === t3 ? void 0 : t3.replace(/\s*\|\s*Hacker News$/, "").trim()) || "Hacker News", site: "Hacker News" } };
             }
             extractStories() {
-              var t3, e3, r3, n3, o2, i2, s2, a;
+              var t3, e3, r3, n3, o2, i2, s, a;
               const l = Array.from(this.document.querySelectorAll("tr.athing")), c = [];
               for (const u of l) {
                 const l2 = u.getAttribute("id") || "", d = u.querySelector(".titleline a");
                 if (!d) continue;
-                const h = (null === (t3 = d.textContent) || void 0 === t3 ? void 0 : t3.trim()) || "", m = d.getAttribute("href") || "", f = (null === (r3 = null === (e3 = u.querySelector(".sitestr")) || void 0 === e3 ? void 0 : e3.textContent) || void 0 === r3 ? void 0 : r3.trim()) || "", p = u.nextElementSibling, g = (null === (o2 = null === (n3 = null == p ? void 0 : p.querySelector(".score")) || void 0 === n3 ? void 0 : n3.textContent) || void 0 === o2 ? void 0 : o2.trim()) || "", v = (null === (s2 = null === (i2 = null == p ? void 0 : p.querySelector(".hnuser")) || void 0 === i2 ? void 0 : i2.textContent) || void 0 === s2 ? void 0 : s2.trim()) || "", y = null == p ? void 0 : p.querySelector(".age"), b = ((null == y ? void 0 : y.getAttribute("title")) || "").split("T")[0] || "", x = p ? Array.from(p.querySelectorAll("td.subtext a")) : [], C = x[x.length - 1], S = (null === (a = null == C ? void 0 : C.textContent) || void 0 === a ? void 0 : a.replace(/\u00a0/g, " ").trim()) || "", E = /\d+\s*comment/.test(S) ? S : "", A = l2 ? `https://news.ycombinator.com/item?id=${l2}` : "";
+                const h = (null === (t3 = d.textContent) || void 0 === t3 ? void 0 : t3.trim()) || "", m = d.getAttribute("href") || "", f = (null === (r3 = null === (e3 = u.querySelector(".sitestr")) || void 0 === e3 ? void 0 : e3.textContent) || void 0 === r3 ? void 0 : r3.trim()) || "", p = u.nextElementSibling, g = (null === (o2 = null === (n3 = null == p ? void 0 : p.querySelector(".score")) || void 0 === n3 ? void 0 : n3.textContent) || void 0 === o2 ? void 0 : o2.trim()) || "", v = (null === (s = null === (i2 = null == p ? void 0 : p.querySelector('a[href^="user?id"]')) || void 0 === i2 ? void 0 : i2.textContent) || void 0 === s ? void 0 : s.trim()) || "", y = null == p ? void 0 : p.querySelector(".age"), b = ((null == y ? void 0 : y.getAttribute("title")) || "").split("T")[0] || "", x = p ? Array.from(p.querySelectorAll("td.subtext a")) : [], S = x[x.length - 1], C = (null === (a = null == S ? void 0 : S.textContent) || void 0 === a ? void 0 : a.replace(/\u00a0/g, " ").trim()) || "", E = /\d+\s*comment/.test(C) ? C : "", A = l2 ? `https://news.ycombinator.com/item?id=${l2}` : "";
                 c.push({ id: l2, title: h, url: m, site: f, score: g, author: v, date: b, comments: E, commentsUrl: A });
               }
               return c;
@@ -3691,10 +3769,10 @@ ${e3.length > 0 ? `
               var t3, e3, r3, n3;
               if (!this.mainPost) return "";
               if (this.isCommentPage && this.mainComment) {
-                const n4 = (null === (t3 = this.mainComment.querySelector(".hnuser")) || void 0 === t3 ? void 0 : t3.textContent) || "[deleted]", s3 = this.mainComment.querySelector(".commtext"), a2 = s3 ? (0, o.serializeHTML)(s3) : "", l2 = this.mainComment.querySelector(".age"), c2 = ((null == l2 ? void 0 : l2.getAttribute("title")) || "").split("T")[0] || "", u = (null === (r3 = null === (e3 = this.mainComment.querySelector(".score")) || void 0 === e3 ? void 0 : e3.textContent) || void 0 === r3 ? void 0 : r3.trim()) || "";
+                const n4 = (null === (t3 = this.mainComment.querySelector('a[href^="user?id"]')) || void 0 === t3 ? void 0 : t3.textContent) || "[deleted]", s2 = this.mainComment.querySelector(".commtext"), a2 = s2 ? (0, o.serializeHTML)(s2) : "", l2 = this.mainComment.querySelector(".age"), c2 = ((null == l2 ? void 0 : l2.getAttribute("title")) || "").split("T")[0] || "", u = (null === (r3 = null === (e3 = this.mainComment.querySelector(".score")) || void 0 === e3 ? void 0 : e3.textContent) || void 0 === r3 ? void 0 : r3.trim()) || "";
                 return (0, i.buildComment)({ author: n4, date: c2, content: a2, score: u || void 0 });
               }
-              const s2 = this.mainPost.querySelector("tr.athing"), a = (null === (n3 = null == s2 ? void 0 : s2.querySelector(".titleline a")) || void 0 === n3 ? void 0 : n3.getAttribute("href")) || "";
+              const s = this.mainPost.querySelector("tr.athing"), a = (null === (n3 = null == s ? void 0 : s.querySelector(".titleline a")) || void 0 === n3 ? void 0 : n3.getAttribute("href")) || "";
               let l = "";
               a && (l += `<p><a href="${a}" target="_blank">${a}</a></p>`);
               const c = this.mainPost.querySelector(".toptext");
@@ -3705,13 +3783,13 @@ ${e3.length > 0 ? `
               return this.processComments(t3);
             }
             processComments(t3) {
-              var e3, r3, n3, s2;
+              var e3, r3, n3, s;
               const a = [], l = /* @__PURE__ */ new Set();
               for (const i2 of t3) {
                 const t4 = i2.getAttribute("id");
                 if (!t4 || l.has(t4)) continue;
                 l.add(t4);
-                const c = (null === (e3 = i2.querySelector(".ind img")) || void 0 === e3 ? void 0 : e3.getAttribute("width")) || "0", u = parseInt(c) / 40, d = i2.querySelector(".commtext"), h = (null === (r3 = i2.querySelector(".hnuser")) || void 0 === r3 ? void 0 : r3.textContent) || "[deleted]", m = i2.querySelector(".age"), f = (null === (s2 = null === (n3 = i2.querySelector(".score")) || void 0 === n3 ? void 0 : n3.textContent) || void 0 === s2 ? void 0 : s2.trim()) || "";
+                const c = (null === (e3 = i2.querySelector(".ind img")) || void 0 === e3 ? void 0 : e3.getAttribute("width")) || "0", u = parseInt(c) / 40, d = i2.querySelector(".commtext"), h = (null === (r3 = i2.querySelector('a[href^="user?id"]')) || void 0 === r3 ? void 0 : r3.textContent) || "[deleted]", m = i2.querySelector(".age"), f = (null === (s = null === (n3 = i2.querySelector(".score")) || void 0 === n3 ? void 0 : n3.textContent) || void 0 === s ? void 0 : s.trim()) || "";
                 if (!d) continue;
                 const p = `https://news.ycombinator.com/item?id=${t4}`, g = ((null == m ? void 0 : m.getAttribute("title")) || "").split("T")[0] || "";
                 a.push({ author: h, date: g, content: (0, o.serializeHTML)(d), depth: u, score: f || void 0, url: p });
@@ -3725,14 +3803,14 @@ ${e3.length > 0 ? `
             getPostTitle() {
               var t3, e3, r3, n3, o2;
               if (this.isCommentPage && this.mainComment) {
-                const r4 = (null === (t3 = this.mainComment.querySelector(".hnuser")) || void 0 === t3 ? void 0 : t3.textContent) || "[deleted]", n4 = (null === (e3 = this.mainComment.querySelector(".commtext")) || void 0 === e3 ? void 0 : e3.textContent) || "";
+                const r4 = (null === (t3 = this.mainComment.querySelector('a[href^="user?id"]')) || void 0 === t3 ? void 0 : t3.textContent) || "[deleted]", n4 = (null === (e3 = this.mainComment.querySelector(".commtext")) || void 0 === e3 ? void 0 : e3.textContent) || "";
                 return `Comment by ${r4}: ${n4.trim().slice(0, 50) + (n4.length > 50 ? "..." : "")}`;
               }
               return (null === (o2 = null === (n3 = null === (r3 = this.mainPost) || void 0 === r3 ? void 0 : r3.querySelector(".titleline")) || void 0 === n3 ? void 0 : n3.textContent) || void 0 === o2 ? void 0 : o2.trim()) || "";
             }
             getPostAuthor() {
               var t3, e3, r3;
-              return (null === (r3 = null === (e3 = null === (t3 = this.mainPost) || void 0 === t3 ? void 0 : t3.querySelector(".hnuser")) || void 0 === e3 ? void 0 : e3.textContent) || void 0 === r3 ? void 0 : r3.trim()) || "";
+              return (null === (r3 = null === (e3 = null === (t3 = this.mainPost) || void 0 === t3 ? void 0 : t3.querySelector('a[href^="user?id"]')) || void 0 === e3 ? void 0 : e3.textContent) || void 0 === r3 ? void 0 : r3.trim()) || "";
             }
             createDescription() {
               const t3 = this.getPostTitle(), e3 = this.getPostAuthor();
@@ -3744,11 +3822,11 @@ ${e3.length > 0 ? `
               return ((null == t3 ? void 0 : t3.getAttribute("title")) || "").split("T")[0] || "";
             }
           }
-          e2.HackerNewsExtractor = s;
+          e2.HackerNewsExtractor = HackerNewsExtractor;
         }, 7228(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.LeetCodeExtractor = void 0;
           const n2 = r2(2279);
-          class o extends n2.BaseExtractor {
+          class LeetCodeExtractor extends n2.BaseExtractor {
             canExtract() {
               return null !== this.document.querySelector('[data-track-load="description_content"]');
             }
@@ -3758,11 +3836,11 @@ ${e3.length > 0 ? `
               return { content: "", contentHtml: "", contentSelector: '[data-track-load="description_content"]', variables: { title: e3.replace(/\s*[-\u2013\u2014]\s*LeetCode\s*$/, "") || e3, site: "LeetCode" } };
             }
           }
-          e2.LeetCodeExtractor = o;
+          e2.LeetCodeExtractor = LeetCodeExtractor;
         }, 8477(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.LinkedInExtractor = void 0;
           const n2 = r2(2279), o = r2(639), i = r2(6077);
-          class s extends n2.BaseExtractor {
+          class LinkedInExtractor extends n2.BaseExtractor {
             constructor(t3, e3, r3, n3) {
               super(t3, e3, r3, n3), this.postArticle = t3.querySelector('[role="article"].feed-shared-update-v2');
             }
@@ -3771,17 +3849,17 @@ ${e3.length > 0 ? `
             }
             extract() {
               var t3;
-              const e3 = this.getPostContent(), r3 = false !== this.options.includeReplies ? this.extractComments() : "", n3 = (0, i.buildContentHtml)("linkedin", e3, r3), o2 = this.getAuthorName(), s2 = this.createDescription();
-              return { content: n3, contentHtml: n3, extractedContent: { postUrn: (null === (t3 = this.postArticle) || void 0 === t3 ? void 0 : t3.getAttribute("data-urn")) || "" }, variables: { title: this.postTitle(o2, "LinkedIn"), author: o2, site: "LinkedIn", description: s2 } };
+              const e3 = this.getPostContent(), r3 = false !== this.options.includeReplies ? this.extractComments() : "", n3 = (0, i.buildContentHtml)("linkedin", e3, r3), o2 = this.getAuthorName(), s = this.createDescription();
+              return { content: n3, contentHtml: n3, extractedContent: { postUrn: (null === (t3 = this.postArticle) || void 0 === t3 ? void 0 : t3.getAttribute("data-urn")) || "" }, variables: { title: this.postTitle(o2, "LinkedIn"), author: o2, site: "LinkedIn", description: s } };
             }
             getPostContent() {
               if (!this.postArticle) return "";
               const t3 = this.postArticle.querySelector(".feed-shared-update-v2__update-content-wrapper"), e3 = this.postArticle.querySelector(".update-components-text.update-components-update-v2__commentary"), r3 = !e3 || t3 && t3.contains(e3) ? "" : this.cleanTextContent(e3), n3 = this.extractImages(), o2 = this.extractVideo(), i2 = this.extractQuotedPost(t3);
-              let s2 = "";
-              return r3 && (s2 += r3), n3 && (s2 += `
-${n3}`), o2 && (s2 += `
-${o2}`), i2 && (s2 += `
-${i2}`), s2;
+              let s = "";
+              return r3 && (s += r3), n3 && (s += `
+${n3}`), o2 && (s += `
+${o2}`), i2 && (s += `
+${i2}`), s;
             }
             getVisibleText(t3, e3) {
               var r3;
@@ -3808,13 +3886,13 @@ ${i2}`), s2;
               var e3;
               if (!t3) return "";
               const r3 = t3.querySelector(".update-components-actor__title"), n3 = r3 ? this.getVisibleText(r3, ".update-components-actor__supplementary-actor-info, .text-view-model__verified-icon") : "", o2 = t3.querySelector(".update-components-actor__sub-description");
-              let s2 = "";
+              let s = "";
               if (o2) {
                 const t4 = ((null === (e3 = (o2.querySelector('[aria-hidden="true"]') || o2).textContent) || void 0 === e3 ? void 0 : e3.trim()) || "").match(/^(\d+\w+)/);
-                s2 = t4 ? t4[1] : "";
+                s = t4 ? t4[1] : "";
               }
               const a = t3.querySelector(".update-components-text.update-components-update-v2__commentary"), l = a ? this.cleanTextContent(a) : "", c = t3.querySelector("a.update-components-mini-update-v2__link-to-details-page"), u = (null == c ? void 0 : c.getAttribute("href")) || "", d = u ? (u.startsWith("http") ? u : `https://www.linkedin.com${u}`).split("?")[0] : "";
-              return (0, i.buildQuotedPost)({ author: n3 || void 0, date: s2 || void 0, content: l, url: d || void 0 });
+              return (0, i.buildQuotedPost)({ author: n3 || void 0, date: s || void 0, content: l, url: d || void 0 });
             }
             extractImages() {
               if (!this.postArticle) return "";
@@ -3846,13 +3924,13 @@ ${i2}`), s2;
               return t3.length > 0 ? (0, i.buildCommentTree)(t3) : "";
             }
             extractCommentData(t3, e3) {
-              var r3, n3, o2, i2, s2;
+              var r3, n3, o2, i2, s;
               const a = (null === (n3 = null === (r3 = t3.querySelector(".comments-comment-meta__description-title")) || void 0 === r3 ? void 0 : r3.textContent) || void 0 === n3 ? void 0 : n3.trim()) || "";
               if (!a) return null;
               const l = t3.querySelector(".comments-comment-entity__content .update-components-text"), c = l ? this.cleanTextContent(l) : "", u = t3.querySelector("time.comments-comment-meta__data"), d = (null === (o2 = null == u ? void 0 : u.textContent) || void 0 === o2 ? void 0 : o2.trim()) || "", h = t3.querySelector("a.comments-comment-meta__description-container"), m = (null === (i2 = null == h ? void 0 : h.getAttribute("href")) || void 0 === i2 ? void 0 : i2.split("?")[0]) || "";
               let f = "";
               m && (f = m.startsWith("http") ? m : `https://www.linkedin.com${m}`);
-              const p = t3.querySelector(".comments-comment-social-bar__reactions-count--cr span.v-align-middle"), g = (null === (s2 = null == p ? void 0 : p.textContent) || void 0 === s2 ? void 0 : s2.trim()) || "";
+              const p = t3.querySelector(".comments-comment-social-bar__reactions-count--cr span.v-align-middle"), g = (null === (s = null == p ? void 0 : p.textContent) || void 0 === s ? void 0 : s.trim()) || "";
               return { author: a, date: d, content: c, depth: e3, score: g ? `${g} reactions` : void 0, url: f || void 0 };
             }
             getAuthorName() {
@@ -3866,18 +3944,18 @@ ${i2}`), s2;
               return !e3 || t3 && t3.contains(e3) ? "" : this.getVisibleText(e3).slice(0, 140).replace(/\s+/g, " ");
             }
           }
-          e2.LinkedInExtractor = s;
+          e2.LinkedInExtractor = LinkedInExtractor;
         }, 7278(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.LwnExtractor = void 0;
           const n2 = r2(2279), o = r2(639), i = r2(6077);
-          class s extends n2.BaseExtractor {
+          class LwnExtractor extends n2.BaseExtractor {
             canExtract() {
               return !!this.document.querySelector(".PageHeadline") && !!this.document.querySelector(".ArticleText");
             }
             extract() {
-              var t3, e3, r3, n3, o2, s2;
+              var t3, e3, r3, n3, o2, s;
               const a = this.document.querySelector(".ArticleText main"), l = a ? this.getArticleContent(a) : "", c = false !== this.options.includeReplies && a ? this.extractComments(a) : "", u = (0, i.buildContentHtml)("lwn", l, c), d = (null === (e3 = null === (t3 = this.document.querySelector(".Byline")) || void 0 === t3 ? void 0 : t3.textContent) || void 0 === e3 ? void 0 : e3.trim()) || "";
-              return { content: u, contentHtml: u, extractedContent: {}, variables: { title: (null === (n3 = null === (r3 = this.document.querySelector(".PageHeadline h1")) || void 0 === r3 ? void 0 : r3.textContent) || void 0 === n3 ? void 0 : n3.trim()) || "", author: (null === (o2 = d.match(/by\s+(\w+)/i)) || void 0 === o2 ? void 0 : o2[1]) || "", site: "LWN.net", published: this.parseDate(d), description: (null === (s2 = this.document.querySelector('meta[property="og:description"]')) || void 0 === s2 ? void 0 : s2.getAttribute("content")) || "" } };
+              return { content: u, contentHtml: u, extractedContent: {}, variables: { title: (null === (n3 = null === (r3 = this.document.querySelector(".PageHeadline h1")) || void 0 === r3 ? void 0 : r3.textContent) || void 0 === n3 ? void 0 : n3.trim()) || "", author: (null === (o2 = d.match(/by\s+(\w+)/i)) || void 0 === o2 ? void 0 : o2[1]) || "", site: "LWN.net", published: this.parseDate(d), description: (null === (s = this.document.querySelector('meta[property="og:description"]')) || void 0 === s ? void 0 : s.getAttribute("content")) || "" } };
             }
             parseDate(t3) {
               const e3 = t3.match(/Posted\s+(\w+\s+\d+,\s+\d{4})/);
@@ -3909,18 +3987,18 @@ ${i2}`), s2;
               return r3;
             }
             extractCommentData(t3, e3) {
-              var r3, n3, o2, i2, s2, a, l;
+              var r3, n3, o2, i2, s, a, l;
               const c = t3.querySelector(":scope > summary .CommentPoster");
               if (!c) return null;
-              const u = (null === (n3 = null === (r3 = c.querySelector("b")) || void 0 === r3 ? void 0 : r3.textContent) || void 0 === n3 ? void 0 : n3.trim()) || "", d = c.querySelector('a[href^="/Articles/"]'), h = (null == d ? void 0 : d.getAttribute("href")) || "", m = h ? `https://lwn.net${h}` : "", f = this.parseDate(c.textContent || ""), p = (null === (i2 = null === (o2 = t3.querySelector(":scope > summary h3.CommentTitle")) || void 0 === o2 ? void 0 : o2.textContent) || void 0 === i2 ? void 0 : i2.trim()) || "", g = null === (s2 = t3.parentElement) || void 0 === s2 ? void 0 : s2.closest("details.CommentBox"), v = (null === (l = null === (a = null == g ? void 0 : g.querySelector(":scope > summary h3.CommentTitle")) || void 0 === a ? void 0 : a.textContent) || void 0 === l ? void 0 : l.trim()) || "", y = p && p !== v ? p : "";
+              const u = (null === (n3 = null === (r3 = c.querySelector("b")) || void 0 === r3 ? void 0 : r3.textContent) || void 0 === n3 ? void 0 : n3.trim()) || "", d = c.querySelector('a[href^="/Articles/"]'), h = (null == d ? void 0 : d.getAttribute("href")) || "", m = h ? `https://lwn.net${h}` : "", f = this.parseDate(c.textContent || ""), p = (null === (i2 = null === (o2 = t3.querySelector(":scope > summary h3.CommentTitle")) || void 0 === o2 ? void 0 : o2.textContent) || void 0 === i2 ? void 0 : i2.trim()) || "", g = null === (s = t3.parentElement) || void 0 === s ? void 0 : s.closest("details.CommentBox"), v = (null === (l = null === (a = null == g ? void 0 : g.querySelector(":scope > summary h3.CommentTitle")) || void 0 === a ? void 0 : a.textContent) || void 0 === l ? void 0 : l.trim()) || "", y = p && p !== v ? p : "";
               return { author: u, date: f, content: this.getCommentContent(t3, y), depth: e3, url: m };
             }
             getCommentContent(t3, e3) {
               var r3, n3;
               let i2 = "";
               e3 && (i2 += `<p><strong>${(0, o.escapeHtml)(e3)}</strong></p>`);
-              const s2 = t3.querySelector(":scope > .FormattedComment");
-              if (s2) i2 += (0, o.serializeHTML)(s2);
+              const s = t3.querySelector(":scope > .FormattedComment");
+              if (s) i2 += (0, o.serializeHTML)(s);
               else {
                 const e4 = this.document.createElement("div");
                 for (const o2 of Array.from(t3.childNodes)) {
@@ -3933,17 +4011,17 @@ ${i2}`), s2;
                   }
                   e4.appendChild(o2.cloneNode(true));
                 }
-                const s3 = (0, o.serializeHTML)(e4).trim();
-                s3 && (i2 += s3);
+                const s2 = (0, o.serializeHTML)(e4).trim();
+                s2 && (i2 += s2);
               }
               return i2;
             }
           }
-          e2.LwnExtractor = s;
+          e2.LwnExtractor = LwnExtractor;
         }, 9964(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.MastodonExtractor = void 0;
           const n2 = r2(2279), o = r2(639), i = r2(6077);
-          class s extends n2.BaseExtractor {
+          class MastodonExtractor extends n2.BaseExtractor {
             constructor(t3, e3, r3, n3) {
               super(t3, e3, r3, n3), this.mainPost = null, this.replyStatuses = [], this.mainPost = t3.querySelector(".detailed-status__wrapper");
               const o2 = Array.from(t3.querySelectorAll(".status__wrapper"));
@@ -3961,13 +4039,13 @@ ${i2}`), s2;
             }
             extract() {
               var t3;
-              const e3 = this.getFullHandle(this.mainPost), r3 = e3.split("@")[0], n3 = this.getDisplayName(this.mainPost), o2 = [], s2 = [];
+              const e3 = this.getFullHandle(this.mainPost), r3 = e3.split("@")[0], n3 = this.getDisplayName(this.mainPost), o2 = [], s = [];
               let a = false;
               for (const t4 of this.replyStatuses) {
                 const e4 = this.getFullHandle(t4).split("@")[0];
-                a || e4 !== r3 ? (a = true, s2.push(t4)) : o2.push(t4);
+                !a && r3 && e4 === r3 ? o2.push(t4) : (a = true, s.push(t4));
               }
-              const l = [this.extractPostContent(this.mainPost), ...o2.map(((t4) => this.extractPostContent(t4)))].filter(Boolean).join("\n<hr>\n"), c = false !== this.options.includeReplies ? this.extractComments(s2) : "", u = (0, i.buildContentHtml)("mastodon", l, c), d = n3 || `@${e3}`, h = this.getDescription(), m = this.getPublishedDate(), f = (null === (t3 = this.document.querySelector('meta[property="og:site_name"]')) || void 0 === t3 ? void 0 : t3.getAttribute("content")) || "", p = this.postTitle(d, f || "Mastodon");
+              const l = [this.extractPostContent(this.mainPost), ...o2.map(((t4) => this.extractPostContent(t4)))].filter(Boolean).join("\n<hr>\n"), c = false !== this.options.includeReplies ? this.extractComments(s) : "", u = (0, i.buildContentHtml)("mastodon", l, c), d = n3 || `@${e3}`, h = this.getDescription(), m = this.getPublishedDate(), f = (null === (t3 = this.document.querySelector('meta[property="og:site_name"]')) || void 0 === t3 ? void 0 : t3.getAttribute("content")) || "", p = this.postTitle(d, f || "Mastodon");
               return { content: u, contentHtml: u, extractedContent: { postAuthor: e3 }, variables: Object.assign({ title: p, author: d, site: f || "Mastodon", description: h }, m && { published: m }) };
             }
             getFullHandle(t3) {
@@ -4061,9 +4139,9 @@ ${i2}`), s2;
             }
             extractLinkCard(t3) {
               var e3, r3, n3, i2;
-              const s2 = t3.querySelector("a.status-card[href]");
-              if (!s2) return "";
-              const a = s2.getAttribute("href") || "", l = (null === (r3 = null === (e3 = s2.querySelector(".status-card__title")) || void 0 === e3 ? void 0 : e3.textContent) || void 0 === r3 ? void 0 : r3.trim()) || "", c = (null === (i2 = null === (n3 = s2.querySelector(".status-card__description")) || void 0 === n3 ? void 0 : n3.textContent) || void 0 === i2 ? void 0 : i2.trim()) || "", u = s2.querySelector(".status-card__image-image");
+              const s = t3.querySelector("a.status-card[href]");
+              if (!s) return "";
+              const a = s.getAttribute("href") || "", l = (null === (r3 = null === (e3 = s.querySelector(".status-card__title")) || void 0 === e3 ? void 0 : e3.textContent) || void 0 === r3 ? void 0 : r3.trim()) || "", c = (null === (i2 = null === (n3 = s.querySelector(".status-card__description")) || void 0 === n3 ? void 0 : n3.textContent) || void 0 === i2 ? void 0 : i2.trim()) || "", u = s.querySelector(".status-card__image-image");
               if (!l && !a) return "";
               let d = "";
               if (u) {
@@ -4078,17 +4156,17 @@ ${i2}`), s2;
               if (0 === t3.length) return "";
               let e3 = 0;
               const r3 = t3.map(((t4, r4) => {
-                const n3 = this.getFullHandle(t4), o2 = this.getDisplayName(t4), i2 = this.extractPostContent(t4), s2 = this.getReplyDate(t4), a = this.getReplyPermalink(t4);
-                return t4.querySelector(".status--first-in-thread") || 0 === r4 ? e3 = 0 : e3++, { author: o2 ? `${o2} @${n3}` : `@${n3}`, date: s2, content: i2, depth: e3, url: a || void 0 };
+                const n3 = this.getFullHandle(t4), o2 = this.getDisplayName(t4), i2 = this.extractPostContent(t4), s = this.getReplyDate(t4), a = this.getReplyPermalink(t4);
+                return t4.querySelector(".status--first-in-thread") || 0 === r4 ? e3 = 0 : e3++, { author: o2 ? `${o2} @${n3}` : `@${n3}`, date: s, content: i2, depth: e3, url: a || void 0 };
               }));
               return (0, i.buildCommentTree)(r3);
             }
           }
-          e2.MastodonExtractor = s;
+          e2.MastodonExtractor = MastodonExtractor;
         }, 1756(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.MediumExtractor = void 0;
           const n2 = r2(2279);
-          class o extends n2.BaseExtractor {
+          class MediumExtractor extends n2.BaseExtractor {
             constructor(t3, e3, r3, n3) {
               super(t3, e3, r3, n3), this.article = t3.querySelector("article.meteredContent") || t3.querySelector("article");
             }
@@ -4096,35 +4174,37 @@ ${i2}`), s2;
               var t3, e3, r3;
               if (!this.article) return false;
               if (null === (t3 = this.article.classList) || void 0 === t3 ? void 0 : t3.contains("meteredContent")) return true;
-              const n3 = (null === (e3 = this.document.querySelector('meta[property="og:site_name"]')) || void 0 === e3 ? void 0 : e3.getAttribute("content")) || "", o2 = (null === (r3 = this.document.querySelector('meta[property="al:android:app_name"]')) || void 0 === r3 ? void 0 : r3.getAttribute("content")) || "";
-              return "Medium" === n3 || "Medium" === o2;
+              const n3 = (null === (e3 = this.document.querySelector('meta[property="og:site_name"]')) || void 0 === e3 ? void 0 : e3.getAttribute("content")) || "", o = (null === (r3 = this.document.querySelector('meta[property="al:android:app_name"]')) || void 0 === r3 ? void 0 : r3.getAttribute("content")) || "";
+              return "Medium" === n3 || "Medium" === o;
             }
             extract() {
               const t3 = this.getTitle(), e3 = this.getSubtitle(), r3 = this.getAuthor(), n3 = this.getPublication();
-              this.cleanArticle();
               return { content: "", contentHtml: "", contentSelector: "article", extractedContent: { publication: n3 }, variables: { title: t3, author: r3, site: n3 || "Medium", description: e3 || this.getDescription() } };
             }
-            cleanArticle() {
-              if (!this.article) return;
-              this.article.querySelectorAll('figure [role="button"]').forEach(((t4) => {
+            prepareDocument(t3) {
+              const e3 = t3.querySelector("article.meteredContent") || t3.querySelector("article");
+              e3 && this.cleanArticle(e3);
+            }
+            cleanArticle(t3) {
+              t3.querySelectorAll('figure [role="button"]').forEach(((t4) => {
                 t4.replaceWith(...Array.from(t4.childNodes));
-              })), this.article.querySelectorAll('[role="tooltip"]').forEach(((t4) => {
+              })), t3.querySelectorAll('[role="tooltip"]').forEach(((t4) => {
                 t4.removeAttribute("role");
-              })), this.article.querySelectorAll('a[href*="medium.com/plans"]').forEach(((t4) => {
-                const e3 = t4.closest("div");
-                e3 && e3 !== this.article ? e3.remove() : t4.remove();
-              })), this.article.querySelectorAll('[data-testid="post-preview"]').forEach(((t4) => t4.remove())), this.article.querySelectorAll('[data-testid*="Clap"], [data-testid*="Bookmark"], [data-testid*="Share"], [data-testid*="Response"]').forEach(((t4) => t4.remove())), this.article.querySelectorAll('[data-testid="authorPhoto"], [data-testid="authorName"], [data-testid="storyReadTime"]').forEach(((t4) => t4.remove()));
-              const t3 = /* @__PURE__ */ new Set(["Member-only story", "Listen", "Share", "Top highlight", "·", "Press enter or click to view image in full size"]);
-              this.article.querySelectorAll("p, span, div").forEach(((e3) => {
+              })), t3.querySelectorAll('a[href*="medium.com/plans"]').forEach(((e4) => {
+                const r3 = e4.closest("div");
+                r3 && r3 !== t3 ? r3.remove() : e4.remove();
+              })), t3.querySelectorAll('[data-testid="post-preview"]').forEach(((t4) => t4.remove())), t3.querySelectorAll('[data-testid*="Clap"], [data-testid*="Bookmark"], [data-testid*="Share"], [data-testid*="Response"]').forEach(((t4) => t4.remove())), t3.querySelectorAll('[data-testid="authorPhoto"], [data-testid="authorName"], [data-testid="storyReadTime"]').forEach(((t4) => t4.remove()));
+              const e3 = /* @__PURE__ */ new Set(["Member-only story", "Listen", "Share", "Top highlight", "·", "Press enter or click to view image in full size"]);
+              t3.querySelectorAll("p, span, div").forEach(((t4) => {
                 var r3;
-                const n3 = (null === (r3 = e3.textContent) || void 0 === r3 ? void 0 : r3.trim()) || "";
-                n3 && (t3.has(n3) || /^\w{3}\s+\d{1,2},\s+\d{4}/.test(n3) && n3.length < 30 || /^\xb7\s*\d+\s*\w+\s*ago$/.test(n3) || /^\xb7?\s*\d+\s*min\s*read$/.test(n3)) && e3.remove();
+                const n3 = (null === (r3 = t4.textContent) || void 0 === r3 ? void 0 : r3.trim()) || "";
+                n3 && (e3.has(n3) || /^\w{3}\s+\d{1,2},\s+\d{4}/.test(n3) && n3.length < 30 || /^\xb7\s*\d+\s*\w+\s*ago$/.test(n3) || /^\xb7?\s*\d+\s*min\s*read$/.test(n3)) && t4.remove();
               }));
             }
             getTitle() {
               var t3, e3, r3, n3;
-              const o2 = this.document.querySelector('[data-testid="storyTitle"]');
-              return o2 ? (null === (t3 = o2.textContent) || void 0 === t3 ? void 0 : t3.trim()) || "" : (null === (n3 = null === (r3 = null === (e3 = this.article) || void 0 === e3 ? void 0 : e3.querySelector("h1")) || void 0 === r3 ? void 0 : r3.textContent) || void 0 === n3 ? void 0 : n3.trim()) || "";
+              const o = this.document.querySelector('[data-testid="storyTitle"]');
+              return o ? (null === (t3 = o.textContent) || void 0 === t3 ? void 0 : t3.trim()) || "" : (null === (n3 = null === (r3 = null === (e3 = this.article) || void 0 === e3 ? void 0 : e3.querySelector("h1")) || void 0 === r3 ? void 0 : r3.textContent) || void 0 === n3 ? void 0 : n3.trim()) || "";
             }
             getSubtitle() {
               var t3, e3;
@@ -4145,39 +4225,38 @@ ${i2}`), s2;
             getDescription() {
               var t3;
               if (!this.article) return "";
-              const e3 = this.article.querySelectorAll("p");
-              for (const r3 of Array.from(e3)) {
-                const e4 = (null === (t3 = r3.textContent) || void 0 === t3 ? void 0 : t3.trim()) || "";
-                if (!(e4.length < 3 || /^[\d\W]+$/.test(e4))) return e4.slice(0, 140).replace(/\s+/g, " ");
+              const e3 = this.article.cloneNode(true);
+              this.cleanArticle(e3);
+              const r3 = e3.querySelectorAll("p");
+              for (const e4 of Array.from(r3)) {
+                const r4 = (null === (t3 = e4.textContent) || void 0 === t3 ? void 0 : t3.trim()) || "";
+                if (!(r4.length < 3 || /^[\d\W]+$/.test(r4))) return r4.slice(0, 140).replace(/\s+/g, " ");
               }
               return "";
             }
           }
-          e2.MediumExtractor = o;
+          e2.MediumExtractor = MediumExtractor;
         }, 8090(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.NytimesExtractor = void 0;
-          const n2 = r2(2279), o = r2(639), i = "data-defuddle-nyt";
-          class s extends n2.BaseExtractor {
+          const n2 = r2(2279), o = "data-defuddle-nyt";
+          class NytimesExtractor extends n2.BaseExtractor {
             constructor(t3, e3, r3, n3) {
-              var s2;
-              if (super(t3, e3, r3, n3), this.preloadedData = null, this.contentSelector = null, this.preloadedData = this.extractPreloadData(), this.preloadedData) {
-                const e4 = this.preloadedData.sprinkledBody || this.preloadedData.body;
-                if (null === (s2 = null == e4 ? void 0 : e4.content) || void 0 === s2 ? void 0 : s2.length) {
-                  if (!t3.querySelector(`[${i}]`)) {
-                    const r4 = t3.createElement("div");
-                    r4.setAttribute(i, ""), r4.appendChild((0, o.parseHTML)(t3, this.renderBlocks(e4.content))), t3.body.appendChild(r4);
-                  }
-                  this.contentSelector = `[${i}]`;
-                }
+              var i;
+              if (super(t3, e3, r3, n3), this.preloadedData = null, this.contentSelector = null, this.renderedHtml = "", this.preloadedData = this.extractPreloadData(), this.preloadedData) {
+                const t4 = this.preloadedData.sprinkledBody || this.preloadedData.body;
+                (null === (i = null == t4 ? void 0 : t4.content) || void 0 === i ? void 0 : i.length) && (this.renderedHtml = this.renderBlocks(t4.content), this.contentSelector = `[${o}]`);
               }
             }
             canExtract() {
               return null !== this.contentSelector;
             }
+            prepareDocument(t3) {
+              this.appendWrapper(t3, o, this.renderedHtml);
+            }
             extract() {
               var t3, e3, r3;
-              const n3 = this.preloadedData, o2 = (null === (t3 = n3.headline) || void 0 === t3 ? void 0 : t3.default) || "", i2 = ((null === (r3 = null === (e3 = n3.bylines) || void 0 === e3 ? void 0 : e3[0]) || void 0 === r3 ? void 0 : r3.creators) || []).map(((t4) => t4.displayName)).filter(Boolean).join(", "), s2 = n3.firstPublished || "", a = n3.summary || "";
-              return { content: "", contentHtml: "", contentSelector: this.contentSelector, variables: { title: o2, author: i2, published: s2, description: a } };
+              const n3 = this.preloadedData, o2 = (null === (t3 = n3.headline) || void 0 === t3 ? void 0 : t3.default) || "", i = ((null === (r3 = null === (e3 = n3.bylines) || void 0 === e3 ? void 0 : e3[0]) || void 0 === r3 ? void 0 : r3.creators) || []).map(((t4) => t4.displayName)).filter(Boolean).join(", "), s = n3.firstPublished || "", a = n3.summary || "";
+              return { content: "", contentHtml: "", contentSelector: this.contentSelector, variables: { title: o2, author: i, published: s, description: a } };
             }
             extractPreloadData() {
               var t3, e3;
@@ -4198,33 +4277,33 @@ ${i2}`), s2;
             renderBlocks(t3) {
               var e3, r3, n3;
               const o2 = [];
-              for (const i2 of t3) switch (i2.__typename) {
+              for (const i of t3) switch (i.__typename) {
                 case "ParagraphBlock":
-                  o2.push(`<p>${this.renderInlines(i2.content)}</p>`);
+                  o2.push(`<p>${this.renderInlines(i.content)}</p>`);
                   break;
                 case "Heading2Block":
-                  o2.push(`<h2>${this.renderInlines(i2.content)}</h2>`);
+                  o2.push(`<h2>${this.renderInlines(i.content)}</h2>`);
                   break;
                 case "Heading3Block":
-                  o2.push(`<h3>${this.renderInlines(i2.content)}</h3>`);
+                  o2.push(`<h3>${this.renderInlines(i.content)}</h3>`);
                   break;
                 case "Heading4Block":
-                  o2.push(`<h4>${this.renderInlines(i2.content)}</h4>`);
+                  o2.push(`<h4>${this.renderInlines(i.content)}</h4>`);
                   break;
                 case "ImageBlock": {
-                  const t4 = i2.media;
+                  const t4 = i.media;
                   if (!t4) break;
                   const n4 = this.getBestImageUrl(t4);
                   if (!n4) break;
-                  const s2 = this.escapeAttr(t4.altText || (null === (e3 = t4.caption) || void 0 === e3 ? void 0 : e3.text) || ""), a = [(null === (r3 = t4.caption) || void 0 === r3 ? void 0 : r3.text) || "", t4.credit || ""].filter(Boolean);
-                  a.length ? o2.push(`<figure><img src="${this.escapeAttr(n4)}" alt="${s2}"><figcaption>${this.escapeHtml(a.join(" "))}</figcaption></figure>`) : o2.push(`<img src="${this.escapeAttr(n4)}" alt="${s2}">`);
+                  const s = this.escapeAttr(t4.altText || (null === (e3 = t4.caption) || void 0 === e3 ? void 0 : e3.text) || ""), a = [(null === (r3 = t4.caption) || void 0 === r3 ? void 0 : r3.text) || "", t4.credit || ""].filter(Boolean);
+                  a.length ? o2.push(`<figure><img src="${this.escapeAttr(n4)}" alt="${s}"><figcaption>${this.escapeHtml(a.join(" "))}</figcaption></figure>`) : o2.push(`<img src="${this.escapeAttr(n4)}" alt="${s}">`);
                   break;
                 }
                 case "HeaderBasicBlock":
                 case "Dropzone":
                   break;
                 default: {
-                  const t4 = i2;
+                  const t4 = i;
                   (null === (n3 = t4.content) || void 0 === n3 ? void 0 : n3.length) && o2.push(`<p>${this.renderInlines(t4.content)}</p>`);
                   break;
                 }
@@ -4268,7 +4347,7 @@ ${i2}`), s2;
               return t3.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
             }
           }
-          e2.NytimesExtractor = s;
+          e2.NytimesExtractor = NytimesExtractor;
         }, 5959(t2, e2, r2) {
           var n2 = this && this.__awaiter || function(t3, e3, r3, n3) {
             return new (r3 || (r3 = Promise))((function(o2, i2) {
@@ -4310,7 +4389,7 @@ ${i2}`), s2;
               return e3 || r3 ? String.fromCodePoint(parseInt(null != e3 ? e3 : r3, e3 ? 10 : 16)) : null !== (n3 = l[t4]) && void 0 !== n3 ? n3 : t4;
             }));
           }
-          class d extends o.BaseExtractor {
+          class RedditExtractor extends o.BaseExtractor {
             constructor(t3, e3, r3, n3) {
               super(t3, e3, r3, n3), this.shredditPost = t3.querySelector("shreddit-post"), this.isOldReddit = !!t3.querySelector(".thing.link");
             }
@@ -4414,12 +4493,12 @@ ${i2}`), s2;
             extractOldReddit(t3) {
               var e3, r3;
               const n3 = t3.querySelector(".thing.link"), o2 = (null === (r3 = null === (e3 = null == n3 ? void 0 : n3.querySelector("a.title")) || void 0 === e3 ? void 0 : e3.textContent) || void 0 === r3 ? void 0 : r3.trim()) || "", a2 = (null == n3 ? void 0 : n3.getAttribute("data-author")) || "", l2 = (null == n3 ? void 0 : n3.getAttribute("data-subreddit")) || "", c2 = null == n3 ? void 0 : n3.querySelector(".usertext-body .md"), u2 = c2 ? (0, i.serializeHTML)(c2) : "";
-              let d2 = "";
+              let d = "";
               if (false !== this.options.includeReplies) {
                 const e4 = t3.querySelector(".commentarea .sitetable");
-                d2 = (0, s.buildCommentTree)(e4 ? this.collectOldRedditComments(e4) : []);
+                d = (0, s.buildCommentTree)(e4 ? this.collectOldRedditComments(e4) : []);
               }
-              return this.buildResult(u2, d2, { title: o2, author: a2, subreddit: l2 });
+              return this.buildResult(u2, d, { title: o2, author: a2, subreddit: l2 });
             }
             getPostContent() {
               var t3, e3, r3;
@@ -4455,8 +4534,8 @@ ${i2}`), s2;
               var r3, n3;
               const o2 = [], s2 = Array.from(t3.querySelectorAll(":scope > .thing.comment"));
               for (const t4 of s2) {
-                const s3 = t4.getAttribute("data-author") || "", a2 = t4.getAttribute("data-permalink") || "", l2 = (null === (n3 = null === (r3 = t4.querySelector(".entry .tagline .score.unvoted")) || void 0 === r3 ? void 0 : r3.textContent) || void 0 === n3 ? void 0 : n3.trim()) || "", c2 = t4.querySelector(".entry .tagline time[datetime]"), u2 = (null == c2 ? void 0 : c2.getAttribute("datetime")) || "", d2 = u2 ? new Date(u2).toISOString().split("T")[0] : "", h = t4.querySelector(".entry .usertext-body .md"), m = h ? (0, i.serializeHTML)(h) : "";
-                o2.push({ author: s3, date: d2, content: m, depth: e3, score: l2 || void 0, url: a2 ? `https://reddit.com${a2}` : void 0 });
+                const s3 = t4.getAttribute("data-author") || "", a2 = t4.getAttribute("data-permalink") || "", l2 = (null === (n3 = null === (r3 = t4.querySelector(".entry .tagline .score.unvoted")) || void 0 === r3 ? void 0 : r3.textContent) || void 0 === n3 ? void 0 : n3.trim()) || "", c2 = t4.querySelector(".entry .tagline time[datetime]"), u2 = (null == c2 ? void 0 : c2.getAttribute("datetime")) || "", d = u2 ? new Date(u2).toISOString().split("T")[0] : "", h = t4.querySelector(".entry .usertext-body .md"), m = h ? (0, i.serializeHTML)(h) : "";
+                o2.push({ author: s3, date: d, content: m, depth: e3, score: l2 || void 0, url: a2 ? `https://reddit.com${a2}` : void 0 });
                 const f = t4.querySelector(".child > .sitetable");
                 f && o2.push(...this.collectOldRedditComments(f, e3 + 1));
               }
@@ -4466,32 +4545,26 @@ ${i2}`), s2;
               var e3;
               const r3 = [];
               for (const n3 of t3) {
-                const t4 = parseInt(n3.getAttribute("depth") || "0"), o2 = n3.getAttribute("author") || "", s2 = n3.getAttribute("score") || "0", a2 = n3.getAttribute("permalink") || "", l2 = n3.querySelector('[slot="comment"]'), c2 = l2 ? (0, i.serializeHTML)(l2) : "", u2 = n3.getAttribute("created") || (null === (e3 = n3.querySelector("time")) || void 0 === e3 ? void 0 : e3.getAttribute("datetime")) || "", d2 = u2 ? new Date(u2).toISOString().split("T")[0] : "";
-                r3.push({ author: o2, date: d2, content: c2, depth: t4, score: `${s2} points`, url: a2 ? `https://reddit.com${a2}` : void 0 });
+                const t4 = parseInt(n3.getAttribute("depth") || "0"), o2 = n3.getAttribute("author") || "", s2 = n3.getAttribute("score") || "0", a2 = n3.getAttribute("permalink") || "", l2 = n3.querySelector('[slot="comment"]'), c2 = l2 ? (0, i.serializeHTML)(l2) : "", u2 = n3.getAttribute("created") || (null === (e3 = n3.querySelector("time")) || void 0 === e3 ? void 0 : e3.getAttribute("datetime")) || "", d = u2 ? new Date(u2).toISOString().split("T")[0] : "";
+                r3.push({ author: o2, date: d, content: c2, depth: t4, score: `${s2} points`, url: a2 ? `https://reddit.com${a2}` : void 0 });
               }
               return (0, s.buildCommentTree)(r3);
             }
           }
-          e2.RedditExtractor = d;
+          e2.RedditExtractor = RedditExtractor;
         }, 6581(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.SubstackExtractor = void 0;
           const n2 = r2(2279), o = r2(639), i = "data-defuddle-substack-post";
-          class s extends n2.BaseExtractor {
+          class SubstackExtractor extends n2.BaseExtractor {
             constructor(t3, e3, r3, n3) {
-              var s2, a;
-              if (super(t3, e3, r3, n3), this.noteText = null, this.noteImage = null, this.postData = null, this.postContentSelector = null, t3.querySelector("div.body.markup")) return this.postData = this.extractPreloadData(), void (this.postContentSelector = "div.body.markup");
-              if (this.postData = this.extractPreloadData(), null === (s2 = this.postData) || void 0 === s2 ? void 0 : s2.body_html) {
-                if (!t3.querySelector(`[${i}]`)) {
-                  const e4 = t3.createElement("div");
-                  e4.setAttribute(i, ""), e4.appendChild((0, o.parseHTML)(t3, this.postData.body_html)), t3.body.appendChild(e4);
-                }
-                return void (this.postContentSelector = `[${i}]`);
-              }
-              const l = t3.querySelector('[class*="feedPermalinkUnit"]');
-              if (this.noteText = (l || t3).querySelector("div.ProseMirror.FeedProseMirror"), this.noteText) {
+              var o2, s;
+              if (super(t3, e3, r3, n3), this.noteText = null, this.noteImage = null, this.postData = null, this.postContentSelector = null, this.injectedHtml = "", t3.querySelector("div.body.markup")) return this.postData = this.extractPreloadData(), void (this.postContentSelector = "div.body.markup");
+              if (this.postData = this.extractPreloadData(), null === (o2 = this.postData) || void 0 === o2 ? void 0 : o2.body_html) return this.injectedHtml = this.postData.body_html, void (this.postContentSelector = `[${i}]`);
+              const a = t3.querySelector('[class*="feedPermalinkUnit"]');
+              if (this.noteText = (a || t3).querySelector("div.ProseMirror.FeedProseMirror"), this.noteText) {
                 const t4 = this.noteText.closest('[class*="feedCommentBody"]:not([class*="feedCommentBodyInner"])');
                 if (t4) {
-                  const e4 = [t4.nextElementSibling, null === (a = t4.parentElement) || void 0 === a ? void 0 : a.nextElementSibling];
+                  const e4 = [t4.nextElementSibling, null === (s = t4.parentElement) || void 0 === s ? void 0 : s.nextElementSibling];
                   for (const t5 of e4) if (t5 && (t5.getAttribute("class") || "").includes("imageGrid")) {
                     this.noteImage = t5;
                     break;
@@ -4502,19 +4575,22 @@ ${i2}`), s2;
             canExtract() {
               return null !== this.postContentSelector || null !== this.noteText;
             }
+            prepareDocument(t3) {
+              this.appendWrapper(t3, i, this.injectedHtml);
+            }
             extract() {
               return this.postContentSelector ? this.extractPost() : this.extractNote();
             }
             extractPost() {
-              var t3, e3, r3, n3, o2, i2, s2, a, l, c;
-              const u = (null === (t3 = this.postData) || void 0 === t3 ? void 0 : t3.title) || (null === (e3 = this.document.querySelector('meta[property="og:title"]')) || void 0 === e3 ? void 0 : e3.getAttribute("content")) || "", d = (null === (r3 = this.postData) || void 0 === r3 ? void 0 : r3.subtitle) || (null === (n3 = this.document.querySelector('meta[property="og:description"]')) || void 0 === n3 ? void 0 : n3.getAttribute("content")) || "", h = (null === (s2 = null === (i2 = null === (o2 = this.postData) || void 0 === o2 ? void 0 : o2.publishedBylines) || void 0 === i2 ? void 0 : i2[0]) || void 0 === s2 ? void 0 : s2.name) || (null === (l = null === (a = this.document.querySelector('a[href*="substack.com/@"]')) || void 0 === a ? void 0 : a.textContent) || void 0 === l ? void 0 : l.trim()) || "", m = (null === (c = this.postData) || void 0 === c ? void 0 : c.post_date) || this.parseDateFromByline() || "";
+              var t3, e3, r3, n3, o2, i2, s, a, l, c;
+              const u = (null === (t3 = this.postData) || void 0 === t3 ? void 0 : t3.title) || (null === (e3 = this.document.querySelector('meta[property="og:title"]')) || void 0 === e3 ? void 0 : e3.getAttribute("content")) || "", d = (null === (r3 = this.postData) || void 0 === r3 ? void 0 : r3.subtitle) || (null === (n3 = this.document.querySelector('meta[property="og:description"]')) || void 0 === n3 ? void 0 : n3.getAttribute("content")) || "", h = (null === (s = null === (i2 = null === (o2 = this.postData) || void 0 === o2 ? void 0 : o2.publishedBylines) || void 0 === i2 ? void 0 : i2[0]) || void 0 === s ? void 0 : s.name) || (null === (l = null === (a = this.document.querySelector('a[href*="substack.com/@"]')) || void 0 === a ? void 0 : a.textContent) || void 0 === l ? void 0 : l.trim()) || "", m = (null === (c = this.postData) || void 0 === c ? void 0 : c.post_date) || this.parseDateFromByline() || "";
               return { content: "", contentHtml: "", contentSelector: this.postContentSelector, variables: { title: u, author: h, site: "Substack", description: d, published: m } };
             }
             extractNote() {
               var t3, e3;
               const r3 = this.noteText.outerHTML, n3 = this.buildImageHtml(), o2 = n3 ? `${r3}
-${n3}` : r3, i2 = (null === (t3 = this.document.querySelector('meta[property="og:title"]')) || void 0 === t3 ? void 0 : t3.getAttribute("content")) || "", s2 = (null === (e3 = this.document.querySelector('meta[property="og:description"]')) || void 0 === e3 ? void 0 : e3.getAttribute("content")) || "", a = i2.replace(/\s*\(@[^)]+\)\s*$/, "").trim();
-              return { content: o2, contentHtml: o2, variables: { title: i2, author: a, site: "Substack", description: s2 } };
+${n3}` : r3, i2 = (null === (t3 = this.document.querySelector('meta[property="og:title"]')) || void 0 === t3 ? void 0 : t3.getAttribute("content")) || "", s = (null === (e3 = this.document.querySelector('meta[property="og:description"]')) || void 0 === e3 ? void 0 : e3.getAttribute("content")) || "", a = i2.replace(/\s*\(@[^)]+\)\s*$/, "").trim();
+              return { content: o2, contentHtml: o2, variables: { title: i2, author: a, site: "Substack", description: s } };
             }
             parseDateFromByline() {
               const t3 = this.document.querySelector('[class*="byline-wrapper"]');
@@ -4527,24 +4603,30 @@ ${n3}` : r3, i2 = (null === (t3 = this.document.querySelector('meta[property="og
               return "";
             }
             extractPreloadData() {
-              var t3, e3;
-              const r3 = Array.from(this.document.querySelectorAll("script"));
-              for (const n3 of r3) {
-                const r4 = n3.textContent || "";
-                if (!r4.includes("window._preloads") || !r4.includes("body_html")) continue;
-                const o2 = r4.indexOf('JSON.parse("');
-                if (-1 === o2) continue;
-                const i2 = o2 + 12;
-                let s2 = i2;
-                for (; s2 < r4.length; ) if ("\\" === r4[s2]) s2 += 2;
+              var t3, e3, r3, n3, o2;
+              const i2 = this.document.querySelector("script#preloads-json");
+              if (null == i2 ? void 0 : i2.textContent) try {
+                const n4 = JSON.parse(i2.textContent), o3 = null !== (t3 = null == n4 ? void 0 : n4.post) && void 0 !== t3 ? t3 : null === (r3 = null === (e3 = null == n4 ? void 0 : n4.feedData) || void 0 === e3 ? void 0 : e3.initialPost) || void 0 === r3 ? void 0 : r3.post;
+                if (null == o3 ? void 0 : o3.body_html) return o3;
+              } catch (t4) {
+              }
+              const s = Array.from(this.document.querySelectorAll("script"));
+              for (const t4 of s) {
+                const e4 = t4.textContent || "";
+                if (!e4.includes("window._preloads") || !e4.includes("body_html")) continue;
+                const r4 = e4.indexOf('JSON.parse("');
+                if (-1 === r4) continue;
+                const i3 = r4 + 12;
+                let s2 = i3;
+                for (; s2 < e4.length; ) if ("\\" === e4[s2]) s2 += 2;
                 else {
-                  if ('"' === r4[s2]) break;
+                  if ('"' === e4[s2]) break;
                   s2++;
                 }
                 try {
-                  const n4 = r4.slice(i2, s2), o3 = JSON.parse('"' + n4 + '"'), a = JSON.parse(o3), l = null === (e3 = null === (t3 = null == a ? void 0 : a.feedData) || void 0 === t3 ? void 0 : t3.initialPost) || void 0 === e3 ? void 0 : e3.post;
+                  const t5 = e4.slice(i3, s2), r5 = JSON.parse('"' + t5 + '"'), a = JSON.parse(r5), l = null === (o2 = null === (n3 = null == a ? void 0 : a.feedData) || void 0 === n3 ? void 0 : n3.initialPost) || void 0 === o2 ? void 0 : o2.post;
                   if (null == l ? void 0 : l.body_html) return l;
-                } catch (t4) {
+                } catch (t5) {
                 }
               }
               return null;
@@ -4567,19 +4649,19 @@ ${n3}` : r3, i2 = (null === (t3 = this.document.querySelector('meta[property="og
                 for (; null !== (r3 = t4.exec(e3)); ) {
                   let e4 = r3[1].trim();
                   i2 > 0 && (e4 = e4.replace(/^,\s*/, "")), i2 = t4.lastIndex;
-                  const s2 = parseFloat(r3[2]);
-                  e4 && s2 > o2 && (o2 = s2, n3 = e4);
+                  const s = parseFloat(r3[2]);
+                  e4 && s > o2 && (o2 = s, n3 = e4);
                 }
                 if (n3) return n3.replace(/,w_\d+/g, "").replace(/,c_\w+/g, "");
               }
               return t3.getAttribute("src") || "";
             }
           }
-          e2.SubstackExtractor = s;
+          e2.SubstackExtractor = SubstackExtractor;
         }, 9970(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.ThreadsExtractor = void 0;
           const n2 = r2(2279), o = r2(639), i = r2(6077);
-          class s extends n2.BaseExtractor {
+          class ThreadsExtractor extends n2.BaseExtractor {
             constructor(t3, e3, r3, n3) {
               super(t3, e3, r3, n3), this.pagelets = [], this.regionContainer = null;
               const o2 = Array.from(t3.querySelectorAll('[data-pagelet^="threads_post_page_"]'));
@@ -4595,10 +4677,10 @@ ${n3}` : r3, i2 = (null === (t3 = this.document.querySelector('meta[property="og
               var t3, e3;
               if (0 === this.pagelets.length && this.regionContainer) return this.extractFromRegion(this.regionContainer);
               const r3 = this.getUsername(this.pagelets[0]), n3 = [], o2 = [];
-              let s2 = false;
+              let s = false;
               for (const t4 of this.pagelets) {
                 const e4 = this.getPostsFromPagelet(t4);
-                0 !== e4.length && (s2 || e4[0].username !== r3 || 1 !== e4.length ? (s2 = true, o2.push(e4)) : n3.push(e4[0]));
+                0 !== e4.length && (s || e4[0].username !== r3 || 1 !== e4.length ? (s = true, o2.push(e4)) : n3.push(e4[0]));
               }
               const a = n3.map(((t4) => t4.content)).join("\n<hr>\n"), l = false !== this.options.includeReplies ? this.extractComments(o2) : "", c = (0, i.buildContentHtml)("threads", a, l), u = `@${r3}`, d = this.createDescription(null === (t3 = n3[0]) || void 0 === t3 ? void 0 : t3.element), h = this.postTitle(u, "Threads"), m = (null === (e3 = n3[0]) || void 0 === e3 ? void 0 : e3.date) || "";
               return { content: c, contentHtml: c, extractedContent: { postAuthor: r3 }, variables: Object.assign({ title: h, author: u, site: "Threads", description: d }, m && { published: m }) };
@@ -4606,8 +4688,8 @@ ${n3}` : r3, i2 = (null === (t3 = this.document.querySelector('meta[property="og
             extractFromRegion(t3) {
               const e3 = this.getUsername(t3);
               if (!e3) return { content: "", contentHtml: "" };
-              const r3 = `@${e3}`, n3 = this.extractPostContent(t3), o2 = false !== this.options.includeReplies ? this.extractCommentsFromJson(e3) : "", s2 = (0, i.buildContentHtml)("threads", n3, o2), a = this.createDescription(t3), l = this.getDate(t3);
-              return { content: s2, contentHtml: s2, extractedContent: { postAuthor: e3 }, variables: Object.assign({ title: this.postTitle(r3, "Threads"), author: r3, site: "Threads", description: a }, l && { published: l }) };
+              const r3 = `@${e3}`, n3 = this.extractPostContent(t3), o2 = false !== this.options.includeReplies ? this.extractCommentsFromJson(e3) : "", s = (0, i.buildContentHtml)("threads", n3, o2), a = this.createDescription(t3), l = this.getDate(t3);
+              return { content: s, contentHtml: s, extractedContent: { postAuthor: e3 }, variables: Object.assign({ title: this.postTitle(r3, "Threads"), author: r3, site: "Threads", description: a }, l && { published: l }) };
             }
             extractCommentsFromJson(t3) {
               const e3 = this.document.querySelectorAll('script[type="application/json"]'), r3 = [], n3 = /* @__PURE__ */ new Set();
@@ -4623,10 +4705,10 @@ ${n3}` : r3, i2 = (null === (t3 = this.document.querySelector('meta[property="og
                 }
               }
               if (r3.length < 2) return "";
-              const s2 = [];
+              const s = [];
               let a = true;
-              for (const e4 of r3) a && e4.username === t3 ? a = false : s2.push({ author: `@${e4.username}`, date: "", content: `<p>${(0, o.escapeHtml)(e4.text)}</p>`, depth: 0 });
-              return s2.length > 0 ? (0, i.buildCommentTree)(s2) : "";
+              for (const e4 of r3) a && e4.username === t3 ? a = false : s.push({ author: `@${e4.username}`, date: "", content: `<p>${(0, o.escapeHtml)(e4.text)}</p>`, depth: 0 });
+              return s.length > 0 ? (0, i.buildCommentTree)(s) : "";
             }
             findPostsInJson(t3, e3, r3 = []) {
               var n3;
@@ -4717,8 +4799,8 @@ ${n3}` : r3, i2 = (null === (t3 = this.document.querySelector('meta[property="og
               o2 && r3.push(o2);
               const i2 = this.extractLinkCard(t3);
               i2 && r3.push(i2);
-              const s2 = this.extractQuotedPost(t3);
-              return s2 && r3.push(s2), r3.join("\n");
+              const s = this.extractQuotedPost(t3);
+              return s && r3.push(s), r3.join("\n");
             }
             cleanText(t3) {
               const e3 = t3.cloneNode(true);
@@ -4776,8 +4858,8 @@ ${n3}` : r3, i2 = (null === (t3 = this.document.querySelector('meta[property="og
               for (const t4 of Array.from(e3)) {
                 const e4 = t4.querySelector("img");
                 if (!e4) continue;
-                const r3 = t4.getAttribute("href") || "", n3 = this.unwrapRedirectUrl(r3), i2 = e4.getAttribute("src") || "", s2 = e4.getAttribute("alt") || "";
-                if (i2) return `<a href="${(0, o.escapeHtml)(n3)}"><img src="${(0, o.escapeHtml)(i2)}" alt="${(0, o.escapeHtml)(s2)}" /></a>`;
+                const r3 = t4.getAttribute("href") || "", n3 = this.unwrapRedirectUrl(r3), i2 = e4.getAttribute("src") || "", s = e4.getAttribute("alt") || "";
+                if (i2) return `<a href="${(0, o.escapeHtml)(n3)}"><img src="${(0, o.escapeHtml)(i2)}" alt="${(0, o.escapeHtml)(s)}" /></a>`;
               }
               return "";
             }
@@ -4789,16 +4871,16 @@ ${n3}` : r3, i2 = (null === (t3 = this.document.querySelector('meta[property="og
               for (const t4 of Array.from(n3)) {
                 const r4 = (null === (e3 = t4.textContent) || void 0 === e3 ? void 0 : e3.trim()) || "";
                 if (/^\d{2}\/\d{2}\/\d{2}$/.test(r4)) continue;
-                const n4 = t4.getAttribute("href") || "", s2 = n4.match(/\/@([^/]+)\/post\//);
-                if (!s2) continue;
-                const a = s2[1], l = `<p>${(0, o.escapeHtml)(r4)}</p>`, c = n4.startsWith("http") ? n4 : `https://www.threads.com${n4}`;
+                const n4 = t4.getAttribute("href") || "", s = n4.match(/\/@([^/]+)\/post\//);
+                if (!s) continue;
+                const a = s[1], l = `<p>${(0, o.escapeHtml)(r4)}</p>`, c = n4.startsWith("http") ? n4 : `https://www.threads.com${n4}`;
                 return (0, i.buildQuotedPost)({ author: `@${a}`, content: l, url: c });
               }
               return "";
             }
             extractQuotedPostFrom(t3) {
               var e3, r3;
-              const n3 = this.getUsername(t3), s2 = this.getDate(t3), a = Array.from(t3.querySelectorAll('span[dir="auto"]'));
+              const n3 = this.getUsername(t3), s = this.getDate(t3), a = Array.from(t3.querySelectorAll('span[dir="auto"]'));
               let l = "";
               for (const t4 of a) {
                 if (t4.closest('[role="button"], time')) continue;
@@ -4807,11 +4889,11 @@ ${n3}` : r3, i2 = (null === (t3 = this.document.querySelector('meta[property="og
                 const i2 = null === (r3 = t4.textContent) || void 0 === r3 ? void 0 : r3.trim();
                 if (!i2 || "·" === i2 || "Author" === i2) continue;
                 if (/^\d{2}\/\d{2}\/\d{2}$/.test(i2)) continue;
-                const s3 = this.stripThreadNumber(i2);
-                s3 && (l += `<p>${(0, o.escapeHtml)(s3)}</p>
+                const s2 = this.stripThreadNumber(i2);
+                s2 && (l += `<p>${(0, o.escapeHtml)(s2)}</p>
 `);
               }
-              return (0, i.buildQuotedPost)({ author: n3 ? `@${n3}` : void 0, date: s2 || void 0, content: l.trim() });
+              return (0, i.buildQuotedPost)({ author: n3 ? `@${n3}` : void 0, date: s || void 0, content: l.trim() });
             }
             createDescription(t3) {
               var e3;
@@ -4828,13 +4910,38 @@ ${n3}` : r3, i2 = (null === (t3 = this.document.querySelector('meta[property="og
               return "";
             }
           }
-          e2.ThreadsExtractor = s;
+          e2.ThreadsExtractor = ThreadsExtractor;
         }, 2248(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.TwitterExtractor = void 0;
           const n2 = r2(2279), o = r2(639), i = r2(6077);
-          class s extends n2.BaseExtractor {
+          class TwitterExtractor extends n2.BaseExtractor {
             constructor(t3, e3, r3, n3) {
-              super(t3, e3, r3, n3), this.mainTweet = null, this.threadTweets = [], this.replyTweets = [], this.replyDepths = [], this.classifyCells(this.conversationCells()), this.mainTweet || (this.mainTweet = t3.querySelector('article[data-testid="tweet"]'));
+              super(t3, e3, r3, n3), this.mainTweet = null, this.threadTweets = [], this.replyTweets = [], this.replyDepths = [];
+              const o2 = !!t3.querySelector('article[data-testid="tweet"]');
+              this.classifyEntries(o2 ? this.legacyEntries() : this.conversationEntries()), this.mainTweet || (this.mainTweet = o2 ? t3.querySelector('article[data-testid="tweet"]') : this.topLevelPosts()[0] || null);
+            }
+            legacyEntries() {
+              return this.conversationCells().map(((t3) => t3.querySelector('article[data-testid="tweet"]')));
+            }
+            topLevelPosts() {
+              return Array.from(this.document.querySelectorAll("article")).filter(((t3) => {
+                var e3;
+                return !(null === (e3 = t3.parentElement) || void 0 === e3 ? void 0 : e3.closest("article")) && this.statusLink(t3);
+              }));
+            }
+            conversationEntries() {
+              const t3 = this.topLevelPosts(), e3 = t3.map(((t4) => {
+                var e4;
+                return null === (e4 = t4.closest("li")) || void 0 === e4 ? void 0 : e4.parentElement;
+              })).find(Boolean);
+              if (!e3) return t3.slice(0, 1);
+              const r3 = [];
+              for (const n3 of Array.from(e3.children)) {
+                const e4 = t3.filter(((t4) => n3.contains(t4)));
+                if (!e4.length && r3.length && n3.querySelector("h2")) break;
+                r3.push(...e4, null);
+              }
+              return r3;
             }
             conversationCells() {
               const t3 = [];
@@ -4842,20 +4949,19 @@ ${n3}` : r3, i2 = (null === (t3 = this.document.querySelector('meta[property="og
               else if (t3.length && !e3.closest('article[data-testid="tweet"]')) break;
               return t3;
             }
-            classifyCells(t3) {
+            classifyEntries(t3) {
               let e3 = "", r3 = false, n3 = false, o2 = 0;
               for (const i2 of t3) {
-                const t4 = i2.querySelector('article[data-testid="tweet"]');
-                if (!t4) {
+                if (!i2) {
                   n3 = false;
                   continue;
                 }
                 if (!this.mainTweet) {
-                  this.mainTweet = t4, e3 = this.getHandle(t4), n3 = true;
+                  this.mainTweet = i2, e3 = this.getHandle(i2), n3 = true;
                   continue;
                 }
-                const s2 = this.getHandle(t4);
-                r3 || !s2 || s2 !== e3 ? (r3 = true, o2 = n3 ? o2 + 1 : 0, this.replyTweets.push(t4), this.replyDepths.push(o2), n3 = true) : (this.threadTweets.push(t4), n3 = true);
+                const t4 = this.getHandle(i2);
+                r3 || !t4 || t4 !== e3 ? (r3 = true, o2 = n3 ? o2 + 1 : 0, this.replyTweets.push(i2), this.replyDepths.push(o2), n3 = true) : (this.threadTweets.push(i2), n3 = true);
               }
             }
             canExtract() {
@@ -4864,8 +4970,8 @@ ${n3}` : r3, i2 = (null === (t3 = this.document.querySelector('meta[property="og
             extract() {
               const t3 = [this.extractTweetContent(this.mainTweet)];
               for (const e4 of this.threadTweets) t3.push(this.extractTweetContent(e4));
-              const e3 = t3.join("\n<hr>\n"), r3 = false !== this.options.includeReplies ? this.extractComments() : "", n3 = (0, i.buildContentHtml)("twitter", e3, r3), o2 = this.getTweetId(), s2 = this.getTweetAuthor(), a = this.createDescription(this.mainTweet);
-              return { content: n3, contentHtml: n3, extractedContent: { tweetId: o2, tweetAuthor: s2 }, variables: { title: this.postTitle(s2, "X"), author: s2, site: "X (Twitter)", description: a } };
+              const e3 = t3.join("\n<hr>\n"), r3 = false !== this.options.includeReplies ? this.extractComments() : "", n3 = (0, i.buildContentHtml)("twitter", e3, r3), o2 = this.getTweetId(), s = this.getTweetAuthor(), a = this.createDescription(this.mainTweet);
+              return { content: n3, contentHtml: n3, extractedContent: { tweetId: o2, tweetAuthor: s }, variables: { title: this.postTitle(s, "X"), author: s, site: "X (Twitter)", description: a } };
             }
             extractComments() {
               if (0 === this.replyTweets.length) return "";
@@ -4875,10 +4981,35 @@ ${n3}` : r3, i2 = (null === (t3 = this.document.querySelector('meta[property="og
               }));
               return (0, i.buildCommentTree)(t3);
             }
+            own(t3, e3) {
+              return Array.from(t3.querySelectorAll(e3)).filter(((e4) => {
+                var r3;
+                const n3 = null === (r3 = e4.parentElement) || void 0 === r3 ? void 0 : r3.closest(`article, ${TwitterExtractor.EMBEDDED_POST}`);
+                return !n3 || n3 === t3 || !t3.contains(n3);
+              }));
+            }
+            statusLink(t3) {
+              for (const e3 of this.own(t3, "a[href]")) {
+                const t4 = e3.getAttribute("href") || "", r3 = t4.match(TwitterExtractor.STATUS_PATH);
+                if (r3) return { href: t4, handle: r3[1], id: r3[2] };
+              }
+              return null;
+            }
+            tweetTextElement(t3) {
+              return t3.querySelector('[data-testid="tweetText"]') || this.own(t3, 'div[dir="auto"][lang]')[0] || null;
+            }
+            snowflakeDate(t3) {
+              if (t3.length < 15) return "";
+              const e3 = Math.floor(Number(t3) / 4194304) + 1288834974657;
+              return new Date(e3).toISOString().split("T")[0];
+            }
             getHandle(t3) {
               var e3;
               const r3 = t3.querySelector('[data-testid="User-Name"]');
-              if (!r3) return "";
+              if (!r3) {
+                const e4 = this.statusLink(t3);
+                return e4 ? `@${e4.handle}` : "";
+              }
               const n3 = Array.from(r3.querySelectorAll("a"));
               for (const t4 of n3) {
                 const r4 = (null === (e3 = t4.textContent) || void 0 === e3 ? void 0 : e3.trim()) || "";
@@ -4886,7 +5017,7 @@ ${n3}` : r3, i2 = (null === (t3 = this.document.querySelector('meta[property="og
               }
               for (const t4 of n3) {
                 const e4 = (t4.getAttribute("href") || "").match(/^(?:https?:\/\/[^/]+)?\/(\w{1,15})(?:\/|$)/);
-                if (e4 && !s.RESERVED_PATHS.has(e4[1].toLowerCase())) return `@${e4[1]}`;
+                if (e4 && !TwitterExtractor.RESERVED_PATHS.has(e4[1].toLowerCase())) return `@${e4[1]}`;
               }
               const o2 = (r3.textContent || "").match(/@(\w{1,15})/);
               return o2 ? `@${o2[1]}` : "";
@@ -4911,13 +5042,14 @@ ${n3}` : r3, i2 = (null === (t3 = this.document.querySelector('meta[property="og
             }
             findQuotedTweet(t3) {
               var e3, r3;
-              return (null === (r3 = null === (e3 = t3.querySelector('[aria-labelledby*="id__"]')) || void 0 === e3 ? void 0 : e3.querySelector('[data-testid="User-Name"]')) || void 0 === r3 ? void 0 : r3.closest('[aria-labelledby*="id__"]')) || null;
+              const n3 = this.own(t3, TwitterExtractor.EMBEDDED_POST)[0];
+              return n3 || ((null === (r3 = null === (e3 = t3.querySelector('[aria-labelledby*="id__"]')) || void 0 === e3 ? void 0 : e3.querySelector('[data-testid="User-Name"]')) || void 0 === r3 ? void 0 : r3.closest('[aria-labelledby*="id__"]')) || null);
             }
             extractTweetContent(t3) {
               if (!t3) return "";
               const e3 = t3.cloneNode(true);
               this.replaceEmojiImages(e3);
-              const r3 = e3.querySelector('[data-testid="tweetText"]'), n3 = r3 ? (0, o.serializeHTML)(r3) : "", i2 = this.formatTweetText(n3), s2 = this.findQuotedTweet(t3), a = this.extractImages(t3, s2), l = s2 ? this.extractQuotedTweet(s2) : "", c = this.extractCard(t3);
+              const r3 = this.tweetTextElement(e3), n3 = r3 ? (0, o.serializeHTML)(r3) : "", i2 = this.formatTweetText(n3), s = this.findQuotedTweet(t3), a = this.extractImages(t3, s), l = s ? this.extractQuotedTweet(s) : "", c = this.extractCard(t3);
               let u = "";
               return i2 && (u += i2), a.length && (u += `
 ${a.join("\n")}`), c && (u += `
@@ -4925,11 +5057,11 @@ ${c}`), l && (u += `
 ${l}`), u;
             }
             extractQuotedTweet(t3) {
-              const e3 = t3.cloneNode(true);
+              const e3 = (t3 = t3.matches(TwitterExtractor.EMBEDDED_POST) && t3.querySelector("article") || t3).cloneNode(true);
               this.replaceEmojiImages(e3);
-              const r3 = e3.querySelector('[data-testid="tweetText"]'), n3 = r3 ? (0, o.serializeHTML)(r3) : "", s2 = this.formatTweetText(n3), a = this.extractUserInfo(t3), l = this.extractImages(t3, null);
+              const r3 = this.tweetTextElement(e3), n3 = r3 ? (0, o.serializeHTML)(r3) : "", s = this.formatTweetText(n3), a = this.extractUserInfo(t3), l = this.extractImages(t3, null);
               let c = "";
-              s2 && (c += s2), l.length && (c += `
+              s && (c += s), l.length && (c += `
 ${l.join("\n")}`);
               const u = a.fullName ? `${a.fullName} ${a.handle}` : a.handle;
               return (0, i.buildQuotedPost)({ author: u || void 0, date: a.date || void 0, content: c });
@@ -4937,18 +5069,27 @@ ${l.join("\n")}`);
             extractUserInfo(t3) {
               var e3, r3, n3;
               const o2 = t3.querySelector('[data-testid="User-Name"]');
-              if (!o2) return { fullName: "", handle: "", date: "", permalink: "" };
+              if (!o2) return this.extractRedesignUserInfo(t3);
               const i2 = this.getHandle(t3);
-              let s2 = Array.from(o2.querySelectorAll("a")).map(((t4) => {
+              let s = Array.from(o2.querySelectorAll("a")).map(((t4) => {
                 var e4;
                 return t4.querySelector("time") ? "" : (null === (e4 = t4.textContent) || void 0 === e4 ? void 0 : e4.trim()) || "";
               })).find(((t4) => t4 && t4 !== i2 && !t4.startsWith("@"))) || "";
-              if (!s2) {
+              if (!s) {
                 const t4 = (null === (r3 = null === (e3 = o2.children[0]) || void 0 === e3 ? void 0 : e3.textContent) || void 0 === r3 ? void 0 : r3.trim()) || "";
-                t4 && !t4.startsWith("@") && (s2 = t4);
+                t4 && !t4.startsWith("@") && (s = t4);
               }
               const a = t3.querySelector("time"), l = (null == a ? void 0 : a.getAttribute("datetime")) || "", c = l ? new Date(l).toISOString().split("T")[0] : "", u = (null === (n3 = null == a ? void 0 : a.closest("a")) || void 0 === n3 ? void 0 : n3.href) || "";
-              return { fullName: s2, handle: i2, date: c, permalink: u };
+              return { fullName: s, handle: i2, date: c, permalink: u };
+            }
+            extractRedesignUserInfo(t3) {
+              const e3 = this.statusLink(t3);
+              if (!e3) return { fullName: "", handle: "", date: "", permalink: "" };
+              const r3 = `/${e3.handle}`.toLowerCase();
+              return { fullName: this.own(t3, "a[href]").filter(((t4) => (t4.getAttribute("href") || "").toLowerCase() === r3)).map(((t4) => {
+                var e4;
+                return (null === (e4 = t4.textContent) || void 0 === e4 ? void 0 : e4.trim()) || "";
+              })).find(((t4) => t4 && !t4.startsWith("@"))) || "", handle: `@${e3.handle}`, date: this.snowflakeDate(e3.id), permalink: new URL(e3.href, this.url).href };
             }
             extractImages(t3, e3) {
               const r3 = ['[data-testid="tweetPhoto"]', '[data-testid="tweet-image"]', 'img[src*="media"]'], n3 = [];
@@ -4956,8 +5097,8 @@ ${l.join("\n")}`);
                 t3.querySelectorAll(i2).forEach(((t4) => {
                   var r4, i3;
                   if (!(null == e3 ? void 0 : e3.contains(t4)) && "img" === t4.tagName.toLowerCase() && t4.getAttribute("alt")) {
-                    const e4 = (null === (r4 = t4.getAttribute("src")) || void 0 === r4 ? void 0 : r4.replace(/&name=\w+$/, "&name=large")) || "", s2 = (null === (i3 = t4.getAttribute("alt")) || void 0 === i3 ? void 0 : i3.replace(/\s+/g, " ").trim()) || "";
-                    n3.push(`<img src="${(0, o.escapeHtml)(e4)}" alt="${(0, o.escapeHtml)(s2)}" />`);
+                    const e4 = (null === (r4 = t4.getAttribute("src")) || void 0 === r4 ? void 0 : r4.replace(/&name=\w+$/, "&name=large")) || "", s = (null === (i3 = t4.getAttribute("alt")) || void 0 === i3 ? void 0 : i3.replace(/\s+/g, " ").trim()) || "";
+                    n3.push(`<img src="${(0, o.escapeHtml)(e4)}" alt="${(0, o.escapeHtml)(s)}" />`);
                   }
                 }));
               }
@@ -4969,8 +5110,8 @@ ${l.join("\n")}`);
               if (!r3) return "";
               const n3 = r3.querySelector("a[href]");
               if (!n3) return "";
-              const i2 = n3.getAttribute("href") || "", s2 = (null === (e3 = (n3.getAttribute("aria-label") || "").split(/\n/)[0]) || void 0 === e3 ? void 0 : e3.trim()) || i2;
-              return `<p><a href="${(0, o.escapeHtml)(i2)}">${(0, o.escapeHtml)(s2)}</a></p>`;
+              const i2 = n3.getAttribute("href") || "", s = (null === (e3 = (n3.getAttribute("aria-label") || "").split(/\n/)[0]) || void 0 === e3 ? void 0 : e3.trim()) || i2;
+              return `<p><a href="${(0, o.escapeHtml)(i2)}">${(0, o.escapeHtml)(s)}</a></p>`;
             }
             getTweetId() {
               const t3 = this.url.match(/status\/(\d+)/);
@@ -4983,14 +5124,14 @@ ${l.join("\n")}`);
             createDescription(t3) {
               var e3;
               if (!t3) return "";
-              return ((null === (e3 = t3.querySelector('[data-testid="tweetText"]')) || void 0 === e3 ? void 0 : e3.textContent) || "").trim().slice(0, 140).replace(/\s+/g, " ");
+              return ((null === (e3 = this.tweetTextElement(t3)) || void 0 === e3 ? void 0 : e3.textContent) || "").trim().slice(0, 140).replace(/\s+/g, " ");
             }
           }
-          e2.TwitterExtractor = s, s.RESERVED_PATHS = /* @__PURE__ */ new Set(["i", "home", "explore", "search", "notifications", "messages", "settings", "compose", "hashtag", "intent"]);
+          e2.TwitterExtractor = TwitterExtractor, TwitterExtractor.RESERVED_PATHS = /* @__PURE__ */ new Set(["i", "home", "explore", "search", "notifications", "messages", "settings", "compose", "hashtag", "intent"]), TwitterExtractor.STATUS_PATH = /^(?:https?:\/\/(?:www\.)?(?:x|twitter)\.com)?\/(\w{1,15})\/status\/(\d+)\/?(?:[?#]|$)/, TwitterExtractor.EMBEDDED_POST = '[data-slot="embedded-tweet-frame"]';
         }, 2144(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.WikipediaExtractor = void 0;
           const n2 = r2(2279);
-          class o extends n2.BaseExtractor {
+          class WikipediaExtractor extends n2.BaseExtractor {
             canExtract() {
               return null !== this.document.querySelector("#mw-content-text");
             }
@@ -5000,11 +5141,11 @@ ${l.join("\n")}`);
               return { content: "", contentHtml: "", contentSelector: "#mw-content-text", variables: { title: e3.replace(/\s*[-\u2013\u2014]\s*Wikipedia\s*$/, "") || e3, author: "Wikipedia", site: "Wikipedia" } };
             }
           }
-          e2.WikipediaExtractor = o;
+          e2.WikipediaExtractor = WikipediaExtractor;
         }, 1064(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.XArticleExtractor = void 0;
           const n2 = r2(2279), o = r2(639), i = '[data-testid="twitterArticleReadView"]', s = '[data-testid="twitterArticleRichTextView"]', a = '[data-testid="twitter-article-title"]', l = '[itemprop="author"]', c = 'meta[itemprop="name"]', u = 'meta[itemprop="additionalName"]', d = '[data-testid="tweetPhoto"] img', h = ".longform-unstyled, .public-DraftStyleDefault-block", m = 'span[style*="font-weight: bold"]', f = "[data-offset-key]", p = '[data-testid="simpleTweet"]', g = '[data-testid="tweetText"]', v = '[data-testid="User-Name"]', y = '[data-testid="markdown-code-block"]';
-          class b extends n2.BaseExtractor {
+          class XArticleExtractor extends n2.BaseExtractor {
             constructor(t3, e3, r3, n3) {
               super(t3, e3, r3, n3), this.articleContainer = t3.querySelector(s);
             }
@@ -5175,7 +5316,7 @@ ${l.join("\n")}`);
               return r3.slice(0, 140) + (r3.length > 140 ? "..." : "");
             }
           }
-          e2.XArticleExtractor = b;
+          e2.XArticleExtractor = XArticleExtractor;
         }, 5666(t2, e2, r2) {
           var n2 = this && this.__awaiter || function(t3, e3, r3, n3) {
             return new (r3 || (r3 = Promise))((function(o2, i2) {
@@ -5186,7 +5327,7 @@ ${l.join("\n")}`);
                   i2(t5);
                 }
               }
-              function a2(t4) {
+              function a(t4) {
                 try {
                   l(n3.throw(t4));
                 } catch (t5) {
@@ -5197,14 +5338,14 @@ ${l.join("\n")}`);
                 var e4;
                 t4.done ? o2(t4.value) : (e4 = t4.value, e4 instanceof r3 ? e4 : new r3((function(t5) {
                   t5(e4);
-                }))).then(s2, a2);
+                }))).then(s2, a);
               }
               l((n3 = n3.apply(t3, e3 || [])).next());
             }));
           };
           Object.defineProperty(e2, "__esModule", { value: true }), e2.XOembedExtractor = void 0;
           const o = r2(2279), i = r2(639), s = r2(6077);
-          class a extends o.BaseExtractor {
+          class XOembedExtractor extends o.BaseExtractor {
             canExtract() {
               return false;
             }
@@ -5226,11 +5367,11 @@ ${l.join("\n")}`);
             }
             extractOembed() {
               return n2(this, void 0, void 0, (function* () {
-                const t3 = `https://publish.twitter.com/oembed?url=${encodeURIComponent(this.url)}&omit_script=true`, e3 = yield this.fetch(t3);
+                const t3 = `https://publish.twitter.com/oembed?url=${encodeURIComponent(this.url)}&omit_script=true`, e3 = yield this.fetch(t3, { signal: AbortSignal.timeout(4e3) });
                 if (!e3.ok) throw new Error(`oEmbed request failed: ${e3.status}`);
                 const r3 = yield e3.json(), n3 = this.document.createElement("div");
                 n3.appendChild((0, i.parseHTML)(this.document, r3.html));
-                const o2 = n3.querySelector("blockquote"), a2 = (null == o2 ? void 0 : o2.querySelectorAll("p")) || [], l = Array.from(a2).map(((t4) => `<p>${(0, i.serializeHTML)(t4)}</p>`)).join("\n"), c = r3.author_url ? `@${r3.author_url.split("/").pop()}` : "", u = (0, s.buildContentHtml)("twitter", l, ""), d = c || r3.author_name, h = l.replace(/<[^>]*>/g, "").trim().slice(0, 140).replace(/\s+/g, " ");
+                const o2 = n3.querySelector("blockquote"), a = (null == o2 ? void 0 : o2.querySelectorAll("p")) || [], l = Array.from(a).map(((t4) => `<p>${(0, i.serializeHTML)(t4)}</p>`)).join("\n"), c = r3.author_url ? `@${r3.author_url.split("/").pop()}` : "", u = (0, s.buildContentHtml)("twitter", l, ""), d = c || r3.author_name, h = l.replace(/<[^>]*>/g, "").trim().slice(0, 140).replace(/\s+/g, " ");
                 return { content: u, contentHtml: u, variables: { title: this.postTitle(d, "X"), author: d, site: "X (Twitter)", description: h } };
               }));
             }
@@ -5249,7 +5390,7 @@ ${l.join("\n")}`);
             }
             fetchFxTwitter(t3, e3) {
               return n2(this, void 0, void 0, (function* () {
-                const r3 = `https://api.fxtwitter.com/${t3}/status/${e3}`, n3 = yield this.fetch(r3, { headers: { "User-Agent": "Mozilla/5.0 (compatible; Defuddle/1.0; +https://defuddle.md)" } });
+                const r3 = `https://api.fxtwitter.com/${t3}/status/${e3}`, n3 = yield this.fetch(r3, { headers: { "User-Agent": "Mozilla/5.0 (compatible; Defuddle/1.0; +https://defuddle.md)" }, signal: AbortSignal.timeout(4e3) });
                 if (!n3.ok) throw new Error(`FxTwitter API request failed: ${n3.status}`);
                 return n3.json();
               }));
@@ -5263,12 +5404,12 @@ ${l.join("\n")}`);
             }
             buildArticleResult(t3) {
               var e3;
-              const r3 = t3.tweet.article, { blocks: n3, entityMap: o2 } = r3.content, i2 = r3.media_entities || [], s2 = this.renderArticle(n3, o2, r3.cover_media, i2), a2 = `@${t3.tweet.author.screen_name}`, l = null !== (e3 = this.toDateString(r3.created_at)) && void 0 !== e3 ? e3 : this.toDateString(t3.tweet.created_at);
-              return { content: s2, contentHtml: s2, variables: Object.assign({ title: r3.title, author: a2, site: "X (Twitter)", description: r3.preview_text }, l && { published: l }) };
+              const r3 = t3.tweet.article, { blocks: n3, entityMap: o2 } = r3.content, i2 = r3.media_entities || [], s2 = this.renderArticle(n3, o2, r3.cover_media, i2), a = `@${t3.tweet.author.screen_name}`, l = null !== (e3 = this.toDateString(r3.created_at)) && void 0 !== e3 ? e3 : this.toDateString(t3.tweet.created_at);
+              return { content: s2, contentHtml: s2, variables: Object.assign({ title: r3.title, author: a, site: "X (Twitter)", description: r3.preview_text }, l && { published: l }) };
             }
             buildTweetResult(t3) {
-              const e3 = t3.tweet, r3 = `@${e3.author.screen_name}`, n3 = this.renderTweet(e3), o2 = (0, s.buildContentHtml)("twitter", n3, ""), i2 = this.toDateString(e3.created_at), a2 = (e3.text || "").trim().slice(0, 140).replace(/\s+/g, " ");
-              return { content: o2, contentHtml: o2, variables: Object.assign({ title: this.postTitle(r3, "X"), author: r3, site: "X (Twitter)", description: a2 }, i2 && { published: i2 }) };
+              const e3 = t3.tweet, r3 = `@${e3.author.screen_name}`, n3 = this.renderTweet(e3), o2 = (0, s.buildContentHtml)("twitter", n3, ""), i2 = this.toDateString(e3.created_at), a = (e3.text || "").trim().slice(0, 140).replace(/\s+/g, " ");
+              return { content: o2, contentHtml: o2, variables: Object.assign({ title: this.postTitle(r3, "X"), author: r3, site: "X (Twitter)", description: a }, i2 && { published: i2 }) };
             }
             codePointToUtf16Index(t3, e3) {
               let r3 = 0, n3 = 0;
@@ -5286,7 +5427,7 @@ ${l.join("\n")}`);
             }
             renderTweet(t3) {
               var e3, r3, n3;
-              const o2 = (null === (e3 = t3.raw_text) || void 0 === e3 ? void 0 : e3.text) || t3.text, s2 = ((null === (r3 = t3.raw_text) || void 0 === r3 ? void 0 : r3.facets) || []).filter(((t4) => "media" !== t4.type)), a2 = this.adjustFacetIndicesToUtf16(o2, s2), l = o2.split(/\n\n+/);
+              const o2 = (null === (e3 = t3.raw_text) || void 0 === e3 ? void 0 : e3.text) || t3.text, s2 = ((null === (r3 = t3.raw_text) || void 0 === r3 ? void 0 : r3.facets) || []).filter(((t4) => "media" !== t4.type)), a = this.adjustFacetIndicesToUtf16(o2, s2), l = o2.split(/\n\n+/);
               let c = 0;
               const u = [];
               for (const t4 of l) {
@@ -5294,7 +5435,7 @@ ${l.join("\n")}`);
                 c = r4;
                 const n4 = t4.trimStart().startsWith(">");
                 let i2 = n4 ? t4.trimStart().slice(1).trimStart() : t4;
-                const s3 = n4 ? e4 + (t4.length - t4.trimStart().length) + 1 + (t4.trimStart().slice(1).length - t4.trimStart().slice(1).trimStart().length) : e4, l2 = this.applyFacets(i2, s3, r4, a2).replace(/\n/g, "<br>");
+                const s3 = n4 ? e4 + (t4.length - t4.trimStart().length) + 1 + (t4.trimStart().slice(1).length - t4.trimStart().slice(1).trimStart().length) : e4, l2 = this.applyFacets(i2, s3, r4, a).replace(/\n/g, "<br>");
                 n4 ? u.push(`<blockquote><p>${l2}</p></blockquote>`) : l2.trim() && u.push(`<p>${l2}</p>`);
               }
               if (null === (n3 = t3.media) || void 0 === n3 ? void 0 : n3.photos) for (const e4 of t3.media.photos) u.push(`<img src="${(0, i.escapeHtml)(e4.url)}" alt="">`);
@@ -5310,9 +5451,9 @@ ${l.join("\n")}`);
             applyFacets(t3, e3, r3, n3) {
               const o2 = [];
               for (const s2 of n3) {
-                const [n4, a2] = s2.indices;
-                if (a2 <= e3 || n4 >= r3) continue;
-                const l = Math.max(0, n4 - e3), c = Math.min(t3.length, a2 - e3);
+                const [n4, a] = s2.indices;
+                if (a <= e3 || n4 >= r3) continue;
+                const l = Math.max(0, n4 - e3), c = Math.min(t3.length, a - e3);
                 if ("italic" === s2.type) o2.push({ offset: l, type: "open", tag: "<em>" }), o2.push({ offset: c, type: "close", tag: "</em>" });
                 else if ("mention" === s2.type && s2.text) {
                   const t4 = `https://x.com/${(0, i.escapeHtml)(s2.text)}`;
@@ -5328,17 +5469,17 @@ ${l.join("\n")}`);
               var o2;
               const s2 = [];
               (null === (o2 = null == r3 ? void 0 : r3.media_info) || void 0 === o2 ? void 0 : o2.original_img_url) && s2.push(`<img src="${(0, i.escapeHtml)(r3.media_info.original_img_url)}" alt="Cover image">`);
-              let a2 = 0;
-              for (; a2 < t3.length; ) {
-                const r4 = t3[a2];
+              let a = 0;
+              for (; a < t3.length; ) {
+                const r4 = t3[a];
                 if ("unordered-list-item" === r4.type) {
                   const r5 = [];
-                  for (; a2 < t3.length && "unordered-list-item" === t3[a2].type; ) r5.push(`<li>${this.renderInlineContent(t3[a2], e3)}</li>`), a2++;
+                  for (; a < t3.length && "unordered-list-item" === t3[a].type; ) r5.push(`<li>${this.renderInlineContent(t3[a], e3)}</li>`), a++;
                   s2.push(`<ul>${r5.join("")}</ul>`);
                   continue;
                 }
                 const o3 = this.renderBlock(r4, e3, n3);
-                o3 && s2.push(o3), a2++;
+                o3 && s2.push(o3), a++;
               }
               return `<article class="x-article">${s2.join("\n")}</article>`;
             }
@@ -5360,12 +5501,12 @@ ${l.join("\n")}`);
               if (0 === t3.entityRanges.length) return "";
               const s2 = e3.find(((e4) => e4.key === String(t3.entityRanges[0].key)));
               if (!s2) return "";
-              const a2 = s2.value;
-              switch (a2.type) {
+              const a = s2.value;
+              switch (a.type) {
                 case "MEDIA": {
-                  const t4 = a2.data.mediaItems || [], e4 = a2.data.caption, s3 = [];
-                  for (const a3 of t4) {
-                    const t5 = null == r3 ? void 0 : r3.find(((t6) => String(t6.media_id) === String(a3.mediaId)));
+                  const t4 = a.data.mediaItems || [], e4 = a.data.caption, s3 = [];
+                  for (const a2 of t4) {
+                    const t5 = null == r3 ? void 0 : r3.find(((t6) => String(t6.media_id) === String(a2.mediaId)));
                     if (!t5) continue;
                     const l = t5.media_info;
                     if ("ApiImage" === l.__typename && l.original_img_url) s3.push(`<img src="${(0, i.escapeHtml)(l.original_img_url)}" alt="${e4 ? (0, i.escapeHtml)(e4) : ""}">`);
@@ -5377,7 +5518,7 @@ ${l.join("\n")}`);
                   return s3.length > 0 && e4 ? `<figure>${s3.join("\n")}<figcaption>${(0, i.escapeHtml)(e4)}</figcaption></figure>` : s3.length > 0 ? s3.map(((t5) => `<figure>${t5}</figure>`)).join("\n") : e4 ? `<figure><figcaption>${(0, i.escapeHtml)(e4)}</figcaption></figure>` : "";
                 }
                 case "MARKDOWN": {
-                  const t4 = a2.data.markdown || "", e4 = t4.match(/^```(\w*)\n([\s\S]*?)\n?```$/);
+                  const t4 = a.data.markdown || "", e4 = t4.match(/^```(\w*)\n([\s\S]*?)\n?```$/);
                   if (e4) {
                     const t5 = e4[1], r4 = e4[2];
                     return `<pre><code${t5 ? ` class="language-${(0, i.escapeHtml)(t5)}" data-lang="${(0, i.escapeHtml)(t5)}"` : ""}>${(0, i.escapeHtml)(r4)}</code></pre>`;
@@ -5412,7 +5553,7 @@ ${l.join("\n")}`);
               return this.applyMarkers(o2, s2);
             }
           }
-          e2.XOembedExtractor = a;
+          e2.XOembedExtractor = XOembedExtractor;
         }, 3258(t2, e2, r2) {
           var n2 = this && this.__awaiter || function(t3, e3, r3, n3) {
             return new (r3 || (r3 = Promise))((function(o2, i2) {
@@ -5440,8 +5581,8 @@ ${l.join("\n")}`);
             }));
           };
           Object.defineProperty(e2, "__esModule", { value: true }), e2.YoutubeExtractor = void 0;
-          const o = r2(2279), i = r2(639), s = r2(2552), a = r2(1497), l = "」』）", c = new RegExp(`[.!?。！？]["'\\u2019\\u201D)${l}]*\\s*$`), u = new RegExp(`[?\\uFF1F]["'\\u2019\\u201D)${l}]*\\s*$`), d = /^(>>|-\s)/, h = /^(>>\s*|-\s+)/, m = /,\s*$/, f = new RegExp(`^(.*[.!?]["'\\u2019\\u201D)]*)\\s+([A-Z].*)$|^(.*[。！？][${l}]*)([${s.CJK_CHAR_RANGES}].*)$`), p = 4e3, g = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false", v = "20.10.38", y = { client: { clientName: "ANDROID", clientVersion: v } }, b = `com.google.android.youtube/${v} (Linux; U; Android 14)`, x = { client: { clientName: "IOS", clientVersion: "20.10.3" } }, C = { client: { clientName: "WEB", clientVersion: "2.20240101.00.00" } }, S = { segments: "ytd-transcript-segment-renderer", timestamp: ".segment-timestamp", text: ".segment-text" }, E = { segments: "transcript-segment-view-model", timestamp: ".ytwTranscriptSegmentViewModelTimestamp", text: "span.yt-core-attributed-string", chapters: "timeline-chapter-view-model h3" };
-          class A extends o.BaseExtractor {
+          const o = r2(2279), i = r2(639), s = r2(2552), a = r2(1497), l = "」』）", c = new RegExp(`[.!?。！？]["'\\u2019\\u201D)${l}]*\\s*$`), u = new RegExp(`[?\\uFF1F]["'\\u2019\\u201D)${l}]*\\s*$`), d = /^(>>|-\s)/, h = /^(>>\s*|-\s+)/, m = /,\s*$/, f = new RegExp(`^(.*[.!?]["'\\u2019\\u201D)]*)\\s+([A-Z].*)$|^(.*[。！？][${l}]*)([${s.CJK_CHAR_RANGES}].*)$`), p = 4e3, g = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false", v = "20.10.38", y = { client: { clientName: "ANDROID", clientVersion: v } }, b = `com.google.android.youtube/${v} (Linux; U; Android 14)`, x = { client: { clientName: "IOS", clientVersion: "20.10.3" } }, S = { client: { clientName: "WEB", clientVersion: "2.20240101.00.00" } }, C = { segments: "ytd-transcript-segment-renderer", timestamp: ".segment-timestamp", text: ".segment-text" }, E = { segments: "transcript-segment-view-model", timestamp: ".ytwTranscriptSegmentViewModelTimestamp", text: "span.yt-core-attributed-string", chapters: "timeline-chapter-view-model h3" };
+          class YoutubeExtractor extends o.BaseExtractor {
             constructor() {
               super(...arguments), this.inlineJsonCache = /* @__PURE__ */ new Map();
             }
@@ -5573,7 +5714,7 @@ ${l.join("\n")}`);
               return t3 || this.document.querySelector("ytm-macro-markers-list-renderer .ytm-macro-markers-list-container");
             }
             getTranscriptSelectors(t3) {
-              return t3.querySelectorAll("ytd-transcript-segment-renderer").length > 0 ? S : t3.querySelectorAll("transcript-segment-view-model").length > 0 ? E : void 0;
+              return t3.querySelectorAll("ytd-transcript-segment-renderer").length > 0 ? C : t3.querySelectorAll("transcript-segment-view-model").length > 0 ? E : void 0;
             }
             buildTranscriptFromContainer(t3, e3) {
               var r3;
@@ -5693,11 +5834,14 @@ ${l.join("\n")}`);
                 if (!e4.includes(t3)) continue;
                 const n3 = e4.indexOf("{", e4.indexOf(t3));
                 if (-1 === n3) continue;
-                let o2 = 0;
+                let o2 = 0, i2 = "code";
                 for (let r4 = n3; r4 < e4.length; r4++) {
-                  const i2 = e4[r4];
-                  if ("{" === i2) o2 += 1;
-                  else if ("}" === i2 && (o2 -= 1, 0 === o2)) {
+                  const s2 = e4[r4];
+                  if ("escape" === i2) i2 = "string";
+                  else if ("string" === i2) "\\" === s2 ? i2 = "escape" : '"' === s2 && (i2 = "code");
+                  else if ('"' === s2) i2 = "string";
+                  else if ("{" === s2) o2 += 1;
+                  else if ("}" === s2 && (o2 -= 1, 0 === o2)) {
                     const o3 = e4.slice(n3, r4 + 1);
                     try {
                       const e5 = JSON.parse(o3);
@@ -5840,7 +5984,7 @@ ${l.join("\n")}`);
                 try {
                   const e4 = { "Content-Type": "application/json" };
                   this.options.language && (e4["Accept-Language"] = this.options.language);
-                  const r3 = yield this.fetch(g, { method: "POST", headers: e4, signal: AbortSignal.timeout(p), body: JSON.stringify({ context: C, videoId: t3 }) });
+                  const r3 = yield this.fetch(g, { method: "POST", headers: e4, signal: AbortSignal.timeout(p), body: JSON.stringify({ context: S, videoId: t3 }) });
                   if (r3.ok) {
                     const t4 = yield r3.json();
                     if (this.getCaptionTracks(t4).length > 0) return t4;
@@ -5858,7 +6002,7 @@ ${l.join("\n")}`);
                 try {
                   const e4 = { "Content-Type": "application/json" };
                   this.options.language && (e4["Accept-Language"] = this.options.language);
-                  const r3 = yield this.fetch("https://www.youtube.com/youtubei/v1/next?prettyPrint=false", { method: "POST", headers: e4, signal: AbortSignal.timeout(p), body: JSON.stringify({ context: C, videoId: t3 }) });
+                  const r3 = yield this.fetch("https://www.youtube.com/youtubei/v1/next?prettyPrint=false", { method: "POST", headers: e4, signal: AbortSignal.timeout(p), body: JSON.stringify({ context: S, videoId: t3 }) });
                   if (!r3.ok) return [];
                   const n3 = yield r3.json(), o2 = this.extractChaptersFromPlayerBar(n3);
                   return o2.length > 0 ? o2 : this.extractChaptersFromEngagementPanels(n3);
@@ -6022,16 +6166,16 @@ ${l.join("\n")}`);
               return o2;
             }
           }
-          e2.YoutubeExtractor = A;
+          e2.YoutubeExtractor = YoutubeExtractor;
         }, 1608(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.MetadataExtractor = void 0;
           const n2 = r2(2552);
-          class o {
+          class MetadataExtractor {
             static extract(t3, e3, r3, n3) {
-              var o2, i;
+              var o, i;
               let s = "", a = "";
               try {
-                if (a = [n3, null === (o2 = t3.location) || void 0 === o2 ? void 0 : o2.href, t3.URL].find(((t4) => t4 && "about:blank" !== t4)) || "", a || (a = this.getMetaContent(r3, "property", "og:url") || this.getMetaContent(r3, "property", "twitter:url") || this.getSchemaProperty(e3, "url") || this.getSchemaProperty(e3, "mainEntityOfPage.url") || this.getSchemaProperty(e3, "mainEntity.url") || this.getSchemaProperty(e3, "WebSite.url") || (null === (i = t3.querySelector('link[rel="canonical"]')) || void 0 === i ? void 0 : i.getAttribute("href")) || ""), a) try {
+                if (a = [n3, null === (o = t3.location) || void 0 === o ? void 0 : o.href, t3.URL].find(((t4) => t4 && "about:blank" !== t4)) || "", a || (a = this.getMetaContent(r3, "property", "og:url") || this.getMetaContent(r3, "property", "twitter:url") || this.getSchemaProperty(e3, "url") || this.getSchemaProperty(e3, "mainEntityOfPage.url") || this.getSchemaProperty(e3, "mainEntity.url") || this.getSchemaProperty(e3, "WebSite.url") || (null === (i = t3.querySelector('link[rel="canonical"]')) || void 0 === i ? void 0 : i.getAttribute("href")) || ""), a) try {
                   s = new URL(a).hostname.replace(/^www\./, "");
                 } catch (t4) {
                   console.warn("Failed to parse URL:", t4);
@@ -6048,7 +6192,7 @@ ${l.join("\n")}`);
               return { title: c, description: this.getDescription(e3, r3), domain: s, favicon: this.getFavicon(t3, a, r3), image: this.getImage(e3, r3), language: this.getLanguage(t3, e3, r3), published: this.getPublished(t3, e3, r3, a), author: d, site: m, schemaOrgData: e3, wordCount: 0, parseTime: 0 };
             }
             static isPlaceholderValue(t3) {
-              return !(!/[{}]/.test(t3) && !/^#[a-zA-Z]/.test(t3)) || !/[\p{L}\p{N}]/u.test(t3);
+              return !(!/[{}]/.test(t3) && !/^#[a-zA-Z_$][\w$]*(\.[\w$]+)+$/.test(t3)) || !/[\p{L}\p{N}]/u.test(t3);
             }
             static firstValid(t3) {
               for (const e3 of t3) {
@@ -6058,7 +6202,7 @@ ${l.join("\n")}`);
               return "";
             }
             static getAuthor(t3, e3, r3) {
-              var n3, o2, i;
+              var n3, o, i;
               let s;
               if (s = this.firstValid([() => this.getMetaContent(r3, "name", "sailthru.author"), () => this.getMetaContent(r3, "property", "article:author"), () => this.getMetaContent(r3, "property", "author"), () => this.getMetaContent(r3, "name", "author"), () => this.getMetaContent(r3, "name", "byl"), () => this.getMetaContent(r3, "name", "authorList")]), s) {
                 const t4 = this.cleanAuthorString(s);
@@ -6113,7 +6257,7 @@ ${l.join("\n")}`);
                   if (!!this.parseDateText(e6) || s2) {
                     const n4 = t4.querySelectorAll("a");
                     if (1 === n4.length) {
-                      const t5 = ((null === (o2 = n4[0].textContent) || void 0 === o2 ? void 0 : o2.trim()) || "").replace(/\u00a0/g, " ");
+                      const t5 = ((null === (o = n4[0].textContent) || void 0 === o ? void 0 : o.trim()) || "").replace(/\u00a0/g, " ");
                       if (t5.length > 0 && t5.length < 100 && !this.parseDateText(t5)) return t5;
                     }
                     if (s2 && e6.length < 300) for (const t5 of r4) {
@@ -6162,19 +6306,19 @@ ${l.join("\n")}`);
               const r3 = this.firstValid([() => this.getSchemaProperty(t3, "publisher.name"), () => this.getMetaContent(e3, "property", "og:site_name"), () => this.getMetaContent(e3, "name", "og:site_name"), () => this.getSchemaProperty(t3, "WebSite.name"), () => this.getSchemaProperty(t3, "sourceOrganization.name"), () => this.getMetaContent(e3, "name", "copyright"), () => this.getSchemaProperty(t3, "copyrightHolder.name"), () => this.getSchemaProperty(t3, "isPartOf.name"), () => this.getMetaContent(e3, "name", "application-name")]);
               return r3 && (0, n2.countWords)(r3) > 6 ? "" : r3;
             }
-            static getBestTitle(t3, e3, r3, n3, o2) {
+            static getBestTitle(t3, e3, r3, n3, o) {
               var i, s, a, l, c;
               const u = [this.getMetaContent(r3, "property", "og:title"), this.getMetaContent(r3, "name", "twitter:title"), this.getSchemaProperty(e3, "headline"), this.getMetaContent(r3, "name", "title"), this.getMetaContent(r3, "name", "sailthru.title"), (null === (s = null === (i = t3.querySelector("title")) || void 0 === i ? void 0 : i.textContent) || void 0 === s ? void 0 : s.trim()) || "", (null === (l = null === (a = t3.querySelector("h1")) || void 0 === a ? void 0 : a.textContent) || void 0 === l ? void 0 : l.trim()) || ""].filter(((t4) => t4 && !this.isPlaceholderValue(t4)));
               if (0 === u.length) return "";
-              const d = (this.getMetaContent(r3, "property", "author") || this.getMetaContent(r3, "name", "author")).trim().toLowerCase(), h = o2.trim().toLowerCase(), m = n3 ? n3.replace(/\.[^.]+$/, "").toLowerCase().replace(/[^a-z0-9]/g, "") : "";
+              const d = (this.getMetaContent(r3, "property", "author") || this.getMetaContent(r3, "name", "author")).trim().toLowerCase(), h = o.trim().toLowerCase(), m = n3 ? n3.replace(/\.[^.]+$/, "").toLowerCase().replace(/[^a-z0-9]/g, "") : "";
               return null !== (c = u.find(((t4) => !this.isSiteIdentifier(t4, d, h, m)))) && void 0 !== c ? c : u[0];
             }
             static isSiteIdentifier(t3, e3, r3, n3) {
-              const o2 = t3.trim().toLowerCase();
-              if (e3 && o2 === e3) return true;
-              if (r3 && o2 === r3) return true;
+              const o = t3.trim().toLowerCase();
+              if (e3 && o === e3) return true;
+              if (r3 && o === r3) return true;
               if (n3) {
-                if (o2.replace(/[^a-z0-9]/g, "") === n3) return true;
+                if (o.replace(/[^a-z0-9]/g, "") === n3) return true;
               }
               return false;
             }
@@ -6182,7 +6326,7 @@ ${l.join("\n")}`);
               if (!t3) return { title: t3, detectedSiteName: "" };
               const r3 = "[|\\-–—/·]";
               if (e3 && e3.toLowerCase() !== t3.toLowerCase() && (0, n2.countWords)(e3) <= 6) {
-                const o3 = e3.toLowerCase(), i2 = e3.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), s = [`\\s*${r3}\\s*${i2}\\s*$`, `^\\s*${i2}\\s*${r3}\\s*`];
+                const o2 = e3.toLowerCase(), i2 = e3.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), s = [`\\s*${r3}\\s*${i2}\\s*$`, `^\\s*${i2}\\s*${r3}\\s*`];
                 for (const r4 of s) {
                   const n3 = new RegExp(r4, "i");
                   if (n3.test(t3)) return { title: t3.replace(n3, "").trim(), detectedSiteName: e3 };
@@ -6193,42 +6337,42 @@ ${l.join("\n")}`);
                 for (; null !== (l = a.exec(t3)); ) c.push({ index: l.index, length: l[0].length });
                 if (c.length > 0) {
                   const r4 = c[c.length - 1], i3 = t3.substring(r4.index + r4.length).trim().toLowerCase();
-                  if (i3 && o3.includes(i3)) {
-                    let o4 = r4.index;
+                  if (i3 && o2.includes(i3)) {
+                    let o3 = r4.index;
                     for (let e4 = c.length - 2; e4 >= 0; e4--) {
-                      const r5 = c[e4], i4 = t3.substring(r5.index + r5.length, o4).trim();
+                      const r5 = c[e4], i4 = t3.substring(r5.index + r5.length, o3).trim();
                       if ((0, n2.countWords)(i4) > 3) break;
-                      o4 = r5.index;
+                      o3 = r5.index;
                     }
-                    return { title: t3.substring(0, o4).trim(), detectedSiteName: e3 };
+                    return { title: t3.substring(0, o3).trim(), detectedSiteName: e3 };
                   }
                   const s2 = c[0], a2 = t3.substring(0, s2.index).trim().toLowerCase();
-                  if (a2 && o3.includes(a2)) {
+                  if (a2 && o2.includes(a2)) {
                     let r5 = s2.index + s2.length;
                     for (let e4 = 1; e4 < c.length; e4++) {
-                      const o4 = c[e4], i4 = t3.substring(r5, o4.index).trim();
+                      const o3 = c[e4], i4 = t3.substring(r5, o3.index).trim();
                       if ((0, n2.countWords)(i4) > 3) break;
-                      r5 = o4.index + o4.length;
+                      r5 = o3.index + o3.length;
                     }
                     return { title: t3.substring(r5).trim(), detectedSiteName: e3 };
                   }
                 }
               }
-              const o2 = this.trySeparatorSplit(t3, /\s+([|/\xb7])\s+/g, { guard: (t4, e4) => e4 <= 3 && t4 >= 2 && t4 >= 2 * e4 });
-              if (o2) return o2;
+              const o = this.trySeparatorSplit(t3, /\s+([|/\xb7])\s+/g, { guard: (t4, e4) => e4 <= 3 && t4 >= 2 && t4 >= 2 * e4 });
+              if (o) return o;
               const i = this.trySeparatorSplit(t3, /\s+[-\u2013\u2014]\s+/g, { suffixOnly: true, guard: (t4, e4) => e4 <= 2 && t4 >= 2 && t4 > e4 });
               return i || { title: t3.trim(), detectedSiteName: "" };
             }
             static trySeparatorSplit(t3, e3, r3) {
-              let o2;
+              let o;
               const i = [];
-              for (; null !== (o2 = e3.exec(t3)); ) i.push({ index: o2.index, length: o2[0].length });
+              for (; null !== (o = e3.exec(t3)); ) i.push({ index: o.index, length: o[0].length });
               if (0 === i.length) return null;
               const s = i[i.length - 1], a = t3.substring(0, s.index).trim(), l = t3.substring(s.index + s.length).trim();
               if (r3.guard((0, n2.countWords)(a), (0, n2.countWords)(l))) return { title: a, detectedSiteName: l };
               if (!r3.suffixOnly) {
-                const e4 = i[0], o3 = t3.substring(0, e4.index).trim(), s2 = t3.substring(e4.index + e4.length).trim();
-                if (r3.guard((0, n2.countWords)(s2), (0, n2.countWords)(o3))) return { title: s2, detectedSiteName: o3 };
+                const e4 = i[0], o2 = t3.substring(0, e4.index).trim(), s2 = t3.substring(e4.index + e4.length).trim();
+                if (r3.guard((0, n2.countWords)(s2), (0, n2.countWords)(o2))) return { title: s2, detectedSiteName: o2 };
               }
               return null;
             }
@@ -6239,8 +6383,8 @@ ${l.join("\n")}`);
               return this.getMetaContent(e3, "property", "og:image") || this.getMetaContent(e3, "name", "twitter:image") || this.getSchemaProperty(t3, "image.url") || this.getMetaContent(e3, "name", "sailthru.image.full") || "";
             }
             static getLanguage(t3, e3, r3) {
-              var n3, o2, i, s;
-              const a = null === (o2 = null === (n3 = t3.documentElement) || void 0 === n3 ? void 0 : n3.getAttribute("lang")) || void 0 === o2 ? void 0 : o2.trim();
+              var n3, o, i, s;
+              const a = null === (o = null === (n3 = t3.documentElement) || void 0 === n3 ? void 0 : n3.getAttribute("lang")) || void 0 === o ? void 0 : o.trim();
               if (a) return this.normalizeLangCode(a);
               const l = this.getMetaContent(r3, "name", "content-language") || this.getMetaContent(r3, "property", "og:locale");
               if (l) return this.normalizeLangCode(l);
@@ -6253,12 +6397,12 @@ ${l.join("\n")}`);
               return t3.replace(/_/g, "-");
             }
             static getFavicon(t3, e3, r3) {
-              var n3, o2;
+              var n3, o;
               const i = this.getMetaContent(r3, "property", "og:image:favicon");
               if (i) return i;
               const s = null === (n3 = t3.querySelector("link[rel='icon']")) || void 0 === n3 ? void 0 : n3.getAttribute("href");
               if (s) return s;
-              const a = null === (o2 = t3.querySelector("link[rel='shortcut icon']")) || void 0 === o2 ? void 0 : o2.getAttribute("href");
+              const a = null === (o = t3.querySelector("link[rel='shortcut icon']")) || void 0 === o ? void 0 : o.getAttribute("href");
               if (a) return a;
               if (e3 && /^https?:\/\//.test(e3)) try {
                 return new URL("/favicon.ico", e3).href;
@@ -6267,15 +6411,15 @@ ${l.join("\n")}`);
               return "";
             }
             static getPublished(t3, e3, r3, n3) {
-              const o2 = this.firstValid([() => this.getSchemaProperty(e3, "datePublished"), () => this.getMetaContent(r3, "name", "publishDate"), () => this.getMetaContent(r3, "property", "article:published_time"), () => {
+              const o = this.firstValid([() => this.getSchemaProperty(e3, "datePublished"), () => this.getMetaContent(r3, "name", "publishDate"), () => this.getMetaContent(r3, "property", "article:published_time"), () => {
                 var e4, r4;
                 return (null === (r4 = null === (e4 = t3.querySelector('abbr[itemprop="datePublished"]')) || void 0 === e4 ? void 0 : e4.title) || void 0 === r4 ? void 0 : r4.trim()) || "";
               }, () => this.getTimeElement(t3, n3), () => this.getMetaContent(r3, "name", "sailthru.date")]);
-              if (o2) return o2;
+              if (o) return o;
               const i = t3.querySelector("h1");
               if (i) {
                 const t4 = (t5, e5, r4) => {
-                  var n4, o3;
+                  var n4, o2;
                   let i2 = t5;
                   for (let t6 = 0; t6 < 3 && i2; t6++) {
                     for (const t7 of Array.from(i2.querySelectorAll("p, time"))) {
@@ -6283,7 +6427,7 @@ ${l.join("\n")}`);
                       if (e6) return e6;
                     }
                     if (!r4) {
-                      const t7 = this.parseDateText((null === (o3 = i2.textContent) || void 0 === o3 ? void 0 : o3.trim()) || "");
+                      const t7 = this.parseDateText((null === (o2 = i2.textContent) || void 0 === o2 ? void 0 : o2.trim()) || "");
                       if (t7) return t7;
                     }
                     i2 = e5(i2);
@@ -6309,9 +6453,9 @@ ${l.join("\n")}`);
             }
             static getTimeElement(t3, e3) {
               var r3, n3;
-              for (const o2 of Array.from(t3.querySelectorAll("time"))) {
-                if (this.isLinkedToOtherPage(o2, e3)) continue;
-                const t4 = (null === (r3 = o2.getAttribute("datetime")) || void 0 === r3 ? void 0 : r3.trim()) || (null === (n3 = o2.textContent) || void 0 === n3 ? void 0 : n3.trim()) || "";
+              for (const o of Array.from(t3.querySelectorAll("time"))) {
+                if (this.isLinkedToOtherPage(o, e3)) continue;
+                const t4 = (null === (r3 = o.getAttribute("datetime")) || void 0 === r3 ? void 0 : r3.trim()) || (null === (n3 = o.textContent) || void 0 === n3 ? void 0 : n3.trim()) || "";
                 if (t4) return t4;
               }
               return "";
@@ -6321,10 +6465,10 @@ ${l.join("\n")}`);
               if (!e3) return false;
               const n3 = t3.closest("a[href]");
               if (!n3) return false;
-              const o2 = (null === (r3 = n3.getAttribute("href")) || void 0 === r3 ? void 0 : r3.trim()) || "";
-              if (!o2 || o2.startsWith("#")) return false;
+              const o = (null === (r3 = n3.getAttribute("href")) || void 0 === r3 ? void 0 : r3.trim()) || "";
+              if (!o || o.startsWith("#")) return false;
               try {
-                const t4 = new URL(o2, e3), r4 = new URL(e3);
+                const t4 = new URL(o, e3), r4 = new URL(e3);
                 if (t4.origin !== r4.origin) return false;
                 const n4 = (t5) => t5.replace(/\/+$/, "");
                 return n4(t4.pathname) !== n4(r4.pathname);
@@ -6361,41 +6505,41 @@ ${l.join("\n")}`);
             }
             static getSchemaProperty(t3, e3, r3 = "") {
               if (!t3) return r3;
-              const n3 = (t4, e4, r4, o2 = true) => {
+              const n3 = (t4, e4, r4, o = true) => {
                 if ("string" == typeof t4) return 0 === e4.length ? [t4] : [];
                 if (!t4 || "object" != typeof t4) return [];
                 if (Array.isArray(t4)) {
                   const i2 = e4[0];
                   if (/^\[\d+\]$/.test(i2)) {
                     const s2 = parseInt(i2.slice(1, -1));
-                    return t4[s2] ? n3(t4[s2], e4.slice(1), r4, o2) : [];
+                    return t4[s2] ? n3(t4[s2], e4.slice(1), r4, o) : [];
                   }
-                  return 0 === e4.length && t4.every(((t5) => "string" == typeof t5 || "number" == typeof t5)) ? t4.map(String) : t4.flatMap(((t5) => n3(t5, e4, r4, o2)));
+                  return 0 === e4.length && t4.every(((t5) => "string" == typeof t5 || "number" == typeof t5)) ? t4.map(String) : t4.flatMap(((t5) => n3(t5, e4, r4, o)));
                 }
                 const [i, ...s] = e4;
                 if (!i) return "string" == typeof t4 ? [t4] : "object" == typeof t4 && t4.name ? [t4.name] : [];
                 if (t4.hasOwnProperty(i)) return n3(t4[i], s, r4 ? `${r4}.${i}` : i, true);
-                if (!o2) {
-                  const o3 = [];
+                if (!o) {
+                  const o2 = [];
                   for (const i2 in t4) if ("object" == typeof t4[i2]) {
                     const s2 = n3(t4[i2], e4, r4 ? `${r4}.${i2}` : i2, false);
-                    o3.push(...s2);
+                    o2.push(...s2);
                   }
-                  if (o3.length > 0) return o3;
+                  if (o2.length > 0) return o2;
                 }
                 return [];
               };
               try {
-                let o2 = n3(t3, e3.split("."), "", true);
-                0 === o2.length && (o2 = n3(t3, e3.split("."), "", false));
-                const i = [...new Set(o2.filter(Boolean))];
+                let o = n3(t3, e3.split("."), "", true);
+                0 === o.length && (o = n3(t3, e3.split("."), "", false));
+                const i = [...new Set(o.filter(Boolean))];
                 return i.length > 0 ? i.join(", ") : r3;
               } catch (t4) {
                 return console.error(`Error in getSchemaProperty for ${e3}:`, t4), r3;
               }
             }
           }
-          e2.MetadataExtractor = o, o.MONTH_MAP = { january: "01", february: "02", march: "03", april: "04", may: "05", june: "06", july: "07", august: "08", september: "09", october: "10", november: "11", december: "12" };
+          e2.MetadataExtractor = MetadataExtractor, MetadataExtractor.MONTH_MAP = { january: "01", february: "02", march: "03", april: "04", may: "05", june: "06", july: "07", august: "08", september: "09", october: "10", november: "11", december: "12" };
         }, 3172(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.removeEyebrowLabel = function(t3, e3, r3) {
             var n3;
@@ -6414,9 +6558,9 @@ ${l.join("\n")}`);
             e3 && r3 && r3.push({ step: "removeEyebrowLabel", reason: "eyebrow label", text: (0, o.textPreview)(l2) });
             l2.remove();
           }, e2.removeByContentPattern = function(t3, e3, r3, f2, H, j) {
-            var F, W, z, U, V, J, G, K, X, Y, Q, Z, tt, et, rt, nt, ot, it, st, at, lt, ct, ut, dt, ht, mt, ft, pt, gt, vt, yt, bt, xt;
-            const Ct = (0, i.findContentStart)(t3, f2), St = (t4) => (0, i.isAboveContentStart)(t4, Ct), Et = (0, o.normalizeText)(f2), At = (0, o.normalizeText)(H), wt = t3.querySelector("ul, ol");
-            if (wt && (function(t4) {
+            var W, F, U, z, V, G, J, K, X, Y, Q, Z, tt, et, rt, nt, ot, it, st, at, lt, ct, ut, dt, ht, mt, ft, pt, gt, vt, yt, bt, xt, St;
+            const Ct = (0, i.findContentStart)(t3, f2), Et = (t4) => (0, i.isAboveContentStart)(t4, Ct), At = (0, o.normalizeText)(f2), wt = (0, o.normalizeText)(H), Tt = t3.querySelector("ul, ol");
+            if (Tt && (function(t4) {
               const e4 = t4.querySelectorAll("li");
               if (e4.length < 2 || e4.length > 8) return false;
               const r4 = Array.from(t4.querySelectorAll("a"));
@@ -6433,18 +6577,18 @@ ${l.join("\n")}`);
                 ("/" === e5 || /^\/[a-zA-Z0-9_-]+\/?$/.test(e5)) && (i2 = true), (t5.textContent || "").trim().split(/\s+/).filter(Boolean).length > 5 && (s2 = false);
               }
               return n3 && i2 && s2;
-            })(wt)) {
-              let r4 = wt;
+            })(Tt)) {
+              let r4 = Tt;
               for (; r4.parentElement && r4.parentElement !== t3 && 1 === r4.parentElement.children.length; ) r4 = r4.parentElement;
               e3 && j && j.push({ step: "removeByContentPattern", reason: "breadcrumb navigation list", text: (0, o.textPreview)(r4) }), r4.remove();
             }
-            const Tt = t3.querySelector("h1");
-            if (Tt) for (const r4 of t3.querySelectorAll("a[href]")) {
+            const _t = t3.querySelector("h1");
+            if (_t) for (const r4 of t3.querySelectorAll("a[href]")) {
               if (!r4.parentNode) continue;
-              if (!(0, s.isNodeBefore)(r4, Tt)) continue;
+              if (!(0, s.isNodeBefore)(r4, _t)) continue;
               if (!r4.querySelector("div")) continue;
               if (r4.querySelector("img, picture, video")) continue;
-              const t4 = (null === (F = r4.textContent) || void 0 === F ? void 0 : F.trim()) || "";
+              const t4 = (null === (W = r4.textContent) || void 0 === W ? void 0 : W.trim()) || "";
               (0, o.countWords)(t4) > 25 || (/[.!?]\s/.test(t4) || (e3 && j && j.push({ step: "removeByContentPattern", reason: "promotional banner link", text: (0, o.textPreview)(r4) }), r4.remove()));
             }
             !(function(t4, e4, r4, n3) {
@@ -6479,21 +6623,21 @@ ${l.join("\n")}`);
               if (!r4.parentNode) continue;
               if (!r4.getAttribute("src") && !r4.querySelector("source")) continue;
               let n3 = r4;
-              for (; n3.parentElement && n3.parentElement !== t3 && !((0, o.countWords)((null === (W = n3.parentElement.textContent) || void 0 === W ? void 0 : W.trim()) || "") > 25); ) n3 = n3.parentElement;
-              const i2 = (null === (z = n3.textContent) || void 0 === z ? void 0 : z.trim()) || "", s2 = /\blisten\s+to\s+(?:this\s+)?(?:article|story|post|episode|podcast)\b/i.test(i2), a2 = !s2 && St(n3) && (0, o.countWords)(i2) <= 25;
+              for (; n3.parentElement && n3.parentElement !== t3 && !((0, o.countWords)((null === (F = n3.parentElement.textContent) || void 0 === F ? void 0 : F.trim()) || "") > 25); ) n3 = n3.parentElement;
+              const i2 = (null === (U = n3.textContent) || void 0 === U ? void 0 : U.trim()) || "", s2 = /\blisten\s+to\s+(?:this\s+)?(?:article|story|post|episode|podcast)\b/i.test(i2), a2 = !s2 && Et(n3) && (0, o.countWords)(i2) <= 25;
               (s2 || a2) && (e3 && j && j.push({ step: "removeByContentPattern", reason: "audio player widget", text: (0, o.textPreview)(n3) }), n3.remove());
             }
-            const _t = t3.textContent || "";
-            let Lt = null;
+            const Lt = t3.textContent || "";
+            let Nt = null;
             try {
-              Lt = new URL(r3);
+              Nt = new URL(r3);
             } catch (t4) {
             }
             for (const i2 of t3.querySelectorAll("ul, ol")) {
               if (!i2.parentNode) continue;
               if (i2.closest("#footnotes")) continue;
-              const s2 = (null === (U = i2.textContent) || void 0 === U ? void 0 : U.trim()) || "", a2 = _t.indexOf(s2.substring(0, 60));
-              if (a2 < 0 || a2 > 0.3 * _t.length) continue;
+              const s2 = (null === (z = i2.textContent) || void 0 === z ? void 0 : z.trim()) || "", a2 = Lt.indexOf(s2.substring(0, 60));
+              if (a2 < 0 || a2 > 0.3 * Lt.length) continue;
               const l2 = Array.from(i2.querySelectorAll("a[href]"));
               if (l2.length < 3) continue;
               if (i2.querySelector(n2.CONTENT_ELEMENT_SELECTOR)) continue;
@@ -6501,9 +6645,9 @@ ${l.join("\n")}`);
               for (const t4 of l2) {
                 const e4 = t4.getAttribute("href") || "";
                 if (e4.startsWith("#")) c2++;
-                else if (Lt && e4.includes("#")) try {
+                else if (Nt && e4.includes("#")) try {
                   const t5 = new URL(e4, r3);
-                  t5.pathname === Lt.pathname && t5.hostname === Lt.hostname && c2++;
+                  t5.pathname === Nt.pathname && t5.hostname === Nt.hostname && c2++;
                 } catch (t5) {
                 }
               }
@@ -6520,68 +6664,68 @@ ${l.join("\n")}`);
               break;
             }
             const qt = Array.from(t3.querySelectorAll("p, span, div, time"));
-            let Nt = false, kt = false;
+            let kt = false, $t = false;
             for (const r4 of qt) {
               if (!r4.parentNode) continue;
-              const n3 = (null === (J = r4.textContent) || void 0 === J ? void 0 : J.trim()) || "", i2 = (0, o.countWords)(n3);
+              const n3 = (null === (G = r4.textContent) || void 0 === G ? void 0 : G.trim()) || "", i2 = (0, o.countWords)(n3);
               if (i2 > 15 || 0 === i2) continue;
               if (r4.closest("pre, code")) continue;
               const s2 = r4.tagName, m2 = a.test(n3);
-              if (m2 && M(r4, t3)) continue;
+              if (m2 && O(r4, t3)) continue;
               let f3 = -2;
-              const p2 = () => (-2 === f3 && (f3 = _t.indexOf(n3)), f3);
+              const p2 = () => (-2 === f3 && (f3 = Lt.indexOf(n3)), f3);
               if (g.test(n3) && p2() <= 300) {
                 let n4 = r4;
                 n4.parentElement && n4.parentElement !== t3 && (n4 = n4.parentElement), e3 && j && j.push({ step: "removeByContentPattern", reason: "timezone widget", text: (0, o.textPreview)(n4) }), n4.remove();
               } else if (1 === i2 && v.test(n3)) e3 && j && j.push({ step: "removeByContentPattern", reason: "pinned label", text: (0, o.textPreview)(r4) }), r4.remove();
               else {
-                for (const [t4, s3] of [[Et, "duplicate title"], [At, "duplicate description"]]) if (t4 && i2 >= 3 && St(r4) && (0, o.normalizeText)(n3) === t4) {
+                for (const [t4, s3] of [[At, "duplicate title"], [wt, "duplicate description"]]) if (t4 && i2 >= 3 && Et(r4) && (0, o.normalizeText)(n3) === t4) {
                   e3 && j && j.push({ step: "removeByContentPattern", reason: s3, text: (0, o.textPreview)(r4) }), r4.remove();
                   break;
                 }
-                if (r4.parentNode) if (("DIV" === s2 || "P" === s2) && i2 >= 1 && i2 <= 10 && (m2 || l.test(n3)) && !h.test(n3) && !/[.!?]/.test(n3) && St(r4) && !Array.from(r4.querySelectorAll("p, h1, h2, h3, h4, h5, h6")).some(((t4) => (0, o.countWords)(t4.textContent || "") > 8))) e3 && j && j.push({ step: "removeByContentPattern", reason: "article metadata header block", text: (0, o.textPreview)(r4) }), r4.remove();
+                if (r4.parentNode) if (("DIV" === s2 || "P" === s2) && i2 >= 1 && i2 <= 10 && (m2 || l.test(n3)) && !h.test(n3) && !/[.!?]/.test(n3) && Et(r4) && !Array.from(r4.querySelectorAll("p, h1, h2, h3, h4, h5, h6")).some(((t4) => (0, o.countWords)(t4.textContent || "") > 8))) e3 && j && j.push({ step: "removeByContentPattern", reason: "article metadata header block", text: (0, o.textPreview)(r4) }), r4.remove();
                 else {
-                  if ("DIV" === s2 && i2 >= 1 && i2 <= 5 && !/[.!?]/.test(n3) && St(r4) && r4.querySelector("img")) {
+                  if ("DIV" === s2 && i2 >= 1 && i2 <= 5 && !/[.!?]/.test(n3) && Et(r4) && r4.querySelector("img")) {
                     const t4 = r4.querySelectorAll("a[href]");
                     if (t4.length > 0) {
                       let i3 = 0;
-                      for (const e4 of t4) i3 += ((null === (G = e4.textContent) || void 0 === G ? void 0 : G.trim()) || "").length;
+                      for (const e4 of t4) i3 += ((null === (J = e4.textContent) || void 0 === J ? void 0 : J.trim()) || "").length;
                       if (i3 / (n3.length || 1) >= 0.8) {
                         e3 && j && j.push({ step: "removeByContentPattern", reason: "category badge", text: (0, o.textPreview)(r4) }), r4.remove();
                         continue;
                       }
                     }
                   }
-                  if (!Nt && d.test(n3) && i2 >= 2 && !/[.!?]$/.test(n3) && St(r4)) {
-                    const i3 = O(r4, n3, t3);
-                    e3 && j && j.push({ step: "removeByContentPattern", reason: "author byline", text: (0, o.textPreview)(i3) }), i3.remove(), Nt = true;
+                  if (!kt && d.test(n3) && i2 >= 2 && !/[.!?]$/.test(n3) && Et(r4)) {
+                    const i3 = I(r4, n3, t3);
+                    e3 && j && j.push({ step: "removeByContentPattern", reason: "author byline", text: (0, o.textPreview)(i3) }), i3.remove(), kt = true;
                   } else {
-                    if (c.test(n3) && (m2 ? 0 === r4.querySelectorAll("p, div, section, article").length : i2 <= 5 && St(r4))) {
+                    if (c.test(n3) && (m2 ? 0 === r4.querySelectorAll("p, div, section, article").length : i2 <= 5 && Et(r4))) {
                       let i3 = n3;
-                      for (const t4 of N) i3 = i3.replace(t4, "");
+                      for (const t4 of q) i3 = i3.replace(t4, "");
                       if (0 === i3.trim().length) {
-                        const i4 = m2 ? r4 : O(r4, n3, t3);
+                        const i4 = m2 ? r4 : I(r4, n3, t3);
                         e3 && j && j.push({ step: "removeByContentPattern", reason: "read time metadata", text: (0, o.textPreview)(i4) }), i4.remove();
                         continue;
                       }
                     }
-                    if (!kt && i2 >= 2 && i2 <= 10 && m2 && !h.test(n3) && St(r4)) {
+                    if (!$t && i2 >= 2 && i2 <= 10 && m2 && !h.test(n3) && Et(r4)) {
                       let i3 = n3;
                       for (const t4 of k) i3 = i3.replace(t4, "");
                       if (i3 = i3.trim(), i3) {
                         const s3 = i3.split(/\s+/).filter(((t4) => t4.length > 0));
                         if (s3.length >= 1 && s3.length <= 4 && s3.every(((t4) => u.test(t4)))) {
-                          const i4 = O(r4, n3, t3);
-                          e3 && j && j.push({ step: "removeByContentPattern", reason: "author date metadata", text: (0, o.textPreview)(i4) }), i4.remove(), kt = true;
+                          const i4 = I(r4, n3, t3);
+                          e3 && j && j.push({ step: "removeByContentPattern", reason: "author date metadata", text: (0, o.textPreview)(i4) }), i4.remove(), $t = true;
                           continue;
                         }
                       }
                     }
-                    if (m2 && i2 <= 5 && St(r4)) {
+                    if (m2 && i2 <= 5 && Et(r4)) {
                       let i3 = n3;
-                      for (const t4 of q) i3 = i3.replace(t4, "");
+                      for (const t4 of N) i3 = i3.replace(t4, "");
                       if (i3 = i3.replace(/[,\s/\-]+/g, "").trim(), 0 === i3.length) {
-                        const i4 = O(r4, n3, t3);
+                        const i4 = I(r4, n3, t3);
                         e3 && j && j.push({ step: "removeByContentPattern", reason: "standalone date metadata", text: (0, o.textPreview)(i4) }), i4.remove();
                         continue;
                       }
@@ -6590,8 +6734,8 @@ ${l.join("\n")}`);
                 }
               }
             }
-            const $t = Array.from(t3.querySelectorAll("time"));
-            for (const r4 of $t) {
+            const Pt = Array.from(t3.querySelectorAll("time"));
+            for (const r4 of Pt) {
               if (!r4.parentNode) continue;
               let n3 = r4, i2 = (null === (K = n3.textContent) || void 0 === K ? void 0 : K.trim()) || "";
               for (; n3.parentElement && n3.parentElement !== t3; ) {
@@ -6605,25 +6749,27 @@ ${l.join("\n")}`);
               }
               const s2 = (null === (Y = n3.textContent) || void 0 === Y ? void 0 : Y.trim()) || "";
               if ((0, o.countWords)(s2) > 10) continue;
-              const a2 = _t.indexOf(s2), l2 = _t.length - (a2 + s2.length);
+              const a2 = Lt.indexOf(s2), l2 = Lt.length - (a2 + s2.length);
               a2 > 200 && l2 > 200 || (e3 && j && j.push({ step: "removeByContentPattern", reason: "boundary date element", text: (0, o.textPreview)(n3) }), n3.remove());
             }
-            const Pt = t3.querySelectorAll("ul, ol, dl");
-            for (const r4 of Pt) {
+            const It = t3.querySelectorAll("ul, ol, dl");
+            for (const r4 of It) {
               if (!r4.parentNode) continue;
               if (r4.closest("#footnotes")) continue;
+              if (null === (Q = r4.parentElement) || void 0 === Q ? void 0 : Q.closest("li")) continue;
+              if (r4.closest("td, th")) continue;
               const n3 = "DL" === r4.tagName, i2 = Array.from(r4.children).filter(((t4) => n3 ? "DD" === t4.tagName : "LI" === t4.tagName)), s2 = n3 ? 1 : 2;
               if (i2.length < s2 || i2.length > 8) continue;
-              const a2 = (null === (Q = r4.textContent) || void 0 === Q ? void 0 : Q.trim()) || "", l2 = _t.indexOf(a2), c2 = _t.length - (l2 + a2.length);
+              const a2 = (null === (Z = r4.textContent) || void 0 === Z ? void 0 : Z.trim()) || "", l2 = Lt.indexOf(a2), c2 = Lt.length - (l2 + a2.length);
               if (l2 > 500 && c2 > 500) continue;
               const u2 = r4.previousElementSibling;
               if (u2) {
                 if (A(u2)) continue;
-                if (((null === (Z = u2.textContent) || void 0 === Z ? void 0 : Z.trim()) || "").endsWith(":")) continue;
+                if (((null === (tt = u2.textContent) || void 0 === tt ? void 0 : tt.trim()) || "").endsWith(":")) continue;
               }
               let d2 = true;
               for (const t4 of i2) {
-                const e4 = (null === (tt = t4.textContent) || void 0 === tt ? void 0 : tt.trim()) || "";
+                const e4 = (null === (et = t4.textContent) || void 0 === et ? void 0 : et.trim()) || "";
                 if ((0, o.countWords)(e4) > 8) {
                   d2 = false;
                   break;
@@ -6635,19 +6781,19 @@ ${l.join("\n")}`);
               }
               if (!d2) continue;
               if ((0, o.countWords)(a2) > 30) continue;
-              const h2 = O(r4, a2, t3);
+              const h2 = I(r4, a2, t3);
               e3 && j && j.push({ step: "removeByContentPattern", reason: "blog metadata list", text: (0, o.textPreview)(h2) }), h2.remove();
             }
-            const Ot = (null == Lt ? void 0 : Lt.pathname) || "", Mt = (null == Lt ? void 0 : Lt.hostname.replace(/^www\./, "")) || "";
+            const Ot = (null == Nt ? void 0 : Nt.pathname) || "", Mt = (null == Nt ? void 0 : Nt.hostname.replace(/^www\./, "")) || "";
             if (Ot) {
               const n3 = t3.querySelectorAll("div, span, p, a[href]"), i2 = t3.querySelector("h1, h2, h3");
               for (const a2 of n3) {
                 if (!a2.parentNode) continue;
-                const n4 = (null === (et = a2.textContent) || void 0 === et ? void 0 : et.trim()) || "";
+                const n4 = (null === (rt = a2.textContent) || void 0 === rt ? void 0 : rt.trim()) || "";
                 if ((0, o.countWords)(n4) > 10) continue;
                 if (a2.querySelectorAll("p, div, section, article").length > 0) continue;
                 if (a2.matches("a[href]") && a2.parentElement && a2.parentElement !== t3) {
-                  if (((null === (rt = a2.parentElement.textContent) || void 0 === rt ? void 0 : rt.trim()) || "") !== n4) {
+                  if (((null === (nt = a2.parentElement.textContent) || void 0 === nt ? void 0 : nt.trim()) || "") !== n4) {
                     if (a2.closest("p")) continue;
                     if (!i2) continue;
                     if (!(0, s.isNodeBefore)(a2, i2)) continue;
@@ -6655,8 +6801,10 @@ ${l.join("\n")}`);
                 }
                 const l2 = a2.matches("a[href]") ? a2 : a2.querySelector("a[href]");
                 if (l2) try {
-                  const t4 = new URL(l2.getAttribute("href") || "", r3).pathname, n5 = t4.replace(/\/[^/]*$/, "/"), i3 = /^index\.(html?|php)$/i.test(t4.split("/").pop() || "") && Ot.startsWith(n5);
-                  "/" !== t4 && t4 !== Ot && (Ot.startsWith(t4) || i3) && (e3 && j && j.push({ step: "removeByContentPattern", reason: "section breadcrumb", text: (0, o.textPreview)(a2) }), a2.remove());
+                  const t4 = new URL(l2.getAttribute("href") || "", r3);
+                  if (t4.hostname.replace(/^www\./, "") !== Mt) continue;
+                  const n5 = t4.pathname, i3 = n5.replace(/\/[^/]*$/, "/"), s2 = /^index\.(html?|php)$/i.test(n5.split("/").pop() || "") && Ot.startsWith(i3), c2 = n5.endsWith("/") ? n5 : `${n5}/`;
+                  "/" !== n5 && n5 !== Ot && (Ot.startsWith(c2) || s2) && (e3 && j && j.push({ step: "removeByContentPattern", reason: "section breadcrumb", text: (0, o.textPreview)(a2) }), a2.remove());
                 } catch (t4) {
                 }
               }
@@ -6673,7 +6821,7 @@ ${l.join("\n")}`);
                 for (; l2 && l2 !== t3; ) {
                   let t4 = l2.nextElementSibling;
                   for (; t4; ) {
-                    if (((null === (nt = t4.textContent) || void 0 === nt ? void 0 : nt.trim()) || "").length > 0) {
+                    if (((null === (ot = t4.textContent) || void 0 === ot ? void 0 : ot.trim()) || "").length > 0) {
                       a2 = true;
                       break;
                     }
@@ -6690,10 +6838,10 @@ ${l.join("\n")}`);
                     c2 = false;
                     break;
                   }
-                  const n5 = (null === (ot = t4.textContent) || void 0 === ot ? void 0 : ot.trim()) || "";
+                  const n5 = (null === (it = t4.textContent) || void 0 === it ? void 0 : it.trim()) || "";
                   let o2 = 0;
                   for (const t5 of e4) {
-                    o2 += ((null === (it = t5.textContent) || void 0 === it ? void 0 : it.trim()) || "").length;
+                    o2 += ((null === (st = t5.textContent) || void 0 === st ? void 0 : st.trim()) || "").length;
                     try {
                       if (new URL(t5.getAttribute("href") || "", r3).hostname.replace(/^www\./, "") === Mt) {
                         c2 = false;
@@ -6717,7 +6865,7 @@ ${l.join("\n")}`);
               const t4 = [];
               let r4 = false;
               for (const e4 of Rt.children) {
-                if ((null === (st = e4.textContent) || void 0 === st ? void 0 : st.trim()) || "") {
+                if ((null === (at = e4.textContent) || void 0 === at ? void 0 : at.trim()) || "") {
                   if ("P" === e4.tagName) t4.push(e4);
                   else if ("BR" !== e4.tagName) {
                     r4 = true;
@@ -6740,8 +6888,8 @@ ${l.join("\n")}`);
                 r5 && (e3 && j && j.push({ step: "removeByContentPattern", reason: "trailing related posts block", text: (0, o.textPreview)(Rt) }), Rt.remove());
               }
             }
-            const It = (0, o.countWords)(t3.textContent || "");
-            if (It > 300) {
+            const Dt = (0, o.countWords)(t3.textContent || "");
+            if (Dt > 300) {
               const r4 = [];
               let i2 = 0, s2 = t3.lastElementChild;
               for (; s2; ) {
@@ -6755,71 +6903,71 @@ ${l.join("\n")}`);
                 }
                 let t4 = 0;
                 for (const e5 of s2.querySelectorAll("svg")) t4 += (0, o.countWords)(e5.textContent || "");
-                const e4 = (0, o.countWords)((null === (at = s2.textContent) || void 0 === at ? void 0 : at.trim()) || "") - t4;
+                const e4 = (0, o.countWords)((null === (lt = s2.textContent) || void 0 === lt ? void 0 : lt.trim()) || "") - t4;
                 if (e4 > 25) break;
                 i2 += e4, r4.push(s2), s2 = s2.previousElementSibling;
               }
-              if (r4.length >= 1 && i2 < 0.15 * It) {
+              if (r4.length >= 1 && i2 < 0.15 * Dt) {
                 const t4 = r4.some(((t5) => A(t5))), i3 = r4.some(((t5) => t5.querySelector(n2.CONTENT_ELEMENT_SELECTOR)));
                 let s3 = 0;
                 for (const t5 of r4) "P" === t5.tagName && (0, o.countWords)(t5.textContent || "") > 5 && s3++;
                 if (t4 && !i3 && s3 < 2) for (const t5 of r4) e3 && j && j.push({ step: "removeByContentPattern", reason: "trailing thin section", text: (0, o.textPreview)(t5) }), t5.remove();
               }
             }
-            const Dt = t3.textContent || "", Bt = t3.querySelectorAll("p, div, span, section");
-            for (const r4 of Bt) {
+            const Bt = t3.textContent || "", Ht = t3.querySelectorAll("p, div, span, section");
+            for (const r4 of Ht) {
               if (!r4.parentNode) continue;
               if (r4.closest("pre, code")) continue;
-              const n3 = (null === (lt = r4.textContent) || void 0 === lt ? void 0 : lt.trim()) || "", i2 = (0, o.countWords)(n3);
+              const n3 = (null === (ct = r4.textContent) || void 0 === ct ? void 0 : ct.trim()) || "", i2 = (0, o.countWords)(n3);
               if (!(i2 > 50 || i2 < 1)) {
                 for (const i3 of m) if (i3.test(n3)) {
                   let n4 = r4;
                   for (; n4.parentElement && n4.parentElement !== t3 && !n4.nextElementSibling; ) n4 = n4.parentElement;
                   const i4 = n4.textContent || "";
-                  if (Dt.indexOf(i4) < 200) {
+                  if (Bt.indexOf(i4) < 200) {
                     n4 === r4 || r4.nextElementSibling || (e3 && j && j.push({ step: "removeByContentPattern", reason: "boilerplate text", text: (0, o.textPreview)(r4) }), r4.remove());
                     continue;
                   }
-                  I(n4, t3, e3, j);
+                  R(n4, t3, e3, j);
                   break;
                 }
               }
             }
             for (const r4 of t3.querySelectorAll("h2, h3, h4, h5, h6")) {
               if (!r4.parentNode) continue;
-              const n3 = (null === (ct = r4.textContent) || void 0 === ct ? void 0 : ct.trim()) || "", i2 = _.test(n3);
+              const n3 = (null === (ut = r4.textContent) || void 0 === ut ? void 0 : ut.trim()) || "", i2 = _.test(n3);
               if (!i2 && !T.test(n3)) continue;
-              if (_t.indexOf(n3) < 500) continue;
+              if (Lt.indexOf(n3) < 500) continue;
               const s2 = D(r4, t3);
               if (!$(s2)) {
                 if (s2 === r4) {
                   if (!i2) continue;
-                  R(r4, true, e3, j);
-                } else B(s2, e3, j), e3 && j && j.push({ step: "removeByContentPattern", reason: "related content section", text: (0, o.textPreview)(s2) }), I(s2, t3, e3, j);
+                  M(r4, true, e3, j);
+                } else B(s2, e3, j), e3 && j && j.push({ step: "removeByContentPattern", reason: "related content section", text: (0, o.textPreview)(s2) }), R(s2, t3, e3, j);
                 break;
               }
               s2 !== r4 && (e3 && j && j.push({ step: "removeByContentPattern", reason: "inline related content section", text: (0, o.textPreview)(s2) }), s2.remove());
             }
             for (const r4 of t3.querySelectorAll("p")) {
               if (!r4.parentNode) continue;
-              const t4 = (null === (ut = r4.textContent) || void 0 === ut ? void 0 : ut.trim()) || "";
+              const t4 = (null === (dt = r4.textContent) || void 0 === dt ? void 0 : dt.trim()) || "";
               L.test(t4) && ((0, o.countWords)(t4) > 20 || r4.querySelector(n2.CONTENT_ELEMENT_SELECTOR) || (e3 && j && j.push({ step: "removeByContentPattern", reason: "related content intro", text: (0, o.textPreview)(r4) }), r4.remove()));
             }
-            const Ht = (0, o.countWords)(_t);
+            const jt = (0, o.countWords)(Lt);
             for (const r4 of t3.querySelectorAll("div, ul, ol")) {
               if (!r4.parentNode) continue;
               if (r4.children.length < 2) continue;
               if (r4.querySelectorAll("img, picture").length < 2) continue;
               const n3 = Array.from(r4.children), i2 = n3.filter(((t4) => t4.querySelector("img, picture") && (t4.querySelector("h2, h3, h4") || t4.querySelector("a[href]")))).length;
               if (i2 < 2 || i2 < 0.7 * n3.length) continue;
-              const s2 = (null === (dt = n3[0].textContent) || void 0 === dt ? void 0 : dt.trim().substring(0, 30)) || "";
-              if (!(s2.length >= 5 ? _t.indexOf(s2) >= 500 : n3.every(((t4) => t4.querySelector("a[href]"))) && P(r4, t3) >= 100)) continue;
+              const s2 = (null === (ht = n3[0].textContent) || void 0 === ht ? void 0 : ht.trim().substring(0, 30)) || "";
+              if (!(s2.length >= 5 ? Lt.indexOf(s2) >= 500 : n3.every(((t4) => t4.querySelector("a[href]"))) && P(r4, t3) >= 100)) continue;
               const a2 = (0, o.countWords)(r4.textContent || "");
-              if (Ht > 0 && a2 / Ht > 0.3) continue;
+              if (jt > 0 && a2 / jt > 0.3) continue;
               const l2 = D(r4, t3);
               if (l2 === r4) continue;
               if (!((0, o.countWords)(l2.textContent || "") > 2 * a2 + 15) && !$(l2)) {
-                B(l2, e3, j), e3 && j && j.push({ step: "removeByContentPattern", reason: "related post cards", text: (0, o.textPreview)(l2) }), R(l2, true, e3, j);
+                B(l2, e3, j), e3 && j && j.push({ step: "removeByContentPattern", reason: "related post cards", text: (0, o.textPreview)(l2) }), M(l2, true, e3, j);
                 break;
               }
             }
@@ -6827,10 +6975,10 @@ ${l.join("\n")}`);
               if (!r4.parentNode) continue;
               if (r4.closest("pre, code")) continue;
               if (!w(r4, 60)) continue;
-              const n3 = (0, o.countWords)((null === (ht = r4.textContent) || void 0 === ht ? void 0 : ht.trim()) || "");
+              const n3 = (0, o.countWords)((null === (mt = r4.textContent) || void 0 === mt ? void 0 : mt.trim()) || "");
               let i2 = r4;
               for (; i2.parentElement && i2.parentElement !== t3; ) {
-                if ((0, o.countWords)((null === (mt = i2.parentElement.textContent) || void 0 === mt ? void 0 : mt.trim()) || "") > 2 * n3 + 15) break;
+                if ((0, o.countWords)((null === (ft = i2.parentElement.textContent) || void 0 === ft ? void 0 : ft.trim()) || "") > 2 * n3 + 15) break;
                 i2 = i2.parentElement;
               }
               e3 && j && j.push({ step: "removeByContentPattern", reason: "newsletter signup", text: (0, o.textPreview)(i2) }), i2.remove();
@@ -6842,67 +6990,69 @@ ${l.join("\n")}`);
             }
             for (const r4 of t3.querySelectorAll("div, section")) {
               if (!r4.parentNode) continue;
-              const n3 = (null === (ft = r4.textContent) || void 0 === ft ? void 0 : ft.trim()) || "", i2 = (0, o.countWords)(n3);
+              const n3 = (null === (pt = r4.textContent) || void 0 === pt ? void 0 : pt.trim()) || "", i2 = (0, o.countWords)(n3);
               if (i2 < 2 || i2 > 40) continue;
-              const s2 = _t.indexOf(n3.substring(0, 60));
+              const s2 = Lt.indexOf(n3.substring(0, 60));
               if (s2 < 0) continue;
-              if (_t.length - (s2 + n3.length) > 300) continue;
+              if (Lt.length - (s2 + n3.length) > 300) continue;
               const a2 = r4.querySelectorAll("div, span, p, dt, dd, li");
               let l2 = false;
               for (const t4 of a2) {
-                const e4 = (null === (pt = t4.textContent) || void 0 === pt ? void 0 : pt.trim()) || "";
+                const e4 = (null === (gt = t4.textContent) || void 0 === gt ? void 0 : gt.trim()) || "";
                 if (y.test(e4)) {
                   l2 = true;
                   break;
                 }
               }
               if (!l2) continue;
-              if (!(C.test(n3) || S.test(n3) || r4.querySelector('a[href^="mailto:"]'))) continue;
+              if (!(S.test(n3) || C.test(n3) || r4.querySelector('a[href^="mailto:"]'))) continue;
               const c2 = D(r4, t3);
               e3 && j && j.push({ step: "removeByContentPattern", reason: "author contact block", text: (0, o.textPreview)(c2) }), c2.remove();
               break;
             }
             for (const r4 of t3.querySelectorAll("p, span, div")) {
               if (!r4.parentNode) continue;
-              const n3 = (null === (gt = r4.textContent) || void 0 === gt ? void 0 : gt.trim()) || "";
+              const n3 = (null === (vt = r4.textContent) || void 0 === vt ? void 0 : vt.trim()) || "";
               if (!b.test(n3)) continue;
+              if (r4.closest("pre, code") || r4.querySelector("pre, code")) continue;
               let i2 = r4;
               for (; i2.parentElement && i2.parentElement !== t3; ) {
                 const t4 = i2.parentElement;
-                if ((0, o.countWords)((null === (vt = t4.textContent) || void 0 === vt ? void 0 : vt.trim()) || "") > 15) break;
+                if ((0, o.countWords)((null === (yt = t4.textContent) || void 0 === yt ? void 0 : yt.trim()) || "") > 15) break;
                 i2 = t4;
               }
               i2.querySelector(x) || (e3 && j && j.push({ step: "removeByContentPattern", reason: "author/share widget", text: (0, o.textPreview)(i2) }), i2.remove());
             }
             for (const r4 of t3.querySelectorAll("a, p, div, span")) {
               if (!r4.parentNode) continue;
-              const n3 = (null === (yt = r4.textContent) || void 0 === yt ? void 0 : yt.trim()) || "";
+              const n3 = (null === (bt = r4.textContent) || void 0 === bt ? void 0 : bt.trim()) || "";
               if (!p.test(n3)) continue;
+              if (r4.closest("pre, code") || r4.querySelector("pre, code")) continue;
               if ("A" === r4.tagName && r4.getAttribute("href")) continue;
               if ("A" !== r4.tagName) {
-                const t4 = _t.indexOf(n3);
-                if (_t.length - (t4 + n3.length) > 200) continue;
+                const t4 = Lt.indexOf(n3);
+                if (Lt.length - (t4 + n3.length) > 200) continue;
               }
-              const i2 = O(r4, n3, t3);
+              const i2 = I(r4, n3, t3);
               e3 && j && j.push({ step: "removeByContentPattern", reason: "social engagement counter", text: (0, o.textPreview)(i2) }), i2.remove();
             }
             for (const r4 of t3.querySelectorAll("div")) {
               if (!r4.parentNode) continue;
-              const t4 = (null === (bt = r4.textContent) || void 0 === bt ? void 0 : bt.trim()) || "", i2 = (0, o.countWords)(t4);
+              const t4 = (null === (xt = r4.textContent) || void 0 === xt ? void 0 : xt.trim()) || "", i2 = (0, o.countWords)(t4);
               if (i2 < 1 || i2 > 10) continue;
               if (/[.!?]/.test(t4)) continue;
               if (r4.querySelector(n2.CONTENT_ELEMENT_SELECTOR)) continue;
-              const s2 = _t.indexOf(t4);
+              const s2 = Lt.indexOf(t4);
               if (s2 < 0) continue;
-              if (_t.length - (s2 + t4.length) > 300) continue;
+              if (Lt.length - (s2 + t4.length) > 300) continue;
               const a2 = r4.querySelectorAll("a[href]");
               if (0 === a2.length) continue;
               let l2 = 0;
-              for (const t5 of a2) l2 += ((null === (xt = t5.textContent) || void 0 === xt ? void 0 : xt.trim()) || "").length;
+              for (const t5 of a2) l2 += ((null === (St = t5.textContent) || void 0 === St ? void 0 : St.trim()) || "").length;
               l2 / (t4.length || 1) < 0.8 || (e3 && j && j.push({ step: "removeByContentPattern", reason: "trailing tag link block", text: (0, o.textPreview)(r4) }), r4.remove());
             }
           };
-          const n2 = r2(2640), o = r2(2552), i = r2(4467), s = r2(639), a = /(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2}|\d{1,2}(?:st|nd|rd|th)?\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*|\d{4}[-/]\d{1,2}[-/]\d{1,2})/i, l = /\b\d+\s+(?:second|minute|hour|day|week|month|year)s?\s+ago\b/i, c = /\d+\s*min(?:ute)?s?\s+read\b|(?:read(?:ing)?\s+time)\s*:?\s*\d+\s*min(?:ute)?s?\b/i, u = new RegExp("^\\p{Lu}", "u"), d = /^(?:posted\s+)?by\s+\S/i, h = /^(?:date|published|updated|posted|from|to|subject)\s*:/i, m = [/^This (?:article|story|piece) (?:appeared|was published|originally appeared) in\b/i, /^A version of this (?:article|story) (?:appeared|was published) in\b/i, /^Originally (?:published|appeared) (?:in|on|at)\b/i, /^Any re-?use permitted\b/i, /^\xa9\s*(?:Copyright\s+)?\d{4}/i, /^Comments?$/i, /^Leave a (?:comment|reply)$/i, /^Loading\.{3}$/, /^Affiliate links\b.*\b(?:earn|commission)/i, /\bRead our Comment Policy\b/i, /^Thank you for (?:being part of|joining) our community\b/i], f = /\bsubscribe\b[\s\S]{0,40}\bnewsletter\b|\bnewsletter\b[\s\S]{0,40}\bsubscribe\b|\bsign[- ]up\b[\s\S]{0,80}\b(?:newsletter|email alert)|\b(?:don[\u2019']?t (?:want to )?miss|never miss)\b[\s\S]{0,80}\b(?:latest|best|exclusive|reports?|updates?|source)/i, p = /^\d+\s+(?:Likes?|Comments?|Shares?|Retweets?|Reposts?|Restacks?)$/i, g = /^current time in$/i, v = /^pinned$/i, y = /^(?:written by|(?:author|contact|reporter|correspondent)s?)$/i, b = /^(?:share|follow|authors?|written\s+by)$/i, x = n2.CONTENT_ELEMENT_SELECTOR.replace(/img, picture, /, ""), C = /[\w.-]+@[\w.-]+\.\w+/, S = /\(?\d{3}\)?[\s.\u2011\u2013-]?\d{3}[\s.\u2011\u2013-]?\d{4}/, E = /^H[1-6]$/;
+          const n2 = r2(2640), o = r2(2552), i = r2(4467), s = r2(639), a = /(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2}|\d{1,2}(?:st|nd|rd|th)?\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*|\d{4}[-/]\d{1,2}[-/]\d{1,2})/i, l = /\b\d+\s+(?:second|minute|hour|day|week|month|year)s?\s+ago\b/i, c = /\d+\s*min(?:ute)?s?\s+read\b|(?:read(?:ing)?\s+time)\s*:?\s*\d+\s*min(?:ute)?s?\b/i, u = new RegExp("^\\p{Lu}", "u"), d = /^(?:posted\s+)?by\s+\S/i, h = /^(?:date|published|updated|posted|from|to|subject)\s*:/i, m = [/^This (?:article|story|piece) (?:appeared|was published|originally appeared) in\b/i, /^A version of this (?:article|story) (?:appeared|was published) in\b/i, /^Originally (?:published|appeared) (?:in|on|at)\b/i, /^Any re-?use permitted\b/i, /^\xa9\s*(?:Copyright\s+)?\d{4}/i, /^Comments$/i, /^Leave a (?:comment|reply)$/i, /^Loading\.{3}$/, /^Affiliate links\b.*\b(?:earn|commission)/i, /\bRead our Comment Policy\b/i, /^Thank you for (?:being part of|joining) our community\b/i], f = /\bsubscribe\b[\s\S]{0,40}\bnewsletter\b|\bnewsletter\b[\s\S]{0,40}\bsubscribe\b|\bsign[- ]up\b[\s\S]{0,80}\b(?:newsletter|email alert)|\b(?:don[\u2019']?t (?:want to )?miss|never miss)\b[\s\S]{0,80}\b(?:latest|best|exclusive|reports?|updates?|source)/i, p = /^\d+\s+(?:Likes?|Comments?|Shares?|Retweets?|Reposts?|Restacks?)$/i, g = /^current time in$/i, v = /^pinned$/i, y = /^(?:written by|(?:author|contact|reporter|correspondent)s?)$/i, b = /^(?:share|follow|authors?|written\s+by)$/i, x = n2.CONTENT_ELEMENT_SELECTOR.replace(/img, picture, /, ""), S = /[\w.-]+@[\w.-]+\.\w+/, C = /\(?\d{3}\)?[\s.\u2011\u2013-]?\d{3}[\s.\u2011\u2013-]?\d{4}/, E = /^H[1-6]$/;
           function A(t3) {
             return E.test(t3.tagName) || !!t3.querySelector("h1, h2, h3, h4, h5, h6");
           }
@@ -6914,7 +7064,7 @@ ${l.join("\n")}`);
             const a2 = i2.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[\u2018\u2019]/g, "'");
             return f.test(a2);
           }
-          const T = /^(?:related (?:posts?|articles?|content|stories|reads?|reading)|you (?:might|may|could) (?:also )?(?:like|enjoy|be interested in)|read (?:next|more|also)|further reading|see also|more (?:from .*|from|articles?|posts?|like this)|more to (?:read|explore)|explore more|about (?:the )?author|latest (?:news|events?|posts?|articles?|stories)(?:\s*[&+]\s*(?:news|events?|posts?|articles?|stories))?)$/i, _ = /^(?:subscribe|sign up|follow us|share this|stay (?:updated|connected)|join (?:us|our)|search (?:the |our )?(?:site|blog|archives?|newsroom|website|catalog|store|shop|database))$/i, L = /^for more (?:on|about)\b/i, q = [/\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b/gi, /\b(?:Mon(?:day)?|Tue(?:s(?:day)?)?|Wed(?:nesday)?|Thu(?:rs(?:day)?)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\b/gi, /\b\d+(?:st|nd|rd|th)?\b/g, /\d{4}[-/]\d{1,2}[-/]\d{1,2}/g], N = [...q, /\bmin(?:ute)?s?\b/gi, /\bread(?:ing)?\b/gi, /\btime\b/gi, /\bestimated\b/gi, /[/|\xb7\u2022\u2014\u2013\-,:.\s]+/g], k = [...q, /\bby\b/gi, /[/|\xb7\u2022\u2014\u2013\-,]+/g];
+          const T = /^(?:related (?:posts?|articles?|content|stories|reads?|reading)|you (?:might|may|could) (?:also )?(?:like|enjoy|be interested in)|read (?:next|more|also)|further reading|see also|more (?:from .*|from|articles?|posts?|like this)|more to (?:read|explore)|explore more|about (?:the )?author|latest (?:news|events?|posts?|articles?|stories)(?:\s*[&+]\s*(?:news|events?|posts?|articles?|stories))?)$/i, _ = /^(?:subscribe|sign up|follow us|share this|stay (?:updated|connected)|join (?:us|our)|search (?:the |our )?(?:site|blog|archives?|newsroom|website|catalog|store|shop|database))$/i, L = /^for more (?:on|about)\b/i, N = [/\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b/gi, /\b(?:Mon(?:day)?|Tue(?:s(?:day)?)?|Wed(?:nesday)?|Thu(?:rs(?:day)?)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\b/gi, /\b\d+(?:st|nd|rd|th)?\b/g, /\d{4}[-/]\d{1,2}[-/]\d{1,2}/g], q = [...N, /\bmin(?:ute)?s?\b/gi, /\bread(?:ing)?\b/gi, /\btime\b/gi, /\bestimated\b/gi, /[/|\xb7\u2022\u2014\u2013\-,:.\s]+/g], k = [...N, /\bby\b/gi, /[/|\xb7\u2022\u2014\u2013\-,]+/g];
           function $(t3, e3 = 25) {
             let r3 = t3.nextElementSibling;
             for (; r3; ) {
@@ -6937,13 +7087,13 @@ ${l.join("\n")}`);
             }
             return r3;
           }
-          function O(t3, e3, r3) {
+          function I(t3, e3, r3) {
             var n3;
             let o2 = t3;
             for (; o2.parentElement && o2.parentElement !== r3 && ((null === (n3 = o2.parentElement.textContent) || void 0 === n3 ? void 0 : n3.trim()) || "") === e3; ) o2 = o2.parentElement;
             return o2;
           }
-          function M(t3, e3) {
+          function O(t3, e3) {
             var r3;
             for (let n3 = t3; n3 && n3 !== e3; n3 = n3.parentElement) {
               const t4 = (null === (r3 = n3.textContent) || void 0 === r3 ? void 0 : r3.trim()) || "";
@@ -6952,7 +7102,7 @@ ${l.join("\n")}`);
             }
             return false;
           }
-          function R(t3, e3, r3, n3) {
+          function M(t3, e3, r3, n3) {
             let i2 = t3.nextElementSibling;
             for (; i2; ) {
               const t4 = i2.nextElementSibling;
@@ -6960,12 +7110,12 @@ ${l.join("\n")}`);
             }
             e3 && (r3 && n3 && n3.push({ step: "removeByContentPattern", reason: "boilerplate text", text: (0, o.textPreview)(t3) }), t3.remove());
           }
-          function I(t3, e3, r3, n3) {
+          function R(t3, e3, r3, n3) {
             const o2 = [];
             let i2 = t3.parentElement;
             for (; i2 && i2 !== e3; ) o2.push(i2), i2 = i2.parentElement;
-            R(t3, true, r3, n3);
-            for (const t4 of o2) R(t4, false, r3, n3);
+            M(t3, true, r3, n3);
+            for (const t4 of o2) M(t4, false, r3, n3);
           }
           function D(t3, e3) {
             let r3 = t3;
@@ -7011,6 +7161,7 @@ ${l.join("\n")}`);
                 const e5 = r4.split(/\s+/);
                 if ((0, o.hasResponsiveShowClass)(r4)) continue;
                 for (const r5 of e5) {
+                  if (r5.endsWith(":hidden") && r5.split(":").includes("empty") && !t4.matches(":empty")) continue;
                   const e6 = "hidden" === r5 || "invisible" === r5, n3 = !r5.includes("[") && (r5.endsWith(":hidden") || r5.endsWith(":invisible"));
                   if (e6 || n3) {
                     s.set(t4, `class:${r5}`), i++;
@@ -7127,15 +7278,12 @@ ${l.join("\n")}`);
               }
               if (c2 < 1e3) {
                 const e4 = t3.querySelectorAll("h1, h2, h3, h4, h5, h6");
-                let r4 = false;
+                let r4 = false, n4 = false;
                 for (let t4 = 0; t4 < e4.length; t4++) {
-                  const n4 = (e4[t4].textContent || "").toLowerCase().trim();
-                  if (h.test(n4)) {
-                    r4 = true;
-                    break;
-                  }
+                  const o2 = (e4[t4].textContent || "").toLowerCase().trim();
+                  h.test(o2) ? r4 = true : o2 && "h1" === e4[t4].tagName.toLowerCase() && (n4 = true);
                 }
-                if (r4) {
+                if (n4 && (r4 = false), r4) {
                   if (c2 < 200) return false;
                   if (t3.getElementsByTagName("a").length / (c2 || 1) > 0.2) return false;
                 }
@@ -7205,48 +7353,58 @@ ${l.join("\n")}`);
           }
           e2.ContentScorer = v;
         }, 7393(t2, e2, r2) {
-          Object.defineProperty(e2, "__esModule", { value: true }), e2.removeBySelector = function(t3, e3, r3 = true, c = true, u, d, h = false) {
-            const m = Date.now();
-            let f = 0, p = 0;
-            const g = /* @__PURE__ */ new Map();
+          Object.defineProperty(e2, "__esModule", { value: true }), e2.removeBySelector = function(t3, e3, r3 = true, d = true, h, m, f = false) {
+            const p = Date.now();
+            let g = 0, v = 0;
+            const y = /* @__PURE__ */ new Map();
             if (r3) {
               t3.querySelectorAll(n2.EXACT_SELECTORS_JOINED).forEach(((t4) => {
                 if (null == t4 ? void 0 : t4.parentNode) {
-                  if (h) {
+                  if (f) {
                     const e4 = t4.closest(n2.HIDDEN_EXACT_SKIP_SELECTOR), r4 = (t4.getAttribute("role") || "").toLowerCase();
                     if (t4.matches(n2.HIDDEN_EXACT_SELECTOR) || e4 && "dialog" === r4) return;
                   }
                   if (t4.closest("pre, code")) return;
+                  if (l(t4) && !t4.matches(n2.HIDDEN_EXACT_SELECTOR) && !c(t4)) return;
                   if (t4.matches(n2.HIDDEN_EXACT_SELECTOR) && (0, i.hasResponsiveShowClass)((0, i.getClassName)(t4))) return;
-                  g.set(t4, { type: "exact" }), f++;
+                  y.set(t4, { type: "exact" }), g++;
                 }
               }));
             }
-            if (c) {
-              const r4 = e3 ? n2.PARTIAL_SELECTORS.map(((t4) => ({ pattern: t4, regex: new RegExp(t4, "i"), anchored: new RegExp("^(?:" + t4 + ")$", "i") }))) : null, o2 = t3.querySelectorAll(n2.TEST_ATTRIBUTES_SELECTOR), c2 = u ? u.querySelectorAll(n2.TEST_ATTRIBUTES_SELECTOR) : [];
-              (/* @__PURE__ */ new Set([...o2, ...c2])).forEach(((t4) => {
+            if (d) {
+              const r4 = e3 ? n2.PARTIAL_SELECTORS.map(((t4) => ({ pattern: t4, regex: new RegExp(t4, "i"), anchored: new RegExp("^(?:" + t4 + ")$", "i") }))) : null, o2 = t3.querySelectorAll(n2.TEST_ATTRIBUTES_SELECTOR), d2 = h ? h.querySelectorAll(n2.TEST_ATTRIBUTES_SELECTOR) : [];
+              (/* @__PURE__ */ new Set([...o2, ...d2])).forEach(((t4) => {
                 var e4;
-                if (g.has(t4)) return;
+                if (y.has(t4)) return;
                 if (t4.closest("[data-defuddle]")) return;
                 const o3 = t4.tagName;
                 if ("CODE" === o3 || "PRE" === o3 || t4.querySelector("pre") || t4.closest("code, pre")) return;
-                const s2 = /^H[1-6]$/.test(o3), a2 = (s2 ? (0, i.getClassName)(t4) : (0, i.getClassName)(t4) + " " + (t4.getAttribute("data-component") || "") + " " + (t4.getAttribute("data-test") || "") + " " + (t4.getAttribute("data-testid") || "") + " " + (t4.getAttribute("data-test-id") || "") + " " + (t4.getAttribute("data-qa") || "") + " " + (t4.getAttribute("data-cy") || "")).toLowerCase(), l2 = s2 ? "" : (t4.id || "").toLowerCase(), c3 = "" !== a2.trim();
-                if (!c3 && !l2) return;
-                const u2 = c3 && n2.PARTIAL_SELECTORS_REGEX.test(a2), d3 = !!l2 && /[\s_\-:.]/.test(l2), h2 = !!l2 && (d3 ? n2.PARTIAL_SELECTORS_REGEX.test(l2) : n2.PARTIAL_SELECTORS_ANCHORED_REGEX.test(l2));
-                if (u2 || h2) {
-                  const n3 = u2 || d3, o4 = u2 ? a2 : l2, i2 = r4 ? null === (e4 = r4.find(((t5) => (n3 ? t5.regex : t5.anchored).test(o4)))) || void 0 === e4 ? void 0 : e4.pattern : void 0;
-                  g.set(t4, { type: "partial", selector: i2 }), p++;
+                if (l(t4) && !c(t4)) return;
+                const s2 = /^H[1-6]$/.test(o3), a2 = (0, i.getClassName)(t4).replace(/\[[^\]]*\]/g, ""), u2 = (s2 ? a2 : a2 + " " + (t4.getAttribute("data-component") || "") + " " + (t4.getAttribute("data-test") || "") + " " + (t4.getAttribute("data-testid") || "") + " " + (t4.getAttribute("data-test-id") || "") + " " + (t4.getAttribute("data-qa") || "") + " " + (t4.getAttribute("data-cy") || "")).toLowerCase(), d3 = s2 || n2.INLINE_ELEMENTS.has(o3.toLowerCase()) && !!t4.closest("p") ? "" : (t4.id || "").toLowerCase(), h2 = (function(t5, e5) {
+                  if ("SECTION" !== t5.tagName || !e5) return false;
+                  if (!/\blevel\d+\b/i.test((0, i.getClassName)(t5))) return false;
+                  if (e5.startsWith("sec-")) return true;
+                  const r5 = t5.querySelector("h1, h2, h3, h4, h5, h6");
+                  if (!r5) return false;
+                  const n3 = (r5.textContent || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
+                  return Boolean(n3) && (e5 === n3 || n3.endsWith("-" + e5));
+                })(t4, d3) ? "" : d3, m3 = "" !== u2.trim();
+                if (!m3 && !h2) return;
+                const f2 = m3 && n2.PARTIAL_SELECTORS_REGEX.test(u2), p2 = !!h2 && /[\s_\-:.]/.test(h2), g2 = !!h2 && (p2 ? n2.PARTIAL_SELECTORS_REGEX.test(h2) : n2.PARTIAL_SELECTORS_ANCHORED_REGEX.test(h2));
+                if (f2 || g2) {
+                  const n3 = f2 || p2, o4 = f2 ? u2 : h2, i2 = r4 ? null === (e4 = r4.find(((t5) => (n3 ? t5.regex : t5.anchored).test(o4)))) || void 0 === e4 ? void 0 : e4.pattern : void 0;
+                  y.set(t4, { type: "partial", selector: i2 }), v++;
                 }
               }));
-              const d2 = /* @__PURE__ */ new Set([...t3.querySelectorAll(s), ...u ? u.querySelectorAll(s) : []]);
-              d2.forEach(((t4) => {
+              const m2 = /* @__PURE__ */ new Set([...t3.querySelectorAll(s), ...h ? h.querySelectorAll(s) : []]);
+              m2.forEach(((t4) => {
                 const e4 = t4.closest("a");
-                e4 && !g.has(t4) && !t4.closest("code, pre, [data-defuddle]") && a.test(t4.textContent || "") && l(e4, d2, g) && (g.set(t4, { type: "partial", selector: "screen-reader link text" }), p++);
+                e4 && !y.has(t4) && !t4.closest("code, pre, [data-defuddle]") && a.test(t4.textContent || "") && u(e4, m2, y) && (y.set(t4, { type: "partial", selector: "screen-reader link text" }), v++);
               }));
             }
-            g.forEach((({ type: t4, selector: r4 }, i2) => {
+            y.forEach((({ type: t4, selector: r4 }, i2) => {
               var s2;
-              if (!(u && i2.contains(u) || "A" === i2.tagName && i2.closest("h1, h2, h3, h4, h5, h6"))) {
+              if (!(h && i2.contains(h) || "A" === i2.tagName && i2.closest("h1, h2, h3, h4, h5, h6"))) {
                 try {
                   if (i2.matches(n2.FOOTNOTE_LIST_SELECTORS) || i2.querySelector(n2.FOOTNOTE_LIST_SELECTORS)) return;
                   const t5 = i2.parentElement;
@@ -7260,17 +7418,26 @@ ${l.join("\n")}`);
                     for (const e4 of Array.from(i2.querySelectorAll("img, picture, video"))) t5.insertBefore(e4, i2);
                     i2.remove();
                   }
-                } else "BUTTON" === i2.tagName && i2.closest("p, li, td, th, span, h1, h2, h3, h4, h5, h6") ? i2.replaceWith(...Array.from(i2.childNodes)) : (e3 && d && d.push({ step: "removeBySelector", selector: "exact" === t4 ? "exact" : r4, reason: "exact" === t4 ? "exact selector match" : `partial match: ${r4}`, text: (0, o.textPreview)(i2) }), i2.remove());
+                } else "BUTTON" === i2.tagName && i2.closest("p, li, td, th, span, h1, h2, h3, h4, h5, h6") ? i2.replaceWith(...Array.from(i2.childNodes)) : (e3 && m && m.push({ step: "removeBySelector", selector: "exact" === t4 ? "exact" : r4, reason: "exact" === t4 ? "exact selector match" : `partial match: ${r4}`, text: (0, o.textPreview)(i2) }), i2.remove());
               }
             }));
-            const v = Date.now();
-            (0, o.logDebug)(e3, "Removed clutter elements:", { exactSelectors: f, partialSelectors: p, total: g.size, processingTime: `${(v - m).toFixed(2)}ms` });
+            const b = Date.now();
+            (0, o.logDebug)(e3, "Removed clutter elements:", { exactSelectors: g, partialSelectors: v, total: y.size, processingTime: `${(b - p).toFixed(2)}ms` });
           };
           const n2 = r2(2640), o = r2(2552), i = r2(639), s = ["sr-only", "visually-hidden", "screen-reader-text"].map(((t3) => `a [class*="${t3}"]`)).join(", "), a = /^[\s,(\u2013-]*(?:(?:link )?opens in (?:a )?new (?:window|tab)|new (?:window|tab)|external(?: link| site| website)?)[\s).]*$/i;
-          function l(t3, e3, r3) {
+          function l(t3) {
+            var e3;
+            const r3 = t3.tagName;
+            return ("TR" === r3 || "TD" === r3 || "TH" === r3) && Boolean(null === (e3 = t3.closest("table")) || void 0 === e3 ? void 0 : e3.querySelector(":scope > caption, :scope > thead, :scope > tr > th, :scope > tbody > tr > th"));
+          }
+          function c(t3) {
+            var e3;
+            return Boolean(null === (e3 = t3.closest("table")) || void 0 === e3 ? void 0 : e3.querySelector("pre"));
+          }
+          function u(t3, e3, r3) {
             return Array.from(t3.childNodes).some(((t4) => {
               var n3;
-              return 3 === t4.nodeType ? !!(null === (n3 = t4.textContent) || void 0 === n3 ? void 0 : n3.trim()) : 1 === t4.nodeType && !e3.has(t4) && !r3.has(t4) && l(t4, e3, r3);
+              return 3 === t4.nodeType ? !!(null === (n3 = t4.textContent) || void 0 === n3 ? void 0 : n3.trim()) : 1 === t4.nodeType && !e3.has(t4) && !r3.has(t4) && u(t4, e3, r3);
             }));
           }
         }, 2408(t2, e2, r2) {
@@ -7290,29 +7457,29 @@ ${l.join("\n")}`);
                 }
               }
               const v = t4.getAttribute("style") || "", y = parseInt((null === (r3 = v.match(a)) || void 0 === r3 ? void 0 : r3[1]) || "0"), b = parseInt((null === (o2 = v.match(l)) || void 0 === o2 ? void 0 : o2[1]) || "0");
-              let x = 0, C = 0;
+              let x = 0, S = 0;
               if (p) {
                 try {
                   const e5 = f.getComputedStyle(t4);
-                  x = parseInt(e5.width) || 0, C = parseInt(e5.height) || 0;
+                  x = parseInt(e5.width) || 0, S = parseInt(e5.height) || 0;
                 } catch (t5) {
                 }
                 try {
                   const e5 = t4.getBoundingClientRect();
-                  e5.width > 0 && (x = x || e5.width), e5.height > 0 && (C = C || e5.height);
+                  e5.width > 0 && (x = x || e5.width), e5.height > 0 && (S = S || e5.height);
                 } catch (t5) {
                 }
               }
-              const S = [e4, y, x, m2].filter(((t5) => t5 > 0)), E = [n3, b, C, g].filter(((t5) => t5 > 0));
-              if (0 === S.length && 0 === E.length && "img" === t4.tagName.toLowerCase()) {
+              const C = [e4, y, x, m2].filter(((t5) => t5 > 0)), E = [n3, b, S, g].filter(((t5) => t5 > 0));
+              if (0 === C.length && 0 === E.length && "img" === t4.tagName.toLowerCase()) {
                 const e5 = (t4.getAttribute("srcset") || "").match(/(\S+)\s+1x/);
                 if (e5) {
                   const t5 = parseInt((null === (i2 = e5[1].match(c)) || void 0 === i2 ? void 0 : i2[1]) || "0");
-                  t5 > 0 && S.push(t5);
+                  t5 > 0 && C.push(t5);
                 }
               }
-              if (S.length > 0 || E.length > 0) {
-                const e5 = S.length > 0 ? Math.min(...S) : 1 / 0, r4 = E.length > 0 ? Math.min(...E) : 1 / 0;
+              if (C.length > 0 || E.length > 0) {
+                const e5 = C.length > 0 ? Math.min(...C) : 1 / 0, r4 = E.length > 0 ? Math.min(...E) : 1 / 0;
                 if (e5 < 33 || r4 < 33) {
                   if ("img" === t4.tagName.toLowerCase()) {
                     const e7 = t4.getAttribute("alt") || "";
@@ -7356,8 +7523,8 @@ ${l.join("\n")}`);
           }
         }, 4840(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.standardizeExtractorOutput = function(t3, e3 = false) {
-            h = e3, g(t3, e3, true), e3 || k(t3);
-            $(t3);
+            h = e3, v(t3, e3, true), e3 || $(t3);
+            P(t3);
           }, e2.standardizeContent = function(t3, e3, r3, s2 = false, l2) {
             h = s2;
             const d2 = l2 ? (t4, e4) => {
@@ -7374,7 +7541,7 @@ ${l.join("\n")}`);
                 if (e5 && "SMALL" === e5.tagName) {
                   const r5 = t5.textContent || "", n3 = e5.textContent || "", o2 = t5.ownerDocument.createTextNode(r5 + n3);
                   t5.parentNode.insertBefore(o2, t5), e5.remove(), t5.remove();
-                } else v(t5);
+                } else y(t5);
                 r4++;
               }
               r4 > 0 && t4.normalize();
@@ -7422,7 +7589,7 @@ ${l.join("\n")}`);
               for (const t5 of n3) {
                 if (t5.closest("pre")) continue;
                 const n4 = t5.getAttribute("style") || "";
-                if (!/white-space\s*:\s*pre/.test(n4)) continue;
+                if (!/white-space\s*:\s*pre/.test(n4) && !f(t5)) continue;
                 const o2 = e4.createElement("pre");
                 null === (r4 = t5.parentNode) || void 0 === r4 || r4.insertBefore(o2, t5), o2.appendChild(t5);
               }
@@ -7600,7 +7767,7 @@ ${l.join("\n")}`);
                   } catch (t6) {
                   }
                 }
-                const c2 = t5.match(S);
+                const c2 = t5.match(E);
                 if (c2) {
                   const t6 = null === (a3 = c2[2]) || void 0 === a3 ? void 0 : a3.trim();
                   if (t6 && !t6.includes("var(")) return t6;
@@ -7620,7 +7787,7 @@ ${l.join("\n")}`);
               for (const t5 of Array.from(r4)) {
                 const e5 = t5.parentElement, r5 = [t5, ...Array.from(t5.querySelectorAll("*"))];
                 for (const t6 of r5) {
-                  for (const r7 of E) {
+                  for (const r7 of A) {
                     const n3 = t6.getAttribute(r7);
                     n3 && (n3.includes("var(") || n3.includes("light-dark(")) && t6.setAttribute(r7, a2(n3, e5));
                   }
@@ -7629,11 +7796,11 @@ ${l.join("\n")}`);
                     let n3 = r6.replace(C, ((t7, e6) => e6.trim()));
                     n3 = n3.replace(/var\(--[^,)]+(?:,\s*[^)]+)?\)/g, ((t7) => a2(t7, e5))), t6.setAttribute("style", n3);
                   }
-                  N(t6);
+                  k(t6);
                 }
                 q(t5);
               }
-            })(t3, r3))), s2 ? (d2("stripUnwantedAttributes", (() => g(t3, s2))), d2("removeTrailingHeadings", (() => f(t3))), d2("stripExtraBrElements", (() => $(t3))), (0, c.logDebug)(h, "Debug mode: Skipping div flattening to preserve structure")) : (d2("replaceCustomElements", (() => (function(t4, e4) {
+            })(t3, r3))), s2 ? (d2("stripUnwantedAttributes", (() => v(t3, s2))), d2("removeTrailingHeadings", (() => p(t3))), d2("stripExtraBrElements", (() => P(t3))), (0, c.logDebug)(h, "Debug mode: Skipping div flattening to preserve structure")) : (d2("replaceCustomElements", (() => (function(t4, e4) {
               const r4 = Array.from(t4.querySelectorAll("*")).filter(((t5) => t5.tagName.includes("-") && !n2.INLINE_ELEMENTS.has(t5.tagName.toLowerCase()) && !(0, c.isSVGElement)(t5))).reverse();
               let o2 = 0;
               for (const t5 of r4) {
@@ -7649,7 +7816,7 @@ ${l.join("\n")}`);
               for (const t5 of n3) {
                 if (!t5.parentNode) continue;
                 const n4 = t5.getAttribute("data-as").toLowerCase();
-                if (!x.has(n4)) continue;
+                if (!S.has(n4)) continue;
                 const o2 = e4.createElement(n4);
                 (0, u.transferContent)(t5, o2), t5.replaceWith(o2), r4++;
               }
@@ -7660,7 +7827,7 @@ ${l.join("\n")}`);
               const o2 = Array.from(t4.querySelectorAll('span[class*="block"], span[style*="block"]'));
               for (const t5 of o2) {
                 if (!t5.parentNode) continue;
-                if (!(y.test((0, u.getClassName)(t5)) || b.test(t5.getAttribute("style") || ""))) continue;
+                if (!(b.test((0, u.getClassName)(t5)) || x.test(t5.getAttribute("style") || ""))) continue;
                 if (!(null === (r4 = t5.textContent) || void 0 === r4 ? void 0 : r4.trim())) continue;
                 const o3 = e4.createElement("p");
                 (0, u.transferContent)(t5, o3), t5.replaceWith(o3), n3++;
@@ -7684,7 +7851,7 @@ ${l.join("\n")}`);
                 1 === i2.length && n2.BLOCK_LEVEL_ELEMENTS.has(i2[0].tagName.toLowerCase()) && (t5.replaceWith(i2[0]), r4++);
               }
               (0, c.logDebug)(h, "Unwrapped layout tables:", r4);
-            })(t3))), d2("flattenWrapperElements[1]", (() => D(t3, r3))), d2("removePermalinkAnchors", (() => (0, a.removePermalinkAnchors)(t3))), d2("stripUnwantedAttributes", (() => g(t3, s2))), d2("unwrapBareSpans", (() => (function(t4) {
+            })(t3))), d2("flattenWrapperElements[1]", (() => B(t3, r3))), d2("removePermalinkAnchors", (() => (0, a.removePermalinkAnchors)(t3))), d2("stripUnwantedAttributes", (() => v(t3, s2))), d2("unwrapBareSpans", (() => (function(t4) {
               const e4 = Array.from(t4.querySelectorAll("span")).reverse();
               let r4 = 0;
               for (const t5 of e4) {
@@ -7699,62 +7866,66 @@ ${l.join("\n")}`);
               r4 > 0 && t4.normalize();
               (0, c.logDebug)(h, "Unwrapped bare spans:", r4);
             })(t3))), d2("unwrapSpecialLinks", (() => {
-              Array.from(t3.querySelectorAll("code a")).forEach(v), Array.from(t3.querySelectorAll('a[href^="javascript:"]')).forEach(v), Array.from(t3.querySelectorAll("a")).forEach(((t4) => {
+              Array.from(t3.querySelectorAll("code a")).forEach(y), Array.from(t3.querySelectorAll('a[href^="javascript:"]')).forEach(y), Array.from(t3.querySelectorAll("a")).forEach(((t4) => {
                 const e4 = t4.getAttribute("href");
                 if (!e4 || e4.startsWith("#")) return;
                 const n3 = Array.from(t4.children).find(((t5) => /^H[1-6]$/.test(t5.nodeName)));
                 if (!n3) return;
                 const o2 = r3.createElement("a");
                 for (o2.setAttribute("href", e4); n3.firstChild; ) o2.appendChild(n3.firstChild);
-                n3.appendChild(o2), v(t4);
+                n3.appendChild(o2), y(t4);
               })), Array.from(t3.querySelectorAll('a[href^="#"]')).forEach(((t4) => {
-                t4.querySelector("h1, h2, h3, h4, h5, h6") && v(t4);
+                t4.querySelector("h1, h2, h3, h4, h5, h6") && y(t4);
               }));
-            })), d2("removeObsoleteElements", (() => t3.querySelectorAll("object, embed, applet").forEach(((t4) => t4.remove())))), d2("removeEmptyElements", (() => k(t3))), d2("removeTrailingHeadings", (() => f(t3))), d2("removeOrphanedDividers[1]", (() => p(t3))), d2("flattenWrapperElements[2]", (() => D(t3, r3))), d2("removeOrphanedDividers[2]", (() => p(t3))), d2("stripExtraBrElements", (() => $(t3))), d2("removeEmptyLines", (() => (function(t4, e4) {
-              let r4 = 0;
-              const o2 = Date.now(), i2 = (t5) => {
-                var e5;
-                if ((0, c.isElement)(t5)) {
-                  const e6 = t5.tagName.toLowerCase();
-                  if ("pre" === e6 || "code" === e6) return;
-                }
-                if (Array.from(t5.childNodes).forEach(i2), (0, c.isTextNode)(t5)) {
-                  const n3 = t5.textContent || "";
-                  if (!n3 || /^[\u200C\u200B\u200D\u200E\u200F\uFEFF]*$/.test(n3)) null === (e5 = t5.parentNode) || void 0 === e5 || e5.removeChild(t5), r4++;
-                  else {
-                    const e6 = n3.replace(/[\n\r]+/g, " ").replace(/\t+/g, " ").replace(/ {2,}/g, " ").replace(/^[ ]+$/, " ").replace(/\s+([,.!?:;])/g, "$1").replace(/[\u200B\u200D\u200E\u200F\uFEFF]+/g, "").replace(/(?:\xA0){2,}/g, " ");
-                    e6 !== n3 && (t5.textContent = e6, r4 += n3.length - e6.length);
+            })), d2("removeObsoleteElements", (() => t3.querySelectorAll("object, embed, applet").forEach(((t4) => t4.remove())))), d2("removeEmptyElements", (() => $(t3))), d2("removeTrailingHeadings", (() => p(t3))), d2("removeOrphanedDividers[1]", (() => g(t3))), d2("flattenWrapperElements[2]", (() => B(t3, r3))), d2("removeOrphanedDividers[2]", (() => g(t3))), d2("stripExtraBrElements", (() => P(t3))), d2("removeEmptyLines", (() => {
+              return (function(t4, e4, r4 = false) {
+                const o3 = r4 ? /\s+([,.])/g : /\s+([,.!?:;])/g;
+                let i2 = 0;
+                const s3 = Date.now(), a2 = (t5) => {
+                  var e5;
+                  if ((0, c.isElement)(t5)) {
+                    const e6 = t5.tagName.toLowerCase();
+                    if ("pre" === e6 || "code" === e6) return;
                   }
-                }
-              }, s3 = (t5) => {
-                var o3;
-                if (!(0, c.isElement)(t5)) return;
-                const i3 = t5.tagName.toLowerCase();
-                if ("pre" === i3 || "code" === i3) return;
-                Array.from(t5.childNodes).filter(c.isElement).forEach(s3), t5.normalize();
-                const a3 = "block" === (null === (o3 = (0, c.getComputedStyle)(t5)) || void 0 === o3 ? void 0 : o3.display), l3 = a3 ? /^[\n\r\t \u200C\u200B\u200D\u200E\u200F\uFEFF\xA0]*$/ : /^[\n\r\t\u200C\u200B\u200D\u200E\u200F\uFEFF]*$/;
-                for (; t5.firstChild && (0, c.isTextNode)(t5.firstChild) && (t5.firstChild.textContent || "").match(l3); ) t5.removeChild(t5.firstChild), r4++;
-                for (; t5.lastChild && (0, c.isTextNode)(t5.lastChild) && (t5.lastChild.textContent || "").match(l3); ) t5.removeChild(t5.lastChild), r4++;
-                if (!a3 && n2.INLINE_ELEMENTS.has(i3) && t5.parentNode && (r4 += O(t5, e4, "leading"), r4 += O(t5, e4, "trailing")), !a3) {
-                  const r5 = Array.from(t5.childNodes);
-                  for (let n3 = 0; n3 < r5.length - 1; n3++) {
-                    const o4 = r5[n3], i4 = r5[n3 + 1];
-                    if ((0, c.isElement)(o4) || (0, c.isElement)(i4)) {
-                      if (I(o4) || I(i4)) continue;
-                      const r6 = i4.textContent || "", n4 = o4.textContent || "", s4 = M(i4), a4 = r6.match(/^[,.!?:;)\]\u201d\u2019\u2014\u2013]/), l4 = n4.match(/[,.!?:;(\[\u201c\u2018\u2014\u2013]\s*$/), u2 = (0, c.isTextNode)(o4) && (o4.textContent || "").endsWith(" ") || (0, c.isTextNode)(i4) && (i4.textContent || "").startsWith(" ");
-                      if (!(s4 || a4 || l4 || u2)) {
-                        const r7 = e4.createTextNode(" ");
-                        t5.insertBefore(r7, i4);
+                  if (Array.from(t5.childNodes).forEach(a2), (0, c.isTextNode)(t5)) {
+                    const r5 = t5.textContent || "";
+                    if (!r5 || /^[\u200C\u200B\u200D\u200E\u200F\uFEFF]*$/.test(r5)) null === (e5 = t5.parentNode) || void 0 === e5 || e5.removeChild(t5), i2++;
+                    else {
+                      const e6 = r5.replace(/[\n\r]+/g, " ").replace(/\t+/g, " ").replace(/ {2,}/g, " ").replace(/^[ ]+$/, " ").replace(o3, "$1").replace(/[\u200B\u200D\u200E\u200F\uFEFF]+/g, "").replace(/(?:\xA0){2,}/g, " ");
+                      e6 !== r5 && (t5.textContent = e6, i2 += r5.length - e6.length);
+                    }
+                  }
+                }, l3 = (t5) => {
+                  var r5;
+                  if (!(0, c.isElement)(t5)) return;
+                  const o4 = t5.tagName.toLowerCase();
+                  if ("pre" === o4 || "code" === o4) return;
+                  Array.from(t5.childNodes).filter(c.isElement).forEach(l3), t5.normalize();
+                  const s4 = "block" === (null === (r5 = (0, c.getComputedStyle)(t5)) || void 0 === r5 ? void 0 : r5.display), a3 = s4 ? /^[\n\r\t \u200C\u200B\u200D\u200E\u200F\uFEFF\xA0]*$/ : /^[\n\r\t\u200C\u200B\u200D\u200E\u200F\uFEFF]*$/;
+                  for (; t5.firstChild && (0, c.isTextNode)(t5.firstChild) && (t5.firstChild.textContent || "").match(a3); ) t5.removeChild(t5.firstChild), i2++;
+                  for (; t5.lastChild && (0, c.isTextNode)(t5.lastChild) && (t5.lastChild.textContent || "").match(a3); ) t5.removeChild(t5.lastChild), i2++;
+                  if (!s4 && n2.INLINE_ELEMENTS.has(o4) && t5.parentNode && (i2 += O(t5, e4, "leading"), i2 += O(t5, e4, "trailing")), !s4) {
+                    const r6 = Array.from(t5.childNodes);
+                    for (let n3 = 0; n3 < r6.length - 1; n3++) {
+                      const o5 = r6[n3], i3 = r6[n3 + 1];
+                      if ((0, c.isElement)(o5) || (0, c.isElement)(i3)) {
+                        if (D(o5) || D(i3)) continue;
+                        const r7 = i3.textContent || "", n4 = o5.textContent || "", s5 = M(i3), a4 = r7.match(/^[,.!?:;)\]\u201d\u2019'\u2014\u2013]/), l4 = n4.match(/[,.!?:;(\[\u201c\u2018'\u2014\u2013]\s*$/), u3 = (0, c.isTextNode)(o5) && (o5.textContent || "").endsWith(" ") || (0, c.isTextNode)(i3) && (i3.textContent || "").startsWith(" ");
+                        if (!(s5 || a4 || l4 || u3)) {
+                          const r8 = e4.createTextNode(" ");
+                          t5.insertBefore(r8, i3);
+                        }
                       }
                     }
                   }
-                }
-              };
-              i2(t4), s3(t4);
-              const a2 = Date.now();
-              (0, c.logDebug)(h, "Removed empty lines:", { charactersRemoved: r4, processingTime: `${(a2 - o2).toFixed(2)}ms` });
-            })(t3, r3))));
-          }, e2.removeOrphanedDividers = p;
+                };
+                a2(t4), l3(t4);
+                const u2 = Date.now();
+                (0, c.logDebug)(h, "Removed empty lines:", { charactersRemoved: i2, processingTime: `${(u2 - s3).toFixed(2)}ms` });
+              })(t3, r3, (o2 = e3.language, /^fr(?:-|_|$)/i.test((o2 || "").trim())));
+              var o2;
+            })));
+          }, e2.removeOrphanedDividers = g;
           const n2 = r2(2640), o = r2(6e3), i = r2(7282), s = r2(754), a = r2(7864), l = r2(2649), c = r2(2552), u = r2(639), d = r2(6077);
           let h = false;
           const m = [...o.mathRules, ...s.codeBlockRules, ...a.headingRules, ...l.imageRules, { selector: 'div[data-testid^="paragraph"], div[role="paragraph"]', element: "p", transform: (t3, e3) => {
@@ -7798,6 +7969,11 @@ ${l.join("\n")}`);
             })), r3;
           } }];
           function f(t3) {
+            if (!t3.querySelector("br") || t3.closest("td, th")) return false;
+            const e3 = t3.parentElement;
+            return !!e3 && (e3.textContent || "").trim() === (t3.textContent || "").trim();
+          }
+          function p(t3) {
             let e3 = 0;
             const r3 = (e4) => {
               let n4 = "", o2 = e4.nextSibling;
@@ -7812,7 +7988,7 @@ ${l.join("\n")}`);
             }
             e3 > 0 && (0, c.logDebug)(h, "Removed trailing headings:", e3);
           }
-          function p(t3) {
+          function g(t3) {
             for (; ; ) {
               let e3 = t3.firstChild;
               for (; e3 && (0, c.isTextNode)(e3) && !(e3.textContent || "").trim(); ) e3 = e3.nextSibling;
@@ -7837,14 +8013,14 @@ ${l.join("\n")}`);
               } else t4 = t4.nextSibling;
             }
           }
-          function g(t3, e3, r3 = false) {
+          function v(t3, e3, r3 = false) {
             let o2 = 0;
             const i2 = (t4) => {
               if ((0, c.isSVGElement)(t4)) return void (!e3 && t4.hasAttribute("class") && (t4.removeAttribute("class"), o2++));
               const i3 = Array.from(t4.attributes), s2 = t4.tagName.toLowerCase();
               i3.forEach(((i4) => {
                 const a2 = i4.name.toLowerCase(), l2 = i4.value;
-                if (!("id" === a2 && (l2.startsWith("fnref:") || l2.startsWith("fn:") || "footnotes" === l2) || "class" === a2 && ("code" === s2 && l2.startsWith("language-") || "footnote-backref" === l2 || /^callout(?:-|$)/.test(l2)) || r3 && "data-defuddle" === a2)) {
+                if (!("id" === a2 && (l2.startsWith("fnref:") || l2.startsWith("fn:") || "footnotes" === l2) || "class" === a2 && ("code" === s2 && l2.startsWith("language-") || "footnote-backref" === l2 || /^callout(?:-|$)/.test(l2)) || r3 && "data-defuddle" === a2 || r3 && "data-timestamp" === a2 && t4.classList.contains("timestamp"))) {
                   if (r3 && !e3 && "class" === a2) {
                     const e4 = l2.split(/\s+/).filter(d.isExtractorClass).join(" ");
                     if (e4) return void (e4 !== l2 && (t4.setAttribute("class", e4), o2++));
@@ -7855,15 +8031,15 @@ ${l.join("\n")}`);
             };
             i2(t3), t3.querySelectorAll("*").forEach(i2), (0, c.logDebug)(h, "Stripped attributes:", o2);
           }
-          function v(t3) {
+          function y(t3) {
             for (var e3; t3.firstChild; ) null === (e3 = t3.parentNode) || void 0 === e3 || e3.insertBefore(t3.firstChild, t3);
             t3.remove();
           }
-          const y = /(?:^|\s)block(?:\s|$)/, b = /display\s*:\s*block/i;
-          const x = /* @__PURE__ */ new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote"]);
-          const C = /light-dark\(\s*([^,]+?)\s*,\s*[^)]+?\)/g, S = /var\(--([^,)]+)(?:,\s*([^)]+))?\)/, E = ["fill", "stroke", "color", "stop-color", "flood-color", "lighting-color"];
-          const A = /* @__PURE__ */ new Set(["path", "rect", "circle", "ellipse", "polygon"]), w = /* @__PURE__ */ new Set(["line", "polyline"]), T = /* @__PURE__ */ new Set(["text", "tspan"]), _ = "defs, clipPath, mask, pattern, marker";
-          function L(t3, e3) {
+          const b = /(?:^|\s)block(?:\s|$)/, x = /display\s*:\s*block/i;
+          const S = /* @__PURE__ */ new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote"]);
+          const C = /light-dark\(\s*([^,]+?)\s*,\s*[^)]+?\)/g, E = /var\(--([^,)]+)(?:,\s*([^)]+))?\)/, A = ["fill", "stroke", "color", "stop-color", "flood-color", "lighting-color"];
+          const w = /* @__PURE__ */ new Set(["path", "rect", "circle", "ellipse", "polygon"]), T = /* @__PURE__ */ new Set(["line", "polyline"]), _ = /* @__PURE__ */ new Set(["text", "tspan"]), L = "defs, clipPath, mask, pattern, marker";
+          function N(t3, e3) {
             const r3 = t3.getAttribute("style");
             return !!r3 && new RegExp(`(?:^|;)\\s*${e3}\\s*:`).test(r3);
           }
@@ -7873,22 +8049,22 @@ ${l.join("\n")}`);
             let r3 = false;
             for (const t4 of e3) {
               const e4 = t4.tagName.toLowerCase();
-              if (A.has(e4) && (t4.getAttribute("class") && !t4.closest(_) && !t4.hasAttribute("fill") && !L(t4, "fill"))) {
+              if (w.has(e4) && (t4.getAttribute("class") && !t4.closest(L) && !t4.hasAttribute("fill") && !N(t4, "fill"))) {
                 r3 = true;
                 break;
               }
             }
             if (r3) for (const t4 of e3) {
-              const e4 = t4.tagName.toLowerCase(), r4 = A.has(e4), n3 = w.has(e4), o2 = T.has(e4);
+              const e4 = t4.tagName.toLowerCase(), r4 = w.has(e4), n3 = T.has(e4), o2 = _.has(e4);
               if (!r4 && !n3 && !o2) continue;
               if (!t4.getAttribute("class")) continue;
-              if (t4.closest(_)) continue;
+              if (t4.closest(L)) continue;
               if (o2) {
-                t4.hasAttribute("fill") || L(t4, "fill") || t4.setAttribute("fill", "currentColor");
+                t4.hasAttribute("fill") || N(t4, "fill") || t4.setAttribute("fill", "currentColor");
                 continue;
               }
-              const i2 = t4.hasAttribute("fill") && "none" !== t4.getAttribute("fill"), s2 = t4.hasAttribute("stroke") || L(t4, "stroke");
-              if (!r4 || t4.hasAttribute("fill") || L(t4, "fill") || t4.setAttribute("fill", "none"), !s2) {
+              const i2 = t4.hasAttribute("fill") && "none" !== t4.getAttribute("fill"), s2 = t4.hasAttribute("stroke") || N(t4, "stroke");
+              if (!r4 || t4.hasAttribute("fill") || N(t4, "fill") || t4.setAttribute("fill", "none"), !s2) {
                 if (n3) t4.setAttribute("stroke", "currentColor"), t4.hasAttribute("stroke-opacity") || t4.setAttribute("stroke-opacity", "0.2");
                 else if (r4 && !i2) {
                   const e5 = t4.getAttribute("d") || "";
@@ -7897,7 +8073,7 @@ ${l.join("\n")}`);
               }
             }
           }
-          function N(t3) {
+          function k(t3) {
             var e3;
             const r3 = t3.getAttribute("class");
             if (!r3) return;
@@ -7921,23 +8097,25 @@ ${l.join("\n")}`);
               t3.setAttribute("style", e4 + r4 + s2.join(";"));
             }
           }
-          function k(t3) {
+          function $(t3) {
             let e3 = 0;
             const r3 = (t4) => {
-              var e4;
+              var e4, r4, o3;
               if (n2.ALLOWED_EMPTY_ELEMENTS.has(t4.tagName.toLowerCase())) return false;
+              if (null === (e4 = t4.parentElement) || void 0 === e4 ? void 0 : e4.closest("math")) return false;
+              if ("math" === t4.tagName.toLowerCase() && (null === (r4 = t4.getAttribute("data-latex")) || void 0 === r4 ? void 0 : r4.trim())) return false;
               if ("DIV" === t4.tagName) {
-                const r5 = t4.children;
-                if (r5.length > 0) {
+                const e5 = t4.children;
+                if (e5.length > 0) {
                   let t5 = true;
-                  for (let n3 = 0; n3 < r5.length; n3++) {
-                    const o4 = r5[n3];
-                    if ("SPAN" !== o4.tagName) {
+                  for (let r5 = 0; r5 < e5.length; r5++) {
+                    const n3 = e5[r5];
+                    if ("SPAN" !== n3.tagName) {
                       t5 = false;
                       break;
                     }
-                    const i2 = (null === (e4 = o4.textContent) || void 0 === e4 ? void 0 : e4.trim()) || "";
-                    if ("," !== i2 && "" !== i2 && " " !== i2) {
+                    const i3 = (null === (o3 = n3.textContent) || void 0 === o3 ? void 0 : o3.trim()) || "";
+                    if ("," !== i3 && "" !== i3 && " " !== i3) {
                       t5 = false;
                       break;
                     }
@@ -7945,12 +8123,12 @@ ${l.join("\n")}`);
                   if (t5) return true;
                 }
               }
-              const r4 = t4.textContent || "";
-              if (r4.trim().length > 0 || r4.includes(" ")) return false;
+              const i2 = t4.textContent || "";
+              if (i2.trim().length > 0 || i2.includes(" ")) return false;
               if (!t4.hasChildNodes()) return true;
-              const o3 = t4.childNodes;
-              for (let t5 = 0; t5 < o3.length; t5++) {
-                const e5 = o3[t5];
+              const s2 = t4.childNodes;
+              for (let t5 = 0; t5 < s2.length; t5++) {
+                const e5 = s2[t5];
                 if ((0, c.isElement)(e5) && "br" === e5.tagName.toLowerCase()) continue;
                 if (!(0, c.isTextNode)(e5)) return false;
                 const r5 = e5.textContent || "";
@@ -7961,7 +8139,7 @@ ${l.join("\n")}`);
             for (const t4 of o2) t4.parentNode && r3(t4) && (t4.remove(), e3++);
             (0, c.logDebug)(h, "Removed empty elements:", e3);
           }
-          function $(t3) {
+          function P(t3) {
             let e3 = 0;
             const r3 = Date.now(), o2 = Array.from(t3.getElementsByTagName("br"));
             let i2 = [];
@@ -7973,7 +8151,7 @@ ${l.join("\n")}`);
               let e4 = false;
               if (i2.length > 0) {
                 const r4 = i2[i2.length - 1];
-                P(t4, "previous") === r4 && (e4 = true);
+                I(t4, "previous") === r4 && (e4 = true);
               }
               e4 ? i2.push(t4) : (s2(), i2 = [t4]);
             })), s2();
@@ -7985,20 +8163,20 @@ ${l.join("\n")}`);
               const o3 = r4.tagName.toLowerCase();
               if (n2.BLOCK_LEVEL_ELEMENTS.has(o3) || "body" === o3) {
                 const r5 = [t4];
-                let o4 = P(t4, "next");
-                for (; o4 && (0, c.isElement)(o4) && "br" === o4.tagName.toLowerCase(); ) r5.push(o4), o4 = P(o4, "next");
-                const i3 = P(r5[0], "previous"), s3 = P(r5[r5.length - 1], "next"), a3 = i3 && (0, c.isElement)(i3) && n2.BLOCK_LEVEL_ELEMENTS.has(i3.tagName.toLowerCase()), l3 = s3 && (0, c.isElement)(s3) && n2.BLOCK_LEVEL_ELEMENTS.has(s3.tagName.toLowerCase());
+                let o4 = I(t4, "next");
+                for (; o4 && (0, c.isElement)(o4) && "br" === o4.tagName.toLowerCase(); ) r5.push(o4), o4 = I(o4, "next");
+                const i3 = I(r5[0], "previous"), s3 = I(r5[r5.length - 1], "next"), a3 = i3 && (0, c.isElement)(i3) && n2.BLOCK_LEVEL_ELEMENTS.has(i3.tagName.toLowerCase()), l3 = s3 && (0, c.isElement)(s3) && n2.BLOCK_LEVEL_ELEMENTS.has(s3.tagName.toLowerCase());
                 if (a3 && l3 || a3 && !s3 || !i3) {
                   for (const t5 of r5) t5.remove(), e3++;
                   continue;
                 }
               }
-              n2.BLOCK_LEVEL_ELEMENTS.has(o3) && (P(t4, "next") || (t4.remove(), e3++));
+              n2.BLOCK_LEVEL_ELEMENTS.has(o3) && (I(t4, "next") || (t4.remove(), e3++));
             }
             const l2 = Date.now();
             (0, c.logDebug)(h, "Standardized br elements:", { removed: e3, processingTime: `${(l2 - r3).toFixed(2)}ms` });
           }
-          function P(t3, e3) {
+          function I(t3, e3) {
             var r3;
             const n3 = "previous" === e3 ? "previousSibling" : "nextSibling";
             let o2 = t3[n3];
@@ -8022,10 +8200,10 @@ ${l.join("\n")}`);
             return (0, c.isElement)(t3) && "sup" === t3.tagName.toLowerCase() && (t3.getAttribute("id") || "").startsWith("fnref:");
           }
           const R = /* @__PURE__ */ new Set(["sub", "sup", "code"]);
-          function I(t3) {
+          function D(t3) {
             return (0, c.isElement)(t3) && R.has(t3.tagName.toLowerCase()) && !M(t3);
           }
-          function D(t3, e3) {
+          function B(t3, e3) {
             let r3 = 0;
             const o2 = Date.now();
             let i2 = true;
@@ -8159,7 +8337,7 @@ ${l.join("\n")}`);
           const n2 = r2(639);
         }, 6077(t2, e2, r2) {
           Object.defineProperty(e2, "__esModule", { value: true }), e2.SITE_TOKENS = void 0, e2.isExtractorClass = function(t3) {
-            return o.has(t3) || i.test(t3);
+            return i.has(t3) || s.test(t3) || (0, o.isTranscriptClass)(t3);
           }, e2.buildContentHtml = function(t3, e3, r3) {
             return `
 		<article data-defuddle>
@@ -8180,8 +8358,8 @@ ${l.join("\n")}`);
           }, e2.buildCommentTree = function(t3) {
             var e3, r3, n3;
             const o2 = [], i2 = [];
-            for (const a of t3) {
-              const t4 = null !== (e3 = a.depth) && void 0 !== e3 ? e3 : 0;
+            for (const s2 of t3) {
+              const t4 = null !== (e3 = s2.depth) && void 0 !== e3 ? e3 : 0;
               if (0 === t4) {
                 for (; i2.length > 0; ) o2.push("</blockquote>"), i2.pop();
                 o2.push("<blockquote>"), i2.push(0);
@@ -8189,11 +8367,11 @@ ${l.join("\n")}`);
                 if (t4 < (null !== (r3 = i2[i2.length - 1]) && void 0 !== r3 ? r3 : -1)) for (; i2.length > 0 && i2[i2.length - 1] >= t4; ) o2.push("</blockquote>"), i2.pop();
                 t4 > (null !== (n3 = i2[i2.length - 1]) && void 0 !== n3 ? n3 : -1) && (o2.push("<blockquote>"), i2.push(t4));
               }
-              o2.push(s(a));
+              o2.push(a(s2));
             }
             for (; i2.length > 0; ) o2.push("</blockquote>"), i2.pop();
             return o2.join("");
-          }, e2.buildComment = s, e2.buildQuotedPost = function(t3) {
+          }, e2.buildComment = a, e2.buildQuotedPost = function(t3) {
             let e3 = "";
             t3.author && (e3 += `<p><strong>${(0, n2.escapeHtml)(t3.author)}</strong>`, t3.date && (e3 += ` · ${(0, n2.escapeHtml)(t3.date)}`), e3 += "</p>");
             let r3 = "";
@@ -8204,10 +8382,10 @@ ${l.join("\n")}`);
             }
             return `<blockquote class="quoted-post">${e3}${t3.content}${r3}</blockquote>`;
           };
-          const n2 = r2(639);
+          const n2 = r2(639), o = r2(1497);
           e2.SITE_TOKENS = ["bluesky", "discourse", "github", "gmail", "hackernews", "linkedin", "lwn", "mastodon", "reddit", "threads", "twitter"];
-          const o = new Set(e2.SITE_TOKENS), i = /^(?:comments?|posts?|quoted-post|x-article)(?:-[\w-]+)?$/;
-          function s(t3) {
+          const i = new Set(e2.SITE_TOKENS), s = /^(?:comments?|posts?|quoted-post|x-article)(?:-[\w-]+)?$/;
+          function a(t3) {
             const e3 = `<span class="comment-author"><strong>${(0, n2.escapeHtml)(t3.author)}</strong></span>`, r3 = t3.url && !(0, n2.isDangerousUrl)(t3.url) ? t3.url : "";
             return `<div class="comment">
 	<div class="comment-metadata">
@@ -8236,7 +8414,7 @@ ${l.join("\n")}`);
             var e3;
             const r3 = (function(t4) {
               const e4 = t4.tagName.toUpperCase();
-              return "SCRIPT" === e4 ? !(t4.getAttribute("type") || "").toLowerCase().startsWith("math/") : o.has(e4);
+              return "SCRIPT" === e4 ? !(t4.getAttribute("type") || "").toLowerCase().startsWith("math/") : "TITLE" === e4 ? !!t4.closest("math") : o.has(e4);
             })(t3);
             r3 && (function(t4) {
               for (const e5 of Array.from(t4.attributes)) t4.removeAttribute(e5.name);
@@ -8244,7 +8422,7 @@ ${l.join("\n")}`);
               const e4 = t4.content;
               if (e4) for (; e4.firstChild; ) e4.removeChild(e4.firstChild);
             })(t3);
-            for (const r4 of Array.from(t3.querySelectorAll('script:not([type^="math/"]), style, noscript, template, frame, frameset, object, embed, applet, base, animate, set, animatemotion, animatetransform, animatecolor, discard, animateMotion, animateTransform, animateColor'))) null === (e3 = r4.parentNode) || void 0 === e3 || e3.removeChild(r4);
+            for (const r4 of Array.from(t3.querySelectorAll('script:not([type^="math/"]), style, noscript, template, frame, frameset, object, embed, applet, base, animate, set, animatemotion, animatetransform, animatecolor, discard, animateMotion, animateTransform, animateColor, math title'))) null === (e3 = r4.parentNode) || void 0 === e3 || e3.removeChild(r4);
             for (const e4 of [t3, ...Array.from(t3.querySelectorAll("*"))]) for (const t4 of Array.from(e4.attributes)) {
               const r4 = t4.name.toLowerCase();
               if (r4.startsWith("on") || "srcdoc" === r4) e4.removeAttribute(t4.name);
@@ -8297,16 +8475,18 @@ ${l.join("\n")}`);
           const o = /* @__PURE__ */ new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "FRAME", "FRAMESET", "OBJECT", "EMBED", "APPLET", "BASE", "ANIMATE", "SET", "ANIMATEMOTION", "ANIMATETRANSFORM", "ANIMATECOLOR", "DISCARD"]), i = /* @__PURE__ */ new Set(["href", "src", "action", "formaction", "xlink:href"]);
           const s = /^(?:--|-?[a-zA-Z_])[a-zA-Z0-9_-]*$/, a = /\0|[^\S\t\n\f\r ]/;
         }, 1497(t2, e2, r2) {
-          Object.defineProperty(e2, "__esModule", { value: true }), e2.formatTimestamp = o, e2.buildTranscript = function(t3, e3, r3 = []) {
-            const i = [...r3].sort(((t4, e4) => t4.start - e4.start));
-            let s = 0;
+          Object.defineProperty(e2, "__esModule", { value: true }), e2.TRANSCRIPT_SITES = void 0, e2.isTranscriptClass = function(t3) {
+            return o.has(t3) || i.test(t3);
+          }, e2.formatTimestamp = s, e2.buildTranscript = function(t3, e3, r3 = []) {
+            const o2 = [...r3].sort(((t4, e4) => t4.start - e4.start));
+            let i2 = 0;
             const a = [], l = [];
             for (const t4 of e3) {
-              for (; s < i.length && i[s].start <= t4.start; ) {
-                const t5 = i[s].title;
-                a.push(`<h3>${(0, n2.escapeHtml)(t5)}</h3>`), l.length > 0 && l.push(""), l.push(`### ${t5}`), l.push(""), s++;
+              for (; i2 < o2.length && o2[i2].start <= t4.start; ) {
+                const t5 = o2[i2].title;
+                a.push(`<h3>${(0, n2.escapeHtml)(t5)}</h3>`), l.length > 0 && l.push(""), l.push(`### ${t5}`), l.push(""), i2++;
               }
-              const e4 = o(t4.start), r4 = void 0 !== t4.speaker ? ` speaker-${t4.speaker}` : "", c = `<strong><span class="timestamp" data-timestamp="${t4.start}">${e4}</span></strong>`;
+              const e4 = s(t4.start), r4 = void 0 !== t4.speaker ? ` speaker-${t4.speaker}` : "", c = `<strong><span class="timestamp" data-timestamp="${t4.start}">${e4}</span></strong>`;
               a.push(`<p class="transcript-segment${r4}">${c} · ${(0, n2.escapeHtml)(t4.text)}</p>`), t4.speakerChange && l.length > 0 && l.push(""), l.push(`**${e4}** · ${t4.text}`);
             }
             return { html: `<div class="${t3} transcript">
@@ -8315,7 +8495,9 @@ ${a.join("\n")}
 </div>`, text: l.join("\n") };
           };
           const n2 = r2(639);
-          function o(t3) {
+          e2.TRANSCRIPT_SITES = ["bilibili", "youtube"];
+          const o = new Set(e2.TRANSCRIPT_SITES), i = /^(?:transcript|transcript-segment|timestamp|speaker-\d+)$/;
+          function s(t3) {
             const e3 = Math.floor(t3 / 3600), r3 = Math.floor(t3 % 3600 / 60), n3 = Math.floor(t3 % 60);
             return e3 > 0 ? `${e3}:${String(r3).padStart(2, "0")}:${String(n3).padStart(2, "0")}` : `${r3}:${String(n3).padStart(2, "0")}`;
           }
@@ -8398,8 +8580,6 @@ ${a.join("\n")}
     "access_token",
     "id_token",
     "refresh_token",
-    "session_token",
-    "csrf_token",
     "auth_token",
     "authtoken",
     "api_key",
@@ -8418,33 +8598,12 @@ ${a.join("\n")}
     "session_id",
     "jwt",
     "auth",
-    "authorization",
-    "x-goog-signature",
-    "x-goog-credential",
-    "x-goog-algorithm",
-    "x-goog-date",
-    "x-goog-expires",
-    "x-goog-signedheaders",
-    "googleaccessid"
+    "authorization"
   ]);
   function isCredentialParam(key, keys) {
     const lower = key.toLowerCase();
     if (CREDENTIAL_PARAMS.has(lower) || lower.startsWith("x-amz-")) return true;
     return (lower === "code" || lower === "state") && keys.has("code") && keys.has("state");
-  }
-  function stripFragmentCredentials(hash) {
-    const body = hash.slice(1);
-    const query = body.indexOf("?");
-    const [route, search] = query >= 0 ? [body.slice(0, query + 1), body.slice(query + 1)] : body.includes("=") && !body.includes("/") ? ["", body] : [body, ""];
-    if (!search) return hash;
-    const params = new URLSearchParams(search);
-    const keys = new Set([...params.keys()].map((key) => key.toLowerCase()));
-    const credentials = [...params.keys()].filter((key) => isCredentialParam(key, keys));
-    if (credentials.length === 0) return hash;
-    for (const key of credentials) params.delete(key);
-    const kept = params.toString();
-    const rebuilt = kept ? `${route}${kept}` : route.replace(/\?$/, "");
-    return rebuilt ? `#${rebuilt}` : "";
   }
   function normalizeUrl(url, canonicalizers) {
     try {
@@ -8459,7 +8618,6 @@ ${a.join("\n")}
         }
       }
       parsed.searchParams.sort();
-      if (parsed.hash) parsed.hash = stripFragmentCredentials(parsed.hash);
       if (!parsed.hash.includes("/")) {
         parsed.hash = "";
       }
@@ -9574,31 +9732,35 @@ ${a.join("\n")}
       } else if (node.nodeType === 1) {
         replacement = replacementForNode.call(self2, node);
       }
-      return join(output, replacement);
-    }, "");
+      join(output, replacement);
+      return output;
+    }, []);
   }
   function postProcess(output) {
     var self2 = this;
     this.rules.forEach(function(rule) {
       if (typeof rule.append === "function") {
-        output = join(output, rule.append(self2.options));
+        join(output, rule.append(self2.options));
       }
     });
-    return output.replace(/^[\t\r\n]+/, "").replace(/[\t\r\n\s]+$/, "");
+    return output.join("").replace(/^[\t\r\n]+/, "").replace(/[\t\r\n\s]+$/, "");
   }
   function replacementForNode(node) {
     var rule = this.rules.forNode(node);
-    var content = process.call(this, node);
+    var content = process.call(this, node).join("");
     var whitespace = node.flankingWhitespace;
     if (whitespace.leading || whitespace.trailing) content = content.trim();
     return whitespace.leading + rule.replacement(content, node, this.options) + whitespace.trailing;
   }
   function join(output, replacement) {
-    var s1 = trimTrailingNewlines(output);
+    var tail = output.pop() || "";
+    var s1 = trimTrailingNewlines(tail);
     var s2 = trimLeadingNewlines(replacement);
-    var nls = Math.max(output.length - s1.length, replacement.length - s2.length);
+    var nls = Math.max(tail.length - s1.length, replacement.length - s2.length);
     var separator = "\n\n".substring(0, nls);
-    return s1 + separator + s2;
+    if (s1) output.push(s1);
+    if (separator) output.push(separator);
+    if (s2) output.push(s2);
   }
   function canConvert(input) {
     return input != null && (typeof input === "string" || input.nodeType && (input.nodeType === 1 || input.nodeType === 9 || input.nodeType === 11));
@@ -9670,331 +9832,6 @@ ${a.join("\n")}
     for (var key in rules2) turndownService.addRule(key, rules2[key]);
   }
 
-  // ../packages/providers/web/src/redact-secrets.ts
-  var REDACTED_SECRET = "[redacted]";
-  var tok = (chars) => String.raw`(?:\\?[${chars}])`;
-  var from = (chars) => String.raw`(?<![\\${chars}])`;
-  var US = String.raw`\\?_`;
-  var B64URL = "A-Za-z0-9_-";
-  var ALNUM = "A-Za-z0-9";
-  var B64URL_DOT = "A-Za-z0-9_.-";
-  var WINDOW_CHARS = 4096;
-  var WINDOW_OVERLAP = 512;
-  var WINDOW_CONTEXT = 64;
-  var MAX_KEY_CHARS = 64 * 1024;
-  var HIDDEN_CHARACTERS = /[\u00AD\u200B-\u200D\u2060-\u2064\uFEFF]/g;
-  var CODE_SPAN_CHAIN = /(?<!`)`(?=([^`\s][^`\n]*))\1``(?:(?=([^`\n]+))\2``)*(?=([^`\n]+))\3`(?!`)/g;
-  var PRIVATE_KEY_BEGIN = String.raw`\\?-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----`;
-  var PRIVATE_KEY_END = String.raw`\\?-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----`;
-  var KEY_SEPARATOR = String.raw`(?:[ \t]*(?:\r?\n[ \t>]*){1,2}|[ \t]+)`;
-  var KEY_CHUNK = String.raw`(?:[A-Za-z0-9+/=]{16,}|[A-Za-z0-9+/=]{1,15}(?=${KEY_SEPARATOR}(?:\\?=[A-Za-z0-9+/]{4}${KEY_SEPARATOR})?${PRIVATE_KEY_END})|\\?=[A-Za-z0-9+/]{4}(?=${KEY_SEPARATOR}${PRIVATE_KEY_END})|(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset):[^\n]{0,200})`;
-  var PRIVATE_KEY = new RegExp(
-    String.raw`${PRIVATE_KEY_BEGIN}(?:${KEY_SEPARATOR}${KEY_CHUNK}){0,1000}(?:${KEY_SEPARATOR}${PRIVATE_KEY_END})?`,
-    "y"
-  );
-  var SHAPED_SECRET = new RegExp(
-    [
-      // An HTTP bearer credential in RFC 6750's b64token alphabet; the token must
-      // carry a digit, so prose such as "Bearer authentication" is left alone.
-      String.raw`${from(ALNUM)}Bearer[ \t]+(?=${tok("A-Za-z_.~+/-")}{0,512}[0-9])${tok("A-Za-z0-9_.~+/-")}{12,}=*`,
-      // Slack bot, user, app and refresh tokens, and incoming-webhook URLs.
-      String.raw`${from(`${ALNUM}-`)}xox[abceoprs]-${tok(`${ALNUM}-`)}{10,}`,
-      String.raw`${from(`${ALNUM}-`)}xapp-[0-9]-${tok(`${ALNUM}-`)}{10,}`,
-      String.raw`hooks\.slack\.com/services/${tok("A-Za-z0-9/_-")}+`,
-      // OpenAI project, service-account and admin keys, legacy OpenAI keys
-      // (alphanumeric, with a digit), and Anthropic keys.
-      String.raw`${from(B64URL)}sk-(?:proj|svcacct|admin)-${tok(B64URL)}{20,}`,
-      String.raw`${from(B64URL)}sk-ant-[a-z]{3,8}[0-9]{2}-${tok(B64URL)}{20,}`,
-      String.raw`${from(B64URL)}sk-(?=[A-Za-z]{0,64}[0-9])[A-Za-z0-9]{20,}(?![A-Za-z0-9_-])`,
-      // A JSON Web Token: two base64url JSON objects and a signature.
-      String.raw`${from(B64URL)}eyJ${tok(B64URL)}{8,}\.eyJ${tok(B64URL)}{8,}\.${tok(B64URL)}*`,
-      // GitHub classic and fine-grained tokens.
-      String.raw`${from(B64URL)}gh[pousr]${US}[A-Za-z0-9]{30,}`,
-      String.raw`${from(B64URL)}github${US}pat${US}${tok("A-Za-z0-9_")}{22,}`,
-      // AWS access key ids, long-term and temporary.
-      String.raw`${from(ALNUM)}(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Za-z0-9])`,
-      // Agent host, Stripe, Google API and GitLab keys, and Omnesis's own tokens.
-      String.raw`${from(B64URL)}(?:ahk|bxt)${US}${tok(B64URL)}{16,}`,
-      String.raw`${from(B64URL)}[sr]k${US}(?:live|test)${US}[A-Za-z0-9]{10,}`,
-      String.raw`${from(B64URL)}whsec${US}[A-Za-z0-9]{20,}`,
-      String.raw`${from(B64URL)}AIza${tok(B64URL)}{35}`,
-      String.raw`${from(B64URL_DOT)}ya29\.${tok(B64URL)}{20,}`,
-      String.raw`${from(B64URL)}GOCSPX-${tok(B64URL)}{20,}`,
-      String.raw`${from(B64URL)}glpat-${tok(B64URL)}{20,}`,
-      String.raw`${from(B64URL)}omn${US}${tok(B64URL)}{20,}`,
-      // npm, PyPI, Hugging Face and SendGrid tokens.
-      String.raw`${from(B64URL)}npm${US}[A-Za-z0-9]{30,}`,
-      String.raw`${from(B64URL)}pypi-AgEI${tok(B64URL)}{40,}`,
-      String.raw`${from(B64URL)}hf${US}[A-Za-z0-9]{30,}`,
-      String.raw`${from(B64URL_DOT)}SG\.${tok(B64URL)}{16,}\.${tok(B64URL)}{30,}`,
-      // Shopify, DigitalOcean, HashiCorp Vault, Doppler, Linear, Notion and age keys.
-      String.raw`${from(B64URL)}shp(?:at|ss|ca|pa)${US}[a-fA-F0-9]{32}`,
-      String.raw`${from(B64URL)}dop${US}v1${US}[a-f0-9]{64}`,
-      String.raw`${from(B64URL_DOT)}hvs\.${tok(B64URL)}{24,}`,
-      String.raw`${from(B64URL_DOT)}dp\.(?:st|ct|sa|scim|audit)\.(?:[a-z0-9_-]{1,64}\.)?[A-Za-z0-9]{40,}`,
-      String.raw`${from(B64URL)}lin${US}api${US}[A-Za-z0-9]{40,}`,
-      String.raw`${from(B64URL)}ntn${US}[A-Za-z0-9]{40,}`,
-      String.raw`${from(B64URL)}AGE-SECRET-KEY-1[0-9A-Z]{58}`,
-      // Discord and Telegram bot tokens.
-      String.raw`${from(B64URL_DOT)}[MNO]${tok(B64URL)}{23,27}\.${tok(B64URL)}{6}\.${tok(B64URL)}{27,}`,
-      String.raw`${from(`${ALNUM}:`)}[0-9]{8,10}:AA${tok(B64URL)}{30,}`,
-      // An Azure AD client secret, which carries `Q~` after its fourth character.
-      String.raw`${from("A-Za-z0-9_~.-")}[A-Za-z0-9_~.-]{3}[0-9]Q~${tok("A-Za-z0-9_~.-")}{31,34}(?![A-Za-z0-9_~.-])`
-    ].join("|"),
-    "gd"
-  );
-  var AWS_SECRET = new RegExp(
-    String.raw`${from(ALNUM)}aws${US}secret${US}access${US}key\W{0,5}[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+])`,
-    "gid"
-  );
-  var CONNECTION_STRING_KEY = /(?<![A-Za-z0-9])(?:AccountKey|SharedAccessKey)=([A-Za-z0-9+/]{20,}={0,2})/dgi;
-  var URL_USERINFO = /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{0,31}:\/\/([^\s/?#@:]{0,256}:[^\s/?#]{1,256})@/dgi;
-  var CURL_USER = /(?:^|[ \t])(?:-u|--user)[ \t]+("[^"\n:]{0,256}:[^"\n]{0,256}"|'[^'\n:]{0,256}:[^'\n]{0,256}'|[^\s"':]{1,256}:[^\s"']{1,256})/dg;
-  var AUTH_HEADER = /(?<![A-Za-z0-9_-])(?:proxy-)?authorization\\?["']?[ \t]*:[ \t]*["']?((?:basic|bearer|token|digest|negotiate)[ \t]+[A-Za-z0-9+/=._~-]{1,512})/dgi;
-  var SHAPED_RULES = [
-    { re: SHAPED_SECRET, group: 0 },
-    { re: AWS_SECRET, group: 0 },
-    { re: CONNECTION_STRING_KEY, group: 1 },
-    { re: URL_USERINFO, group: 1 },
-    { re: CURL_USER, group: 1 },
-    {
-      re: AUTH_HEADER,
-      group: 1,
-      accept: (text) => looksLikeCredential(text.replace(/^\S+[ \t]+/, ""), true)
-    }
-  ];
-  var CREDENTIAL_NAMES = /* @__PURE__ */ new Set([
-    "password",
-    "passwd",
-    "pwd",
-    "pass",
-    "secret",
-    "client_secret",
-    "clientsecret",
-    "api_key",
-    "apikey",
-    "access_token",
-    "accesstoken",
-    "refresh_token",
-    "refreshtoken",
-    "auth_token",
-    "private_key",
-    "privatekey",
-    "secret_key",
-    "secretkey",
-    "aws_secret_access_key",
-    "token"
-  ]);
-  var CREDENTIAL_ENV_NAME = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_(?:PASSWORD|PASS|SECRET|TOKEN|API_KEY|SECRET_KEY)$/;
-  function namesCredential(identifier) {
-    const name = identifier.replace(/\\/g, "");
-    return CREDENTIAL_NAMES.has(name.toLowerCase().replace(/-/g, "_")) || CREDENTIAL_ENV_NAME.test(name);
-  }
-  var NOT_CREDENTIALS = /* @__PURE__ */ new Set([
-    "null",
-    "undefined",
-    "true",
-    "false",
-    "none",
-    "nil",
-    "string",
-    "number",
-    "boolean",
-    "integer",
-    "object",
-    "unknown",
-    "required",
-    "optional",
-    "redacted"
-  ]);
-  var EXAMPLE_PASSWORD = /^(?:p[a@4]ss(?:w[o0]rd)?|changeme|hunter2|letmein|qwerty|admin|secret)[0-9!@#$.]*$/i;
-  function looksLikeCredential(raw, afterScheme = false) {
-    const quoted = /^(["']).*\1$/.test(raw);
-    const value = quoted ? raw.slice(1, -1) : raw.replace(/[;,)\]}`*]+$/, "");
-    if (value.length < 8 || value.length > 512) return false;
-    const lower = value.toLowerCase();
-    if (NOT_CREDENTIALS.has(lower) || EXAMPLE_PASSWORD.test(value)) return false;
-    if (/^(?:\$\{|\$\(|\{\{|<)/.test(value) || value.includes("${")) return false;
-    if (/^\$(?:[A-Z_][A-Z0-9_]*|[a-z_][a-z0-9_]*)$/.test(value) || /^%[A-Za-z_]\w*%$/.test(value)) {
-      return false;
-    }
-    if (/^(?:\/|\.\/|~\/)/.test(value) || value.includes("://")) return false;
-    if (/^[xX*•#._-]+$/.test(value) || /^[xX]{2,}(?:-[xX]{2,})+$/.test(value)) return false;
-    if (/^(?:your|my)[-_ ]/i.test(value) || /example|changeme|placeholder|redacted/i.test(value)) {
-      return false;
-    }
-    if (/^\d{4}-\d{2}-\d{2}/.test(value) || /^\d+(?:\.\d+)?[a-z%]{0,6}$/i.test(value)) return false;
-    if (afterScheme) return true;
-    if (/^[A-Za-z_$][A-Za-z_$.:]*[([]/.test(value)) return false;
-    if (/^[A-Za-z_][\w.]*<.*>\??$/.test(value) || /^[A-Za-z_][\w.]*(?:\[\])+$/.test(value)) {
-      return false;
-    }
-    if (/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+[!?]*$/.test(value)) return false;
-    if (/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(value) && !/[0-9]/.test(value)) return false;
-    if (/^[A-Za-z]+$/.test(value)) return false;
-    let classes = 0;
-    for (const re of [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/]) if (re.test(value)) classes += 1;
-    return classes >= 2;
-  }
-  var ASSIGNMENT = new RegExp(
-    String.raw`(?<![A-Za-z0-9_\\{$.:-])([A-Za-z][A-Za-z0-9_\\-]{0,63})(\\?["']?[ \t]*(?<![=!<>:])[:=](?![=>:])(?:[ \t]*[*_${"`"}]+)?[ \t]*)`,
-    "g"
-  );
-  var PROPERTIES_KEY = /^[ \t]*(?:[A-Za-z0-9_-]+\.)+([A-Za-z][A-Za-z0-9_-]*)([ \t]*[=:][ \t]*)/d;
-  var ASSIGNED_VALUE = /"[^"\n]{0,512}"|'[^'\n]{0,512}'|\S{1,512}(?!\S)/y;
-  var DEFINE_CALL = /define\(\s*(["'])([A-Za-z_][A-Za-z0-9_]{0,63})\1\s*,\s*(["'][^"'\n]{1,512}["'])/dgi;
-  var XML_ELEMENT = /<([A-Za-z][A-Za-z0-9_-]{0,63})>([^<\n]{1,512})<\/\1>/dg;
-  function assignedValueSpan(text, valueStart) {
-    ASSIGNED_VALUE.lastIndex = valueStart;
-    const value = ASSIGNED_VALUE.exec(text)?.[0];
-    if (!value || value.startsWith(REDACTED_SECRET) || !looksLikeCredential(value)) return null;
-    const trailing = /^["']/.test(value) ? "" : /[;,)\]}`*]+$/.exec(value)?.[0] ?? "";
-    return [valueStart, valueStart + value.length - trailing.length];
-  }
-  function assignmentSpans(text, atLineStart) {
-    const spans = [];
-    ASSIGNMENT.lastIndex = 0;
-    for (let match = ASSIGNMENT.exec(text); match; match = ASSIGNMENT.exec(text)) {
-      const valueStart = match.index + match[0].length;
-      ASSIGNMENT.lastIndex = valueStart;
-      if (!namesCredential(match[1])) continue;
-      const span = assignedValueSpan(text, valueStart);
-      if (span) {
-        spans.push(span);
-        ASSIGNMENT.lastIndex = span[1];
-      }
-    }
-    if (atLineStart) {
-      const key = PROPERTIES_KEY.exec(text);
-      if (key && namesCredential(key[1])) {
-        const span = assignedValueSpan(text, key[0].length);
-        if (span) spans.push(span);
-      }
-    }
-    for (const [re, nameGroup, valueGroup] of [
-      [DEFINE_CALL, 2, 3],
-      [XML_ELEMENT, 1, 2]
-    ]) {
-      re.lastIndex = 0;
-      for (let match = re.exec(text); match; match = re.exec(text)) {
-        const [start, end] = match.indices[valueGroup];
-        if (namesCredential(match[nameGroup]) && looksLikeCredential(match[valueGroup])) {
-          spans.push([start, end]);
-        }
-      }
-    }
-    return spans;
-  }
-  function shapedSpans(text) {
-    const spans = [];
-    for (const rule of SHAPED_RULES) {
-      rule.re.lastIndex = 0;
-      for (let match = rule.re.exec(text); match; match = rule.re.exec(text)) {
-        const [start, end] = match.indices[rule.group];
-        if (end > start && (!rule.accept || rule.accept(text.slice(start, end)))) {
-          spans.push([start, end]);
-        }
-        if (match[0].length === 0) rule.re.lastIndex += 1;
-      }
-    }
-    return spans;
-  }
-  var LONG_TOKEN_RUN = new RegExp(
-    String.raw`(?<![\\A-Za-z0-9_.~+/=-])[\\A-Za-z0-9_.~+/=-]{${WINDOW_OVERLAP},}`,
-    "g"
-  );
-  var LONG_TOKEN_START = new RegExp(
-    String.raw`^(?:eyJ[A-Za-z0-9_\\-]{8,256}\.eyJ|gh[pousr]${US}|github${US}pat${US}|sk-(?:proj|svcacct|admin|ant)-|sk-[A-Za-z0-9]{20}|xox[abceoprs]-|xapp-|glpat-|ya29\.|hvs\.|AIza|npm${US}|hf${US}|pypi-AgEI|SG\.|dp\.(?:st|ct|sa|scim|audit)\.|lin${US}api${US}|ntn${US}|omn${US}|(?:ahk|bxt)${US}|[sr]k${US}(?:live|test)${US}|whsec${US}|GOCSPX-)`
-  );
-  var BEARER_BEFORE = /(?:^|[^A-Za-z0-9])Bearer[ \t]+$/;
-  function longTokenSpans(line) {
-    if (line.length < WINDOW_OVERLAP) return [];
-    const spans = [];
-    LONG_TOKEN_RUN.lastIndex = 0;
-    for (let match = LONG_TOKEN_RUN.exec(line); match; match = LONG_TOKEN_RUN.exec(line)) {
-      const run = match[0];
-      const head = run.slice(0, 320);
-      const bearer = BEARER_BEFORE.test(line.slice(Math.max(0, match.index - 32), match.index)) && /[0-9]/.test(head);
-      if (bearer || LONG_TOKEN_START.test(head)) {
-        spans.push([match.index, match.index + run.length]);
-      }
-    }
-    return spans;
-  }
-  function lineSpans(line, withAssignments) {
-    const spans = longTokenSpans(line);
-    const step = WINDOW_CHARS - WINDOW_OVERLAP;
-    for (let start = 0; start < line.length; start += step) {
-      const from2 = Math.max(0, start - WINDOW_CONTEXT);
-      const window2 = line.slice(from2, start + WINDOW_CHARS);
-      const found = shapedSpans(window2);
-      if (withAssignments) found.push(...assignmentSpans(window2, start === 0));
-      for (const [a, b] of found) {
-        if (from2 + a >= start || start === 0) spans.push([from2 + a, from2 + b]);
-      }
-      if (start + WINDOW_CHARS >= line.length) break;
-    }
-    return spans;
-  }
-  function replaceSpans(text, spans) {
-    if (spans.length === 0) return text;
-    spans.sort((x, y) => x[0] - y[0] || y[1] - x[1]);
-    let out = "";
-    let last = 0;
-    let open = null;
-    for (const span of spans) {
-      if (open && span[0] <= open[1]) {
-        open[1] = Math.max(open[1], span[1]);
-        continue;
-      }
-      if (open) {
-        out += text.slice(last, open[0]) + REDACTED_SECRET;
-        last = open[1];
-      }
-      open = [span[0], span[1]];
-    }
-    if (open) {
-      out += text.slice(last, open[0]) + REDACTED_SECRET;
-      last = open[1];
-    }
-    return out + text.slice(last);
-  }
-  function redactPrivateKeys(text) {
-    if (!text.includes("-----BEGIN")) return text;
-    let out = "";
-    let last = 0;
-    for (let at = text.indexOf("-----BEGIN"); at >= 0; at = text.indexOf("-----BEGIN", at + 1)) {
-      if (at < last) continue;
-      const start = at > 0 && text[at - 1] === "\\" ? at - 1 : at;
-      const piece = text.slice(start, start + MAX_KEY_CHARS);
-      PRIVATE_KEY.lastIndex = 0;
-      const match = PRIVATE_KEY.exec(piece);
-      if (!match) continue;
-      out += text.slice(last, start) + REDACTED_SECRET;
-      last = start + match[0].length;
-    }
-    return last === 0 ? text : out + text.slice(last);
-  }
-  function mergeAdjacentCodeSpans(text) {
-    if (!text.includes("``")) return text;
-    return text.replace(CODE_SPAN_CHAIN, (chain) => `\`${chain.slice(1, -1).replace(/``/g, "")}\``);
-  }
-  function visibleText(text) {
-    return mergeAdjacentCodeSpans(text.replace(HIDDEN_CHARACTERS, ""));
-  }
-  function redact(text, withAssignments) {
-    const lines = redactPrivateKeys(visibleText(text)).split("\n");
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      if (line.length > 0) lines[i] = replaceSpans(line, lineSpans(line, withAssignments));
-    }
-    return lines.join("\n");
-  }
-  function redactSecrets(text) {
-    if (!text) return text;
-    return redact(text, true);
-  }
-
   // src/capture/extract.ts
   var turndown = new TurndownService({
     headingStyle: "atx",
@@ -10026,7 +9863,6 @@ ${code}
   }
   var MIN_EXTRACTED_CHARS = 25;
   var MAX_EXTRACTED_CHARS = 2e5;
-  var MAX_EXTRACTED_TITLE_CHARS = 1e4;
   function extractReadableText(doc, url) {
     const fallbackTitle = (doc.title ?? "").trim();
     const clone = doc.cloneNode(true);
@@ -10054,10 +9890,7 @@ ${code}
     if (text.length < MIN_EXTRACTED_CHARS) {
       text = toMarkdown(bodyHtml(doc));
     }
-    return {
-      title: redactSecrets((parsedTitle || fallbackTitle).slice(0, MAX_EXTRACTED_TITLE_CHARS)),
-      text: redactSecrets(capLength(text))
-    };
+    return { title: parsedTitle || fallbackTitle, text: capLength(text) };
   }
   function capLength(text) {
     if (text.length <= MAX_EXTRACTED_CHARS) return text;
@@ -10091,41 +9924,6 @@ ${code}
     } catch {
       return "";
     }
-  }
-
-  // src/capture/sensitive-fields.ts
-  var SENSITIVE_AUTOCOMPLETE = /* @__PURE__ */ new Set(["one-time-code", "current-password", "new-password"]);
-  var CARD_NUMBER_INSIDE = /card[_-]?number|cc[_-]?num/;
-  var SENSITIVE_WORD = /(?:^|[^a-z])(?:cvc|cvv|csc|otp|totp|passcode|mfa[_-]?code|security[_-]?code|verification[_-]?code)(?=$|[^a-z])/;
-  var PIN_WORDS = /(?:^|[^a-z])pin[_-]?(?:code|number|num)(?=$|[^a-z])/;
-  function words(value) {
-    return value.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2").toLowerCase();
-  }
-  function isSensitiveInput(input) {
-    if ((input.getAttribute("type") ?? "").trim().toLowerCase() === "password") return true;
-    const tokens = (input.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/);
-    if (tokens.some((token) => SENSITIVE_AUTOCOMPLETE.has(token) || token.startsWith("cc-"))) {
-      return true;
-    }
-    const type = (input.getAttribute("type") ?? "").trim().toLowerCase();
-    const numeric = type === "number" || type === "tel" || (input.getAttribute("inputmode") ?? "").trim().toLowerCase() === "numeric";
-    for (const attribute of ["name", "id"]) {
-      const value = words(input.getAttribute(attribute) ?? "");
-      if (!value) continue;
-      if (CARD_NUMBER_INSIDE.test(value) || SENSITIVE_WORD.test(value)) return true;
-      if (numeric && PIN_WORDS.test(value)) return true;
-    }
-    return false;
-  }
-  function hasSensitiveField(root2) {
-    const inputs = root2.querySelectorAll("input");
-    for (let i = 0; i < inputs.length; i++) if (isSensitiveInput(inputs[i])) return true;
-    const elements = root2.querySelectorAll("*");
-    for (let i = 0; i < elements.length; i++) {
-      const shadow = elements[i].shadowRoot;
-      if (shadow && hasSensitiveField(shadow)) return true;
-    }
-    return false;
   }
 
   // src/capture/content-hash.ts
@@ -10698,7 +10496,7 @@ ${code}
       clearTimer: env.clearTimeout,
       isFocused: () => document2.visibilityState === "visible" && document2.hasFocus(),
       extract: () => {
-        if (skipPasswordForms && hasSensitiveField(document2)) {
+        if (skipPasswordForms && hasPasswordField()) {
           return Promise.resolve({ title: "", text: "", canonicalUrl: null, sensitive: true });
         }
         return Promise.resolve({
@@ -10723,9 +10521,9 @@ ${code}
             pageCaptureReason = res.reason;
             return true;
           }
-          if (skipPasswordForms && hasSensitiveField(document2)) {
+          if (skipPasswordForms && hasPasswordField()) {
             pageCaptureState = "excluded";
-            pageCaptureReason = "sensitive-field";
+            pageCaptureReason = "password-field";
             return true;
           }
           pageCaptureState = "watching";
@@ -10790,6 +10588,9 @@ ${code}
       return false;
     };
     chrome2.runtime.onMessage?.addListener(onScreenshotCheck);
+    function hasPasswordField() {
+      return document2.querySelector('input[type="password"]') !== null;
+    }
     function canonicalHref() {
       const link = document2.querySelector('link[rel="canonical"]');
       return link?.href ?? null;

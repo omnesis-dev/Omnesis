@@ -165,8 +165,8 @@ export function popupModel(
       state: "capturing",
       headline: "This page is not captured",
       detail:
-        page.reason === "sensitive-field"
-          ? "Pages with sign-in, verification or payment fields are never read."
+        page.reason === "password-field"
+          ? "Pages with a password field are never read."
           : `Connected to ${status.gatewayHost}.`,
       ...capturing,
     };
