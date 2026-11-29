@@ -57,11 +57,11 @@ if not app_group.endswith(f"{base}.notifications"):
     raise SystemExit(f"Keychain group does not end in {base}.notifications: {app_group!r}")
 
 # Every build reaches its gateway on the home network and signs in to the cloud
-# account through the browser, so the app and both extensions explain local
+# account through the browser, so the app and every extension explain local
 # network use and the app also registers the Google callback scheme: the
 # reversed client ID it was built with.
 bundles = {"app": info}
-for name in ("OmnesisNotificationService", "OmnesisWidgets"):
+for name in ("OmnesisNotificationService", "OmnesisWidgets", "OmnesisSafariExtension"):
     bundles[name] = read_plist(app / "PlugIns" / f"{name}.appex")
 for label, plist in bundles.items():
     expect(bool(plist.get("NSLocalNetworkUsageDescription")), True, f"{label} local network usage text present")

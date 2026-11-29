@@ -18,6 +18,8 @@
     <string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key>
     <string>$(CURRENT_PROJECT_VERSION)</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Omnesis connects directly to your paired gateway on your local network when available.</string>
     <key>OmnesisSafariAccessGroup</key>
     <string>$(AppIdentifierPrefix)$(OMNESIS_BUNDLE_ID).safari</string>
     <key>NSExtension</key>

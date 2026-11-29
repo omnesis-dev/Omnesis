@@ -154,7 +154,13 @@ final class CloudConnectivityTests: XCTestCase {
         func schemes(_ info: [String: Any]) -> [String] {
             (info["CFBundleURLTypes"] as? [[String: Any]] ?? []).flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
         }
-        let paths = ["Info.plist", "Info-Demo.plist", "Sources/OmnesisWidgets/Info.plist", "Sources/OmnesisNotificationService/Info.plist"]
+        let paths = [
+            "Info.plist",
+            "Info-Demo.plist",
+            "Sources/OmnesisWidgets/Info.plist",
+            "Sources/OmnesisNotificationService/Info.plist",
+            "Sources/OmnesisSafariExtension/Info.plist",
+        ]
         for path in paths {
             XCTAssertNotNil(try plist(path)["NSLocalNetworkUsageDescription"], path)
             XCTAssertNil(try plist(path)["OmnesisCloudRelayEnabled"], path)
