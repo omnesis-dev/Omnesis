@@ -1607,6 +1607,33 @@ describe("subscription routes", () => {
         .get(),
     ).toEqual({ subscription_firing_id: "sfiring_route_fictional" });
 
+    // A filter added to the device's level while the turn ran withholds the answer.
+    let checks = 0;
+    const answerAgain = vi.fn(async () => ({ taskId: "answer_task_fictional" }));
+    const filteredMidTurn = await buildApp([SCOPE_SUBSCRIPTIONS_ANSWER], {
+      tokenId: answerToken.id,
+      answerService: { answer: answerAgain } as unknown as AnswerService,
+      deviceAnswerScope: () =>
+        checks++ === 0
+          ? { kind: "default" }
+          : {
+              kind: "level",
+              levelId: "fictional-level",
+              authorization: { scopePolicies: [{}] } as unknown as CorpusAuthorization,
+            },
+    }).request("/subscriptions/firings/sfiring_route_fictional/answer", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        question: "What private evidence supports this fictional firing?",
+        clientRequestId: "fictional-firing-question",
+      }),
+    });
+    expect(filteredMidTurn.status).toBe(403);
+    expect(await filteredMidTurn.json()).toMatchObject({ code: "ACCESS_LEVEL_RESTRICTED" });
+    expect(checks).toBe(2);
+    expect(answerAgain).toHaveBeenCalledTimes(1);
+
     const injectedWorkflow = await answerApp.request(
       "/subscriptions/firings/sfiring_route_fictional/answer",
       {
@@ -1694,5 +1721,17 @@ describe("subscription routes", () => {
     }
     expect(scopes).toEqual(Array(3).fill(`${deviceId}/fictional-answer-token`));
     expect(answer).not.toHaveBeenCalled();
+
+    // An answer approved later is withheld from a device whose level now filters a source.
+    const completion = await buildApp([SCOPE_SUBSCRIPTIONS_RECEIVE], {
+      tokenId: "fictional-answer-token",
+      deviceAnswerScope: () => ({
+        kind: "level",
+        levelId: "fictional-level",
+        authorization: { scopePolicies: [{}] } as unknown as CorpusAuthorization,
+      }),
+    }).request("/subscriptions/answer-completions/acd_fictional");
+    expect(completion.status).toBe(403);
+    expect(await completion.json()).toMatchObject({ code: "ACCESS_LEVEL_RESTRICTED" });
   });
 });

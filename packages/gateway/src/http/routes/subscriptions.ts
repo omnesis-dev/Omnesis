@@ -464,8 +464,11 @@ export function mountSubscriptionRoutes(app: RouteApp, deps: SubscriptionRoutesD
     scope.subscriptionsReceive(),
     async (c) => {
       try {
+        const authCaller = caller(c.get("auth"));
+        // A filter added while the answer waited for approval withholds it.
+        assertFiringAnswerUnrestricted(deps, authCaller);
         const result = await requireService().finalizeCompletionEgress(
-          caller(c.get("auth")),
+          authCaller,
           c.req.param("deliveryId"),
         );
         return exactJsonResponse(result.responseJson);
@@ -531,6 +534,8 @@ export function mountSubscriptionRoutes(app: RouteApp, deps: SubscriptionRoutesD
           // paid for the moment it starts, so cancelling saves nothing while
           // losing an answer that may already be through the reviewer.
         });
+        // A filter added to the device's level while the turn ran withholds it.
+        assertFiringAnswerUnrestricted(deps, authCaller);
         // Revalidation + exact task/firing binding + egress ledger commit are
         // one writer transaction, closing revocation races.
         const egress = await requireService().finalizeFiringAnswerEgress(authCaller, {
