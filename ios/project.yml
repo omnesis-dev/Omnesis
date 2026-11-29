@@ -378,6 +378,8 @@ targets:
   # extension/src/safari by `npm run build:safari -w extension` and committed.
   OmnesisSafariExtension:
     type: app-extension
+    dependencies:
+      - package: SwiftASN1
     platform: iOS
     sources:
       - path: Sources/OmnesisSafariExtension

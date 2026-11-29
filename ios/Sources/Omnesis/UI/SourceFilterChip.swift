@@ -44,4 +44,44 @@ struct SourceFilterChip: View {
         .accessibilityIdentifier("search.sourceChip.\(chip.type)")
     }
 }
+
+#if DEBUG
+/// The fixture sources' chips, the first selected and the rest not.
+@available(iOS 17.0, *)
+private struct SourceFilterChipPreview: View {
+    let store: AppStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(store.searchSourceChips.prefix(3).enumerated()), id: \.element.id) { index, chip in
+                SourceFilterChip(chip: chip, selected: index == 0, store: store) {}
+            }
+        }
+        .padding(Theme.Spacing.lg)
+        .background(Theme.bgPrimary)
+        .environment(store)
+    }
+}
+
+@available(iOS 17.0, *)
+@MainActor
+private func sourceFilterChipPreviewStore() -> AppStore {
+    AppStore.preview(
+        sources: PreviewMocks.searchChipSources,
+        statusSnapshot: PreviewMocks.searchChipStatusSnapshot,
+        sourceLabelByType: PreviewMocks.searchChipLabelByType
+    )
+}
+
+@available(iOS 17.0, *)
+#Preview("Source filter chip — selected and unselected") {
+    SourceFilterChipPreview(store: sourceFilterChipPreviewStore())
+}
+
+@available(iOS 17.0, *)
+#Preview("Source filter chip — dark") {
+    SourceFilterChipPreview(store: sourceFilterChipPreviewStore())
+        .preferredColorScheme(.dark)
+}
+#endif
 #endif

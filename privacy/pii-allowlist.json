@@ -2356,6 +2356,7 @@
     {
       "value": "10.0.0.4",
       "paths": [
+        "ios/Tests/OmnesisTests/SafariCaptureCredentialSyncTests.swift",
         "ios/Tests/OmnesisTests/CloudConnectivityTests.swift",
         "ios/Tests/OmnesisTests/GatewayPairingCoordinatorTests.swift",
         "packages/gateway/src/http/services/DirectCandidates.test.ts"
@@ -2365,6 +2366,7 @@
     {
       "value": "10.0.0.2",
       "paths": [
+        "ios/Tests/OmnesisTests/SafariCaptureCredentialSyncTests.swift",
         "ios/Tests/OmnesisTests/GatewayExtensionCredentialPolicyTests.swift",
         "ios/Tests/OmnesisTests/SafariCaptureStrictPairingTests.swift",
         "android/app/src/test/kotlin/dev/omnesis/android/ui/pairing/GoogleDefaultCompositionTest.kt",
@@ -2638,10 +2640,7 @@
     },
     {
       "value": "United Kingdom",
-      "paths": [
-        "evals/universes/sacha-bellamy/_build/background-desktop.mjs",
-        "packages/providers/apple/src/contact-names.test.ts"
-      ],
+      "paths": ["evals/universes/sacha-bellamy/_build/background-desktop.mjs"],
       "reason": "Reviewed original fictional demo authoring data moved from background facade without output changes; exact module path only."
     },
     {
@@ -3073,10 +3072,7 @@
         "evals/universes/immich-sync/cast.json",
         "evals/universes/immich-sync/sources/immich/fake-corpus.json",
         "packages/providers/immich/src/document-event-profile.test.ts",
-        "packages/providers/immich/src/source.test.ts",
-        "packages/providers/apple/src/contact-names.test.ts",
-        "packages/providers/apple/src/imessage-normalizer.test.ts",
-        "packages/providers/apple/src/imessage.test.ts"
+        "packages/providers/immich/src/source.test.ts"
       ],
       "reason": "Reviewed deterministic output of the original fictional universe authoring modules; fictional cast/venue/product or public title-case prose, never personal corpus data."
     },
@@ -3196,10 +3192,7 @@
         "packages/providers/immich/src/document-event-profile.test.ts",
         "packages/providers/immich/src/provider.test.ts",
         "packages/providers/immich/src/source.test.ts",
-        "packages/providers/strava/src/broker.test.ts",
-        "packages/providers/apple/src/contact-names.test.ts",
-        "packages/providers/apple/src/imessage-normalizer.test.ts",
-        "packages/providers/apple/src/imessage.test.ts"
+        "packages/providers/strava/src/broker.test.ts"
       ],
       "reason": "Reviewed deterministic output of the original fictional universe authoring modules; fictional cast/venue/product or public title-case prose, never personal corpus data."
     },
@@ -3656,8 +3649,7 @@
         "evals/universes/immich-sync/cast.json",
         "evals/universes/immich-sync/sources/immich/fake-corpus.json",
         "packages/providers/immich/src/normalizer.test.ts",
-        "packages/providers/immich/src/provider.test.ts",
-        "packages/providers/apple/src/contact-names.test.ts"
+        "packages/providers/immich/src/provider.test.ts"
       ],
       "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
     },
@@ -4089,8 +4081,7 @@
       "value": "Studio Northstar",
       "paths": [
         "evals/universes/sacha-bellamy/_build/media_test.py",
-        "packages/providers/notion/src/broker.test.ts",
-        "packages/providers/apple/src/contact-names.test.ts"
+        "packages/providers/notion/src/broker.test.ts"
       ],
       "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
     },
@@ -10627,9 +10618,7 @@
         "packages/collector/src/e2e/immich-sync.e2e.test.ts",
         "packages/providers/immich/src/document-event-profile.test.ts",
         "packages/providers/immich/src/normalizer.test.ts",
-        "packages/providers/immich/src/source.test.ts",
-        "packages/providers/apple/src/contact-names.test.ts",
-        "packages/providers/apple/src/imessage.test.ts"
+        "packages/providers/immich/src/source.test.ts"
       ],
       "reason": "reviewed existing fixture"
     },
@@ -13173,6 +13162,47 @@
       "value": "Jamie Lopez",
       "paths": ["packages/gateway/src/recordings/service.test.ts"],
       "reason": "Invented cast for recording participant tests; no personal-corpus provenance."
+    },
+    {
+      "value": "United Kingdom",
+      "paths": ["packages/providers/apple/src/contact-names.test.ts"],
+      "reason": "invented contact-card postal address in the Apple Contacts handle-name tests; no corpus provenance"
+    },
+    {
+      "value": "Jamie Lopez",
+      "paths": [
+        "packages/providers/apple/src/contact-names.test.ts",
+        "packages/providers/apple/src/imessage-normalizer.test.ts",
+        "packages/providers/apple/src/imessage.test.ts"
+      ],
+      "reason": "invented iMessage sender and contact name from the CLAUDE.md example set in the Apple provider's iMessage and contact-name tests; no corpus provenance"
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": [
+        "packages/providers/apple/src/contact-names.test.ts",
+        "packages/providers/apple/src/imessage-normalizer.test.ts",
+        "packages/providers/apple/src/imessage.test.ts"
+      ],
+      "reason": "invented iMessage sender and contact name from the CLAUDE.md example set in the Apple provider's iMessage and contact-name tests; no corpus provenance"
+    },
+    {
+      "value": "David Lin",
+      "paths": ["packages/providers/apple/src/contact-names.test.ts"],
+      "reason": "invented contact name from the CLAUDE.md example set in the Apple Contacts handle-name tests; no corpus provenance"
+    },
+    {
+      "value": "Studio Northstar",
+      "paths": ["packages/providers/apple/src/contact-names.test.ts"],
+      "reason": "invented organization from the CLAUDE.md example set in the Apple Contacts handle-name tests; no corpus provenance"
+    },
+    {
+      "value": "Sarah Mendez",
+      "paths": [
+        "packages/providers/apple/src/contact-names.test.ts",
+        "packages/providers/apple/src/imessage.test.ts"
+      ],
+      "reason": "invented contact name from the CLAUDE.md example set in the Apple provider's iMessage and contact-name tests; no corpus provenance"
     }
   ],
   "secretFixtures": [

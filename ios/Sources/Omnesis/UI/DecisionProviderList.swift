@@ -114,12 +114,12 @@ struct DecisionProviderList: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(title)
-                            .font(.system(size: 15, weight: .semibold))
+                            .scaledFont(size: 15, weight: .semibold)
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1)
                         if let badge {
                             Text(badge)
-                                .font(.system(size: 9, weight: .semibold))
+                                .scaledFont(size: 9, weight: .semibold)
                                 .textCase(.uppercase)
                                 .tracking(0.5)
                                 .foregroundStyle(Theme.success)
@@ -130,7 +130,7 @@ struct DecisionProviderList: View {
                         }
                     }
                     Text(subtitle)
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(2)
                 }
