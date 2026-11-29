@@ -12071,6 +12071,14 @@
       "reason": "public store name in the iOS install promo copy, not a person"
     },
     {
+      "value": "Google Play",
+      "paths": [
+        "packages/gateway/portal/js/components/android-promo.test.ts",
+        "packages/gateway/portal/js/views/devices.test.ts"
+      ],
+      "reason": "public store name in the Android install promo copy, not a person"
+    },
+    {
       "value": "System One",
       "paths": [
         "packages/collector/src/e2e/brain-bench/bench.ts",

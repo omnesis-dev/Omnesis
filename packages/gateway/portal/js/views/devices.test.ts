@@ -39,7 +39,7 @@ vi.mock("../lib/router.js", async (importOriginal) => ({
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { APP_STORE_URL, TESTFLIGHT_URL } from "../lib/ios-links.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
-import { ANDROID_OPT_IN_URL, ANDROID_TESTER_GROUP_URL } from "../lib/android-links.js";
+import { ANDROID_PLAY_URL } from "../lib/android-links.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import {
   agentConnectCommands,
@@ -965,14 +965,10 @@ describe("browser extension pairing", () => {
       });
     await choose("android");
     expect(links().map(([, href]) => href)).toEqual([
-      ANDROID_TESTER_GROUP_URL,
-      ANDROID_OPT_IN_URL,
+      ANDROID_PLAY_URL,
       "https://omnesis.dev/docs/apps#getting-the-apps",
     ]);
-    expect(install()?.textContent?.replace(/\s+/g, " ")).toContain(
-      "Join the tester group, then opt in",
-    );
-    expect(install()?.textContent).toContain("with the same Google account.");
+    expect(install()?.textContent?.replace(/\s+/g, " ")).toContain("Install it from Google Play.");
     for (const a of install()!.querySelectorAll("a")) expect(a.getAttribute("rel")).toBe("noopener noreferrer");
     // Anything but a phone has no app to install.
     for (const kind of ["cli", "browser", "collector"]) {

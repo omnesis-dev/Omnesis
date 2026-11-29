@@ -8986,14 +8986,11 @@ a.ext-promo-open { text-decoration: none; }
 .agent-promo-marks .provider-icon { display: block; width: 16px; height: 16px; object-fit: contain; }
 .ext-promo-pair { color: var(--text-link); font-size: 13px; }
 
-/* The promo's modal body: the full copy, optional numbered steps, then the
+/* The promo's modal body: the full copy, then the
  * primary link and the pair link on one line.
  */
 .promo-modal { font-size: 13px; line-height: 1.55; color: var(--text-secondary); }
 .promo-modal p { margin: 0 0 12px; }
-.promo-modal-steps { margin: 0 0 12px; padding-left: 20px; }
-.promo-modal-steps li { margin-bottom: 4px; }
-.promo-modal-steps a { color: var(--text-link); }
 .promo-modal-actions {
   display: flex;
   align-items: center;

@@ -9,8 +9,7 @@ import { html } from "htm/preact";
 import { navigate } from "../lib/router.js";
 import { PromoCard } from "./promo-card.js";
 import {
-  ANDROID_TESTER_GROUP_URL,
-  ANDROID_OPT_IN_URL,
+  ANDROID_PLAY_URL,
   ANDROID_PAIR_PATH,
   ANDROID_LOGO_URL,
 } from "../lib/android-links.js";
@@ -26,29 +25,15 @@ export function AndroidPromoCard() {
     >
       <p>
         The Omnesis Android app syncs Health Connect, photos, app usage, and
-        more. It is currently in closed testing on Google Play. To install it:
+        more. Install it from Google Play, then pair it with this gateway.
       </p>
-      <ol class="promo-modal-steps">
-        <li>
-          <a
-            class="android-promo-join"
-            href=${ANDROID_TESTER_GROUP_URL}
-            target="_blank"
-            rel="noreferrer noopener"
-          >Join the tester group</a>.
-        </li>
-        <li>
-          <a
-            class="android-promo-opt-in"
-            href=${ANDROID_OPT_IN_URL}
-            target="_blank"
-            rel="noreferrer noopener"
-          >Opt in on Google Play</a>${" "}
-          with the same Google account.
-        </li>
-        <li>Install Omnesis from Google Play, then pair it with this gateway.</li>
-      </ol>
       <div class="promo-modal-actions">
+        <a
+          class="btn-primary android-promo-install"
+          href=${ANDROID_PLAY_URL}
+          target="_blank"
+          rel="noreferrer noopener"
+        >Google Play</a>
         <a
           class="ext-promo-pair android-promo-pair"
           href=${ANDROID_PAIR_PATH}
