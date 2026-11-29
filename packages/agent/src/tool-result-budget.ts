@@ -24,7 +24,7 @@ import {
 import type { ToolResult } from "@omnesis/core";
 
 /** How a result was shrunk to fit; absent when it fit as it was. */
-export interface ToolResultShrink {
+interface ToolResultShrink {
   /** Characters the whole result would have taken. */
   originalCharacters: number;
   /** Characters the model receives. */
