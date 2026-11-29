@@ -442,20 +442,20 @@ describe("a database another build took through 225 with its own step at 224", (
 
     const reopened = createDatabase(dbPath);
     try {
-      expect(LATEST_SCHEMA_VERSION).toBe(225);
-      expect(reopened.pragma("user_version", { simple: true })).toBe(225);
+      expect(reopened.pragma("user_version", { simple: true })).toBe(LATEST_SCHEMA_VERSION);
       expect(reopened.prepare("SELECT * FROM access_host_agent_grants ORDER BY id").all()).toEqual(
         before,
       );
+      const next = LATEST_SCHEMA_VERSION + 1;
       const ran: number[] = [];
       runMigrations(reopened, {
         migrations: [
           ...MIGRATIONS,
-          { version: 226, description: "the next migration", up: () => void ran.push(226) },
+          { version: next, description: "the next migration", up: () => void ran.push(next) },
         ],
       });
-      expect(ran).toEqual([226]);
-      expect(reopened.pragma("user_version", { simple: true })).toBe(226);
+      expect(ran).toEqual([next]);
+      expect(reopened.pragma("user_version", { simple: true })).toBe(next);
     } finally {
       reopened.close();
     }

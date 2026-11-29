@@ -131,6 +131,8 @@ export interface StatusRoutesDeps {
  * `appStepUp`: an app refused with 428 `STEP_UP_REQUIRED` can confirm the request with the
  * owner's passkey on the gateway's own page (`POST /admin/step-up/page`, see step-up-page.ts).
  * An app offers that confirmation only when this is advertised.
+ * `accessLevelEditing`: a paired phone may create and change access levels
+ * (`POST /admin/access/levels`, `PATCH` and `DELETE /admin/access/levels/:id`).
  */
 const GENERAL_CAPABILITIES = {
   taskConversations: { min: 1, max: 1 },
@@ -138,6 +140,7 @@ const GENERAL_CAPABILITIES = {
   phoneWebCapture: { min: 1, max: 1 },
   deviceKeyBinding: { min: 1, max: 1 },
   appStepUp: { min: 1, max: 1 },
+  accessLevelEditing: { min: 1, max: 1 },
 } as const;
 
 /**

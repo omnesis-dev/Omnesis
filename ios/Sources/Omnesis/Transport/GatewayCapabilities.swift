@@ -18,6 +18,8 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     /// Confirming a refused request with the owner's passkey on the gateway's page
     /// (`POST /admin/step-up/page`, see `GatewayStepUp`).
     public let appStepUp: GatewayCapabilityRange?
+    /// Creating and changing access levels from a paired phone.
+    public let accessLevelEditing: GatewayCapabilityRange?
 
     /// The `taskConversations` version this app speaks.
     static let taskConversationsVersion = 1
@@ -27,17 +29,19 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         taskNoteCapture: GatewayCapabilityRange? = nil,
         phoneWebCapture: GatewayCapabilityRange? = nil,
         deviceKeyBinding: GatewayCapabilityRange? = nil,
-        appStepUp: GatewayCapabilityRange? = nil
+        appStepUp: GatewayCapabilityRange? = nil,
+        accessLevelEditing: GatewayCapabilityRange? = nil
     ) {
         self.taskConversations = taskConversations
         self.taskNoteCapture = taskNoteCapture
         self.phoneWebCapture = phoneWebCapture
         self.deviceKeyBinding = deviceKeyBinding
         self.appStepUp = appStepUp
+        self.accessLevelEditing = accessLevelEditing
     }
 
     private enum CodingKeys: String, CodingKey {
-        case taskConversations, taskNoteCapture, phoneWebCapture, deviceKeyBinding, appStepUp
+        case taskConversations, taskNoteCapture, phoneWebCapture, deviceKeyBinding, appStepUp, accessLevelEditing
     }
 
     public init(from decoder: Decoder) throws {
@@ -48,6 +52,12 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         phoneWebCapture = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .phoneWebCapture)
         deviceKeyBinding = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .deviceKeyBinding)
         appStepUp = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .appStepUp)
+        accessLevelEditing = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .accessLevelEditing)
+    }
+
+    /// Whether this gateway lets the app create and change access levels.
+    public var supportsAccessLevelEditing: Bool {
+        accessLevelEditing?.contains(1) ?? false
     }
 
     /// Whether the Safari extension may be given its web-only token here.

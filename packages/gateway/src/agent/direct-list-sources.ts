@@ -8,7 +8,8 @@ import type { ToolHandle } from "@omnesis/agent";
 export interface DirectSourceCoverage {
   sourceId: string;
   type: string;
-  documentCount: number;
+  /** Null for an account this connection reads through a filter, with its dates. */
+  documentCount: number | null;
   earliestSourceDate: string | null;
   latestSourceDate: string | null;
   syncState: string | null;
@@ -26,7 +27,8 @@ export function createDirectListSourcesTool(
     name: "list_sources",
     description:
       "List the sources this connection may read, with how many documents each holds, the " +
-      "range of their dates, and whether the source's index is complete. Read-only metadata " +
+      "range of their dates, and whether the source's index is complete. A source this " +
+      "connection reads through a filter lists no count or dates. Read-only metadata " +
       "without document content. A source marked `partial` or `unknown` cannot support claims " +
       "that something is absent from it.",
     schema: listSourcesArgsSchema,
