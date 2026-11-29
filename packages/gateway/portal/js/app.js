@@ -71,6 +71,7 @@ import { navAttention } from "./lib/attention.js";
 import { useAttention } from "./lib/use-attention.js";
 
 const DocumentView = lazy(() => import("./views/document.js").then((m) => m.DocumentView));
+const DocumentAccessView = lazy(() => import("./views/document-access.js").then((m) => m.DocumentAccessView));
 const PeopleView = lazy(() => import("./views/people.js").then((m) => m.PeopleView));
 const SourcesView = lazy(() => import("./views/sources.js").then((m) => m.SourcesView));
 const AddSourcePage = lazy(() => import("./views/add-source.js").then((m) => m.AddSourcePage));
@@ -873,6 +874,8 @@ function App() {
         />
         ${route.view === "document"
           ? html`<${DocumentView} id=${route.id} />`
+          : route.view === "document-access"
+          ? html`<${DocumentAccessView} id=${route.id} />`
           : route.view === "people"
           ? html`<${PeopleView} personId=${route.personId} tab=${route.tab} initialQuery=${route.query} experimental=${experimental} />`
           : route.view === "sources" && route.addSource

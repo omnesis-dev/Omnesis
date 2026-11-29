@@ -36,6 +36,13 @@ import { addWatchHookColumns } from "./migration-watch-hooks.js";
 import { createMcpEventStreamTables } from "./migration-mcp-event-streams.js";
 import { createWatchInstructionsTable } from "./migration-watch-instructions.js";
 import { createWatchDecisionAuditIndex } from "./migration-watch-decision-audit.js";
+import { createScopePolicyStore } from "../access/scope-policy-store.js";
+import { createDocumentFilterValueTables } from "../access/filter-values.js";
+import { createAnswerScopeSchema } from "../privacy/answer-scope-schema.js";
+import { addSourceVersionDeclarations } from "./migration-source-version-declarations.js";
+import { addSourceFilterLists } from "./migration-source-filter-lists.js";
+import { addSourceVersion } from "./migration-source-version.js";
+import { addInventoryFullRead } from "./migration-inventory-full-read.js";
 import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
 import { createDocumentDeletionsTable } from "./document-deletions.js";
 import type { Db } from "./types.js";
@@ -247,6 +254,54 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "index owner decisions on watch instruction changes for the Audit page",
     invalidatesSourceCursors: false,
     up: createWatchDecisionAuditIndex,
+  },
+  {
+    key: "2026-12-06-source-version-declarations",
+    description: "record the source version of each published profile and a source's resync cost",
+    invalidatesSourceCursors: false,
+    up: addSourceVersionDeclarations,
+  },
+  {
+    key: "2026-12-06-source-filter-lists",
+    description: "store the lists collectors publish for a source's filterable fields",
+    invalidatesSourceCursors: false,
+    up: addSourceFilterLists,
+  },
+  {
+    key: "2026-12-06-source-version",
+    description: "record the source version on every document, cursor row and inventory",
+    // A cursor row's source version says which version its last page was
+    // written at; the cursor itself reads the same. A gateway that does not
+    // know this writes version 0, which a filter treats as not yet re-read.
+    invalidatesSourceCursors: false,
+    up: addSourceVersion,
+  },
+  {
+    key: "2026-12-06-inventory-full-read",
+    description: "record when an enumeration had read everything its source holds",
+    invalidatesSourceCursors: false,
+    up: addInventoryFullRead,
+  },
+  {
+    // Saved source filters, with the triggers that keep a gateway built
+    // before them from widening a filtered level, and what a filtered Answer
+    // read, checked again before the answer is released. New tables only.
+    key: "2026-12-06-source-filters",
+    description: "store saved source filters and what a filtered Answer read",
+    invalidatesSourceCursors: false,
+    up(db) {
+      createScopePolicyStore(db);
+      createAnswerScopeSchema(db);
+    },
+  },
+  {
+    // New tables and triggers only. The rows of the records already stored
+    // are cut by the background pass, a bounded batch at a time, so an
+    // upgrade does not hold the writer for a read of every record.
+    key: "2026-12-06-document-filter-values",
+    description: "keep the filter details of every record as indexed rows",
+    invalidatesSourceCursors: false,
+    up: createDocumentFilterValueTables,
   },
 ];
 
