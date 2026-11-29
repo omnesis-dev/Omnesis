@@ -86,6 +86,10 @@ beforeAll(async () => {
     })),
   );
   server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }) as Server;
+  // A refused upgrade is answered on the raw socket, which has no error
+  // listener of its own: a client that drops the connection while that answer
+  // is in flight would otherwise surface here as an uncaught ECONNRESET.
+  server.on("upgrade", (_request, socket) => socket.on("error", () => undefined));
   injectWebSocket(server);
   await new Promise<void>((resolve) => {
     if (server.listening) resolve();
