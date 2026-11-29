@@ -30,8 +30,8 @@ import dev.omnesis.android.pairing.PairingTlsMode
 import dev.omnesis.android.pairing.PairedGatewayRoutes
 import dev.omnesis.android.pairing.GatewayDirectCandidateDiscovery
 import dev.omnesis.android.setup.PhoneSetupStep
+import dev.omnesis.android.setup.flow.LocalSourceState
 import dev.omnesis.android.setup.flow.PhoneSetupRecord
-import dev.omnesis.android.setup.flow.pairingStartsClean
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.DeliveryReporter
 import dev.omnesis.android.transport.DeviceCapabilities
@@ -290,6 +290,7 @@ class SessionManager @Inject constructor(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val localSourceState = LocalSourceState(phoneSetupRecord) { hostedSourceOptIns }
 
     /** Per-session work (command routing and initial source sync) — cancelled on rebuild. */
     @Volatile
@@ -481,9 +482,9 @@ class SessionManager @Inject constructor(
         // The session goes first, so nothing it started — a first sync phone setup launched — outlives the pairing.
         rebuild()
         resetPhoneSetupSteps()
-        // A later pairing starts from every source's defaults and is offered phone setup again.
-        hostedSourceOptIns.forEach { optIn -> runCatching { optIn.forget() } }
-        phoneSetupRecord.clear()
+        // Nothing collects while unpaired. What the user turned on stays for this device, so
+        // pairing it again resumes it and pairing another device starts clean (settleLocalState).
+        localSourceState.unpaired()
         scope.launch { drainPendingDeviceRevocation() }
     }
 
@@ -538,28 +539,11 @@ class SessionManager @Inject constructor(
     }
 
     /**
-     * Settles the phone's local source state for [pairing], after the previous
-     * session was torn down and before the new one is built, in the same order
-     * as unpairing. A new pairing to another device — a different gateway, or
-     * an install whose state no pairing recorded — starts from every source's
-     * defaults and is offered phone setup; a repair keeps its state whatever
-     * device id it names. An install already paired before its state had an
-     * owner keeps it.
+     * Settles the phone's local source state for [pairing] (see [LocalSourceState.settle]).
+     * At launch no step has run anything yet, and the steps are not built until this manager is.
      */
     private fun settleLocalState(pairing: Pairing, atLaunch: Boolean) {
-        val record = phoneSetupRecord
-        if (!record.pairingPending) {
-            if (record.localStateDeviceId == null) record.claimLocalState(pairing.deviceId)
-            return
-        }
-        if (pairingStartsClean(true, record.repairing, record.localStateDeviceId, pairing.deviceId)) {
-            // At launch no step has run anything yet, and the steps are not built until this manager is.
-            if (!atLaunch) resetPhoneSetupSteps()
-            hostedSourceOptIns.forEach { optIn -> runCatching { optIn.forget() } }
-            record.clear()
-        }
-        record.claimLocalState(pairing.deviceId)
-        record.finishPairing()
+        localSourceState.settle(pairing.deviceId) { if (!atLaunch) resetPhoneSetupSteps() }
     }
 
     /** No enable phone setup started, and nothing the user chose on its pages, outlives the pairing it was made for. */

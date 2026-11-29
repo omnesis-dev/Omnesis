@@ -177,8 +177,18 @@ class ActivitySegmentsIntegration @Inject constructor(
     override fun forget() {
         // Settings first: a failure to stop the background work must not leave the opt-in behind.
         settings.reset()
+        stopCollection()
+    }
+
+    override fun stopCollection() {
         cancelBackgroundSync()
         applyTransitionSubscription(subscribed = false)
+    }
+
+    override fun restartCollection() {
+        if (!settings.activitySegmentsEnabled) return
+        scheduleBackgroundSync()
+        applyTransitionSubscription(subscribed = true)
     }
 
     /**

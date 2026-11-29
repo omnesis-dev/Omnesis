@@ -39,6 +39,8 @@ class MembershipRefusalCoordinatorTest {
     /** Counts what a feature module's integration would actually have done. */
     private class RecordingOptIn(override val sourceId: String) : HostedSourceOptIn {
         override fun forget() {}
+        override fun stopCollection() {}
+        override fun restartCollection() {}
         var withdrawals = 0
             private set
 
@@ -50,6 +52,8 @@ class MembershipRefusalCoordinatorTest {
     /** An opt-in whose feature module is in no state to be turned off. */
     private class FailingOptIn(override val sourceId: String) : HostedSourceOptIn {
         override fun forget() {}
+        override fun stopCollection() {}
+        override fun restartCollection() {}
         override fun withdraw(): Unit = throw IllegalStateException("scheduler unavailable")
     }
 

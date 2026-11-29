@@ -370,9 +370,9 @@ final class LocalSourceMembershipCoordinatorTests: XCTestCase {
 
     // MARK: - Pairing scope
 
-    /// `unpair()` queues a detach for every enabled source. Pairing the same
-    /// gateway again under a different device id must not replay it against
-    /// the sources the new pairing has just registered.
+    /// A detach recorded under an earlier pairing can still be in the outbox.
+    /// Pairing the same gateway again under a different device id must not
+    /// replay it against the sources the new pairing has just registered.
     func testAnIntentFromAPreviousPairingIsDroppedNotReplayed() async {
         let coordinator = makeCoordinator()
         await coordinator.record(.detach, sourceId: "photos:local", gateway: gateway, deviceId: "dev_phone_old")

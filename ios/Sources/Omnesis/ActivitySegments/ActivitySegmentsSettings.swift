@@ -27,8 +27,8 @@ public struct ActivitySegmentsSettings: Sendable {
         nonmutating set { defaults.set(newValue, forKey: Keys.enabled) }
     }
 
-    /// Wipe the setting — called on unpair so a fresh pairing starts
-    /// from defaults, same as `HealthSettings.reset()`.
+    /// Wipe the setting — called when a pairing names another device, so
+    /// it starts from defaults, same as `HealthSettings.reset()`.
     public func reset() {
         defaults.removeObject(forKey: Keys.enabled)
     }
