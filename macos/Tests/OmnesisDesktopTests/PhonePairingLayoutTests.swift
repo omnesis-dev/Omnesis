@@ -24,7 +24,7 @@ private struct PhonePairingSheetFixture: View {
                     .accessibilityIdentifier("phone-pairing-reopen")
             }
         }
-            .omnesisSheet(isPresented: $presented) { DesktopPhonePairingView(context: context).environment(store) }
+        .omnesisSheet(isPresented: $presented) { DesktopPhonePairingView(context: context).environment(store) }
     }
 }
 
@@ -440,6 +440,34 @@ final class PhonePairingLayoutTests: XCTestCase {
                 let error = try DesktopAccessibilityDriver.element("phone-pairing-error", in: content)
                 let expected = GatewayClient.Error.serverError(status: 500, body: "{\"error\":\"" + message + "\"}").localizedDescription
                 XCTAssertEqual(error.accessibilityTextValue() ?? error.accessibilityLabel(), expected)
+                let errorFrame = error.accessibilityFrame()
+                let initialBody = sheet.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
+                XCTAssertTrue([errorFrame.minX, errorFrame.minY, errorFrame.width, errorFrame.height].allSatisfy(\.isFinite))
+                XCTAssertGreaterThan(errorFrame.width, 0)
+                XCTAssertGreaterThan(errorFrame.height, 0)
+                XCTAssertGreaterThanOrEqual(errorFrame.minX, initialBody.minX - pixel)
+                XCTAssertLessThanOrEqual(errorFrame.maxX, initialBody.maxX + pixel)
+                XCTAssertGreaterThanOrEqual(errorFrame.maxY, initialBody.minY + pixel, "The error block must start inside the initial clip")
+                XCTAssertLessThanOrEqual(errorFrame.maxY, initialBody.maxY - pixel, "The error block must start before roster scrolling")
+                let document = try XCTUnwrap(scroll.documentView)
+                let original = scroll.contentView.bounds.origin
+                let errorInDocument = document.convert(sheet.convertFromScreen(errorFrame), from: nil)
+                let proposed = document.isFlipped ? errorInDocument.maxY - scroll.contentView.bounds.height : errorInDocument.minY
+                let maximum = max(document.bounds.minY, document.bounds.maxY - scroll.contentView.bounds.height)
+                let target = min(maximum, max(document.bounds.minY, proposed))
+                scroll.contentView.scroll(to: NSPoint(x: original.x, y: target))
+                scroll.reflectScrolledClipView(scroll.contentView)
+                try await wait {
+                    let frame = error.accessibilityFrame()
+                    let clip = sheet.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
+                    return [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite) &&
+                        frame.width > 0 && frame.height > 0 && frame.minX >= clip.minX - pixel &&
+                        frame.maxX <= clip.maxX + pixel && frame.minY >= clip.minY - pixel && frame.minY <= clip.maxY - pixel
+                }
+                XCTAssertEqual(controls.map { $0.accessibilityFrame() }, frames)
+                scroll.contentView.scroll(to: original)
+                scroll.reflectScrolledClipView(scroll.contentView)
+                try await wait { abs(scroll.contentView.bounds.origin.y - original.y) <= pixel }
                 XCTAssertFalse(try DesktopAccessibilityDriver.elements(in: content)
                     .contains { $0.accessibilityIdentifier() == "phone-pairing-qr" })
             }
@@ -459,9 +487,7 @@ final class PhonePairingLayoutTests: XCTestCase {
                 XCTAssertEqual(gap, 0, accuracy: pixel)
                 XCTAssertEqual(controls.map { $0.accessibilityFrame() }, frames)
                 let terminal: DesktopAccessibilityDriver.Element
-                if scenario == "error" {
-                    terminal = try DesktopAccessibilityDriver.element("phone-pairing-error", in: content)
-                } else if many {
+                if many {
                     let lastName = try XCTUnwrap(phones.last?["name"] as? String)
                     terminal = try XCTUnwrap(DesktopAccessibilityDriver.elements(in: content).first {
                         $0.accessibilityLabel() == lastName || $0.accessibilityTextValue() == lastName

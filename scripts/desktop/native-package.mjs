@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, writeSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { lstat, mkdir, open, readFile, realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
@@ -374,6 +374,29 @@ export async function readAnalyticsRestoreReceipt({ artifact, runtime }) {
   return receipt;
 }
 
+const packageStages = new Set([
+  "dependency-install",
+  "runtime-prepare",
+  "runtime-smoke",
+  "app-assembly",
+  "assembled-runtime-smoke",
+  "composition-services",
+  "package-evidence",
+]);
+
+/** Fixed observation only; a returned operation is not a package qualification receipt. */
+export function observeNativePackageStage(stage, event, write = (line) => writeSync(1, line)) {
+  if (!packageStages.has(stage) || !["entered", "returned"].includes(event)) return false;
+  try {
+    write(
+      `desktop-package stage=${stage} event=${event} elapsedMs=${Math.round(performance.now())}\n`,
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Runs only inside the native pool's owned scratch and existing build reservation. */
 export async function buildNativePackage(
   { scratch, architecture = process.arch },
@@ -410,8 +433,11 @@ export async function buildNativePackage(
   });
   const invoke = (command, args) => run(command, args, { cwd: source, env, stdio: "inherit" });
   // This is production compilation, never a backend test/typecheck lane moved to a Mac.
+  observeNativePackageStage("dependency-install", "entered");
   invoke("/bin/bash", ["scripts/ci/npm-ci.sh"]);
+  observeNativePackageStage("dependency-install", "returned");
   const runtime = join(output, "runtime");
+  observeNativePackageStage("runtime-prepare", "entered");
   invoke(node, [
     "scripts/desktop/prepare-runtime.mjs",
     "--out",
@@ -423,11 +449,15 @@ export async function buildNativePackage(
     "--runtime-exec",
     join(scratch, "macos/build/Build/Products/Release/OmnesisRuntimeExec"),
   ]);
+  observeNativePackageStage("runtime-prepare", "returned");
+  observeNativePackageStage("runtime-smoke", "entered");
   invoke(node, ["scripts/desktop/smoke-runtime.mjs", "--runtime", runtime]);
+  observeNativePackageStage("runtime-smoke", "returned");
   const version = JSON.parse(
     await readFile(join(source, "packages/core/package.json"), "utf8"),
   ).version;
   const app = join(output, "Omnesis.app");
+  observeNativePackageStage("app-assembly", "entered");
   invoke(node, [
     "scripts/desktop/assemble-app.mjs",
     "--runtime",
@@ -441,14 +471,19 @@ export async function buildNativePackage(
     "--version",
     version,
   ]);
+  observeNativePackageStage("app-assembly", "returned");
+  observeNativePackageStage("assembled-runtime-smoke", "entered");
   invoke(node, [
     "scripts/desktop/smoke-runtime.mjs",
     "--runtime",
     join(app, "Contents/Resources/runtime"),
   ]);
+  observeNativePackageStage("assembled-runtime-smoke", "returned");
   // This lane qualifies an ephemeral build. Distribution owns any archive;
   // native hosts must not accumulate completed archives on their build disk.
+  observeNativePackageStage("package-evidence", "entered");
   await qualifyNativePackageEvidence({ artifact, runtime, architecture, version, output, env });
+  observeNativePackageStage("package-evidence", "returned");
   return artifact;
 }
 
@@ -458,6 +493,7 @@ export async function qualifyNativePackageEvidence(
   qualifyServices = qualifyNativeCompositionServices,
 ) {
   const analytics = await readAnalyticsRestoreReceipt({ artifact, runtime });
+  observeNativePackageStage("composition-services", "entered");
   await qualifyServices({
     runtime,
     artifact: join(artifact, "services"),
@@ -466,6 +502,7 @@ export async function qualifyNativePackageEvidence(
     work: join(output, "services-state"),
     env: { ...env, ...qualificationEnvironment },
   });
+  observeNativePackageStage("composition-services", "returned");
   if (
     JSON.stringify(await readAnalyticsRestoreReceipt({ artifact, runtime })) !==
     JSON.stringify(analytics)

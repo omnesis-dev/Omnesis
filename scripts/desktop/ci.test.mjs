@@ -465,3 +465,134 @@ node() { printf '{}\n'; }
     }
   },
 );
+
+test("external AX result observation is always nonfatal and uses the retained result", () => {
+  const steps = workflow.jobs["external-ax-control"].steps;
+  const index = steps.findIndex(
+    (step) => step.name === "Export bounded external AX result observations",
+  );
+  const observation = steps[index];
+  expect(observation.if).toBe("always()");
+  expect(observation["continue-on-error"]).toBe(true);
+  expect(observation["timeout-minutes"]).toBe(2);
+  expect(index).toBeGreaterThan(steps.findIndex((step) => step.id === "control-test"));
+  expect(index).toBeLessThan(
+    steps.findIndex((step) => step.name === "Upload diagnostic receipts and XCTest result"),
+  );
+  expect(steps.find((step) => step.id === "control-test")).not.toHaveProperty("continue-on-error");
+  expect(observation.run).toContain("macos/build/ExternalAXControl.xcresult");
+});
+
+test
+  .skipIf(process.platform === "win32")
+  .each([
+    "ok",
+    "unsupported-help",
+    "incomplete-help",
+    "tool-failure",
+    "over-limit",
+    "missing-result",
+  ])("actual bounded result exporter preserves qualification with %s", async (mode) => {
+  const root = await mkdtemp(join(tmpdir(), "omnesis-ax-result-observation-"));
+  try {
+    const bin = join(root, "bin");
+    const directory = join(root, "evidence/external-ax-control");
+    await mkdir(bin);
+    await mkdir(directory, { recursive: true });
+    if (mode !== "missing-result")
+      await mkdir(join(root, "macos/build/ExternalAXControl.xcresult"), { recursive: true });
+    const qualification = '{"qualified":false,"reason":"original-test-failed"}\n';
+    await writeFile(join(directory, "qualification.json"), qualification);
+    const tool = join(root, "fake-tool.mjs");
+    const calls = join(root, "calls.jsonl");
+    await writeFile(
+      tool,
+      `
+import { appendFileSync } from "node:fs";
+const args = process.argv.slice(2);
+appendFileSync(process.env.CONTROL_TOOL_CALLS, JSON.stringify(args) + "\\n");
+if (args[0] !== "xcresulttool") process.exit(99);
+if (args[1] === "help") {
+  if (process.env.CONTROL_MODE === "unsupported-help") process.exit(17);
+  process.stdout.write(process.env.CONTROL_MODE === "incomplete-help" ? "unsupported format" : "--path --test-id --type action");
+} else if (process.env.CONTROL_MODE === "tool-failure") {
+  process.stderr.write("fictional-private-error-sentinel");
+  process.exitCode = 17;
+} else if (process.env.CONTROL_MODE === "over-limit") {
+  process.stdout.write("x".repeat(2 * 1024 * 1024 + 1));
+} else { process.stdout.write('{"fixed":"invented"}'); }
+`,
+    );
+    await writeFile(
+      join(bin, "xcrun"),
+      '#!/bin/sh\nexec "$CONTROL_NODE" "$CONTROL_TOOL_SCRIPT" "$@"\n',
+      { mode: 0o700 },
+    );
+    const step = workflow.jobs["external-ax-control"].steps.find(
+      (candidate) => candidate.name === "Export bounded external AX result observations",
+    );
+    const script = step.run.split("node --input-type=module <<'NODE'\n")[1].split("\nNODE")[0];
+    const result = spawnSync(process.execPath, ["--input-type=module", "--eval", script], {
+      cwd: root,
+      env: {
+        PATH: bin + ":/usr/bin:/bin",
+        CONTROL_NODE: process.execPath,
+        CONTROL_TOOL_SCRIPT: tool,
+        CONTROL_TOOL_CALLS: calls,
+        CONTROL_MODE: mode,
+      },
+      encoding: "utf8",
+      timeout: 5000,
+      killSignal: "SIGKILL",
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(0);
+    expect(await readFile(join(directory, "qualification.json"), "utf8")).toBe(qualification);
+    const receipt = JSON.parse(await readFile(join(directory, "result-observation.json"), "utf8"));
+    expect(receipt.scope).toBe("external-ax-result-observation-only");
+    expect(JSON.stringify(receipt)).not.toContain("fictional-private-error-sentinel");
+    const commands =
+      mode === "missing-result"
+        ? []
+        : (await readFile(calls, "utf8"))
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line));
+    if (mode === "missing-result") {
+      expect(receipt.commands).toEqual([]);
+      expect(receipt.reason).toBe("observation-refused");
+    } else {
+      expect(receipt.commands.map((entry) => entry.name)).toEqual([
+        "activities",
+        "test-details",
+        "action-log",
+        "content-availability",
+      ]);
+      expect(commands.filter((args) => args[1] === "help")).toHaveLength(4);
+      const queries = commands.filter((args) => args[1] !== "help");
+      expect(queries).toHaveLength(["unsupported-help", "incomplete-help"].includes(mode) ? 0 : 4);
+      for (const args of queries)
+        expect(args.slice(args.indexOf("--path"), args.indexOf("--path") + 2)).toEqual([
+          "--path",
+          "macos/build/ExternalAXControl.xcresult",
+        ]);
+      for (const args of queries.filter((args) => args.includes("--test-id"))) {
+        expect(args.slice(args.indexOf("--test-id"), args.indexOf("--test-id") + 2)).toEqual([
+          "--test-id",
+          "test://com.apple.xcode/OmnesisDesktop/OmnesisDesktopUITests/DesktopExternalAXControlUITests/testStandardAppKitThenOwnedOmnesisCanBeQueriedInOneRunnerMethod",
+        ]);
+      }
+      expect(receipt.commands.every((entry) => entry.complete === (mode === "ok"))).toBe(true);
+      if (mode === "over-limit")
+        for (const entry of receipt.commands) {
+          expect(entry.toolError).toBe(true);
+          expect(entry.bytesRetained).toBeLessThanOrEqual(2 * 1024 * 1024);
+          expect(
+            (await readFile(join(directory, entry.name + ".json"))).length,
+          ).toBeLessThanOrEqual(2 * 1024 * 1024);
+        }
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

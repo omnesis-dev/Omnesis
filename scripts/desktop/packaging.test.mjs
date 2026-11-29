@@ -3,6 +3,8 @@
 
 import {
   access,
+  lstat,
+  readlink,
   chmod,
   mkdir,
   mkdtemp,
@@ -198,6 +200,42 @@ describe("app assembly", () => {
       ),
     ).toBe(true);
     expect(JSON.stringify(inventory)).not.toContain(options.root);
+  });
+
+  test("assembled runtime files have independent identities and mutations while retaining the sealed closure", async () => {
+    const options = await inputs();
+    await assembleApp(options);
+    const bundled = join(options.output, "Contents/Resources/runtime");
+    const relativeFile = "packages/cli/dist/index.js";
+    const sourceFile = join(options.runtime, relativeFile);
+    const bundledFile = join(bundled, relativeFile);
+    const sourceIdentity = await lstat(sourceFile, { bigint: true });
+    const copiedIdentity = await lstat(bundledFile, { bigint: true });
+    expect([copiedIdentity.dev, copiedIdentity.ino]).not.toEqual([
+      sourceIdentity.dev,
+      sourceIdentity.ino,
+    ]);
+    expect(copiedIdentity.mode).toBe(sourceIdentity.mode);
+    expect(await readlink(join(bundled, "node_modules/@omnesis/core"))).toBe("../../packages/core");
+    const manifest = JSON.parse(await readFile(join(bundled, "desktop-runtime.json"), "utf8"));
+    const sealed = (await inventoryBundle(bundled, "arm64")).filter(
+      (entry) => entry.path !== "desktop-runtime.json",
+    );
+    expect(sealed).toEqual(manifest.inventory);
+    const original = await readFile(sourceFile);
+    await writeFile(bundledFile, "invented destination mutation");
+    expect(await readFile(sourceFile)).toEqual(original);
+    expect(
+      (await inventoryBundle(bundled, "arm64")).filter(
+        (entry) => entry.path !== "desktop-runtime.json",
+      ),
+    ).not.toEqual(manifest.inventory);
+    await expect(
+      assembleApp({ ...options, runtime: bundled, output: join(options.root, "Refused.app") }),
+    ).rejects.toThrow(/differ from their build inventory/);
+    await writeFile(bundledFile, original);
+    await writeFile(sourceFile, "invented source mutation");
+    expect(await readFile(bundledFile)).toEqual(original);
   });
 
   test("refuses stale runtime contents before creating an app", async () => {

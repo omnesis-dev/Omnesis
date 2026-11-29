@@ -44,6 +44,34 @@ enum DesktopAccessibilityDriver {
                 DesktopAccessibilityDriver.observed(.labelLegacy) { attribute(.title) as? String }
         }
 
+        /// A linked static title can name a control; a popup's selected item cannot.
+        func hasAccessibleName(_ expected: String) -> Bool {
+            guard !expected.isEmpty else { return false }
+            if let label = DesktopAccessibilityDriver.observed(.labelModern, { object.accessibilityLabel?() }), !label.isEmpty {
+                return label == expected
+            }
+            if let description = DesktopAccessibilityDriver.observed(.labelLegacy, { attribute(.description) as? String }),
+               !description.isEmpty { return description == expected }
+            let role = accessibilityRole()
+            if role == .button || role == .radioButton {
+                if let title = DesktopAccessibilityDriver.observed(.labelModern, { object.accessibilityTitle?() }), !title.isEmpty {
+                    return title == expected
+                }
+                if let title = DesktopAccessibilityDriver.observed(.labelLegacy, { attribute(.title) as? String }), !title.isEmpty {
+                    return title == expected
+                }
+            }
+            let title = DesktopAccessibilityDriver.observed(.labelModern) { object.accessibilityTitleUIElement?() } ??
+                DesktopAccessibilityDriver.observed(.labelLegacy) { attribute(.titleUIElement) }
+            guard let title else { return false }
+            let titleObject = title as AnyObject
+            guard titleObject !== object else { return false }
+            let linked = Element(object: titleObject)
+            guard linked.accessibilityRole() == .staticText else { return false }
+            let name = linked.accessibilityTextValue() ?? linked.accessibilityLabel()
+            return name == expected
+        }
+
         func accessibilityValue() -> Any? {
             DesktopAccessibilityDriver.observed(.valueModern) { object.accessibilityValue?() } ??
                 DesktopAccessibilityDriver.observed(.valueLegacy) { attribute(.value) }

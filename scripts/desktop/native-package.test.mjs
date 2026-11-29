@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { expect, test, vi } from "vitest";
 import {
+  observeNativePackageStage,
   packageEnvironment,
   ensureNativePackageCache,
   createPackageNpmConfigs,
@@ -559,3 +560,39 @@ posixTest(
     }
   },
 );
+
+test("package stage observations reject arbitrary content and cannot throw writer failures", () => {
+  const lines = [];
+  expect(observeNativePackageStage("app-assembly", "entered", (line) => lines.push(line))).toBe(
+    true,
+  );
+  expect(observeNativePackageStage("app-assembly", "returned", (line) => lines.push(line))).toBe(
+    true,
+  );
+  expect(lines).toHaveLength(2);
+  const elapsed = lines.map((line, index) => {
+    const match =
+      /^desktop-package stage=app-assembly event=(entered|returned) elapsedMs=(\d+)\n$/u.exec(line);
+    expect(match).not.toBeNull();
+    expect(match[1]).toBe(index === 0 ? "entered" : "returned");
+    const milliseconds = Number(match[2]);
+    expect(Number.isFinite(milliseconds)).toBe(true);
+    expect(milliseconds).toBeGreaterThanOrEqual(0);
+    return milliseconds;
+  });
+  expect(elapsed[1]).toBeGreaterThanOrEqual(elapsed[0]);
+  for (const [stage, event] of [
+    ["invented-private-path-and-key", "entered"],
+    ["app-assembly", "invented-error-message"],
+    ["app-assembly\nforged-stage", "returned"],
+  ]) {
+    expect(observeNativePackageStage(stage, event, (line) => lines.push(line))).toBe(false);
+  }
+  expect(lines).toHaveLength(2);
+  const refusedWrite = new Error("Invented observation refusal");
+  expect(
+    observeNativePackageStage("composition-services", "entered", () => {
+      throw refusedWrite;
+    }),
+  ).toBe(false);
+});

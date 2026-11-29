@@ -442,6 +442,13 @@ fixture after signing. These checks must pass for the actual artifact; source
 or packaging fixture tests alone do not qualify it. Source installs, npm
 packages and Docker retain their ordinary pinned extension distribution.
 
+Private runtime copies used for assembly and smoke qualification request
+filesystem copy-on-write with ordinary-copy fallback. They remain separate
+files: writes to a copied payload must not change its source. The same native
+architecture, link and sealed-inventory checks apply to every copy. Package stage
+observations report fixed names and process-relative elapsed time; they do not
+replace successful qualification receipts or change operation deadlines.
+
 `native-inventory.mjs` inventories file hashes and Mach-O architectures,
 rejects escaping or dangling symlinks, and rejects non-macOS native binaries.
 `assemble-app.mjs` checks the runtime's version, architecture and inventory

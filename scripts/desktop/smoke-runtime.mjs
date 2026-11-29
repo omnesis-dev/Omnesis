@@ -3,6 +3,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
+import { constants } from "node:fs";
 import { execFile, spawn } from "node:child_process";
 import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -66,7 +67,11 @@ export async function smokeRuntime(sourceRuntime, { analyticsRestore } = {}) {
     operationFailure;
   try {
     await mkdir(cache, { mode: 0o700 });
-    await cp(sourceRuntime, runtime, { recursive: true, verbatimSymlinks: true });
+    await cp(sourceRuntime, runtime, {
+      mode: constants.COPYFILE_FICLONE,
+      recursive: true,
+      verbatimSymlinks: true,
+    });
     await chmod(runtime, 0o700);
     if (!analyticsRestore) {
       const version = await execute(node, ["--node", script, "--version"], {

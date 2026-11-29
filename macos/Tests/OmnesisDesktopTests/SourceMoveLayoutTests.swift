@@ -157,6 +157,31 @@ final class SourceMoveLayoutTests: XCTestCase {
                         XCTAssertEqual(try DesktopAccessibilityDriver.elements(in: content).contains {
                             $0.accessibilityIdentifier() == "source-move-paused"
                         }, !enabled)
+                        let consequence = try DesktopAccessibilityDriver.element("source-move-consequence", in: content)
+                        let expectedConsequence = enabled
+                            ? "Collection stops on the previous computer and starts on the selected one. Information already indexed stays in your library. Your original files and sign-ins stay on the previous computer."
+                            : "When you resume this source, collection will run on the selected computer. Information already indexed stays in your library. Your original files and sign-ins stay on the previous computer."
+                        XCTAssertEqual(consequence.accessibilityTextValue() ?? consequence.accessibilityLabel(), expectedConsequence)
+                        let initialDetailsViewport = sheet.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
+                        var initialExplanationFrames = [consequence.accessibilityFrame()]
+                        if !enabled {
+                            let paused = try DesktopAccessibilityDriver.element("source-move-paused", in: content)
+                            XCTAssertEqual(
+                                paused.accessibilityTextValue() ?? paused.accessibilityLabel(),
+                                "This source is paused. Moving it keeps it paused until you choose Resume."
+                            )
+                            initialExplanationFrames.append(paused.accessibilityFrame())
+                        }
+                        let pixel = 1 / sheet.backingScaleFactor
+                        for frame in initialExplanationFrames {
+                            XCTAssertTrue([frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite))
+                            XCTAssertGreaterThan(frame.width, 0)
+                            XCTAssertGreaterThan(frame.height, 0)
+                            XCTAssertTrue(
+                                initialDetailsViewport.insetBy(dx: -pixel, dy: -pixel).contains(frame),
+                                "The full move consequence and paused-state explanation must be visible before any manual scroll"
+                            )
+                        }
                         if long {
                             let document = try XCTUnwrap(scroll.documentView)
                             let origin = scroll.contentView.bounds.origin

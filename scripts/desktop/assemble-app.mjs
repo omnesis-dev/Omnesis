@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { constants } from "node:fs";
 import { chmod, cp, lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
@@ -121,6 +122,7 @@ export async function assembleApp({
     await mkdir(join(contents, "MacOS"), { recursive: true });
     await mkdir(join(contents, "Resources"), { recursive: true });
     await cp(runtime, join(contents, "Resources/runtime"), {
+      mode: constants.COPYFILE_FICLONE,
       recursive: true,
       verbatimSymlinks: true,
     });

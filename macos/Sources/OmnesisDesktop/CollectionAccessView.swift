@@ -70,7 +70,7 @@ struct DesktopCollectionAccessCard: View {
                     )
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 }
-                if flow.observation?.target == "unverified", !flow.allowsCollection, flow.state != .notRequired {
+                if local, flow.observation?.target == "unverified", !flow.allowsCollection, flow.state != .notRequired {
                     Text(
                         "Omnesis has not confirmed which app macOS lists for this access. Do not grant an unrelated app broad access. Only review the files or folders listed above."
                     )

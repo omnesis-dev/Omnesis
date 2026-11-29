@@ -181,6 +181,15 @@ struct DesktopPhonePairingView: View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.large) {
             Text("Install Omnesis on your phone and sign in with the same account. You can also scan a one-time code below.")
                 .foregroundStyle(DesktopTheme.secondary)
+            if let failure = pairing.failure ?? connections.failure {
+                Text(failure).foregroundStyle(DesktopTheme.danger).textSelection(.enabled)
+                    .accessibilityIdentifier("phone-pairing-error")
+            }
+            if pairing.needsBrowserConfirmation, let origin = connections.gatewayOrigin {
+                Button("Confirm it’s you on your library’s page") {
+                    store.openBrowser(origin.appendingPathComponent("portal/settings/devices"))
+                }
+            }
             if let payload = pairing.payload, pairing.pending != nil {
                 HStack { Spacer()
                     QRCodeView(payload: payload).accessibilityIdentifier("phone-pairing-qr")
@@ -216,15 +225,6 @@ struct DesktopPhonePairingView: View {
                     ForEach(pairing.observedPhones) { phone in
                         Label(phone.name, systemImage: "iphone")
                     }
-                }
-            }
-            if let failure = pairing.failure ?? connections.failure {
-                Text(failure).foregroundStyle(DesktopTheme.danger).textSelection(.enabled)
-                    .accessibilityIdentifier("phone-pairing-error")
-            }
-            if pairing.needsBrowserConfirmation, let origin = connections.gatewayOrigin {
-                Button("Confirm it’s you on your library’s page") {
-                    store.openBrowser(origin.appendingPathComponent("portal/settings/devices"))
                 }
             }
             if pairing.working || connections.loading { ProgressView("Preparing a secure connection…") }

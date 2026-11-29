@@ -1098,6 +1098,207 @@ final class DesktopSourceSetupTests: XCTestCase {
         XCTAssertTrue(fixture.script.requests.allSatisfy { $0.httpMethod == "GET" })
     }
 
+    func testSourceSettingsEscapeKeyDownUsesTheOwnedSheetAndRetainsItsBusyGuard() async throws {
+        enum Phase: String { case materialize, presentKeyReady, doneEnabled, busyRetention, unbusy, detachment }
+        enum Event: String { case entered, observed, failed }
+        enum Field: String, CaseIterable {
+            case sheetPresent, contentPresent, parentMatches, keyMatches, sheetKey, appActive, runningActive
+            case currentAPI, doneFound, doneEnabled, expectedEnabled, matchesExpected, attached, presented, notPresented, busy, detached
+        }
+        var phase = Phase.materialize
+        var initiallyBusyCase = false
+        var checkEvaluated = false
+        var observations: [Field: Bool] = [:]
+        @MainActor func fact(_ value: Bool, _ field: Field) -> Bool {
+            observations[field] = value
+            return value
+        }
+        @MainActor func emit(_ event: Event) {
+            var line = "source-settings-keyboard phase=" + phase.rawValue + " event=" + event.rawValue
+            line += " initiallyBusy=" + String(initiallyBusyCase) + " checkEvaluated=" + String(checkEvaluated)
+            for field in Field.allCases {
+                let value = observations[field]
+                line += " " + field.rawValue + "Observed=" + String(value != nil)
+                line += " " + field.rawValue + "=" + String(value ?? false)
+            }
+            line += "\n"
+            try? FileHandle.standardError.write(contentsOf: Data(line.utf8))
+        }
+        @MainActor func begin(_ next: Phase) {
+            phase = next
+            checkEvaluated = false
+            observations.removeAll(keepingCapacity: true)
+            emit(.entered)
+        }
+        @MainActor func beginCheck() {
+            checkEvaluated = true
+            observations.removeAll(keepingCapacity: true)
+        }
+        @MainActor func wait(_ condition: () throws -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while ContinuousClock.now < deadline {
+                if try condition(), ContinuousClock.now < deadline { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            throw URLError(.timedOut)
+        }
+        enum KeyboardFixtureFailure: Error { case notOwnedKeySheet }
+        @MainActor func requireOwnedKeySheet(_ sheet: NSWindow, parent: NSWindow) throws {
+            guard parent.attachedSheet === sheet, sheet.sheetParent === parent,
+                  NSApp.keyWindow === sheet, sheet.isKeyWindow,
+                  NSApp.isActive, NSRunningApplication.current.isActive,
+                  NSRunningApplication.current.processIdentifier == ProcessInfo.processInfo.processIdentifier,
+                  NSApp.windows.contains(where: { $0 === parent }),
+                  NSApp.windows.contains(where: { $0 === sheet }) else {
+                XCTFail("Synthetic Escape requires this active application's exact owned key sheet")
+                throw KeyboardFixtureFailure.notOwnedKeySheet
+            }
+        }
+        @MainActor func escapeKeyDown(in sheet: NSWindow, parent: NSWindow) throws {
+            try requireOwnedKeySheet(sheet, parent: parent)
+            let event = try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: sheet.windowNumber, context: nil,
+                characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                isARepeat: false, keyCode: 53
+            ))
+            guard event.type == .keyDown, event.window === sheet, event.windowNumber == sheet.windowNumber,
+                  event.windowNumber > 0, event.timestamp.isFinite,
+                  event.locationInWindow.x.isFinite, event.locationInWindow.y.isFinite,
+                  event.keyCode == 53, event.modifierFlags.isEmpty,
+                  event.characters == "\u{1b}", event.charactersIgnoringModifiers == "\u{1b}",
+                  !event.isARepeat else {
+                XCTFail("Synthetic Escape keyDown must remain bound to its exact owned sheet")
+                throw KeyboardFixtureFailure.notOwnedKeySheet
+            }
+            // One local keyDown triggers the command; no global key state or retired-sheet keyUp.
+            NSApp.sendEvent(event)
+        }
+
+        for initiallyBusy in [false, true] {
+            initiallyBusyCase = initiallyBusy
+            let fixture = try fixture { _ in
+                XCTFail("Prepared keyboard settings must not load or mutate a source")
+                return "{}"
+            }
+            defer { fixture.close() }
+            let source = try decode(
+                DesktopSource.self,
+                #"{"id":"fixture-source","type":"invented","accountId":"example-account","enabled":false,"deviceId":"local","config":{}}"#
+            )
+            let flow = try DesktopSourceSettingsFlow(source: source, descriptor: basicDescriptor(), api: fixture.api)
+            // The existing prepared-error seam suppresses loading without changing the product view.
+            flow.error = "Fictional settings are unavailable."
+            flow.busy = initiallyBusy
+            let store = DesktopStore.preview()
+            store.api = fixture.api
+            let context = try XCTUnwrap(store.apiContext)
+            let presentation = SourceSettingsKeyboardPresentation()
+            let hosting = NSHostingView(rootView: SourceSettingsKeyboardPresenter(
+                presentation: presentation, flow: flow
+            ).environment(store).omnesisTheme())
+            hosting.sizingOptions = []
+            hosting.frame = NSRect(x: 0, y: 0, width: 860, height: 600)
+            let window = NSWindow(
+                contentRect: hosting.frame, styleMask: [.titled, .closable, .resizable],
+                backing: .buffered, defer: false
+            )
+            window.isReleasedWhenClosed = false
+            window.contentView = hosting
+            NSApp.activate()
+            window.makeKeyAndOrderFront(nil)
+            @MainActor func closePresentation() async {
+                if let sheet = window.attachedSheet {
+                    window.endSheet(sheet)
+                    sheet.orderOut(nil)
+                }
+                window.close()
+                store.api = nil
+                await context.drain()
+            }
+            do {
+                begin(.materialize)
+                try await DesktopAccessibilityDriver.materializeOwnedApplication()
+                begin(.presentKeyReady)
+                presentation.presented = true
+                try await wait {
+                    beginCheck()
+                    let candidate = window.attachedSheet
+                    guard fact(candidate != nil, .sheetPresent), let sheet = candidate else { return false }
+                    let candidateContent = sheet.contentView
+                    guard fact(candidateContent != nil, .contentPresent), let content = candidateContent else { return false }
+                    return fact(sheet.sheetParent === window, .parentMatches) && fact(NSApp.keyWindow === sheet, .keyMatches) &&
+                        fact(sheet.isKeyWindow, .sheetKey) && fact(NSApp.isActive, .appActive) &&
+                        fact(NSRunningApplication.current.isActive, .runningActive) &&
+                        fact(flow.isCurrentAPI?() == true, .currentAPI) &&
+                        fact((try? DesktopAccessibilityDriver.element("source-settings-done", in: content)) != nil, .doneFound)
+                }
+                let sheet = try XCTUnwrap(window.attachedSheet)
+                let content = try XCTUnwrap(sheet.contentView)
+                @MainActor func doneEnabled() throws -> Bool {
+                    try DesktopAccessibilityDriver.element("source-settings-done", in: content).isAccessibilityEnabled()
+                }
+                XCTAssertTrue(store.api === flow.api)
+                XCTAssertTrue(context.isCurrent)
+                let done = try DesktopAccessibilityDriver.element("source-settings-done", in: content)
+                XCTAssertEqual(done.accessibilityRole(), .button)
+                XCTAssertEqual(done.accessibilityLabel(), "Done")
+                XCTAssertGreaterThan(done.accessibilityFrame().width, 0)
+                XCTAssertGreaterThan(done.accessibilityFrame().height, 0)
+                XCTAssertTrue(sheet.frame.contains(done.accessibilityFrame()))
+                begin(.doneEnabled)
+                try await wait {
+                    beginCheck()
+                    let enabled = try doneEnabled()
+                    _ = fact(enabled, .doneEnabled)
+                    _ = fact(!initiallyBusy, .expectedEnabled)
+                    return fact(enabled == !initiallyBusy, .matchesExpected)
+                }
+                try escapeKeyDown(in: sheet, parent: window)
+
+                if initiallyBusy {
+                    begin(.busyRetention)
+                    // Allow real event/layout processing before checking the rejected dismissal.
+                    let deadline = ContinuousClock.now + .milliseconds(200)
+                    while ContinuousClock.now < deadline {
+                        try await Task.sleep(for: .milliseconds(10))
+                    }
+                    beginCheck()
+                    XCTAssertTrue(fact(window.attachedSheet === sheet, .attached))
+                    XCTAssertTrue(fact(sheet.sheetParent === window, .parentMatches))
+                    XCTAssertTrue(fact(presentation.presented, .presented))
+                    XCTAssertTrue(fact(flow.busy, .busy))
+                    XCTAssertFalse(try fact(doneEnabled(), .doneEnabled))
+                    emit(.observed)
+                    begin(.unbusy)
+                    flow.busy = false
+                    try await wait {
+                        beginCheck()
+                        return try fact(doneEnabled(), .doneEnabled) && fact(sheet.isKeyWindow, .sheetKey) &&
+                            fact(NSApp.keyWindow === sheet, .keyMatches)
+                    }
+                    try escapeKeyDown(in: sheet, parent: window)
+                }
+                begin(.detachment)
+                try await wait {
+                    beginCheck()
+                    return fact(window.attachedSheet == nil, .detached) && fact(!presentation.presented, .notPresented)
+                }
+                XCTAssertNil(sheet.sheetParent)
+                XCTAssertFalse(flow.busy)
+                XCTAssertTrue(store.api === flow.api)
+                XCTAssertTrue(context.isCurrent)
+                XCTAssertTrue(fixture.script.requests.isEmpty, "Escape must not issue a source operation")
+            } catch {
+                emit(.failed)
+                await closePresentation()
+                throw error
+            }
+            await closePresentation()
+        }
+    }
+
     func testHistoricalSettingsLoadWithoutMemberAndRemovalRemainsAccessible() async throws {
         let source = #"{"id":"fixture-source","type":"invented","accountId":"example-account","enabled":false,"deviceId":"forgotten","members":[],"archived":true,"archivedDevices":[{"deviceId":"forgotten","name":"Previous computer","kind":"collector","forgottenAt":1}],"config":{}}"#
         var removed = false
@@ -1806,4 +2007,23 @@ private final class SourceSetupURLProtocol: URLProtocol {
     }
 
     override func stopLoading() {}
+}
+
+@MainActor
+private final class SourceSettingsKeyboardPresentation: ObservableObject {
+    @Published var presented = false
+}
+
+@MainActor
+private struct SourceSettingsKeyboardPresenter: View {
+    @ObservedObject var presentation: SourceSettingsKeyboardPresentation
+    let flow: DesktopSourceSettingsFlow
+
+    var body: some View {
+        Text("Fictional settings keyboard presenter")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .omnesisSheet(isPresented: $presentation.presented) {
+                DesktopSourceSettingsView(flow: flow)
+            }
+    }
 }

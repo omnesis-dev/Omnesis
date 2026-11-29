@@ -18,6 +18,67 @@ A failed capture remains a failure. Do not replace it with a component raster,
 remove foreground assertions, widen functional deadlines or infer permission or
 session causes from a capture error.
 
+## Latest measured checkpoint
+
+Published source `27c81ffa47fdcfb0cdbabef262b1ee467d7481fb` passed all 351
+portable Core cases on both hosted architectures. Both hosted application suites
+passed 398 of 399 methods; the sole failed method was the new AI form fixture's
+control-name lookup. The native image contains both pickers and the disabled
+Connect action. A separate mounted tree of the same production form exposes
+separate static labels and pop-up values. A missing direct label does not prove
+that a native title association or VoiceOver name is missing. The follow-up
+lookup and bounded relationship observations preserve the control role, unique
+identity, geometry and original eight-state capture requirements.
+
+The ARM run passed the original 16-case phone sheet method and all four phone
+methods. All sixteen owned-window images and their state receipts were inspected:
+QR codes and their quiet zones fit in both appearances and parent sizes. All four
+issuance-error images still put the error below the long phone roster. The
+follow-up moves the complete error and its existing browser repair before
+variable details; it retains the bounded body and all code-creation, withdrawal
+and dismissal behavior. Initial error visibility and separate error-end and
+final-roster reachability now have explicit assertions. Their new native
+execution remains pending.
+
+All 68 selected sheet images from preceding source `1661eae728365455b3fa9f491dbe9a71f5970865`
+were inspected: 66 owned native captures and two explicitly identified component
+rasters. Long account and destination names put move consequences and the
+paused-source notice below the initial viewport. The follow-up moves those
+unchanged explanations before the variable details inside the same bounded
+scroll area and requires their complete initial containment. Its native
+execution remains pending.
+
+The local/remote access-copy follow-up passed its mounted regression and all
+four component rasters were inspected. Remote recovery names the collecting
+computer without macOS app-attribution advice or local Settings/restart actions.
+Local recovery retains those controls and its unverified-app warning. The local
+Dark component also contains the status left by the preceding injected
+navigation action; the pair is not an identical-state color comparison. No
+actual permission grant or native-window result is claimed by this fixture.
+
+All five ordinary external UI methods passed on hosted ARM. The five Intel
+methods timed out on snapshot queries; Intel's separate standard-AppKit control
+also timed out before querying Omnesis. Its full XCTest result is retained and
+bounded matching-tool result export is added for diagnosis. A separate local
+Escape fixture timed out without identifying its predicate; its follow-up keeps
+the original guards and deadlines, explicitly activates the owned application,
+and records closed phase facts. No permission, signing, session or product
+keyboard cause is established by these failures.
+
+Full local unit and type checks passed at the published source; the broader
+affected gate continues. The compiled staged encrypted analytics restore also
+passed, but whole package qualification exceeded its existing deadline after
+assembly had returned. The follow-up requests copy-on-write for private runtime
+copies with ordinary-copy fallback and records fixed package phases with
+process-relative elapsed time. It preserves inventories, independent file
+identities, process authority and all qualification requirements. Its performance
+and complete package result remain unproved.
+
+These are scoped results. Full Settings minimum-size, display-scale, pointer,
+keyboard, VoiceOver, system accessibility preference and installed-app
+qualification remain open. Only the separately recorded documentation acceptance
+item is complete.
+
 ## Acceptance ledger
 
 The rows below distinguish partial component evidence from final acceptance. Update

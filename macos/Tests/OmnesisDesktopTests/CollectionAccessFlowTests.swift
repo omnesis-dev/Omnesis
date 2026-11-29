@@ -29,11 +29,12 @@ final class CollectionAccessFlowTests: XCTestCase {
         _ status: String,
         digest: String = String(repeating: "a", count: 64),
         date: String = "2030-01-01T12:00:00Z",
-        publicationGuard: String? = nil
+        publicationGuard: String? = nil,
+        deviceId: String = "fixture-device"
     ) throws
         -> DesktopPermissionObservation {
         try JSONDecoder().decode(DesktopPermissionObservation.self, from: JSONSerialization.data(withJSONObject: [
-            "deviceId": "fixture-device", "descriptorId": "invented", "sourceId": "fictional-source", "scopeDigest": digest,
+            "deviceId": deviceId, "descriptorId": "invented", "sourceId": "fictional-source", "scopeDigest": digest,
             "checkedAt": date, "status": status, "target": "unverified",
             "publicationGuard": publicationGuard as Any? ?? NSNull(),
             "requirements": [[
@@ -231,6 +232,82 @@ final class CollectionAccessFlowTests: XCTestCase {
         XCTAssertEqual(probes, 1)
         XCTAssertEqual(flow.state, .denied)
         XCTAssertFalse(flow.allowsCollection)
+    }
+
+    func testMacAttributionAdviceStaysLocalWhileRemoteRecoveryKeepsItsComputerAndActions() async throws {
+        let api = try api()
+        let store = DesktopStore(startRuntime: false)
+        store.api = api
+        defer { store.api = nil }
+        let attribution = "Omnesis has not confirmed which app macOS lists for this access. Do not grant an unrelated app broad access. Only review the files or folders listed above."
+        for local in [true, false] {
+            let computer = local ? "This Mac" : "Example Linux computer"
+            let selected = DesktopAccessTarget(
+                descriptorId: target.descriptorId,
+                deviceId: local ? target.deviceId : "fixture-remote-device",
+                sourceId: target.sourceId,
+                accountId: target.accountId,
+                params: [:]
+            )
+            let observation = try evidence("denied", deviceId: selected.deviceId)
+            let flow = DesktopCollectionAccessFlow { _, _ in observation }
+            flow.configure(selected, api: api)
+            await flow.check(api: api)
+            var navigations = 0
+            var checks = 0
+            var appearances = 0
+            defer { flow.cancel() }
+            try await DesktopSnapshotRenderer.render(
+                DesktopCollectionAccessCard(
+                    flow: flow, requirements: observation.requirements, computer: computer, local: local,
+                    check: { checks += 1 },
+                    navigate: { navigations += 1
+                        return .requestedCategoryOpened
+                    }
+                ).environment(store),
+                name: local ? "access-copy-local-denied-component" : "access-copy-remote-denied-component",
+                size: CGSize(width: 700, height: 720)
+            ) { hosting in
+                appearances += 1
+                let elements = try DesktopAccessibilityDriver.elements(in: hosting)
+                let text = elements.filter { $0.accessibilityRole() == .staticText }
+                    .compactMap { $0.accessibilityTextValue() ?? $0.accessibilityLabel() }
+                XCTAssertEqual(text.contains(attribution), local)
+                XCTAssertTrue(text.contains("Computer: " + computer))
+                XCTAssertTrue(text.contains("Read the chosen information"))
+                XCTAssertTrue(text.contains("Only the selected notebook"))
+                if !local {
+                    XCTAssertTrue(text
+                        .contains(
+                            "Review access on Example Linux computer, then check again here. Opening Settings on this Mac cannot grant access on another computer."
+                        ))
+                }
+                let buttons = elements.filter { $0.accessibilityRole() == .button }
+                XCTAssertEqual(buttons.contains { $0.accessibilityIdentifier() == "collection-access-settings" }, local)
+                XCTAssertFalse(buttons.contains { $0.accessibilityIdentifier() == "collection-access-folder" })
+                XCTAssertEqual(
+                    buttons.contains { ($0.accessibilityTextValue() ?? $0.accessibilityLabel()) == "Restart collection on this Mac…" },
+                    local
+                )
+                XCTAssertEqual(
+                    buttons.contains { ($0.accessibilityTextValue() ?? $0.accessibilityLabel()) == "I changed a permission; what next?" },
+                    !local
+                )
+                XCTAssertEqual(navigations, local ? appearances - 1 : 0)
+                if local {
+                    try DesktopAccessibilityDriver.press("collection-access-settings", in: hosting)
+                    XCTAssertEqual(navigations, appearances)
+                }
+                try DesktopAccessibilityDriver.press("collection-access-check", in: hosting)
+                XCTAssertEqual(flow.state, .denied)
+                XCTAssertFalse(flow.allowsCollection)
+                XCTAssertTrue(store.sources.isEmpty)
+            }
+            XCTAssertEqual(appearances, 2)
+            try await wait { checks == 2 }
+            XCTAssertEqual(checks, 2)
+            XCTAssertEqual(navigations, local ? 2 : 0)
+        }
     }
 
     func testTrialControlRequiresActualRecognizedCollectorPublicationGuard() async throws {

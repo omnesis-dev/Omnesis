@@ -282,6 +282,15 @@ struct DesktopSourceMoveConfirmation: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
+            Text(pending.source.enabled
+                ? "Collection stops on the previous computer and starts on the selected one. Information already indexed stays in your library. Your original files and sign-ins stay on the previous computer."
+                :
+                "When you resume this source, collection will run on the selected computer. Information already indexed stays in your library. Your original files and sign-ins stay on the previous computer.")
+                .accessibilityIdentifier("source-move-consequence")
+            if !pending.source.enabled {
+                Label("This source is paused. Moving it keeps it paused until you choose Resume.", systemImage: "pause.circle")
+                    .accessibilityIdentifier("source-move-paused")
+            }
             Text(pending.source.accountId).font(DesktopDesignTokens.Typography.body.weight(.medium)).textSelection(.enabled)
                 .accessibilityIdentifier("source-move-account")
             Text("To: \(targetName)").textSelection(.enabled)
@@ -295,14 +304,6 @@ struct DesktopSourceMoveConfirmation: View {
                     checkLabel: "Check access and review move",
                     check: { await flow.confirmMove() }
                 )
-            }
-            Text(pending.source.enabled
-                ? "Collection stops on the previous computer and starts on the selected one. Information already indexed stays in your library. Your original files and sign-ins stay on the previous computer."
-                :
-                "When you resume this source, collection will run on the selected computer. Information already indexed stays in your library. Your original files and sign-ins stay on the previous computer.")
-            if !pending.source.enabled {
-                Label("This source is paused. Moving it keeps it paused until you choose Resume.", systemImage: "pause.circle")
-                    .accessibilityIdentifier("source-move-paused")
             }
         }
     }

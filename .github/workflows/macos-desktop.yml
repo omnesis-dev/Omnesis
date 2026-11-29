@@ -338,6 +338,53 @@ jobs:
             process.exitCode = 1;
           }
           NODE
+      - name: Export bounded external AX result observations
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          node --input-type=module <<'NODE'
+          import { spawnSync } from 'node:child_process';
+          import { lstatSync, mkdirSync, writeFileSync } from 'node:fs';
+          const directory = 'evidence/external-ax-control';
+          const path = 'macos/build/ExternalAXControl.xcresult';
+          const test = 'test://com.apple.xcode/OmnesisDesktop/OmnesisDesktopUITests/DesktopExternalAXControlUITests/testStandardAppKitThenOwnedOmnesisCanBeQueriedInOneRunnerMethod';
+          const receipt = { format: 1, scope: 'external-ax-result-observation-only', reason: 'result-unavailable', commands: [] };
+          const run = (args, limit, timeout) => spawnSync('xcrun', ['xcresulttool', ...args], {
+            stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: limit, timeout, killSignal: 'SIGKILL',
+          });
+          try {
+            mkdirSync(directory, { recursive: true, mode: 0o700 });
+            const result = lstatSync(path);
+            if (result.isDirectory() && !result.isSymbolicLink()) {
+              receipt.reason = 'observation-attempted';
+              const commands = [
+                ['activities', ['get', 'test-results', 'activities'], ['--test-id', test], ['--path', '--test-id']],
+                ['test-details', ['get', 'test-results', 'test-details'], ['--test-id', test], ['--path', '--test-id']],
+                ['action-log', ['get', 'log'], ['--type', 'action'], ['--path', '--type', 'action']],
+                ['content-availability', ['get', 'content-availability'], [], ['--path']],
+              ];
+              for (const [name, command, extra, required] of commands) {
+                const help = run(['help', ...command], 64 * 1024, 5000);
+                const helpOK = !help.error && help.status === 0 && help.stdout.length <= 64 * 1024;
+                if (help.stdout?.length) writeFileSync(directory + '/' + name + '-help.txt', help.stdout.subarray(0, 64 * 1024), { mode: 0o600, flag: 'wx' });
+                const supported = helpOK && required.every(flag => help.stdout.toString('utf8').includes(flag));
+                const entry = { name, supported, complete: false };
+                receipt.commands.push(entry);
+                if (!supported) continue;
+                const tool = run([...command, '--path', path, ...extra], 2 * 1024 * 1024, 15000);
+                entry.complete = !tool.error && tool.status === 0 && tool.stdout.length <= 2 * 1024 * 1024;
+                entry.status = tool.status;
+                entry.toolError = Boolean(tool.error);
+                entry.bytesRetained = Math.min(tool.stdout?.length ?? 0, 2 * 1024 * 1024);
+                if (entry.bytesRetained) writeFileSync(directory + '/' + name + '.json', tool.stdout.subarray(0, entry.bytesRetained), { mode: 0o600, flag: 'wx' });
+              }
+            }
+          } catch { receipt.reason = 'observation-refused'; }
+          try {
+            writeFileSync(directory + '/result-observation.json', JSON.stringify(receipt) + '\n', { mode: 0o600, flag: 'wx' });
+          } catch { process.stderr.write('External AX result observation could not be retained\n'); }
+          NODE
       - name: Upload diagnostic receipts and XCTest result
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

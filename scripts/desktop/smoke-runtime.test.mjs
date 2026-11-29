@@ -5,6 +5,9 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  readFileSync,
+  readlinkSync,
+  symlinkSync,
   renameSync,
   readdirSync,
   rmSync,
@@ -415,3 +418,24 @@ test.each(["duplicate", "unknown-process"])(
     else await expect(filesystem.lstat(path)).rejects.toMatchObject({ code: "ENOENT" });
   },
 );
+
+test("the private smoke runtime is an independent copy with preserved relative links", async () => {
+  const f = analyticsSmokeFixture();
+  const original = "invented isolated runtime bytes";
+  writeFileSync(join(f.runtime, "copy-fixture.txt"), original);
+  symlinkSync("copy-fixture.txt", join(f.runtime, "copy-link"));
+  const sourceIdentity = statSync(join(f.runtime, "copy-fixture.txt"));
+  vi.spyOn(analytics, "qualifyDesktopAnalyticsRestore").mockImplementation(async ({ runtime }) => {
+    const copied = join(runtime, "copy-fixture.txt");
+    const identity = statSync(copied);
+    expect([identity.dev, identity.ino]).not.toEqual([sourceIdentity.dev, sourceIdentity.ino]);
+    expect(identity.mode).toBe(sourceIdentity.mode);
+    expect(readlinkSync(join(runtime, "copy-link"))).toBe("copy-fixture.txt");
+    writeFileSync(copied, "invented private-copy mutation");
+    expect(readFileSync(join(f.runtime, "copy-fixture.txt"), "utf8")).toBe(original);
+    writeFileSync(join(f.runtime, "copy-fixture.txt"), "invented source mutation");
+    expect(readFileSync(copied, "utf8")).toBe("invented private-copy mutation");
+  });
+  await smokeRuntime(f.runtime, f.options);
+  expect(readdirSync(f.home)).toEqual(["runtime"]);
+});
