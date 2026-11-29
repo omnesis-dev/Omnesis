@@ -1109,8 +1109,9 @@ function mergeLevelZeroWhenFull(db: Db): void {
 
 /**
  * Move the postings of `level` into the next level, lowest terms first, in
- * transactions of about `slice` postings (every posting of the last term
- * taken), until the level is empty. Stops between transactions once
+ * transactions of at most `slice` postings, until the level is empty. A slice
+ * may end inside a term: a value every record carries has one posting per
+ * record, far more than one transaction should hold. Stops between transactions once
  * `shouldYield` says so; calling it again goes on where it stopped.
  */
 export function mergeFilterPostings(
@@ -1122,16 +1123,16 @@ export function mergeFilterPostings(
   if (!Number.isInteger(level) || level < 0 || level >= POSTING_LEVELS - 1) {
     throw new Error(`No filter posting level ${level} to merge.`);
   }
-  const bound = db.prepare<[number, number], { term: number }>(
-    "SELECT term FROM document_filter_postings WHERE level = ? ORDER BY term LIMIT 1 OFFSET ?",
+  const bound = db.prepare<[number, number], { term: number; seq: number }>(
+    "SELECT term, seq FROM document_filter_postings WHERE level = ? ORDER BY term, seq LIMIT 1 OFFSET ?",
   );
-  const move = db.prepare<[number, number, number]>(
+  const move = db.prepare<[number, number, number, number]>(
     `INSERT INTO document_filter_postings (level, term, seq, source_version, known)
      SELECT ?, term, seq, source_version, known FROM document_filter_postings
-      WHERE level = ? AND term <= ? ORDER BY term, seq`,
+      WHERE level = ? AND (term, seq) <= (?, ?) ORDER BY term, seq`,
   );
-  const clear = db.prepare<[number, number]>(
-    "DELETE FROM document_filter_postings WHERE level = ? AND term <= ?",
+  const clear = db.prepare<[number, number, number]>(
+    "DELETE FROM document_filter_postings WHERE level = ? AND (term, seq) <= (?, ?)",
   );
   const count = db.prepare<[number, number]>(
     `INSERT INTO document_filter_levels (level, postings) VALUES (?, ?)
@@ -1145,12 +1146,14 @@ export function mergeFilterPostings(
   for (let first = true; ; first = false) {
     if (!first && shouldYield()) return { moved, done: false };
     const last = db.transaction(() => {
-      const term = bound.get(level, step - 1)?.term ?? Number.MAX_SAFE_INTEGER;
-      const n = move.run(level + 1, level, term).changes;
-      clear.run(level, term);
+      const end = bound.get(level, step - 1);
+      const term = end?.term ?? Number.MAX_SAFE_INTEGER;
+      const seq = end?.seq ?? Number.MAX_SAFE_INTEGER;
+      const n = move.run(level + 1, level, term, seq).changes;
+      clear.run(level, term, seq);
       moved += n;
       count.run(level + 1, n);
-      if (term === Number.MAX_SAFE_INTEGER) {
+      if (end === undefined) {
         empty.run(level);
         return true;
       }
@@ -1248,23 +1251,30 @@ export function advanceFilterValuePasses(
       .all()
       .map((row) => row.source_id);
     const present = new Set(sources);
-    let changed = false;
     for (const sourceId of states.keys()) {
       if (present.has(sourceId)) continue;
-      db.prepare("DELETE FROM document_filter_value_sources WHERE source_id = ?").run(sourceId);
       // The account's records are gone, and with them every posting: its
-      // terms and slots name nothing.
-      db.prepare(
-        `DELETE FROM document_filter_terms
-          WHERE slot IN (SELECT slot FROM document_filter_slots WHERE source_id = ?)
-            AND NOT EXISTS (SELECT 1 FROM document_filter_postings p
-                             WHERE ${postingOfTerm("p", "document_filter_terms.term")})`,
-      ).run(sourceId);
-      db.prepare(
-        `DELETE FROM document_filter_slots WHERE source_id = ?
-           AND NOT EXISTS (SELECT 1 FROM document_filter_terms t WHERE t.slot = document_filter_slots.slot)`,
-      ).run(sourceId);
-      changed = true;
+      // terms and slots name nothing. They go a batch per call, so the writer
+      // is never held for all of them, and the account's state stays until
+      // the last batch.
+      const removed = db
+        .prepare(
+          `DELETE FROM document_filter_terms WHERE term IN (
+             SELECT t.term FROM document_filter_terms t
+              WHERE t.slot IN (SELECT slot FROM document_filter_slots WHERE source_id = ?)
+                AND NOT EXISTS (SELECT 1 FROM document_filter_postings p
+                                 WHERE ${postingOfTerm("p", "t.term")})
+              LIMIT ?)`,
+        )
+        .run(sourceId, batch).changes;
+      if (removed < batch) {
+        db.prepare(
+          `DELETE FROM document_filter_slots WHERE source_id = ?
+             AND NOT EXISTS (SELECT 1 FROM document_filter_terms t WHERE t.slot = document_filter_slots.slot)`,
+        ).run(sourceId);
+        db.prepare("DELETE FROM document_filter_value_sources WHERE source_id = ?").run(sourceId);
+      }
+      return { queued: 0, changed: true };
     }
     const setState = db.prepare<[string, string, number | null]>(
       `INSERT INTO document_filter_value_sources (source_id, declaration, pending_after)
@@ -1312,7 +1322,7 @@ export function advanceFilterValuePasses(
       );
       return { queued: rows.length, changed: true };
     }
-    return { queued: 0, changed };
+    return { queued: 0, changed: false };
   })();
 }
 
