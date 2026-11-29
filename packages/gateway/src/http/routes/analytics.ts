@@ -16,9 +16,12 @@ import { ANALYTICS_INGEST_BODY_LIMIT_BYTES, ingestBodyLimit } from "../body-limi
 import { ScopedSqlDeniedError } from "../../analytics/sandbox-tables.js";
 import { validateJson } from "../validate.js";
 import { analyticsIngestBody, sqlBody } from "../schemas/index.js";
-import { BadRequestError, NotFoundError, ServiceUnavailableError } from "../errors.js";
+import { BadRequestError, HttpError, NotFoundError, ServiceUnavailableError } from "../errors.js";
+import {
+  ANALYTICS_TABLE_NOT_SHAREABLE,
+  type AnalyticsService,
+} from "../services/AnalyticsService.js";
 import type { RouteApp } from "./types.js";
-import type { AnalyticsService } from "../services/AnalyticsService.js";
 import type { SourceService } from "../services/SourceService.js";
 import type { IComputeScheduler } from "../services/ports.js";
 
@@ -147,10 +150,11 @@ export function mountAnalyticsRoutes(
         throw new ServiceUnavailableError("Analytics DB not available");
       }
 
+      let cursorRow = "";
       try {
         // A scoped writer's epoch is read from its own cursor row, so its write
         // is fenced by the claim it holds and not by a sibling member's.
-        const cursorRow = body.sourceId ? sourceService.cursorRowFor(body.sourceId, auth) : "";
+        cursorRow = body.sourceId ? sourceService.cursorRowFor(body.sourceId, auth) : "";
         // A handoff source accepts no part of a page from a non-holder. Records,
         // schema evolution and explicit tombstones are just as authoritative as
         // its snapshot, so reject before anything reaches DuckDB.
@@ -239,6 +243,16 @@ export function mountAnalyticsRoutes(
         // above. Push clients treat an absent field as "no rejections".
         return c.json({ ...result, ...(deletionDeferred ? { deletionDeferred: true } : {}) });
       } catch (err) {
+        // A refusal that only the producer can resolve is the source's sync
+        // error until it does, whichever client sent the page.
+        if (
+          err instanceof HttpError &&
+          err.code === ANALYTICS_TABLE_NOT_SHAREABLE &&
+          body.sourceId
+        ) {
+          await sourceService.recordPushRefusal(body.sourceId, cursorRow, auth, err.message);
+          throw err;
+        }
         log.error(
           `Analytics ingest failed for ${body.tableName}: ${err instanceof Error ? err.message : String(err)}`,
         );

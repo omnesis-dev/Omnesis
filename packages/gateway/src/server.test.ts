@@ -1195,6 +1195,119 @@ describe("auth middleware", () => {
     }
   });
 
+  test("two accounts of a phone source share its analytics tables once the schema names the account column", async () => {
+    const type = SourceType("apple-health");
+    const synthetic = mintToken([writeScope(type)], "ios");
+    const phone = mintToken([writeScope(type)], "ios");
+    const syntheticSource = createSource(db, {
+      type,
+      accountId: AccountId("ios-synth-example"),
+      deviceId: synthetic.deviceId,
+    });
+    const phoneSource = createSource(db, {
+      type,
+      accountId: AccountId("local"),
+      deviceId: phone.deviceId,
+    });
+    const tableName = "health_shared_rows";
+    // The shape an older app sends: an account column, but none declared.
+    const legacySchema = {
+      tableName,
+      displayName: "Shared health rows",
+      description: "Invented samples written by two accounts of one source type",
+      columns: [
+        { name: "id", type: "VARCHAR", description: "Sample id" },
+        { name: "account_id", type: "VARCHAR", description: "Source account" },
+        { name: "value", type: "DOUBLE", description: "Reading" },
+      ],
+      primaryKey: ["id"],
+    };
+    const currentSchema = { ...legacySchema, sharedDiscriminatorColumn: "account_id" };
+
+    const { AnalyticsDb } = await import("./analytics-db.js");
+    const analyticsPath = join(testDir, `omnesis-shared-health-${randomUUID()}.db`);
+    const analyticsDb = new AnalyticsDb(analyticsPath);
+    await analyticsDb.open();
+    const withAnalytics = createServer(db, undefined, { analyticsDb });
+    const ingest = (writer: { token: string }, body: Record<string, unknown>) =>
+      withAnalytics.request("/analytics/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${writer.token}` },
+        body: JSON.stringify({ tableName, ...body }),
+      });
+    const rows = async () =>
+      (
+        await analyticsDb.executeQuery(
+          `SELECT id, account_id FROM ${tableName} ORDER BY account_id, id`,
+        )
+      ).rows;
+    try {
+      const first = await ingest(synthetic, {
+        sourceId: syntheticSource.id,
+        schema: legacySchema,
+        records: [
+          { id: "s-1", account_id: "ios-synth-example", value: 70 },
+          { id: "s-2", account_id: "ios-synth-example", value: 71 },
+        ],
+      });
+      expect(first.status).toBe(200);
+
+      // A second account deleting from the table without a declared account
+      // column is refused deliberately, and the refusal is that source's error.
+      const refused = await ingest(phone, {
+        sourceId: phoneSource.id,
+        schema: legacySchema,
+        records: [{ id: "p-1", account_id: "local", value: 60 }],
+        deletedIds: ["s-1"],
+      });
+      expect(refused.status).toBe(409);
+      const envelope = (await refused.json()) as { error: string; code: string };
+      expect(envelope.code).toBe("ANALYTICS_TABLE_NOT_SHAREABLE");
+      expect(envelope.error).toContain("another apple-health account");
+      expect(envelope.error).toContain("remove the other apple-health account");
+      expect(getSyncState(db, phoneSource.id, "")?.last_error).toBe(envelope.error);
+      expect(getSyncState(db, syntheticSource.id, "")?.last_error ?? null).toBeNull();
+      expect(await rows()).toEqual([
+        ["s-1", "ios-synth-example"],
+        ["s-2", "ios-synth-example"],
+      ]);
+
+      // The current app declares the column: both accounts' rows land, and
+      // a tombstone naming another account's row deletes nothing.
+      const shared = await ingest(phone, {
+        sourceId: phoneSource.id,
+        schema: currentSchema,
+        records: [{ id: "p-1", account_id: "local", value: 60 }],
+        deletedIds: ["s-1"],
+      });
+      expect(shared.status).toBe(200);
+      expect(await shared.json()).toMatchObject({ ingested: 1, deleted: 0 });
+      expect(await rows()).toEqual([
+        ["s-1", "ios-synth-example"],
+        ["s-2", "ios-synth-example"],
+        ["p-1", "local"],
+      ]);
+
+      // An older app that sends the schema without the column is scoped by
+      // the declaration the table already keeps.
+      const legacyDelete = await ingest(synthetic, {
+        sourceId: syntheticSource.id,
+        schema: legacySchema,
+        records: [],
+        deletedIds: ["s-2", "p-1"],
+      });
+      expect(legacyDelete.status).toBe(200);
+      expect(await legacyDelete.json()).toMatchObject({ deleted: 1 });
+      expect(await rows()).toEqual([
+        ["s-1", "ios-synth-example"],
+        ["p-1", "local"],
+      ]);
+    } finally {
+      await analyticsDb.close();
+      cleanupDb(analyticsPath);
+    }
+  });
+
   test("source registry and process-wide source metadata pushes reject narrow write tokens", async () => {
     const { token } = mintToken([writeScope(SourceType("gmail"))], "collector");
     const headers = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };

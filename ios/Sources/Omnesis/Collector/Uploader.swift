@@ -28,6 +28,11 @@ import Foundation
 ///     conclude the link is down (or the buffer is sealed by file
 ///     protection during a locked-device wake) and stop early — next
 ///     drain cycle picks up where we left off.
+///   - Any 4xx/5xx that carries the gateway's error envelope is also a
+///     refusal the gateway explained: its message is reported per source in
+///     `Stats.refused`, so the source's status says why its data did not
+///     get through instead of reporting a completed sync. Whether the batch
+///     is kept follows the rules above.
 ///
 /// "Skip and retry next cycle" has no end on its own, so every outcome is
 /// additionally classified as transient or permanent, and permanent ones
@@ -67,7 +72,8 @@ import Foundation
 public enum DrainOutcome: Hashable, Sendable {
     /// Batches went through and none failed.
     case delivered
-    /// The gateway answered, and refused. Retrying reproduces it.
+    /// The gateway answered, and refused. Retrying reproduces it until the
+    /// payload or the gateway's state changes.
     case refused
     /// The phone retained the batches because the gateway says their source is paused.
     case paused
@@ -121,6 +127,17 @@ public enum DrainOutcome: Hashable, Sendable {
     }
 }
 
+/// A gateway's refusal of one source's batch, in the gateway's own words.
+public struct GatewayRefusal: Hashable, Sendable {
+    public let sourceId: String
+    public let message: String
+
+    public init(sourceId: String, message: String) {
+        self.sourceId = sourceId
+        self.message = message
+    }
+}
+
 public actor Uploader {
     private final class GatewayRoute: @unchecked Sendable {
         private let lock = NSLock()
@@ -162,6 +179,11 @@ public actor Uploader {
     /// source storage is being migrated; retain the original batch for retry.
     private static let retryableStatuses: Set<Int> = [408, 409, 425, 429]
 
+    /// 5xx answers that speak for the path to the gateway or its momentary
+    /// load — a proxy that lost it, backpressure, a timeout — rather than for
+    /// the batch, so they leave the source's status alone.
+    private static let passingServerStatuses: Set<Int> = [502, 503, 504]
+
     /// The refusal a gateway gives a JSON body it received only part of.
     /// Current gateways answer 408 `REQUEST_BODY_INCOMPLETE`, already
     /// retryable; older ones answer this 400, which the phone can still
@@ -174,6 +196,13 @@ public actor Uploader {
     /// other 400 stays permanent.
     static func isCutOffUpload(status: Int, body: String) -> Bool {
         status == 400 && GatewayErrorEnvelope.parse(body)?.error == cutOffUploadMessage
+    }
+
+    /// The gateway's own refusal of a source's batch, or nil when the reply
+    /// is not its error envelope — a proxy's page says nothing about Omnesis.
+    private static func refusal(sourceId: String?, body: String) -> GatewayRefusal? {
+        guard let sourceId, let envelope = GatewayErrorEnvelope.parse(body) else { return nil }
+        return GatewayRefusal(sourceId: sourceId, message: envelope.error)
     }
 
     /// How long one batch takes to deliver, so a bounded drain can decline a
@@ -205,8 +234,14 @@ public actor Uploader {
         /// True when the pass stopped because the time budget ran out, with
         /// batches it did not try left queued.
         public var outOfTime = false
-        /// Sources with a batch that failed transiently this pass, sorted.
+        /// Sources with a batch that failed transiently this pass, or that the
+        /// gateway refused for now, sorted.
         public var failedSources: [String] = []
+        /// What the gateway answered each source whose batch it refused this
+        /// pass, in its own words, sorted by source. A source here did not get
+        /// its data through even though the gateway was reachable; the batch
+        /// stays queued unless the refusal was a verdict on the payload.
+        public var refused: [GatewayRefusal] = []
     }
 
     /// The expected time to deliver one more batch.
@@ -244,51 +279,35 @@ public actor Uploader {
         draining = true
         defer { draining = false }
 
-        var uploaded = 0
-        var failed = 0
-        var skipped = 0
-        var quarantined = 0
+        var tally = DrainTally()
         var consecutiveFailures = 0
-        var outOfTime = false
-        // sourceId → reason for any source the gateway rejected this pass.
-        var rejections: [String: String] = [:]
-        // Sources the gateway refused with 403 this pass.
-        var blocked: Set<String> = []
-        // Sources with a transient failure this pass; their later batches wait.
-        var failing: Set<String> = []
         let gateway = gatewayRoute.current()
 
         let ids = try await buffer.listIds()
         drainPass: for id in ids {
             guard budget.allows(batchEstimate.expected) else {
-                outOfTime = true
+                tally.outOfTime = true
                 break drainPass
             }
             let started = budget.clock.now()
-            let result = try await deliver(id: id, blockedSources: blocked, failingSources: failing, gateway: gateway)
-            if case .transientFailure(let sourceId?) = result {
-                failing.insert(sourceId)
-            }
+            let result = try await deliver(
+                id: id,
+                blockedSources: tally.blocked,
+                failingSources: tally.failing,
+                gateway: gateway
+            )
             if result.measuresDelivery {
                 batchEstimate.record(budget.clock.now().timeIntervalSince(started))
             }
             let effect = result.effect
-            uploaded += effect.uploaded
-            failed += effect.failed
-            skipped += effect.skipped
+            tally.fold(effect)
             if effect.resetsConsecutiveFailures {
                 consecutiveFailures = 0
             } else {
                 consecutiveFailures += effect.failed
             }
-            if let rejection = effect.rejection {
-                rejections[rejection.sourceId] = rejection.reason
-            }
-            if let sourceId = effect.blockedSourceId {
-                blocked.insert(sourceId)
-            }
             if effect.isPermanentFailure, await notePermanentFailure(id: id) {
-                quarantined += 1
+                tally.quarantined += 1
             }
             if consecutiveFailures >= maxConsecutiveFailures {
                 log.notice(
@@ -299,29 +318,15 @@ public actor Uploader {
         }
 
         let remaining = try await buffer.count()
-        if uploaded > 0 || failed > 0 || skipped > 0 {
-            let counts = "\(uploaded) uploaded, \(skipped) skipped, \(failed) failed, "
-                + "\(quarantined) quarantined, \(remaining) remaining"
+        if tally.uploaded > 0 || tally.failed > 0 || tally.skipped > 0 {
+            let counts = "\(tally.uploaded) uploaded, \(tally.skipped) skipped, \(tally.failed) failed, "
+                + "\(tally.quarantined) quarantined, \(remaining) remaining"
             log.notice("Drain pass: \(counts, privacy: .public)")
         }
-        let rejected = rejections
-            .map { PushRejection(sourceId: $0.key, reason: $0.value) }
-            .sorted { $0.sourceId < $1.sourceId }
-        if outOfTime {
+        if tally.outOfTime {
             log.notice("Drain pass stopped for time with \(remaining, privacy: .public) batches queued")
         }
-        return Stats(
-            uploaded: uploaded,
-            failed: failed,
-            skipped: skipped,
-            remaining: remaining,
-            rejected: rejected,
-            // A pass the clock cut short before it saw any refusal walked
-            // too little of the buffer to say nothing is blocked.
-            blocked: outOfTime && blocked.isEmpty ? nil : blocked.sorted(),
-            outOfTime: outOfTime,
-            failedSources: failing.sorted()
-        )
+        return tally.stats(remaining: remaining)
     }
 
     private struct BatchEffect {
@@ -332,6 +337,64 @@ public actor Uploader {
         var isPermanentFailure = false
         var rejection: PushRejection?
         var blockedSourceId: String?
+        var refusal: GatewayRefusal?
+        /// A source whose later batches wait for the next pass behind this one.
+        var waitingSourceId: String?
+    }
+
+    /// What one drain pass has seen so far, folded batch by batch.
+    private struct DrainTally {
+        var uploaded = 0
+        var failed = 0
+        var skipped = 0
+        var quarantined = 0
+        var outOfTime = false
+        /// sourceId → reason for any source the gateway rejected this pass.
+        var rejections: [String: String] = [:]
+        /// Sources the gateway refused with 403 this pass.
+        var blocked: Set<String> = []
+        /// Sources with a transient failure this pass; their later batches wait.
+        var failing: Set<String> = []
+        /// sourceId → the gateway's message for any source it refused this pass.
+        var refusals: [String: String] = [:]
+
+        mutating func fold(_ effect: BatchEffect) {
+            uploaded += effect.uploaded
+            failed += effect.failed
+            skipped += effect.skipped
+            if let rejection = effect.rejection {
+                rejections[rejection.sourceId] = rejection.reason
+            }
+            if let sourceId = effect.blockedSourceId {
+                blocked.insert(sourceId)
+            }
+            if let sourceId = effect.waitingSourceId {
+                failing.insert(sourceId)
+            }
+            if let refusal = effect.refusal {
+                refusals[refusal.sourceId] = refusal.message
+            }
+        }
+
+        func stats(remaining: Int) -> Stats {
+            Stats(
+                uploaded: uploaded,
+                failed: failed,
+                skipped: skipped,
+                remaining: remaining,
+                rejected: rejections
+                    .map { PushRejection(sourceId: $0.key, reason: $0.value) }
+                    .sorted { $0.sourceId < $1.sourceId },
+                // A pass the clock cut short before it saw any refusal walked
+                // too little of the buffer to say nothing is blocked.
+                blocked: outOfTime && blocked.isEmpty ? nil : blocked.sorted(),
+                outOfTime: outOfTime,
+                failedSources: failing.sorted(),
+                refused: refusals
+                    .map { GatewayRefusal(sourceId: $0.key, message: $0.value) }
+                    .sorted { $0.sourceId < $1.sourceId }
+            )
+        }
     }
 
     /// What one batch amounted to. Each result projects a small, declarative
@@ -348,6 +411,11 @@ public actor Uploader {
         /// Repeating cannot change the result; counts against the batch's
         /// quarantine budget.
         case permanentlyRefused
+        /// The gateway answered with its error envelope and refused the batch.
+        /// A `permanent` refusal is a verdict on the payload and counts against
+        /// the quarantine budget; otherwise the batch waits, with the rest of
+        /// its source's batches, for the gateway's state to change.
+        case refused(GatewayRefusal, permanent: Bool)
         /// The world may fix this on its own; never costs the batch data.
         /// The source id is absent when the batch file could not be read.
         case transientFailure(sourceId: String?)
@@ -385,8 +453,18 @@ public actor Uploader {
                 BatchEffect(skipped: 1, resetsConsecutiveFailures: true, blockedSourceId: sourceId)
             case .permanentlyRefused:
                 BatchEffect(skipped: 1, resetsConsecutiveFailures: true, isPermanentFailure: true)
-            case .transientFailure:
-                BatchEffect(failed: 1)
+            case .refused(let refusal, let permanent):
+                // The gateway answered, so the link is up: a refusal is not
+                // evidence of an outage.
+                BatchEffect(
+                    skipped: 1,
+                    resetsConsecutiveFailures: true,
+                    isPermanentFailure: permanent,
+                    refusal: refusal,
+                    waitingSourceId: permanent ? nil : refusal.sourceId
+                )
+            case .transientFailure(let sourceId):
+                BatchEffect(failed: 1, waitingSourceId: sourceId)
             case .replicaDeletionDeferred:
                 // Another healthy replica owns deletion authority. Retaining
                 // the batch is expected coordination, not a failure.
@@ -478,19 +556,8 @@ public actor Uploader {
                 log.warning("Gateway returned 403 for an unreadable batch \(id, privacy: .public)")
             }
             return .sourceBlocked(sourceId: batchSourceId)
-        } catch GatewayClient.Error.serverError(let status, let body) where (400 ..< 500).contains(status) {
-            // Persistent client-side error — move on so the rest of the queue
-            // can still drain. Batch stays on disk; a future drain retries it
-            // (e.g. after the gateway schema catches up) until it runs out of
-            // budget.
-            if Self.isCutOffUpload(status: status, body: body) {
-                log.notice("Batch \(id, privacy: .public) reached the gateway incomplete; retrying it later")
-                return .transientFailure(sourceId: batchSourceId)
-            }
-            log.warning(
-                "Skipping batch \(id, privacy: .public) after \(status, privacy: .public): \(body, privacy: .private)"
-            )
-            return Self.retryableStatuses.contains(status) ? .transientFailure(sourceId: batchSourceId) : .permanentlyRefused
+        } catch GatewayClient.Error.serverError(let status, let body) {
+            return serverErrorResult(id: id, status: status, body: body, sourceId: batchSourceId)
         } catch let error as DecodingError {
             // The bytes were read and do not parse. Unlike a read failure —
             // routine while the device is locked — no amount of retrying turns
@@ -516,6 +583,40 @@ public actor Uploader {
             )
             return .transientFailure(sourceId: batchSourceId)
         }
+    }
+
+    /// What a 4xx or 5xx answer to one batch amounts to.
+    private func serverErrorResult(id: String, status: Int, body: String, sourceId: String?) -> BatchResult {
+        guard (400 ..< 500).contains(status) else {
+            // A failure the gateway itself reported is still a transient one —
+            // the batch is kept — but the gateway was reachable and said why,
+            // which the source's status should show rather than "synced".
+            log.warning(
+                "Batch \(id, privacy: .public) failed on the gateway with \(status, privacy: .public): \(body, privacy: .private)"
+            )
+            if !Self.passingServerStatuses.contains(status), let refusal = Self.refusal(sourceId: sourceId, body: body) {
+                return .refused(refusal, permanent: false)
+            }
+            return .transientFailure(sourceId: sourceId)
+        }
+        // Persistent client-side error — move on so the rest of the queue
+        // can still drain. Batch stays on disk; a future drain retries it
+        // (e.g. after the gateway schema catches up) until it runs out of
+        // budget.
+        if Self.isCutOffUpload(status: status, body: body) {
+            log.notice("Batch \(id, privacy: .public) reached the gateway incomplete; retrying it later")
+            return .transientFailure(sourceId: sourceId)
+        }
+        log.warning(
+            "Skipping batch \(id, privacy: .public) after \(status, privacy: .public): \(body, privacy: .private)"
+        )
+        let retryable = Self.retryableStatuses.contains(status)
+        // 408, 425 and 429 ask again later about the connection or the
+        // load; a 409 and every verdict are about this source's data.
+        if status == 409 || !retryable, let refusal = Self.refusal(sourceId: sourceId, body: body) {
+            return .refused(refusal, permanent: !retryable)
+        }
+        return retryable ? .transientFailure(sourceId: sourceId) : .permanentlyRefused
     }
 
     /// Record a failure that repeating cannot fix. Returns true when the

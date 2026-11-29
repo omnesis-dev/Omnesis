@@ -474,6 +474,11 @@ public actor CollectorCore {
         // Drain regardless — batches from prior cycles might be waiting.
         await deliver(for: source.id, budget: passBudget(for: source.id), pass: &pass)
         let stats = pass.lastDrain
+        // The gateway refusing this source's data is a failed sync however
+        // much was read: what was read is queued, not synced.
+        if errorMessage == nil, !wasCancelled, let refusal = pass.refusal {
+            errorMessage = refusal
+        }
         let remaining: Int = if let stats {
             stats.remaining
         } else {
@@ -533,6 +538,9 @@ extension CollectorCore {
         /// are captured into the buffer, not delivered.
         var deliveryStalled = false
         var lastDrain: Uploader.Stats?
+        /// What the gateway said when it last refused this source's data in
+        /// this pass; nil once a drain walks the buffer without refusing it.
+        var refusal: String?
     }
 
     private func passBudget(for sourceId: String) -> SyncBudget {
@@ -554,6 +562,11 @@ extension CollectorCore {
             // the gateway cannot take right now is no reason to stop
             // delivering this one.
             if stats.failedSources.contains(sourceId) { pass.deliveryStalled = true }
+            // A drain that never walked the buffer (`blocked == nil`) saw
+            // nothing either way, so it keeps what an earlier drain saw.
+            if stats.blocked != nil {
+                pass.refusal = stats.refused.first { $0.sourceId == sourceId }?.message
+            }
             pass.lastDrain = stats
         } catch {
             log.error("Drain failed: \(String(describing: error), privacy: .private)")
