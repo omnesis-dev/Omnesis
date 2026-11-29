@@ -503,7 +503,7 @@ import {
   markSourceRemoved,
   markSourceCleanupDone,
   clearSourceRemoved,
-  clearSourceRemovedIfCleanupDone,
+  clearRemovedSourcesHostedBy,
 } from "../data/repositories/SourceRepository.js";
 import {
   completeSourceStreamCleanup,
@@ -1594,8 +1594,8 @@ export const writerHandlers = {
     markSourceRemoved(db, SourceId(id), opts),
   "sources.markSourceCleanupDone": (db: Db, id: string) => markSourceCleanupDone(db, SourceId(id)),
   "sources.clearSourceRemoved": (db: Db, id: string) => clearSourceRemoved(db, SourceId(id)),
-  "sources.clearSourceRemovedIfCleanupDone": (db: Db, id: string) =>
-    clearSourceRemovedIfCleanupDone(db, SourceId(id)),
+  "sources.clearRemovedSourcesHostedBy": (db: Db, deviceId: string, sourceTypes: string[]) =>
+    clearRemovedSourcesHostedBy(db, DeviceId(deviceId), sourceTypes),
   "sources.upsertDocumentProfiles": (
     db: Db,
     entries: readonly SourceDocumentProfileEntry[],

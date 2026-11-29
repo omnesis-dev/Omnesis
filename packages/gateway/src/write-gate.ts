@@ -730,7 +730,7 @@ import {
   markSourceRemoved,
   markSourceCleanupDone,
   clearSourceRemoved,
-  clearSourceRemovedIfCleanupDone,
+  clearRemovedSourcesHostedBy,
 } from "./data/repositories/SourceRepository.js";
 import type {
   RemoveSourceMemberResult,
@@ -1752,8 +1752,14 @@ export interface WriteGate extends KnowledgeWriteGate {
   markSourceCleanupDone(id: SourceId): Promise<void>;
   /** Clear the removal tombstone for `id` (explicit re-enable). */
   clearSourceRemoved(id: SourceId): Promise<void>;
-  /** Clear only a completed tombstone; a concurrent pending removal wins. */
-  clearSourceRemovedIfCleanupDone(id: SourceId): Promise<boolean>;
+  /**
+   * Lift the completed tombstones of sources `deviceId` hosted when they were
+   * removed, limited to `sourceTypes`; returns the ids cleared.
+   */
+  clearRemovedSourcesHostedBy(
+    deviceId: DeviceId,
+    sourceTypes: readonly string[],
+  ): Promise<SourceId[]>;
   /**
    * Replace the stored per-source-type document-event profiles with the
    * publishing collector's full declaration. See
@@ -2956,7 +2962,8 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     markSourceRemoved: (id, opts) => call("sources.markSourceRemoved", [id, opts]),
     markSourceCleanupDone: (id) => call("sources.markSourceCleanupDone", [id]),
     clearSourceRemoved: (id) => call("sources.clearSourceRemoved", [id]),
-    clearSourceRemovedIfCleanupDone: (id) => call("sources.clearSourceRemovedIfCleanupDone", [id]),
+    clearRemovedSourcesHostedBy: (deviceId, sourceTypes) =>
+      call("sources.clearRemovedSourcesHostedBy", [deviceId, [...sourceTypes]]),
     upsertSourceDocumentProfiles: (entries, publishedAt) =>
       call("sources.upsertDocumentProfiles", [entries, publishedAt]),
 
@@ -3682,7 +3689,8 @@ export function directWriteGate(db: Db): WriteGate {
     markSourceRemoved: async (id, opts) => markSourceRemoved(db, id, opts),
     markSourceCleanupDone: async (id) => markSourceCleanupDone(db, id),
     clearSourceRemoved: async (id) => clearSourceRemoved(db, id),
-    clearSourceRemovedIfCleanupDone: async (id) => clearSourceRemovedIfCleanupDone(db, id),
+    clearRemovedSourcesHostedBy: async (deviceId, sourceTypes) =>
+      clearRemovedSourcesHostedBy(db, deviceId, sourceTypes),
     upsertSourceDocumentProfiles: async (entries, publishedAt) =>
       upsertSourceDocumentProfiles(db, entries, publishedAt),
 

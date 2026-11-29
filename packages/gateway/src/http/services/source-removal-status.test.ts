@@ -20,8 +20,11 @@ import { AccountId, SourceId, SourceType, type DeviceId } from "@omnesis/types";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { createDevice } from "../../data/repositories/DeviceRepository.js";
 import {
+  addSourceMember,
   isSourceCleanupPending,
+  isSourceRemoved,
   listPendingSourceRemovals,
+  listRemovedSourceHosts,
   markSourceRemoved,
 } from "../../data/repositories/SourceRepository.js";
 import { directWriteGate } from "../../write-gate.js";
@@ -328,7 +331,7 @@ describe("re-adding a source whose purge is still draining", () => {
       }),
     ).rejects.toMatchObject({ status: 409, code: "SOURCE_REMOVAL_IN_PROGRESS" });
     expect(isSourceCleanupPending(db, SOURCE)).toBe(true);
-    await service.clearRemovedForDeviceTypes(["gmail"]);
+    await service.clearRemovedForPairedDevice(DEVICE, ["gmail"]);
     expect(isSourceCleanupPending(db, SOURCE)).toBe(true);
 
     held.release();
@@ -379,5 +382,41 @@ describe("re-adding a source whose purge is still draining", () => {
     ).toEqual({ n: 1 });
 
     held.release();
+  });
+});
+
+describe("pairing a device again after a removal", () => {
+  test("only a device that hosted the removed source lifts its tombstone", async () => {
+    const service = buildService();
+    await seedSource(service);
+    await service.deleteSource(SOURCE);
+    await vi.waitFor(() => expect(isSourceCleanupPending(db, SOURCE)).toBe(false));
+    expect(listRemovedSourceHosts(db, SOURCE)).toEqual([DEVICE]);
+
+    // Another device that may write the same type pairs: the removed source
+    // stays removed, and its pushes stay refused.
+    const other = createDevice(db, { name: "other-host", kind: "collector" }).id;
+    await service.clearRemovedForPairedDevice(other, ["gmail"]);
+    expect(isSourceRemoved(db, SOURCE)).toBe(true);
+    expect(service.gatePush([SOURCE], { scopes: ["write:gmail"] }).rejected).toEqual([
+      { sourceId: SOURCE, reason: "removed" },
+    ]);
+
+    // The device that hosted it pairs again: that is its resume.
+    await service.clearRemovedForPairedDevice(DEVICE, ["gmail"]);
+    expect(isSourceRemoved(db, SOURCE)).toBe(false);
+  });
+
+  test("every member of a shared source is recorded as a host", async () => {
+    const service = buildService();
+    await seedSource(service);
+    const member = createDevice(db, { name: "member-host", kind: "collector" }).id;
+    addSourceMember(db, SOURCE, member);
+    await service.deleteSource(SOURCE);
+    await vi.waitFor(() => expect(isSourceCleanupPending(db, SOURCE)).toBe(false));
+
+    expect(listRemovedSourceHosts(db, SOURCE)).toEqual([DEVICE, member].sort());
+    await service.clearRemovedForPairedDevice(member, ["gmail"]);
+    expect(isSourceRemoved(db, SOURCE)).toBe(false);
   });
 });

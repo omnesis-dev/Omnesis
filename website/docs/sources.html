@@ -2115,8 +2115,9 @@
           <strong>Remove</strong> in the portal, or <code>omnesis sources remove &lt;id&gt;</code>,
           removes the whole source for every device that hosts it, including devices that are
           offline; they learn about it when they reconnect. Syncing stops immediately, and a source
-          pushed from a phone or the browser extension stops being accepted. To keep the data
-          instead, pause the source.
+          pushed from a phone or the browser extension stops being accepted. Such a source comes
+          back when a phone or browser that hosted it is paired again, or when it is added again;
+          pairing any other device leaves it removed. To keep the data instead, pause the source.
         </p>
         <p>
           Everything the source ingested — documents, analytics rows, search-index entries, and the
