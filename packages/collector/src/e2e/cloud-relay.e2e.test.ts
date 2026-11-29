@@ -67,7 +67,6 @@ describe("native cloud tunnel with real gateway, collector sync engine and CLI",
   const gatewayId = randomUUID();
   const gatewayHostname = hostedGatewayHostname(gatewayId, "relay.example.test");
   /** Setup waits twice, each within the boot budget: for the gateway, then for its tunnel. */
-  let probeStart = 0;
   const setupBudgetMs = 2 * gatewayBootBudgetMs() + 30_000;
   /** A test that restarts the relay also waits, within the boot budget, for the tunnel to return. */
   const reconnectBudgetMs = gatewayBootBudgetMs() + 30_000;
@@ -222,21 +221,7 @@ describe("native cloud tunnel with real gateway, collector sync engine and CLI",
       },
       gatewayTransport: async (url) => {
         directGateway = url;
-        const probeAt = performance.now();
         await waitForTunnel();
-        const probeMetrics = await (
-          await fetch(`http://127.0.0.1:${relay.metricsPort}/metrics`)
-        ).text();
-        process.stderr.write(
-          `[tunnel-probe] boot-to-direct-health ${Math.round(probeAt - probeStart)}ms; direct-health-to-tunnel ${Math.round(performance.now() - probeAt)}ms; ${probeMetrics
-            .split("\n")
-            .filter((line) =>
-              /online_gateways |tunnel_events_total\{|route="(key_challenge|key_enrollment|tunnel_upgrade)"/.test(
-                line,
-              ),
-            )
-            .join(" | ")}${gatewayLogTail(harness.gatewayLogPath)}\n`,
-        );
         return proxyUrl;
       },
     });
@@ -263,7 +248,6 @@ describe("native cloud tunnel with real gateway, collector sync engine and CLI",
         content: "This synthetic source is excluded from the external agent grant.",
       }),
     ]);
-    probeStart = performance.now();
     try {
       await harness.start();
     } catch (error) {
