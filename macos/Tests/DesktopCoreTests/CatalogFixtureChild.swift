@@ -99,7 +99,7 @@ final class CatalogFixtureChild {
             try await drain.waitForParent { !parent.isRunning && joined() }
             observe?(.parentWaitReturned)
             observe?(.parentJoinEnter)
-            parent.waitUntilExit()
+            _ = (status: parent.terminationStatus, reason: parent.terminationReason)
             observe?(.parentJoinReturned)
             if identity != nil {
                 observe?(.workerWaitEnter)
@@ -108,7 +108,7 @@ final class CatalogFixtureChild {
             }
         } else if !orphaned, !parent.isRunning, joined() {
             observe?(.parentJoinEnter)
-            parent.waitUntilExit()
+            _ = (status: parent.terminationStatus, reason: parent.terminationReason)
             observe?(.parentJoinReturned)
             if identity != nil {
                 observe?(.workerWaitEnter)
@@ -122,7 +122,7 @@ final class CatalogFixtureChild {
             try await drain.waitForParent { !parent.isRunning }
             observe?(.parentWaitReturned)
             observe?(.parentJoinEnter)
-            parent.waitUntilExit()
+            _ = (status: parent.terminationStatus, reason: parent.terminationReason)
             observe?(.parentJoinReturned)
             observe?(.workerWaitEnter)
             try await drain.waitForChild(observe: observeChild) {

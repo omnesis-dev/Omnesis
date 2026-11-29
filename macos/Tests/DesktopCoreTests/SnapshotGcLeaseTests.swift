@@ -8,6 +8,8 @@ import Foundation
 import XCTest
 
 final class SnapshotGcLeaseTests: XCTestCase {
+    private static let retentionLock = NSLock()
+    private static var retainedFixtures: [SnapshotGcLeaseTests] = []
     private var home: URL!
     private var runtime: URL!
     private var node: URL!
@@ -77,6 +79,10 @@ final class SnapshotGcLeaseTests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
+        var retired = false
+        defer {
+            if !retired { Self.retentionLock.withLock { Self.retainedFixtures.append(self) } }
+        }
         for child in children where child.isRunning {
             guard kill(child.processIdentifier, SIGKILL) == 0 || errno == ESRCH else {
                 throw FixtureFailure.readiness("Owned fixture cleanup signal refused; readers retained")
@@ -86,15 +92,16 @@ final class SnapshotGcLeaseTests: XCTestCase {
                 usleep(10000)
             }
             guard !child.isRunning else { throw FixtureFailure.readiness("Owned fixture cleanup unconfirmed; readers retained") }
-            child.waitUntilExit()
+            _ = (status: child.terminationStatus, reason: child.terminationReason)
         }
-        // Joining an already-exited successful launch is nonblocking. Never wait on
-        // an unlaunched Process retained solely for its failed-run reader resources.
+        // Only successful launches supply termination metadata. Failed-run readers
+        // remain owned without querying an unlaunched Process's exit state.
         for child in children where startedChildren.contains(ObjectIdentifier(child)) {
-            child.waitUntilExit()
+            _ = (status: child.terminationStatus, reason: child.terminationReason)
         }
         try closeReadersAfterJoin()
         try FileManager.default.removeItem(at: home)
+        retired = true
     }
 
     private func closeReadersAfterJoin() throws {
@@ -363,7 +370,14 @@ final class SnapshotGcLeaseTests: XCTestCase {
         }
         guard !child.isRunning else {
             kill(child.processIdentifier, SIGKILL)
-            child.waitUntilExit()
+            let cleanupDeadline = ContinuousClock.now.advanced(by: .seconds(5))
+            while child.isRunning, ContinuousClock.now < cleanupDeadline {
+                usleep(10000)
+            }
+            guard !child.isRunning, ContinuousClock.now < cleanupDeadline else {
+                throw FixtureFailure.readiness("Owned fixture cleanup unconfirmed; readers retained")
+            }
+            _ = (status: child.terminationStatus, reason: child.terminationReason)
             throw FixtureFailure.readiness("Owned fixture exit deadline")
         }
     }
@@ -391,7 +405,7 @@ final class SnapshotGcLeaseTests: XCTestCase {
         XCTAssertNotNil(reader.readabilityHandler)
         try child.input.fileHandleForWriting.close()
         try exited(child.process)
-        child.process.waitUntilExit()
+        _ = (status: child.process.terminationStatus, reason: child.process.terminationReason)
         try closeReadersAfterJoin()
         XCTAssertNil(reader.readabilityHandler)
     }
@@ -442,7 +456,7 @@ final class SnapshotGcLeaseTests: XCTestCase {
         if let instruction { try owner.input.fileHandleForWriting.write(contentsOf: Data(instruction.utf8)) }
         else { try owner.input.fileHandleForWriting.close() }
         try exited(owner.process)
-        owner.process.waitUntilExit()
+        _ = (status: owner.process.terminationStatus, reason: owner.process.terminationReason)
         XCTAssertNotEqual(owner.process.terminationStatus, 0)
         // The exact initialized line was consumed above. After physical join there
         // must be no performed reply; use only this still-open owned reader.
@@ -500,7 +514,8 @@ final class SnapshotGcLeaseTests: XCTestCase {
         let owner = try phaseOne()
         try requireLine(owner, "reserved")
         kill(owner.process.processIdentifier, SIGKILL)
-        owner.process.waitUntilExit()
+        try exited(owner.process)
+        _ = (status: owner.process.terminationStatus, reason: owner.process.terminationReason)
         let cache = runtime.deletingLastPathComponent()
         XCTAssertTrue(DesktopSnapshotGcLease.blocksReclamation(cache: cache, epoch: runtime.lastPathComponent))
         XCTAssertNil(try DesktopRuntimeUsageLease.withReclaimableEpoch(

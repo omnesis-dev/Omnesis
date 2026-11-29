@@ -129,7 +129,10 @@ final class CatalogFixtureChildTests: XCTestCase {
         try await fixture.wait { !fixture.parent.isRunning }
         parentKillPhase(.catalogParentKillDirectParentWaitReturned)
         parentKillPhase(.catalogParentKillDirectJoinEnter)
-        fixture.parent.waitUntilExit()
+        guard !fixture.parent.isRunning else { throw Fixture.Failure.unavailable }
+        let parentExit = (status: fixture.parent.terminationStatus, reason: fixture.parent.terminationReason)
+        XCTAssertEqual(parentExit.reason, .uncaughtSignal)
+        XCTAssertEqual(parentExit.status, SIGKILL)
         parentKillPhase(.catalogParentKillDirectJoinReturned)
         var shutdownCalls = 0
         parentKillPhase(.catalogParentKillFirstCleanupEnter)
@@ -197,7 +200,8 @@ final class CatalogFixtureChildTests: XCTestCase {
         }
         // This explicitly child-free fixture can be retired after its one exact Process joined.
         XCTAssertFalse(fixture.parent.isRunning)
-        fixture.parent.waitUntilExit()
+        guard !fixture.parent.isRunning else { throw Fixture.Failure.unavailable }
+        _ = (status: fixture.parent.terminationStatus, reason: fixture.parent.terminationReason)
         try fixture.removeAfterJoined()
     }
 
@@ -462,8 +466,10 @@ final class CatalogFixtureChildTests: XCTestCase {
             } else if childWasRequested { throw Failure.unavailable }
             else if parent.isRunning {
                 parent.terminate()
-                try await wait { !self.parent.isRunning }
-                parent.waitUntilExit()
+                try Task.checkCancellation()
+                try await CatalogFixtureChild.Drain().waitForParent { !self.parent.isRunning }
+                try Task.checkCancellation()
+                _ = (status: parent.terminationStatus, reason: parent.terminationReason)
             }
             try removeAfterJoined()
         }

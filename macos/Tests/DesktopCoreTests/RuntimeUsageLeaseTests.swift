@@ -511,10 +511,17 @@ final class RuntimeUsageLeaseTests: XCTestCase {
                 XCTFail("Owned fixture stop was refused; exact readers and owner retained")
                 return
             }
-            running.process.waitUntilExit()
+            let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+            while running.process.isRunning, ContinuousClock.now < deadline {
+                usleep(10000)
+            }
+            guard !running.process.isRunning, ContinuousClock.now < deadline else {
+                readerClosureFailed = true
+                XCTFail("Owned fixture exit was not confirmed before cleanup deadline; exact readers and owner retained")
+                return
+            }
         }
-        // stop receives only a successfully launched exact Process; live children
-        // still join above, while already-ended children need no second wait.
+        // Known-launched stopped Process objects expose Foundation's exit receipt.
         _ = (status: running.process.terminationStatus, reason: running.process.terminationReason)
         joinedParents.insert(ObjectIdentifier(running.process))
         try? running.input.fileHandleForWriting.close()
@@ -713,7 +720,7 @@ final class RuntimeUsageLeaseTests: XCTestCase {
         try await waitReady(child, until: verificationDeadline)
         try child.input.fileHandleForWriting.write(contentsOf: Data("stop\n".utf8))
         try await waitExited(child)
-        child.process.waitUntilExit()
+        _ = (status: child.process.terminationStatus, reason: child.process.terminationReason)
         try await waitCapturedEOF(child)
         XCTAssertEqual(child.process.terminationStatus, 0, readinessDiagnostics(child))
         XCTAssertTrue(child.diagnostics.text.contains("fixture-stage:fork-child-joined"))
@@ -743,7 +750,7 @@ final class RuntimeUsageLeaseTests: XCTestCase {
         try await waitReady(parent, phase: .forkParent, until: parent.bootstrapDeadline)
         try parent.input.fileHandleForWriting.write(contentsOf: Data("fork\n".utf8))
         try await waitExited(parent)
-        parent.process.waitUntilExit()
+        _ = (status: parent.process.terminationStatus, reason: parent.process.terminationReason)
         try await waitCapturedEOF(parent)
         XCTAssertEqual(parent.process.terminationStatus, 1)
         XCTAssertFalse(parent.capture.ready)
@@ -770,7 +777,7 @@ final class RuntimeUsageLeaseTests: XCTestCase {
         XCTAssertFalse(parent.capture.ready)
         parent.process.terminate()
         try await waitExited(parent)
-        parent.process.waitUntilExit()
+        _ = (status: parent.process.terminationStatus, reason: parent.process.terminationReason)
         try await waitCapturedEOF(parent)
         try await forked.cleanup(sendExit: {})
         XCTAssertFalse(parent.capture.ready)
@@ -805,7 +812,7 @@ final class RuntimeUsageLeaseTests: XCTestCase {
         ))
         try ownedChild.killControllerAfterReady()
         try await waitExited(parent)
-        parent.process.waitUntilExit()
+        _ = (status: parent.process.terminationStatus, reason: parent.process.terminationReason)
         try await ownedChild.cleanup(sendExit: {})
         try await waitCapturedEOF(parent)
         XCTAssertEqual(parent.process.terminationReason, .uncaughtSignal)

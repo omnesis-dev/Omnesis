@@ -327,13 +327,21 @@ final class CodexBackendRuntimeTests: XCTestCase {
         func stopAndJoin() throws {
             guard launched, !parentJoined else { return }
             if process.isRunning { _ = signal(SIGTERM) }
-            let stopDeadline = Date().addingTimeInterval(5)
+            let stopDeadline = ContinuousClock.now.advanced(by: .seconds(5))
             // Cleanup must not inherit the cancellation that interrupted the test body.
-            while process.isRunning, Date() < stopDeadline {
+            while process.isRunning, ContinuousClock.now < stopDeadline {
                 usleep(25000)
             }
-            if process.isRunning, !signal(SIGKILL) { throw Failure.cleanupUncertain }
-            process.waitUntilExit()
+            if process.isRunning {
+                guard signal(SIGKILL) else { throw Failure.cleanupUncertain }
+                let killDeadline = ContinuousClock.now.advanced(by: .seconds(5))
+                while process.isRunning, ContinuousClock.now < killDeadline {
+                    usleep(25000)
+                }
+                guard !process.isRunning, ContinuousClock.now < killDeadline else { throw Failure.cleanupUncertain }
+            }
+            // A known-launched stopped Process supplies Foundation's exit receipt.
+            _ = (status: process.terminationStatus, reason: process.terminationReason)
             parentJoined = true
         }
 
