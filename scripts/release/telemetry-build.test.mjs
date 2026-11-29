@@ -239,8 +239,10 @@ describe("content-bound Docker build provenance", () => {
     expect(remote[2].cwd).not.toBe(root);
     expect(remote[2].env.GIT_CONFIG_COUNT).toBeUndefined();
     expect(remote[2].env.GIT_DIR).toBeUndefined();
-    expect(remote[2].env.GIT_CONFIG_GLOBAL).toBe(devNull);
-    expect(remote[2].env.GIT_GRAFT_FILE).toBe(devNull);
+    // Git's portable empty file, never Node's `os.devNull`: Git for Windows
+    // refuses `\\.\nul`, which would fail every command before this lookup.
+    for (const name of ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_GRAFT_FILE"])
+      expect(remote[2].env[name]).toBe("/dev/null");
   });
 
   test("Docker exclusions remain audited alongside the build digest", () => {
