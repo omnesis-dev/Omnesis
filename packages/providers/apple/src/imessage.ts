@@ -1229,6 +1229,7 @@ export class AppleIMessageSource {
     rebuildAllWhenPreviousMissing = false,
   ): Promise<{ documents: DocumentInput[]; deferred: string[] }> {
     if (!previous && !rebuildAllWhenPreviousMissing) return { documents: [], deferred: [] };
+    this.forgetVanishedDays(previous, current);
     const changed: string[] = [];
     const renamed: string[] = [];
     for (const [key, signature] of Object.entries(current)) {
@@ -1254,6 +1255,22 @@ export class AppleIMessageSource {
       alreadyEmitted.add(key);
     }
     return { documents, deferred };
+  }
+
+  /**
+   * Drop what the sidecar keeps for the day-chats the snapshot no longer
+   * lists — their messages deleted, or now older than the data cutoff — so
+   * neither a clip's retry nor a file's text outlives the day that held it.
+   */
+  private forgetVanishedDays(
+    previous: Record<string, string> | undefined,
+    current: Record<string, string>,
+  ): void {
+    if (!previous || !this.hasTranscriptSidecar()) return;
+    const vanished = Object.keys(previous).filter((key) => !(key in current));
+    if (vanished.length === 0) return;
+    const cache = this.extractionCache();
+    for (const key of vanished) cache?.forgetDay(key);
   }
 
   /**
@@ -1722,6 +1739,8 @@ export class AppleIMessageSource {
 
     const attachmentInfos: AttachmentInfo[] = [];
     const attachmentDocs: DocumentInput[] = [];
+    /** The files this day sends to be read: their kept readings stay, the day's others go. */
+    const readGuids: string[] = [];
     const eligibleEntries: IMessageAttachmentEntry[] = [];
     for (const msg of dayParsed) {
       if (msg.tapback) continue;
@@ -1790,10 +1809,17 @@ export class AppleIMessageSource {
           sourceUrl: buildIMessageSourceUrl(msg.guid),
         };
 
+        if (check.extract && att.guid) readGuids.push(att.guid);
         const outcome: AttachmentReadOutcome = !check.extract
           ? { kind: "nothing-to-read", reason: check.reason }
           : this.extractAttachment
-            ? await this.readAttachment(att, filename, mimeType, this.extractAttachment)
+            ? await this.readAttachment(
+                att,
+                filename,
+                mimeType,
+                parentDoc.externalId,
+                this.extractAttachment,
+              )
             : { kind: "nothing-to-read", reason: "extraction-failed" };
         if (outcome.kind === "text") {
           const child = buildAttachmentDocument(parentDoc, filename, outcome.result, childMeta);
@@ -1832,6 +1858,10 @@ export class AppleIMessageSource {
       parentDoc.content += formatAttachmentMarkers(attachmentInfos);
       parentDoc.metadata.extra = { ...parentDoc.metadata.extra, attachments: attachmentInfos };
     }
+    // A day with nothing to read creates no sidecar, but empties one it has.
+    if (this.extractAttachment && (readGuids.length > 0 || this.hasTranscriptSidecar())) {
+      this.extractionCache()?.retainExtractionsForDay(parentDoc.externalId, readGuids);
+    }
 
     return attachmentDocs;
   }
@@ -1855,6 +1885,7 @@ export class AppleIMessageSource {
     att: RawIMessageAttachment,
     filename: string,
     mimeType: string,
+    dayKey: string,
     extract: AttachmentExtractFn,
   ): Promise<AttachmentReadOutcome> {
     const filePath = att.filename ? resolveAttachmentPath(att.filename) : null;
@@ -1896,7 +1927,7 @@ export class AppleIMessageSource {
     if (!result) return { kind: "read-failed", reason: "extraction-failed" };
     if (result.noExtractor) return { kind: "nothing-to-read", reason: "extraction-failed" };
     if (guid && cache && result.extra?.ocrIncomplete !== true) {
-      cache.setExtraction(guid, file.size, file.mtimeMs, maxTextLength, result);
+      cache.setExtraction(guid, dayKey, file.size, file.mtimeMs, maxTextLength, result);
     }
     if (result.noText) return { kind: "nothing-to-read", reason: "no-text" };
     return { kind: "text", result };

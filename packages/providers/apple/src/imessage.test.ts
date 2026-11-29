@@ -20,12 +20,14 @@ import {
   MAX_MEDIA_BACKFILL_DAYS_PER_PASS,
 } from "./imessage.js";
 import { addContact, createAddressBook, renameContact } from "./testing/address-book-fixture.js";
+import { IMessageTranscriptCache } from "./imessage-transcript-cache.js";
 import type { AttachmentExtractFn, AudioTranscribeFn, ExtractionResult } from "@omnesis/core";
 import type { DocumentInput } from "@omnesis/types";
 import type { SyncCursor } from "@omnesis/source-sdk";
 import type { AppleIMessageSyncCursor } from "./imessage-types.js";
 import {
   existsSync,
+  statSync,
   mkdtempSync,
   rmSync,
   writeFileSync,
@@ -3232,6 +3234,42 @@ describe("AppleIMessageSource", () => {
         expect(extract).toHaveBeenCalledTimes(5);
         expect(children(result.documents).map((d) => d.content)).toEqual(["Every page read"]);
         source.dispose();
+      });
+
+      test("a file's reading goes when its message or its whole day leaves Messages", async () => {
+        const [dayGone] = sendFiles(6, 1, { ext: "pdf", mimeType: "application/pdf" });
+        const [deleted, kept] = sendFiles(5, 2, { ext: "pdf", mimeType: "application/pdf" });
+        extract.mockResolvedValue({ text: "Invented boarding pass", truncated: false });
+        const source = mediaSource({ configDir: tmpDir });
+        const first = await source.sync(null);
+        expect(children(first.documents)).toHaveLength(3);
+
+        // The first file's message is deleted while its day stays, and the
+        // whole of the next day is deleted. The newest message stays, so the
+        // source carries on from its cursor.
+        for (const rowId of [100, 101]) {
+          testDb.prepare("DELETE FROM message_attachment_join WHERE message_id = ?").run(rowId);
+          testDb.prepare("DELETE FROM attachment WHERE ROWID = ?").run(rowId);
+          testDb.prepare("DELETE FROM chat_message_join WHERE message_id = ?").run(rowId);
+          testDb.prepare("DELETE FROM message WHERE ROWID = ?").run(rowId);
+        }
+        const second = await source.sync(first.cursor);
+        expect(parents(second.documents)).toEqual([dayKey(5)]);
+        source.dispose();
+
+        const { maxTextLength } = resolveAttachmentConfig({ extractAttachments: true });
+        const reading = (guid: string, path: string) => {
+          const { size, mtimeMs } = statSync(path);
+          return sidecar.getExtraction(guid, size, mtimeMs, maxTextLength);
+        };
+        const sidecar = new IMessageTranscriptCache(tmpDir);
+        try {
+          expect(reading("att-102", kept!)?.text).toBe("Invented boarding pass");
+          expect(reading("att-101", deleted!)).toBeUndefined();
+          expect(reading("att-100", dayGone!)).toBeUndefined();
+        } finally {
+          sidecar.close();
+        }
       });
 
       test("a resync keeps what files gave, across source instances", async () => {

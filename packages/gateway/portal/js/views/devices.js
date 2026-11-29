@@ -25,6 +25,7 @@ import {
   withdrawRelayPushConsent,
   whoami,
   getAccessOverview,
+  getAdminSources,
   setDeviceAccessLevel,
 } from "../api.js";
 import { DeviceForgetDialog } from "./device-forget.js";
@@ -36,7 +37,7 @@ import { answerPrivacySummary, reachSummary } from "./access/terms.js";
 import { CHROME_WEB_STORE_URL } from "../lib/extension-links.js";
 import { APP_STORE_URL, TESTFLIGHT_URL } from "../lib/ios-links.js";
 import { ANDROID_OPT_IN_URL, ANDROID_TESTER_GROUP_URL } from "../lib/android-links.js";
-import { BrowserCaptureSettings, hasPairedBrowser } from "../components/browser-capture-settings.js";
+import { BrowserCaptureSettings, webCaptureInUse } from "../components/browser-capture-settings.js";
 import { KindIcon, PairKindIcon } from "../lib/device-kind-icon.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
 import { WaitingDevices } from "../components/waiting-devices.js";
@@ -1568,6 +1569,16 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
   useEffect(() => {
     refreshAccessOverview();
   }, []);
+  // The registered sources, read once to tell whether a browser captures
+  // pages here without a paired extension: Safari on a phone writes to the
+  // Web Pages source under the phone's own device. Best effort: without the
+  // list the capture settings follow the paired browsers alone.
+  const [registeredSources, setRegisteredSources] = useState(null);
+  useEffect(() => {
+    getAdminSources()
+      .then((res) => mounted.current && setRegisteredSources(res.items))
+      .catch(() => {});
+  }, []);
   // Levels change on the Access page, possibly in another tab: re-read them
   // now and then, and at once when a device names a level this page has not
   // seen, so the picker never calls a new level removed.
@@ -1962,7 +1973,7 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
               ${updateTarget && html`
                 <p class="devices-gateway-version">Gateway version <strong>${updateTarget}</strong></p>
               `}
-              ${hasPairedBrowser(devices) && html`<${BrowserCaptureSettings} />`}
+              ${webCaptureInUse(devices, registeredSources) && html`<${BrowserCaptureSettings} />`}
             </div>
             <div class="devices-header-right">
               <div class="devices-summary">

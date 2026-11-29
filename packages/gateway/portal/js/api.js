@@ -368,10 +368,6 @@ export const getStatus = () => request("GET", "/status");
 
 export const getDocument = (id) => request("GET", `/documents/${encodeURIComponent(id)}`);
 
-// Delete a single document from the corpus for privacy. The gateway
-// also removes its attachment children. By default it writes a durable
-// tombstone so a re-sync / re-capture can't bring the document back; with
-// `keepCopy` only this copy goes and the source may bring it back.
 // The browser capture policy every paired browser enforces. The portal reads
 // it and flips the shared page-screenshot switch; the rest is edited from the
 // extension.
@@ -379,6 +375,10 @@ export const getWebCapturePolicy = () => request("GET", "/web-capture-policy", {
 export const setWebCaptureScreenshots = (enabled) =>
   request("PUT", "/web-capture-policy/screenshots", { body: { enabled } });
 
+// Delete a single document from the corpus for privacy. The gateway
+// also removes its attachment children. By default it writes a durable
+// tombstone so a re-sync / re-capture can't bring the document back; with
+// `keepCopy` only this copy goes and the source may bring it back.
 export const deleteDocument = (id, { keepCopy = false } = {}) =>
   request(
     "DELETE",

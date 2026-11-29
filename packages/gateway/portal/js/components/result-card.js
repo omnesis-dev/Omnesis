@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { useState } from "preact/hooks";
 import { navigate } from "../lib/router.js";
 import { timeAgo, formatScore, sourceIcon, sourceLabel, docTypeLabel, docHref, isExternalDocHref } from "../lib/format.js";
 import { FileTypeIcon, fileTypeKind, fileTypeLabel } from "../lib/file-type-icons.js";
@@ -53,8 +54,12 @@ export function ResultCard({ result, verbose, onClick, peopleSummary }) {
   }
 
   // Any document with a preview — a photo's thumbnail, a page's screenshot —
-  // shows it beside its text. Decorative: the title beside it names it.
-  const hasThumb = previewSrc(result.preview) !== null;
+  // shows it beside its text. Decorative: the title beside it names it. An
+  // image that fails to load (a preview deleted since the search ran) gives
+  // its column back to the text.
+  const thumbSrc = previewSrc(result.preview);
+  const [failedThumbSrc, setFailedThumbSrc] = useState(null);
+  const hasThumb = thumbSrc !== null && failedThumbSrc !== thumbSrc;
 
   return html`
     <a class=${hasThumb ? "result-card result-card-with-thumb" : "result-card"} data-type=${docType} href=${href}
@@ -81,7 +86,11 @@ export function ResultCard({ result, verbose, onClick, peopleSummary }) {
         <blockquote class="result-snippet">${truncatedSnippet}</blockquote>
         ${verbose && result.scoreBreakdown && html`<${ScoreDetails} breakdown=${result.scoreBreakdown} />`}
       </div>
-      ${hasThumb && html`<${PreviewThumbnail} preview=${result.preview} className="result-thumb" />`}
+      ${hasThumb && html`<${PreviewThumbnail}
+        preview=${result.preview}
+        className="result-thumb"
+        onError=${() => setFailedThumbSrc(thumbSrc)}
+      />`}
     </a>
   `;
 }

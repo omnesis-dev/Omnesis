@@ -55,3 +55,18 @@ it("shows no thumbnail without a usable preview", () => {
     expect(card.querySelector("img")).toBeNull();
   }
 });
+
+it("gives the thumbnail's column back to the text when the image fails to load", async () => {
+  render(h(ResultCard, { result: {
+    documentId: "doc-example", sourceId: "example-pages:account", title: "Trail conditions",
+    chunkText: "evidence", score: 0.5,
+    preview: { url: "/documents/doc-example/preview", contentType: "image/webp", width: 1280, height: 800 },
+  } }), host);
+  const img = host.querySelector("img.result-thumb");
+  img.dispatchEvent(new window.Event("error"));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const card = host.querySelector(".result-card");
+  expect(card.getAttribute("class")).toBe("result-card");
+  expect(card.querySelector("img")).toBeNull();
+  expect(card.querySelector(".result-body .result-title").textContent).toBe("Trail conditions");
+});

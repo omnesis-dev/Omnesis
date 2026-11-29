@@ -14,7 +14,7 @@ vi.mock("../api.js", () => ({
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { DocumentPreview, PreviewThumbnail, previewSrc } from "./document-preview.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
-import { BrowserCaptureSettings, hasPairedBrowser } from "./browser-capture-settings.js";
+import { BrowserCaptureSettings, webCaptureInUse } from "./browser-capture-settings.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { getWebCapturePolicy, setWebCaptureScreenshots } from "../api.js";
 
@@ -37,12 +37,17 @@ describe("previewSrc", () => {
   });
 });
 
-describe("hasPairedBrowser", () => {
-  test("is true only for an unrevoked browser device", () => {
-    expect(hasPairedBrowser([{ kind: "browser" }])).toBe(true);
-    expect(hasPairedBrowser([{ kind: "browser", revokedAt: 5 }])).toBe(false);
-    expect(hasPairedBrowser([{ kind: "ios" }])).toBe(false);
-    expect(hasPairedBrowser(undefined)).toBe(false);
+describe("webCaptureInUse", () => {
+  test("is true for an unrevoked browser extension", () => {
+    expect(webCaptureInUse([{ kind: "browser" }], null)).toBe(true);
+    expect(webCaptureInUse([{ kind: "browser", revokedAt: 5 }], null)).toBe(false);
+    expect(webCaptureInUse([{ kind: "ios" }], [])).toBe(false);
+    expect(webCaptureInUse(undefined, undefined)).toBe(false);
+  });
+
+  test("is true once the web capture source exists, as Safari on a phone registers it", () => {
+    expect(webCaptureInUse([{ kind: "ios" }], [{ id: "web" }])).toBe(true);
+    expect(webCaptureInUse([], [{ id: "omnesis-notes" }])).toBe(false);
   });
 });
 
