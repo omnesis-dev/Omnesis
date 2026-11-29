@@ -304,6 +304,7 @@ export const FOCUSED_UNIT_FILES = [
   "packages/cloud-relay/src/proxy-protocol.test.ts",
   "packages/cloud-relay/src/proxy-protocol-relay.test.ts",
   "packages/cloud-relay/src/cdn-front-relay.test.ts",
+  "scripts/release/telemetry-build.test.mjs",
 ];
 
 export const FOCUSED_E2E_FILES = [

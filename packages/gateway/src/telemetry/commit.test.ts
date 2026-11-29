@@ -77,8 +77,10 @@ describe("public upstream commit disclosure", () => {
         GIT_TERMINAL_PROMPT: "0",
         GIT_NO_REPLACE_OBJECTS: "1",
       });
-      expect(remote[2].env.GIT_CONFIG_GLOBAL).toBe(remote[2].env.GIT_CONFIG_SYSTEM);
-      expect(remote[2].env.GIT_GRAFT_FILE).toBe(remote[2].env.GIT_CONFIG_SYSTEM);
+      // Git's portable empty file, never Node's `os.devNull`: Git for Windows
+      // refuses `\\.\nul`, which would fail every command.
+      for (const name of ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_GRAFT_FILE"])
+        expect(remote[2].env[name]).toBe("/dev/null");
       expect(mocks.rm).toHaveBeenCalledWith("/tmp/isolated-public-refs", {
         recursive: true,
         force: true,

@@ -25,6 +25,9 @@ const workflow = () =>
   parse(readFileSync(new URL("../../.github/workflows/windows.yml", import.meta.url), "utf8"));
 
 describe("Windows CI coverage", () => {
+  test("keeps real Git under the build provenance isolation in focused Windows coverage", () => {
+    expect(FOCUSED_UNIT_FILES).toContain("scripts/release/telemetry-build.test.mjs");
+  });
   test("keeps manual history cleanup filesystem ownership in focused Windows coverage", () => {
     for (const file of [
       "packages/gateway/src/storage/history-cleanup.test.ts",

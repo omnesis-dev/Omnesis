@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   addCall,
@@ -66,7 +67,7 @@ describe("omatel provider", () => {
       {},
     );
 
-    expect(instance.watchPaths).toEqual([`${fx.dir}/calls.db`, `${fx.dir}/calls.db-wal`]);
+    expect(instance.watchPaths).toEqual([join(fx.dir, "calls.db"), join(fx.dir, "calls.db-wal")]);
   });
 
   it("writes only the document types, roles and fields its profiles declare", async () => {
