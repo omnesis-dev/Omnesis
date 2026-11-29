@@ -14,7 +14,12 @@ import {
   type DeviceForgetOptions,
   type RetiredDeviceSources,
 } from "../data/repositories/DeviceRetirementRepository.js";
-import { getDevice, deleteDevice, revokeDevice } from "../data/repositories/DeviceRepository.js";
+import {
+  getDevice,
+  deleteDevice,
+  revokeDevice,
+  type DeviceRevocationInitiator,
+} from "../data/repositories/DeviceRepository.js";
 import {
   clearSourceRemoved,
   createSource,
@@ -334,6 +339,7 @@ export function revokeDeviceWithPermissionInvalidation(
   id: DeviceId,
   now = Date.now(),
   expectedImpactFingerprint?: string,
+  revokedBy: DeviceRevocationInitiator = "owner",
 ): boolean {
   return db
     .transaction(() => {
@@ -353,7 +359,7 @@ export function revokeDeviceWithPermissionInvalidation(
         )
         .all(id, id)
         .map((row) => SourceId(row.id));
-      const revoked = revokeDevice(db, id);
+      const revoked = revokeDevice(db, id, revokedBy);
       if (!revoked) return false;
       supersedeDeliveriesForDevice(db, id);
       // The origin and the recipients are different devices: retire reminders

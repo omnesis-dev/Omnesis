@@ -21,6 +21,7 @@ import dev.omnesis.android.feature.photos.PhotosSyncCoordinator
 import dev.omnesis.android.notifications.FcmPushManager
 import dev.omnesis.android.notifications.RelayEnroller
 import dev.omnesis.android.notifications.drainClaimedNotifications
+import dev.omnesis.android.pairing.DeviceKeyBinder
 import dev.omnesis.android.pairing.DeviceTokenRotator
 import dev.omnesis.android.pairing.KeystoreDeviceKeys
 import dev.omnesis.android.pairing.Pairing
@@ -423,6 +424,8 @@ class SessionManager @Inject constructor(
     private val transport = SessionTransport()
     private val deviceTokenRotator by lazy { DeviceTokenRotator(KeystoreDeviceKeys()) }
     private val tokenRotationAttempts = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val deviceKeyBinder by lazy { DeviceKeyBinder(KeystoreDeviceKeys()) }
+    private val deviceKeyBindingsInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /** Whether a status read has completed, in success or failure, for the current session. */
     private val statusProbed = MutableStateFlow(false)
@@ -731,6 +734,7 @@ class SessionManager @Inject constructor(
                 probeStatus(built)
             }
             launch { rotateDeviceTokenIfDue(built, http) }
+            launch { bindDeviceKeyIfDue(built, http) }
             launch {
                 pushRegistrationMutex.withLock {
                     retryPushRegistrationForSession(
@@ -1216,6 +1220,23 @@ class SessionManager @Inject constructor(
         if (!rotator.due(pairing) || !tokenRotationAttempts.add(deviceId)) return
         if (rotator.rotate(pairing, http, pairingService) && session === current) {
             scope.launch(Dispatchers.Main) { if (session === current) rebuild() }
+        }
+    }
+
+    /**
+     * One attempt at a time per pairing; the binder's stored record decides whether one is due,
+     * so a later session of a long-lived process can still retry once a day has passed.
+     */
+    private suspend fun bindDeviceKeyIfDue(current: GatewaySession, http: GatewayHttp) {
+        val pairing = current.pairing
+        val binder = deviceKeyBinder
+        if (!binder.due(pairing, pairingService)) return
+        val attempt = listOf(pairing.url, pairing.deviceId.orEmpty(), pairing.pairingGeneration.orEmpty()).joinToString("\u001f")
+        if (!deviceKeyBindingsInFlight.add(attempt)) return
+        try {
+            binder.bind(pairing, http, pairingService)
+        } finally {
+            deviceKeyBindingsInFlight.remove(attempt)
         }
     }
 }

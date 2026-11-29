@@ -386,6 +386,7 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "devices.consumePairing", priority: "user" },
   { name: "devices.redeemDevicePairing", priority: "user" },
   { name: "devices.rotateDeviceToken", priority: "user" },
+  { name: "devices.bindDeviceKey", priority: "user" },
   { name: "devices.revokePairing", priority: "user" },
   { name: "devices.redeemAgentIntegrationPairing", priority: "user" },
   { name: "devices.cleanupExpiredPairings", priority: "background" },
