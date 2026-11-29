@@ -143,21 +143,32 @@ export function assertScopeEditRevisions(
   next: readonly ScopeRuleState[],
   expected?: Partial<Record<"direct" | "answer", number>>,
 ): void {
+  // A revision guards a saved filter. A rule whose filters were all removed
+  // keeps its revision, so a stale editor that names one is still refused, but
+  // an editor that names none, such as a client that predates filters, has
+  // nothing left to overwrite.
+  const guarded = (rule: ScopeRuleState | undefined, supplied: number | undefined) =>
+    (rule?.filterRevision ?? 0) !== 0 &&
+    ((rule?.scopePolicies?.length ?? 0) > 0 || supplied !== undefined);
   for (const rule of next) {
     const current = previous.find((candidate) => candidate.capability === rule.capability);
     const mapped = rule.capability === "notes" ? undefined : expected?.[rule.capability];
+    const supplied = rule.filterRevision ?? mapped;
+    if (supplied === undefined && !guarded(current, undefined)) continue;
     if (
-      (rule.filterRevision ?? mapped ?? 0) !== (current?.filterRevision ?? 0) ||
+      (supplied ?? 0) !== (current?.filterRevision ?? 0) ||
       (mapped !== undefined && mapped !== (current?.filterRevision ?? 0))
     ) {
       throw new StaleScopeFilterRevisionError();
     }
   }
   for (const current of previous) {
-    if ((current.filterRevision ?? 0) === 0) continue;
     const replacement = next.find((rule) => rule.capability === current.capability);
-    const supplied = current.capability === "notes" ? undefined : expected?.[current.capability];
-    if ((replacement?.filterRevision ?? supplied) !== current.filterRevision) {
+    const supplied =
+      replacement?.filterRevision ??
+      (current.capability === "notes" ? undefined : expected?.[current.capability]);
+    if (!guarded(current, supplied)) continue;
+    if (supplied !== current.filterRevision) {
       throw new StaleScopeFilterRevisionError();
     }
   }
