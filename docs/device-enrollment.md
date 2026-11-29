@@ -651,6 +651,10 @@ is what Unpair in the apps sends) left on its own: its key is not held. Signing 
 with it again adopts the revoked row automatically under the ordinary policy, as a
 new device would join, so unpairing and signing in with the account keeps the
 device. The owner revoking or forgetting it afterwards holds the key as above.
+The apps match this: Unpair stops collection but keeps each phone source's switch,
+its choices and the Photos delivery epoch for the device id they were made on, so
+a pairing that returns that id resumes from the gateway's per-device cursors; a
+pairing that returns another id starts the phone's sources from their defaults.
 
 `omnesis cloud remove-sign-in <id> --revoke-devices` (the route's
 `?revokeDevices=true`) also revokes every paired device that joined with that
