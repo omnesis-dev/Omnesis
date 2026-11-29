@@ -131,9 +131,31 @@ export {
   classifyInferenceIp,
   isLoopbackInferenceUrl,
   fetchWithInferenceUrlPolicy,
+  sealedRequestFetch,
 } from "./inference-url-policy.js";
 
 export { fetchAllowingSlowResponse } from "./slow-response-fetch.js";
+
+export {
+  ConfidentialInferenceError,
+  confidentialAttestation,
+  verifyConfidentialChannel,
+  sameConfidentialConfig,
+  confidentialSignature,
+  setConfidentialChannelFactoryForTests,
+  summarizeTinfoilVerification,
+  TINFOIL_ROUTER_REPO,
+} from "./confidential-inference.js";
+
+export type {
+  ConfidentialInferenceConfig,
+  ConfidentialProvider,
+  ConfidentialAttestation,
+  ConfidentialAttestationReport,
+  ConfidentialChannel,
+  ConfidentialChannelFactory,
+  ConfidentialVerificationStep,
+} from "./confidential-inference.js";
 
 export type {
   InferenceAddressClass,
@@ -182,6 +204,7 @@ export {
   PROVIDER_PRESETS,
   fillDecisionPresetUrl,
   findPreset,
+  backendConfidential,
   getPreset,
   getPresetByUrl,
   providerPresetView,

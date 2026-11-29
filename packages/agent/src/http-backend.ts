@@ -13,6 +13,7 @@ import {
   type AgentProviderFailureDetail,
   type RateLimitPatience,
   type ToolResult,
+  type ConfidentialInferenceConfig,
 } from "@omnesis/core";
 
 import { invokeToolHandle } from "./invoke-tool.js";
@@ -257,6 +258,8 @@ export interface HttpChatBackendOptions {
   timeoutMs?: number;
   apiKey?: string;
   allowRemoteInference?: boolean;
+  /** Set when the backend is confidential: requests go only to its verified enclave, sealed. */
+  confidential?: ConfidentialInferenceConfig;
   modelLimits?: ModelTokenLimits;
   modelControls?: ModelControls;
   modelBehavior?: ModelBehaviorValues;
@@ -273,6 +276,7 @@ export class HttpChatBackend implements ChatBackend {
   private readonly extendedOutputTimeoutMs: number;
   private readonly apiKey?: string;
   private readonly allowRemoteInference: boolean;
+  private readonly confidential?: ConfidentialInferenceConfig;
   private readonly modelLimits: ModelTokenLimits;
   private readonly modelControls?: ModelControls;
   private readonly modelBehavior?: ModelBehaviorValues;
@@ -324,6 +328,7 @@ export class HttpChatBackend implements ChatBackend {
     this.timeoutMs = opts.timeoutMs ?? ORDINARY_HTTP_TIMEOUT_MS;
     this.apiKey = opts.apiKey;
     this.allowRemoteInference = opts.allowRemoteInference === true;
+    this.confidential = opts.confidential;
     this.modelLimits = opts.modelLimits ?? {};
     this.modelControls = opts.modelControls;
     this.modelBehavior = opts.modelBehavior;
@@ -1410,7 +1415,7 @@ export class HttpChatBackend implements ChatBackend {
         body: JSON.stringify(body),
         signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
       },
-      { allowRemoteInference: this.allowRemoteInference },
+      { allowRemoteInference: this.allowRemoteInference, confidential: this.confidential },
     );
   }
 }

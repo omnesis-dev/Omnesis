@@ -16,6 +16,7 @@ import {
   type CodexBackendStatus,
   type CodexLoginFlow,
   type CodexRuntimeUpdateSnapshot,
+  type InferenceOverview,
   type Manifest,
   type ModelsOverview,
 } from "@omnesis/core";
@@ -772,5 +773,85 @@ describe("GET /admin/models/recent/:capability", () => {
     const res = await app.request("/admin/models/recent/agent");
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ capability: "agent", entries: [] });
+  });
+});
+
+describe("/admin/inference/backends/:key/attestation", () => {
+  let dir: string;
+  let configStore: ConfigStore;
+  let app: Hono<AppEnv>;
+  const backendAttestation = vi.fn();
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), "omnesis-model-attestation-routes-"));
+    configStore = new ConfigStore({ filePath: join(dir, "omnesis.json") });
+    await configStore.load();
+    // The routes only look the backend up; nothing here probes a provider.
+    const overview = {
+      backends: {
+        tinfoil: { type: "http", url: "https://inference.tinfoil.sh", status: "ok" },
+        ollama: { type: "http", url: "http://127.0.0.1:18099", status: "ok" },
+      },
+    } as unknown as InferenceOverview;
+    backendAttestation.mockReset();
+    backendAttestation.mockImplementation(async (key: string, opts?: { fresh?: boolean }) =>
+      key === "tinfoil"
+        ? { provider: "tinfoil", state: opts?.fresh ? "failed" : "verified", steps: {}, report: {} }
+        : undefined,
+    );
+
+    app = new Hono<AppEnv>();
+    app.onError((err, c) => {
+      if (err instanceof HttpError) return errorResponse(c, err);
+      throw err;
+    });
+    app.use("*", async (c, next) => {
+      c.set("auth", {
+        authMethod: "bearer",
+        deviceId: "test-device" as DeviceId,
+        tokenId: "test-token" as TokenId,
+        scopes: [SCOPE_ADMIN] as Scope[],
+      });
+      await next();
+    });
+    registerModelRoutes(strictRoute(app), {
+      modelManager: new ModelManager({ modelsDir: dir, catalog: () => [...CATALOG] }),
+      configStore,
+      getSystemInfo: () => getSystemInfo(dir),
+      getInferenceOverview: () => overview,
+      probeBackend: vi.fn(),
+      verifyModel: vi.fn(),
+      backendAttestation,
+    });
+  });
+
+  afterEach(() => {
+    configStore.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("GET serves the current evidence without verifying again", async () => {
+    const res = await app.request("/admin/inference/backends/tinfoil/attestation");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ provider: "tinfoil", state: "verified" });
+    expect(backendAttestation).toHaveBeenCalledWith("tinfoil", { fresh: false });
+  });
+
+  test("POST verifies the enclave again first", async () => {
+    const res = await app.request("/admin/inference/backends/tinfoil/attestation", {
+      method: "POST",
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ state: "failed" });
+    expect(backendAttestation).toHaveBeenCalledWith("tinfoil", { fresh: true });
+  });
+
+  test("refuses a backend that is not confidential, and one that does not exist", async () => {
+    const plain = await app.request("/admin/inference/backends/ollama/attestation");
+    expect(plain.status).toBe(400);
+    expect(await plain.text()).toMatch(/not a confidential backend/);
+    const missing = await app.request("/admin/inference/backends/nope/attestation");
+    expect(missing.status).toBe(400);
+    expect(backendAttestation).toHaveBeenCalledTimes(1);
   });
 });

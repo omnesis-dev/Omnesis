@@ -14277,6 +14277,28 @@ div.source-activity-popover-link:hover {
   padding: 1px 7px;
   border-radius: 999px;
 }
+/* A confidential backend's enclave verification and its proof. */
+.confidential-evidence { margin-top: 8px; }
+.confidential-evidence-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.confidential-pill {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  background: var(--bg-tertiary);
+}
+.confidential-pill[data-state="verified"] { color: var(--success); background: rgba(63, 185, 80, 0.12); }
+.confidential-pill[data-state="failed"] { color: var(--danger); background: rgba(248, 81, 73, 0.12); }
+.confidential-evidence-body { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.confidential-evidence-body .detail-sub { margin: 0 0 8px; }
+.confidential-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0 0 8px; font-size: 12px; }
+.confidential-facts dt { color: var(--text-secondary); }
+.confidential-facts dd { margin: 0; overflow-wrap: anywhere; }
+.confidential-steps { list-style: none; margin: 0 0 8px; padding: 0; font-size: 12px; }
+.confidential-steps li { display: flex; gap: 6px; align-items: baseline; }
+.confidential-steps li[data-status="success"] .confidential-step-mark { color: var(--success); }
+.confidential-steps li[data-status="failed"] .confidential-step-mark { color: var(--danger); }
+.confidential-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 /* A backend row's inline key change. */
 .backend-key-form { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .backend-key-form .field-input { flex: 1 1 240px; max-width: 360px; padding: 5px 8px; font-size: 12.5px; }

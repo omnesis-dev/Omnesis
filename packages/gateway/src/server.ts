@@ -547,6 +547,11 @@ export function createServer(
     probeBackend?: (
       key: string,
     ) => Promise<{ status: "ok" | "reachable" | "unreachable"; models: string[]; reason?: string }>;
+    /** A confidential backend's enclave verification evidence — used by the attestation routes. */
+    backendAttestation?: (
+      key: string,
+      opts?: { fresh?: boolean },
+    ) => Promise<import("@omnesis/core").ConfidentialAttestationReport | undefined>;
     /** Behaviorally verify one (backend, model, role) — used by the verify route. */
     verifyModel?: (
       key: string,
@@ -1695,6 +1700,7 @@ export function createServer(
       getSystemInfo: opts.getSystemInfo,
       getInferenceOverview: opts.getInferenceOverview,
       probeBackend: opts.probeBackend,
+      ...(opts.backendAttestation ? { backendAttestation: opts.backendAttestation } : {}),
       verifyModel: opts.verifyModel,
       getCodexStatus: opts.getCodexStatus,
       refreshCodexStatus: opts.refreshCodexStatus,

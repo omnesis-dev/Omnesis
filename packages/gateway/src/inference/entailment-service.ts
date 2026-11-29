@@ -22,6 +22,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   assertNever,
+  confidentialSignature,
   createLogger,
   type EntailCapability,
   type EntailVerdict,
@@ -62,7 +63,7 @@ function signatureOf(resolved: ResolvedAssignment, apiKey: string | undefined): 
         .update(apiKey ?? "")
         .digest("hex")
         .slice(0, 8);
-      return `http:${resolved.backendKey}:${resolved.url}:${resolved.apiPathPrefix ?? ""}:${resolved.model}:${resolved.available}:${resolved.allowRemoteInference}:${keyPrint}`;
+      return `http:${resolved.backendKey}:${resolved.url}:${resolved.apiPathPrefix ?? ""}:${resolved.model}:${resolved.available}:${resolved.allowRemoteInference}:${keyPrint}:${confidentialSignature(resolved.confidential)}`;
     }
     case "anthropic":
       return `anthropic:${resolved.catalogId}:${resolved.available}:${resolved.allowRemoteInference}`;

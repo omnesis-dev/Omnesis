@@ -33,6 +33,7 @@ import {
   assignCapability,
   removeHttpBackend,
   probeBackend,
+  getBackendAttestation,
   probeBackendDecisionModels,
   verifyBackendModel,
   refreshAnthropicBackend,
@@ -284,6 +285,7 @@ function HttpBackendRow({ backendKey: key, status, overview, testButton, onChang
         ${decisionModel ? html`<span>Decision model: ${decisionModel}</span>` : null}
         ${keyError ? html`<span class="decision-note-danger">${keyError}</span>` : null}
       </div>
+      ${status.confidential ? html`<${ConfidentialEvidence} backendKey=${key} summary=${status.confidential} />` : null}
       ${editingKey
         ? html`<${BackendKeyForm} backendKey=${key} onSave=${onChangeKey} onDone=${() => setEditingKey(false)} />`
         : null}
@@ -298,6 +300,104 @@ function HttpBackendRow({ backendKey: key, status, overview, testButton, onChang
         : null}
       <button class="btn-tiny danger" aria-label=${`Remove backend ${key}`} onClick=${() => onRemove(key)}>Remove</button>
     </div>
+  </div>`;
+}
+
+const ATTESTATION_STEP_LABELS = {
+  fetchDigest: "Found the signed release of the enclave's code",
+  verifyCode: "Checked the release's signature and provenance",
+  verifyEnclave: "Checked the hardware's attestation report",
+  compareMeasurements: "The running code matches the release",
+  verifyCertificate: "The enclave's keys are the attested ones",
+};
+
+const shortHash = (value) => (value && value.length > 20 ? `${value.slice(0, 12)}…${value.slice(-8)}` : value);
+
+/**
+ * A confidential backend's proof: whether its enclave is verified, and on
+ * request what was verified — the enclave, the signed release of its code,
+ * the measurements, each check — with the provider's document to keep.
+ */
+export function ConfidentialEvidence({ backendKey, summary }) {
+  const [open, setOpen] = useState(false);
+  const [report, setReport] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const shown = report ?? summary;
+  const state = shown.state;
+  const pill =
+    state === "verified"
+      ? html`<span class="confidential-pill" data-state="verified">Verified enclave</span>`
+      : state === "failed"
+      ? html`<span class="confidential-pill" data-state="failed">Enclave not verified — nothing is sent</span>`
+      : html`<span class="confidential-pill" data-state="pending">Enclave not verified yet</span>`;
+
+  const load = async (fresh) => {
+    setBusy(true);
+    setError(null);
+    try {
+      setReport(await getBackendAttestation(backendKey, { fresh }));
+    } catch (e) {
+      setError(e?.message ?? "Could not read the verification.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (next && !report) load(false);
+  };
+  const downloadEvidence = async () => {
+    const full = report?.report ? report : await getBackendAttestation(backendKey);
+    const blob = new Blob([JSON.stringify(full, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${backendKey}-enclave-verification.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const release =
+    shown.configRepo && shown.releaseTag
+      ? html`<a href=${`https://github.com/${shown.configRepo}/releases/tag/${encodeURIComponent(shown.releaseTag)}`} target="_blank" rel="noopener noreferrer">${shown.configRepo} ${shown.releaseTag}</a>`
+      : html`<code>${shown.configRepo}</code>`;
+
+  return html`<div class="confidential-evidence">
+    <div class="confidential-evidence-head">
+      ${pill}
+      <button class="btn-tiny" aria-expanded=${open} onClick=${toggle}>${open ? "Hide proof" : "Show proof"}</button>
+    </div>
+    ${open
+      ? html`<div class="confidential-evidence-body">
+          <p class="detail-sub">
+            Requests to this backend are encrypted to an enclave the gateway verified first: its hardware attestation is checked and the
+            code it runs is matched to a signed, public release. The provider cannot read prompts, documents, images or audio.
+          </p>
+          <dl class="confidential-facts">
+            ${shown.enclaveHost ? html`<dt>Enclave</dt><dd><code>${shown.enclaveHost}</code></dd>` : null}
+            <dt>Code release</dt><dd>${release}</dd>
+            ${shown.releaseDigest ? html`<dt>Release digest</dt><dd><code title=${shown.releaseDigest}>${shortHash(shown.releaseDigest)}</code></dd>` : null}
+            ${shown.enclaveFingerprint ? html`<dt>Measured code</dt><dd><code title=${shown.enclaveFingerprint}>${shortHash(shown.enclaveFingerprint)}</code></dd>` : null}
+            ${shown.verifiedAt ? html`<dt>Verified</dt><dd>${new Date(shown.verifiedAt).toLocaleString()}</dd>` : null}
+            ${shown.verifier ? html`<dt>Verifier</dt><dd>${shown.verifier.name} ${shown.verifier.version}</dd>` : null}
+          </dl>
+          ${Object.keys(shown.steps ?? {}).length > 0
+            ? html`<ul class="confidential-steps">
+                ${Object.entries(shown.steps).map(([name, step]) => html`<li data-status=${step.status}>
+                  <span class="confidential-step-mark" aria-hidden="true">${step.status === "success" ? "✓" : step.status === "failed" ? "✗" : "·"}</span>
+                  ${ATTESTATION_STEP_LABELS[name] ?? name}${step.error ? html` — <span class="decision-note-danger">${step.error}</span>` : null}
+                </li>`)}
+              </ul>`
+            : null}
+          ${shown.error && state !== "verified" ? html`<p class="decision-note-danger">${shown.error}</p>` : null}
+          ${error ? html`<p class="decision-note-danger" role="alert">${error}</p>` : null}
+          <div class="confidential-actions">
+            <button class="btn-tiny" disabled=${busy} onClick=${() => load(true)}>${busy ? "Verifying…" : "Verify again"}</button>
+            <button class="btn-tiny" disabled=${busy || state === "pending"} onClick=${downloadEvidence}>Download evidence</button>
+          </div>
+        </div>`
+      : null}
   </div>`;
 }
 

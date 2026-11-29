@@ -3565,13 +3565,37 @@ const backendDecisionConfig = z
   })
   .strict();
 
+// A backend that runs its models in attested enclaves. A backend on Tinfoil's
+// API is confidential without this; it names a specific enclave and the
+// repository whose signed releases its code must match.
+const backendConfidentialConfig = z
+  .object({
+    provider: z.literal("tinfoil"),
+    enclaveUrl: z
+      .string()
+      .url()
+      .refine((url) => url.startsWith("https://"), "enclaveUrl must use https://")
+      .optional(),
+    configRepo: z
+      .string()
+      .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, "configRepo must be a GitHub owner/name")
+      .optional(),
+  })
+  .strict()
+  .refine((c) => (c.enclaveUrl === undefined) === (c.configRepo === undefined), {
+    message: "enclaveUrl and configRepo are set together",
+    path: ["configRepo"],
+  });
+
 // A provider account: an OpenAI-compatible API (`url`), a decision API
 // (`decision`), or both, reached with one API key.
 const httpBackendConfig = z
   .object({
     type: z.literal("http"),
     // The preset the backend was made from (e.g. "fireworks", "ollaya"): its
-    // brand and model suggestions. Never changes how requests are sent.
+    // brand and model suggestions. It changes how requests are sent only for a
+    // confidential provider (Tinfoil), whose backends are always verified and
+    // sealed.
     preset: z.string().min(1).max(64).optional(),
     // OpenAI-compatible base URL; absent on a backend that serves only
     // decision models.
@@ -3623,8 +3647,17 @@ const httpBackendConfig = z
       .strict()
       .optional(),
     decision: backendDecisionConfig.optional(),
+    confidential: backendConfidentialConfig
+      .describe(
+        "Run every request through a verified enclave: the gateway checks the provider's hardware attestation and the signed release of its code before sending anything, and encrypts each request to that enclave. Backends on Tinfoil's API are confidential without this; set it to name a specific enclave.",
+      )
+      .optional(),
   })
   .strict()
+  .refine((backend) => backend.confidential === undefined || backend.decision === undefined, {
+    message: "A confidential backend cannot also have a decision API: it would be sent unsealed",
+    path: ["decision"],
+  })
   .refine((backend) => backend.url !== undefined || backend.decision !== undefined, {
     message: "A backend needs a url, a decision endpoint, or both",
     path: ["url"],

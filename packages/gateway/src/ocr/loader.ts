@@ -144,6 +144,7 @@ async function loadProvider(
         apiKey: deps.getBackendApiKey?.(resolved.backendKey),
         fetchFn: deps.fetchFn,
         allowRemoteInference: resolved.allowRemoteInference,
+        confidential: resolved.confidential,
       });
     }
     case "anthropic":

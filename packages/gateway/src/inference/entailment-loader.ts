@@ -497,6 +497,7 @@ async function loadVerifier(
         model: resolved.model,
         apiKey: deps.getBackendApiKey?.(resolved.backendKey),
         allowRemoteInference: resolved.allowRemoteInference,
+        confidential: resolved.confidential,
         modelControls: resolved.modelControls,
         modelBehavior: resolved.modelBehavior,
         timeoutMs: VERIFIER_CALL_LIMIT_MS,

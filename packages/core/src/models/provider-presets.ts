@@ -27,6 +27,7 @@ import {
   type DecisionScoreField,
 } from "./decision-api.js";
 import type { DecisionModelOption, ProviderPresetView } from "./types.js";
+import type { ConfidentialInferenceConfig } from "./confidential-inference.js";
 
 /** A provider's decision API, as a preset describes it. */
 export interface ProviderDecisionPreset {
@@ -80,6 +81,14 @@ export interface ProviderPreset {
   /** The provider's decision API, when it has one. */
   decision?: ProviderDecisionPreset;
   /**
+   * The provider runs its models in attested enclaves. Every backend made
+   * from this preset, or whose host is `confidentialDomain` or under it,
+   * sends requests only through the verified, encrypted channel this names.
+   */
+  confidential?: ConfidentialInferenceConfig;
+  /** The provider's domain; set with `confidential`. */
+  confidentialDomain?: string;
+  /**
    * Set on the one preset that is not added as a backend: TypeSafe, served by
    * the built-in `typesafe/<model>` Decision assignment and its credential.
    */
@@ -102,6 +111,20 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
       docsUrl: "https://developers.openai.com/api/docs/guides/decisions",
       keyUrl: "https://platform.openai.com/api-keys",
     },
+  },
+  {
+    id: "tinfoil",
+    name: "Tinfoil",
+    kind: "cloud",
+    // Models run in attested hardware enclaves. Before any request the gateway
+    // verifies the enclave against the signed release of its public source, and
+    // every request body is encrypted to the verified enclave, so the provider
+    // cannot read prompts, documents or audio. Embeddings, chat with tools,
+    // vision and speech-to-text are all served under `/v1`.
+    defaultUrl: "https://inference.tinfoil.sh",
+    capabilities: ["agent", "embed", "transcribe"],
+    confidential: { provider: "tinfoil" },
+    confidentialDomain: "tinfoil.sh",
   },
   {
     id: "groq",
@@ -482,6 +505,36 @@ const trimSlashes = (url: string) => url.replace(/\/+$/, "");
 export function getPresetByUrl(url: string): ProviderPreset | undefined {
   const normalized = trimSlashes(url);
   return PROVIDER_PRESETS.find((p) => p.defaultUrl && trimSlashes(p.defaultUrl) === normalized);
+}
+
+/**
+ * How a backend's requests are verified and sealed, when they are: its own
+ * `confidential` setting, else the confidential provider it was made from or
+ * whose domain its URL reaches, whatever the scheme, port or path. A backend
+ * can therefore never reach a confidential provider unverified, however it
+ * was added or edited.
+ */
+export function backendConfidential(backend: {
+  preset?: string;
+  url?: string;
+  confidential?: ConfidentialInferenceConfig;
+}): ConfidentialInferenceConfig | undefined {
+  if (backend.confidential) return backend.confidential;
+  const byPreset = backend.preset ? getPreset(backend.preset)?.confidential : undefined;
+  if (byPreset) return byPreset;
+  if (!backend.url) return undefined;
+  let host: string;
+  try {
+    host = new URL(backend.url).hostname.toLowerCase().replace(/\.$/, "");
+  } catch {
+    return undefined;
+  }
+  return PROVIDER_PRESETS.find(
+    (p) =>
+      p.confidential &&
+      p.confidentialDomain &&
+      (host === p.confidentialDomain || host.endsWith(`.${p.confidentialDomain}`)),
+  )?.confidential;
 }
 
 /**

@@ -3155,6 +3155,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       return nowMs;
     },
     probeBackend: (key: string) => inferenceRegistry.probeBackend(key),
+    backendAttestation: (key, aopts) => inferenceRegistry.backendAttestation(key, aopts),
     verifyModel: (key, model, role, vopts) =>
       inferenceRegistry.verifyModel(key, model, role, vopts),
     vetAssignment: async (role, value, body) => {
