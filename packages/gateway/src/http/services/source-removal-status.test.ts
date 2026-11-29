@@ -16,7 +16,7 @@ import { randomUUID } from "node:crypto";
 import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { AccountId, SourceId, SourceType, type DeviceId } from "@omnesis/types";
+import { AccountId, SourceId, SourceType, writeScope, type DeviceId } from "@omnesis/types";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { createDevice } from "../../data/repositories/DeviceRepository.js";
 import {
@@ -398,9 +398,9 @@ describe("pairing a device again after a removal", () => {
     const other = createDevice(db, { name: "other-host", kind: "collector" }).id;
     await service.clearRemovedForPairedDevice(other, ["gmail"]);
     expect(isSourceRemoved(db, SOURCE)).toBe(true);
-    expect(service.gatePush([SOURCE], { scopes: ["write:gmail"] }).rejected).toEqual([
-      { sourceId: SOURCE, reason: "removed" },
-    ]);
+    expect(
+      service.gatePush([SOURCE], { scopes: [writeScope(SourceType("gmail"))] }).rejected,
+    ).toEqual([{ sourceId: SOURCE, reason: "removed" }]);
 
     // The device that hosted it pairs again: that is its resume.
     await service.clearRemovedForPairedDevice(DEVICE, ["gmail"]);
