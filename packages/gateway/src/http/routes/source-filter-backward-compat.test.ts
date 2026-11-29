@@ -493,6 +493,35 @@ describe("a level that has a filter, edited by a client that predates filters", 
     expect(getLevelCapabilities(db, level.id)[0]!.scopePolicies).toHaveLength(1);
   });
 
+  test("once its filter is removed, a client that predates filters edits it again, and a stale revision is still refused", async () => {
+    const level = await filteredLevel();
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+    const unfiltered = await send("PATCH", `/admin/access/levels/${level.id}`, {
+      expectedRevision: level.revision,
+      expectedFilterRevisions: { direct: 1 },
+      rules: [{ capability: "direct", sources: { mode: "allowlist", sourceIds: [NOTES] } }],
+    });
+    expect(unfiltered.status).toBe(200);
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
+    const revision = unfiltered.body.level.revision as number;
+
+    const stale = await send("PATCH", `/admin/access/levels/${level.id}`, {
+      expectedRevision: revision,
+      expectedFilterRevisions: { direct: 1 },
+      rules: [{ capability: "direct", sources: { mode: "allowlist", sourceIds: [MAIL] } }],
+    });
+    expect(stale).toEqual({ status: 409, body: { error: "stale-revision" } });
+
+    const older = await send("PATCH", `/admin/access/levels/${level.id}`, {
+      expectedRevision: revision,
+      rules: [{ capability: "direct", sources: { mode: "allowlist", sourceIds: [MAIL] } }],
+    });
+    expect(older.status).toBe(200);
+    expect(getLevelCapabilities(db, level.id)).toMatchObject([
+      { capability: "direct", sourceIds: [MAIL] },
+    ]);
+  });
+
   test("it can rename or remove the level, but every edit of its rules that would widen it is refused", async () => {
     const level = await filteredLevel();
     const widen = [
