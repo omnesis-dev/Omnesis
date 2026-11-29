@@ -17,7 +17,9 @@
  * Omnesis' tools are served by an in-process MCP server tunnelled over the
  * CLI's own control channel — no socket, no port, no extra process. The turn
  * then verifies what the CLI reports: a session advertising any tool outside
- * that server, or a model reaching for one, fails closed.
+ * that server, or a model reaching for one, fails closed. The one call let
+ * through is an Omnesis tool's bare name: the session does not offer it, so
+ * the CLI refuses it with an error and the model can retry with the real one.
  *
  * Omnesis never reads, stores or relays Claude credentials. The CLI uses
  * whatever login its owner made with `claude auth login` (or a
@@ -77,6 +79,24 @@ export const CLAUDE_CODE_MIN_VERSION = "2.1.259";
 /** The in-process MCP server name; Claude Code prefixes its tools `mcp__omnesis__`. */
 export const CLAUDE_CODE_TOOL_SERVER = "omnesis";
 const TOOL_PREFIX = `mcp__${CLAUDE_CODE_TOOL_SERVER}__`;
+
+/**
+ * How many calls to a bare Omnesis tool name (`fetch_many` for
+ * `mcp__omnesis__fetch_many`) one turn may make. The session does not offer
+ * such a name, so the CLI refuses each call and the model can retry with the
+ * offered one; past this many it is stuck, and the turn fails.
+ */
+export const CLAUDE_CODE_MAX_REFUSED_TOOL_CALLS = 3;
+
+/**
+ * Appended to the system prompt of a turn with tools. The shared instructions
+ * name tools as every other backend serves them, bare; Claude Code serves
+ * them through Omnesis' MCP server, under its prefix.
+ */
+export function claudeCodeToolNamingNote(tools: readonly ToolHandle[]): string {
+  const example = tools[0]?.name ?? "search";
+  return `Tool names: these instructions name each Omnesis tool without a prefix, but in this session every Omnesis tool is available only as ${TOOL_PREFIX}<name>. Call \`${example}\` as \`${TOOL_PREFIX}${example}\`, and never call a bare name.`;
+}
 
 /** Environment the CLI inherits. Anything else — API keys above all — stays out. */
 const SAFE_CLAUDE_CODE_ENV_KEYS = new Set([
@@ -490,6 +510,7 @@ export class ClaudeCodeRuntime implements ClaudeCodeTurnRunner {
       startupTimeoutMs: this.startupTimeoutMs,
       idleTimeoutMs: this.idleTimeoutMs,
       signal,
+      log: this.log,
     });
     const session = new ClaudeCodeProcess({
       command,
@@ -521,7 +542,11 @@ export class ClaudeCodeRuntime implements ClaudeCodeTurnRunner {
         const initialized = await session.request({
           subtype: "initialize",
           ...(input.tools.length > 0 ? { sdkMcpServers: [CLAUDE_CODE_TOOL_SERVER] } : {}),
-          systemPrompt: [input.systemPrompt],
+          systemPrompt: [
+            input.tools.length > 0
+              ? `${input.systemPrompt}\n\n${claudeCodeToolNamingNote(input.tools)}`
+              : input.systemPrompt,
+          ],
         });
         // Nothing of the conversation leaves Omnesis until the CLI has shown
         // it built a session without agents or commands of its own.
@@ -615,6 +640,13 @@ class ClaudeCodeTurn {
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   /** Set once the CLI's `system/init` matched the locked-down session asked for. */
   private verified = false;
+  /** The tools the verified session offers the model; empty until it is verified. */
+  private offeredTools: ReadonlySet<string> = new Set();
+  /**
+   * `tool_use` ids of calls to a name the session does not offer, each true
+   * once the CLI has answered it with its refusal.
+   */
+  private readonly refusedToolUses = new Map<string, boolean>();
   private toolsInFlight = 0;
 
   constructor(
@@ -627,6 +659,7 @@ class ClaudeCodeTurn {
       startupTimeoutMs: number;
       idleTimeoutMs: number;
       signal?: AbortSignal;
+      log: Logger;
     },
   ) {
     this.handles = new Map(opts.input.tools.map((h) => [h.name, h]));
@@ -770,6 +803,7 @@ class ClaudeCodeTurn {
       );
       return;
     }
+    this.offeredTools = new Set(offered);
     this.verified = true;
   }
 
@@ -845,10 +879,13 @@ class ClaudeCodeTurn {
   }
 
   /**
-   * A model block must be text, thinking, or a `tool_use` of an Omnesis tool.
-   * Anything else — a built-in, server-side (web search) or MCP tool, a tool
-   * result Omnesis did not produce, or a block type this code does not know —
-   * fails the turn. Returns false after failing it.
+   * A model block must be text, thinking, or a `tool_use` of an Omnesis tool
+   * the verified session offers. A `tool_use` of an offered tool's bare name
+   * is the model misnaming it: the session cannot run that name, so the CLI
+   * refuses the call and the model may retry. Anything else — a built-in,
+   * server-side (web search) or MCP tool, a tool result Omnesis did not
+   * produce, or a block type this code does not know — fails the turn.
+   * Returns false after failing it.
    */
   private checkToolUse(block: Record<string, unknown> | null): boolean {
     const type = stringField(block, "type") ?? "";
@@ -856,12 +893,25 @@ class ClaudeCodeTurn {
     const name = stringField(block, "name") ?? "";
     if (
       type === "tool_use" &&
+      this.offeredTools.has(name) &&
       name.startsWith(TOOL_PREFIX) &&
       this.handles.has(name.slice(TOOL_PREFIX.length))
     ) {
       const id = stringField(block, "id");
+      if (id && this.refusedToolUses.has(id)) {
+        this.violation(`Claude Code reused the id of a refused call for "${name}".`);
+        return false;
+      }
       if (id) this.omnesisToolUseIds.add(id);
       return true;
+    }
+    if (
+      type === "tool_use" &&
+      name !== "" &&
+      !this.offeredTools.has(name) &&
+      this.offeredTools.has(`${TOOL_PREFIX}${name}`)
+    ) {
+      return this.refuseToolUse(stringField(block, "id"), name);
     }
     this.violation(
       type === "tool_use" || type.endsWith("_use")
@@ -871,17 +921,55 @@ class ClaudeCodeTurn {
     return false;
   }
 
-  /** Every tool result the CLI reports must answer an Omnesis tool call. */
+  /**
+   * Note a call to a bare Omnesis tool name, which the CLI will refuse. The
+   * same block arrives streamed and then whole, so it counts once by its id.
+   */
+  private refuseToolUse(id: string | null, name: string): boolean {
+    if (!id) {
+      this.violation(`Claude Code attempted to use "${name}" without a call id.`);
+      return false;
+    }
+    if (this.omnesisToolUseIds.has(id)) {
+      this.violation(`Claude Code reused the id of an Omnesis tool call for "${name}".`);
+      return false;
+    }
+    if (this.refusedToolUses.has(id)) return true;
+    this.refusedToolUses.set(id, false);
+    if (this.refusedToolUses.size > CLAUDE_CODE_MAX_REFUSED_TOOL_CALLS) {
+      this.fail(
+        "claude_code_unknown_tool_loop",
+        `The model kept calling tools that do not exist (${this.refusedToolUses.size} calls, last "${name}"), so Omnesis stopped the turn.`,
+      );
+      return false;
+    }
+    this.opts.log.warn(
+      `Claude Code model called bare "${name}" instead of ${TOOL_PREFIX}${name} (${this.refusedToolUses.size}/${CLAUDE_CODE_MAX_REFUSED_TOOL_CALLS}); the CLI refuses it`,
+    );
+    return true;
+  }
+
+  /**
+   * Every tool result the CLI reports must answer an Omnesis tool call, or be
+   * the CLI's one error refusing a call to a name the session does not offer.
+   */
   private checkToolResults(message: Record<string, unknown>): void {
     const content = asRecord(message.message)?.content;
     if (!Array.isArray(content)) return;
     for (const block of content.map(asRecord)) {
       if (stringField(block, "type") !== "tool_result") continue;
       const id = stringField(block, "tool_use_id");
-      if (!id || !this.omnesisToolUseIds.has(id)) {
-        this.violation("Claude Code reported the result of a tool Omnesis did not run.");
-        return;
+      if (id && this.omnesisToolUseIds.has(id)) continue;
+      if (id && this.refusedToolUses.get(id) === false && block?.is_error === true) {
+        this.refusedToolUses.set(id, true);
+        continue;
       }
+      this.violation(
+        id && this.refusedToolUses.has(id)
+          ? "Claude Code reported a result for a call it should have refused."
+          : "Claude Code reported the result of a tool Omnesis did not run.",
+      );
+      return;
     }
   }
 

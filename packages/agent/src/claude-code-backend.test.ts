@@ -19,10 +19,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
+  CLAUDE_CODE_MAX_REFUSED_TOOL_CALLS,
   ClaudeCodeBackend,
   ClaudeCodeRuntime,
   buildClaudeCodeEnv,
   claudeCodeSessionArgs,
+  claudeCodeToolNamingNote,
   claudeCodeUserContent,
   convertToolsToMcp,
   findManagedPolicyConflict,
@@ -705,6 +707,91 @@ describe("Claude Code runtime against a scripted CLI", () => {
 
   const searchTool = () => tool("search", () => ({ kind: "error", code: "x", message: "x" }));
 
+  describe("a model calling an Omnesis tool by its bare name", () => {
+    const bareTurn = async (env: Record<string, string>) => {
+      const { runtime } = setup({
+        OMNESIS_FAKE_CLAUDE_SCENARIO: "bare-tool",
+        OMNESIS_FAKE_CLAUDE_TOOL_ARGS: JSON.stringify({ query: "budget" }),
+        ...env,
+      });
+      const calls: unknown[] = [];
+      const search = tool("search", (args) => {
+        calls.push(args);
+        return { kind: "error", code: "synthetic", message: "three synthetic hits" };
+      });
+      const events = await collect(
+        new ClaudeCodeBackend({ model: "sonnet", runtime }).runTurn(input({ tools: [search] })),
+      );
+      return { events, calls };
+    };
+
+    it("recovers once the CLI refuses the call and the model retries with the offered name", async () => {
+      const { events, calls } = await bareTurn({});
+      expect(end(events).failure).toBeUndefined();
+      expect(end(events).stopReason).toBe("end_turn");
+      expect(calls).toEqual([{ query: "budget" }]);
+      expect(events.filter((e) => e.type === "agent.tool.start").map((e) => e.payload)).toEqual([
+        expect.objectContaining({ toolCallId: "toolu_fake_1", tool: "search" }),
+      ]);
+      expect(text(events)).toContain("three synthetic hits");
+    });
+
+    it(`allows ${CLAUDE_CODE_MAX_REFUSED_TOOL_CALLS} refused calls in a turn`, async () => {
+      const { events, calls } = await bareTurn({
+        OMNESIS_FAKE_CLAUDE_BARE_CALLS: String(CLAUDE_CODE_MAX_REFUSED_TOOL_CALLS),
+      });
+      expect(end(events).stopReason).toBe("end_turn");
+      expect(calls).toHaveLength(1);
+    });
+
+    it("fails the turn once the model keeps calling tools that do not exist", async () => {
+      const { events, calls } = await bareTurn({
+        OMNESIS_FAKE_CLAUDE_BARE_CALLS: String(CLAUDE_CODE_MAX_REFUSED_TOOL_CALLS + 1),
+      });
+      expect(end(events)).toMatchObject({
+        stopReason: "error",
+        failure: { code: "claude_code_unknown_tool_loop", backend: "claude-code" },
+      });
+      expect(end(events).failure?.message).toMatch(/kept calling tools that do not exist/);
+      expect(agentFailureScope(end(events).failure!)).toBe("request");
+      expect(calls).toEqual([]);
+    });
+
+    it.each([
+      ["ok", "a result that is not an error", /should have refused/],
+      ["repeat", "a second result", /should have refused/],
+      ["reuse-id", "an offered call under the refused call's id", /reused the id/],
+    ])("fails closed when the CLI follows a refused call with %s (%s)", async (mode, _, why) => {
+      const { events, calls } = await bareTurn({ OMNESIS_FAKE_CLAUDE_BARE_RESULT: mode });
+      expect(end(events)).toMatchObject({
+        stopReason: "error",
+        failure: { code: "claude_code_native_tool_unavailable" },
+      });
+      expect(end(events).failure?.message).toMatch(why);
+      expect(calls).toEqual([]);
+    });
+
+    it("tells the model the prefixed names its tools are served under", async () => {
+      const { runtime, records } = setup({
+        OMNESIS_FAKE_CLAUDE_SCENARIO: "tool",
+        OMNESIS_FAKE_CLAUDE_TOOL_ARGS: JSON.stringify({ query: "budget" }),
+      });
+      await collect(
+        new ClaudeCodeBackend({ model: "sonnet", runtime }).runTurn(
+          input({ tools: [searchTool()] }),
+        ),
+      );
+      const [run] = records();
+      const init = run.received.find((frame) => frame.type === "control_request") as {
+        request: { systemPrompt: string[] };
+      };
+      expect(init.request.systemPrompt).toEqual([
+        `You are the Omnesis agent.\n\n${claudeCodeToolNamingNote([searchTool()])}`,
+      ]);
+      expect(init.request.systemPrompt[0]).toContain("`search` as `mcp__omnesis__search`");
+    });
+  });
+
   it.each([
     ["no-init", "finishes without reporting its session"],
     ["untyped-init", "reports a session without a tool list"],
@@ -725,6 +812,9 @@ describe("Claude Code runtime against a scripted CLI", () => {
     ["unknown-block", "produces a block type Omnesis does not accept"],
     ["stream-native-tool", "streams the start of a built-in tool call"],
     ["unknown-omnesis-tool", "calls an mcp__omnesis__ tool Omnesis did not provide"],
+    ["bare-unknown-tool", "calls a bare name that is no Omnesis tool"],
+    ["bare-before-init", "calls a bare Omnesis tool name before reporting its session"],
+    ["foreign-mcp-tool", "calls a tool of an MCP server Omnesis did not configure"],
   ])("fails closed when the CLI %s (%s)", async (scenario) => {
     const { runtime, dir } = setup({ OMNESIS_FAKE_CLAUDE_SCENARIO: scenario });
     const events = await collect(
