@@ -24,7 +24,7 @@ The native application and both test products compiled at source
 `778549e850ab4bc30710959b9b8102ab9306a4d9`. Its local hosted run executed
 410 methods with 165 failures, three of them unexpected. These comprised 161
 active-window assertions, Return readiness, document paragraph containment and
-pixel mapping, and a source-settings HTTP timeout. These remain failed checks.
+pixel mapping, and a source-settings key-readiness timeout. These remain failed checks.
 The external suite executed seven methods with one intentional diagnostic skip
 and six assertions failing across two menu methods and the Welcome audit.
 
@@ -72,6 +72,26 @@ result and requires exactly one pass without failure or skip; its execution is
 pending and it cannot replace the product audit. Menu failures likewise require
 further focus and event qualification. Visual acceptance and the final affected
 gate remain open.
+
+## Unqualified follow-ups
+
+Search now preserves the gateway's typed human error message, distinguishes an
+unauthorized connection from a missing search grant, and uses a content-free
+fallback for unknown errors. The two new mounted HTTP regressions cover error
+copy, explicit retry and library replacement. Their initial old-product run
+compiled but reported two unexpected `Gestures.GesturePhaseQueue` transition
+errors without a source boundary. This is not a demonstrated functional
+regression baseline or a passing fix. Failure-only phase observations were added
+to retain cached facts before cleanup; that follow-up and the Search projection
+still require execution. Existing Search and reader regressions are unchanged.
+
+Caller-only session observations compiled and serialized their documented
+Boolean fields in an unchanged document capture. The inquiries succeeded, while
+the original two activity assertions failed. These fields do not prove a lock,
+permission or activation cause. The final combined source still requires the
+affected gate; the interrupted validation run is not a passing gate. Long Search
+error reachability also needs an actual rendered measurement before any layout
+fix or acceptance claim.
 
 ## Earlier measured checkpoints
 

@@ -96,8 +96,21 @@ struct DesktopSearchView: View {
             completedQuery = searched
         } catch {
             guard !Task.isCancelled, context.isCurrent else { return }
-            self.error = error.localizedDescription
+            self.error = searchFailureMessage(error)
         }
+    }
+
+    private func searchFailureMessage(_ error: Error) -> String {
+        if let gateway = error as? GatewayClient.Error {
+            switch gateway {
+            case .unauthorized: return "This connection is no longer authorized. Check your library connection."
+            case .forbidden: return "This connection does not have permission to search this library."
+            default: break
+            }
+            if let message = gateway.gatewayMessage,
+               !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return message }
+        }
+        return "Search could not finish. Try again."
     }
 }
 

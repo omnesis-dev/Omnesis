@@ -4,6 +4,7 @@
 import AppKit
 @testable import OmnesisDesktop
 import ScreenCaptureKit
+import Security
 import SwiftUI
 import XCTest
 
@@ -247,6 +248,33 @@ enum DesktopSnapshotRenderer {
             "contentLayoutWidth": window.contentLayoutRect.width, "contentLayoutHeight": window.contentLayoutRect.height,
             "safeAreaTop": window.contentView?.safeAreaInsets.top ?? 0,
         ]
+        // Caller-only session facts do not establish why an activation request was refused.
+        var callerAttributes: SessionAttributeBits = []
+        let callerStatus = SessionGetInfo(callerSecuritySession, nil, &callerAttributes)
+        state["callerSessionStatus"] = callerStatus
+        state["callerSessionHasGraphicAccess"] = NSNull()
+        state["callerSessionHasTTY"] = NSNull()
+        state["callerSessionIsRemote"] = NSNull()
+        state["callerSessionIsRoot"] = NSNull()
+        if callerStatus == errSecSuccess {
+            state["callerSessionHasGraphicAccess"] = callerAttributes.contains(.sessionHasGraphicAccess)
+            state["callerSessionHasTTY"] = callerAttributes.contains(.sessionHasTTY)
+            state["callerSessionIsRemote"] = callerAttributes.contains(.sessionIsRemote)
+            state["callerSessionIsRoot"] = callerAttributes.contains(.sessionIsRoot)
+        }
+        let callerWindowServerSession = CGSessionCopyCurrentDictionary()
+        state["callerWindowServerSessionPresent"] = callerWindowServerSession != nil
+        state["callerWindowServerOnConsole"] = NSNull()
+        state["callerWindowServerLoginDone"] = NSNull()
+        let callerWindowServerValues = callerWindowServerSession as? [String: Any]
+        if let onConsole = callerWindowServerValues?[kCGSessionOnConsoleKey] as? NSNumber,
+           CFGetTypeID(onConsole) == CFBooleanGetTypeID() {
+            state["callerWindowServerOnConsole"] = onConsole.boolValue
+        }
+        if let loginDone = callerWindowServerValues?[kCGSessionLoginDoneKey] as? NSNumber,
+           CFGetTypeID(loginDone) == CFBooleanGetTypeID() {
+            state["callerWindowServerLoginDone"] = loginDone.boolValue
+        }
         state.merge(ownedLayoutFacts(window)) { _, observation in observation }
         let stateURL = output.appendingPathComponent("\(name)-state-\(appearance.rawValue).txt")
         func writeState() throws {
