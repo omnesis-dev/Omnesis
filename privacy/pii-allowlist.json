@@ -1767,6 +1767,58 @@
       "value": "pass@omnesis.example-net.ts.net",
       "paths": ["packages/cli/src/commands/tailscale.test.ts"],
       "reason": "invented URL userinfo in a --gateway refusal test"
+    },
+    {
+      "value": "2@s.whatsapp.net",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "1-2@g.us",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "14155550142@s.whatsapp.net",
+      "paths": [
+        "packages/providers/whatsapp/src/contact-identity.test.ts",
+        "packages/providers/whatsapp/src/contact-names-rerender.test.ts",
+        "packages/providers/whatsapp/src/normalizer.test.ts"
+      ],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "123-456@g.us",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "x@s.whatsapp.net",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "3@s.whatsapp.net",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "14155550199@s.whatsapp.net",
+      "paths": [
+        "packages/providers/whatsapp/src/contact-names-rerender.test.ts",
+        "packages/providers/whatsapp/src/normalizer.test.ts"
+      ],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "14155550123@s.whatsapp.net",
+      "paths": ["packages/providers/whatsapp/src/contact-names-rerender.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "14155550177@s.whatsapp.net",
+      "paths": ["packages/providers/whatsapp/src/contact-names-rerender.test.ts"],
+      "reason": "reviewed invented fixture"
     }
   ],
   "phones": [
@@ -13203,6 +13255,40 @@
         "packages/providers/apple/src/imessage.test.ts"
       ],
       "reason": "invented contact name from the CLAUDE.md example set in the Apple provider's iMessage and contact-name tests; no corpus provenance"
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": [
+        "packages/providers/whatsapp/src/contact-identity.test.ts",
+        "packages/providers/whatsapp/src/contact-names-rerender.test.ts",
+        "packages/providers/whatsapp/src/normalizer.test.ts"
+      ],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Studio Northstar",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Stellar Sound",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Sarah Mendez",
+      "paths": ["packages/providers/whatsapp/src/contact-names-rerender.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Jamie Lopez",
+      "paths": ["packages/providers/whatsapp/src/contact-names-rerender.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Riverside Book Club",
+      "paths": ["packages/providers/whatsapp/src/normalizer.test.ts"],
+      "reason": "reviewed invented fixture"
     }
   ],
   "secretFixtures": [

@@ -1827,3 +1827,150 @@ describe("self-authored vocabulary evidence", () => {
     ]);
   });
 });
+
+describe("one-to-one titles never use a masked phone number", () => {
+  const PHONE_JID = "14155550142@s.whatsapp.net";
+  const LID = "987650001112233";
+  const LID_JID = `${LID}@lid`;
+  const MASKED = "+1∙∙∙∙∙∙∙∙42";
+  const DATE = "2026-11-28";
+  const maskedChat: StoredChat = { jid: PHONE_JID, name: MASKED, isGroup: false };
+
+  function contactsOf(...list: StoredContact[]): Map<string, StoredContact> {
+    return new Map(list.map((c) => [c.jid, c]));
+  }
+
+  function incoming(overrides: Partial<StoredMessage> = {}): StoredMessage {
+    return makeMsg({
+      id: "in-1",
+      chatJid: PHONE_JID,
+      senderJid: PHONE_JID,
+      senderName: "",
+      ...overrides,
+    });
+  }
+
+  function otherParty(doc: ReturnType<typeof normalizeDayChat>) {
+    return doc.metadata.people!.find((p) => p.role === "participant" && p.name !== "You");
+  }
+
+  test("a contact saved under the LID names a chat keyed by the phone number", () => {
+    const doc = normalizeDayChat(
+      PHONE_JID,
+      DATE,
+      [incoming({ senderName: MASKED })],
+      maskedChat,
+      contactsOf({ jid: LID_JID, name: "Maya Reeves" }),
+      ProviderId("whatsapp"),
+      SourceId("whatsapp-messages"),
+      new Map([[LID, "+14155550142"]]),
+    );
+    expect(doc.title).toBe(`Maya Reeves — ${DATE}`);
+    expect(doc.content).toContain("Maya Reeves: Hello");
+    expect(doc.content).not.toContain("∙");
+    expect(otherParty(doc)).toMatchObject({ name: "Maya Reeves", phones: ["+14155550142"] });
+    expect(doc.metadata.sourceUrl).toBe("whatsapp://send?phone=14155550142");
+  });
+
+  test("a contact saved under the LID with its phone field names the chat without the LID map", () => {
+    const doc = normalizeDayChat(
+      PHONE_JID,
+      DATE,
+      [incoming()],
+      maskedChat,
+      contactsOf({ jid: LID_JID, name: "Maya Reeves", phoneNumber: PHONE_JID }),
+    );
+    expect(doc.title).toBe(`Maya Reeves — ${DATE}`);
+  });
+
+  test("a saved name under the LID beats a push name under the phone number", () => {
+    const doc = normalizeDayChat(
+      PHONE_JID,
+      DATE,
+      [incoming()],
+      maskedChat,
+      contactsOf(
+        { jid: PHONE_JID, name: "", pushName: "mr_waves", lid: LID_JID },
+        { jid: LID_JID, name: "Maya Reeves" },
+      ),
+    );
+    expect(doc.title).toBe(`Maya Reeves — ${DATE}`);
+  });
+
+  test("a masked chat name gives way to the sender's own WhatsApp name", () => {
+    const doc = normalizeDayChat(
+      PHONE_JID,
+      DATE,
+      [incoming({ senderName: "Maya R." })],
+      maskedChat,
+      emptyContacts,
+    );
+    expect(doc.title).toBe(`Maya R. — ${DATE}`);
+    expect(otherParty(doc)?.name).toBe("Maya R.");
+  });
+
+  test("with no name at all the title is the full number, not the masked one", () => {
+    const doc = normalizeDayChat(
+      PHONE_JID,
+      DATE,
+      [incoming({ senderName: MASKED }), incoming({ id: "out-1", fromMe: true, text: "Hi" })],
+      maskedChat,
+      contactsOf({ jid: PHONE_JID, name: MASKED, pushName: MASKED }),
+    );
+    expect(doc.title).toBe(`+14155550142 — ${DATE}`);
+    expect(JSON.stringify(doc.metadata.people)).not.toContain("∙");
+    expect(doc.content).not.toContain("∙");
+  });
+
+  test("a chat keyed by the LID finds the name saved under the phone number", () => {
+    const doc = normalizeDayChat(
+      LID_JID,
+      DATE,
+      [incoming({ chatJid: LID_JID, senderJid: LID_JID, senderName: MASKED })],
+      { jid: LID_JID, name: MASKED, isGroup: false },
+      contactsOf({ jid: PHONE_JID, name: "Maya Reeves" }),
+      ProviderId("whatsapp"),
+      SourceId("whatsapp-messages"),
+      new Map([[LID, "+14155550142"]]),
+    );
+    expect(doc.title).toBe(`Maya Reeves — ${DATE}`);
+    expect(otherParty(doc)).toMatchObject({ name: "Maya Reeves", phones: ["+14155550142"] });
+  });
+
+  test("a real chat name still wins over the sender's push name", () => {
+    const doc = normalizeDayChat(
+      PHONE_JID,
+      DATE,
+      [incoming({ senderName: "mr_waves" })],
+      { jid: PHONE_JID, name: "Maya (running club)", isGroup: false },
+      emptyContacts,
+    );
+    expect(doc.title).toBe(`Maya (running club) — ${DATE}`);
+  });
+
+  test("a group sender with a masked push name is labelled by a saved name, else the number", () => {
+    const groupJid = "120363000000000001@g.us";
+    const doc = normalizeDayChat(
+      groupJid,
+      DATE,
+      [
+        makeMsg({ id: "g1", chatJid: groupJid, senderJid: LID_JID, senderName: MASKED }),
+        makeMsg({
+          id: "g2",
+          chatJid: groupJid,
+          senderJid: "14155550199@s.whatsapp.net",
+          senderName: "+1∙∙∙∙∙∙∙∙99",
+          text: "Me too",
+        }),
+      ],
+      { jid: groupJid, name: "Riverside Book Club", isGroup: true },
+      contactsOf({ jid: PHONE_JID, name: "Maya Reeves" }),
+      ProviderId("whatsapp"),
+      SourceId("whatsapp-messages"),
+      new Map([[LID, "+14155550142"]]),
+    );
+    expect(doc.content).toContain("Maya Reeves: Hello");
+    expect(doc.content).toContain("+14155550199: Me too");
+    expect(doc.content).not.toContain("∙");
+  });
+});

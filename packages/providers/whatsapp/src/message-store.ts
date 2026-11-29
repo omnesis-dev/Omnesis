@@ -30,6 +30,12 @@ import {
   AUDIO_UNREADABLE,
   TRANSCRIBER_UNAVAILABLE,
 } from "@omnesis/core";
+import {
+  bestContactName,
+  buildContactIndex,
+  contactsForJid,
+  usableName,
+} from "./contact-identity.js";
 import type { LocalStoreProbeResult } from "@omnesis/source-sdk";
 import type {
   StoredMessage,
@@ -403,6 +409,21 @@ function deriveLidMapping(contact: StoredContact): [string, string] | null {
 }
 
 /**
+ * What decides how a contact is shown in a chat: the name Omnesis would pick
+ * for them and the identities that link that name to a chat. Raw field churn
+ * that changes none of these (a new push name under a saved name, say)
+ * leaves the key unchanged.
+ */
+function presentationKey(contact: StoredContact | undefined): string {
+  if (!contact) return "";
+  return JSON.stringify([
+    bestContactName([contact]) ?? "",
+    contact.lid ?? "",
+    contact.phoneNumber ?? "",
+  ]);
+}
+
+/**
  * Reduce a Baileys LID JID to its bare user part (no `@lid` / `:device`).
  * Accepts both `"229969796026444@lid"` and `"229969796026444:0@lid"`.
  */
@@ -528,6 +549,7 @@ export class MessageStore {
     markDeleted: Database.Statement;
     updateText: Database.Statement;
     upsertDirty: Database.Statement;
+    markChatDaysDirty: Database.Statement;
     upsertChat: Database.Statement;
     upsertContact: Database.Statement;
     upsertLid: Database.Statement;
@@ -797,6 +819,12 @@ export class MessageStore {
       updateText: this.db.prepare(`UPDATE messages SET text = ? WHERE chat_jid = ? AND id = ?`),
       upsertDirty: this.db.prepare(`
         INSERT INTO dirty_days (chat_jid, date, emit_seq) VALUES (?, ?, NULL)
+        ON CONFLICT(chat_jid, date) DO UPDATE SET emit_seq = NULL
+      `),
+      markChatDaysDirty: this.db.prepare(`
+        INSERT INTO dirty_days (chat_jid, date)
+        SELECT DISTINCT chat_jid, strftime('%Y-%m-%d', ts, 'unixepoch')
+        FROM messages WHERE chat_jid = ? AND deleted = 0
         ON CONFLICT(chat_jid, date) DO UPDATE SET emit_seq = NULL
       `),
       upsertChat: this.db.prepare(`
@@ -1124,10 +1152,16 @@ export class MessageStore {
         // Preserve roster fields if already populated and the incoming record
         // omits them (chats.upsert events carry no participant list).
         const existing = this.chats.get(chat.jid);
+        // Keep a real name when the incoming record carries none: an upsert
+        // without a name arrives as the JID, and WhatsApp sends a masked
+        // phone number for people whose number it keeps private.
+        const name =
+          !usableName(chat.name) && usableName(existing?.name) ? existing!.name : chat.name;
         const next: StoredChat =
           existing && chat.participants === undefined && existing.participants !== undefined
             ? {
                 ...chat,
+                name,
                 participants: existing.participants,
                 participantsFetchedAt: existing.participantsFetchedAt,
                 kind: chat.kind ?? existing.kind,
@@ -1135,6 +1169,7 @@ export class MessageStore {
               }
             : {
                 ...chat,
+                name,
                 kind: chat.kind ?? existing?.kind,
                 parentCommunityJid: chat.parentCommunityJid ?? existing?.parentCommunityJid,
               };
@@ -1203,9 +1238,18 @@ export class MessageStore {
     this.writeChat(next);
   }
 
+  /**
+   * Merge contacts into the store. When a merge changes how a person is
+   * shown — the name Omnesis would pick for them, or the LID or phone that
+   * links that name to a chat — every day of that person's one-to-one chats
+   * is marked dirty so its title and sender labels re-render in place.
+   * WhatsApp re-sends unchanged contacts on every connection; those change
+   * nothing and mark nothing.
+   */
   addContacts(contacts: StoredContact[]): void {
     if (contacts.length === 0) return;
     const tx = this.db.transaction((batch: StoredContact[]) => {
+      const changed: StoredContact[] = [];
       for (const contact of batch) {
         const existing = this.contacts.get(contact.jid);
         const merged: StoredContact = existing
@@ -1227,6 +1271,31 @@ export class MessageStore {
 
         const mapping = deriveLidMapping(merged);
         if (mapping) this.recordLidPhone(mapping[0], mapping[1]);
+
+        if (bestContactName([merged]) && presentationKey(existing) !== presentationKey(merged)) {
+          changed.push(merged);
+        }
+      }
+      if (changed.length === 0) return;
+
+      // The chats to re-render are every identity of the person, found the
+      // same way the normalizer finds their name: through each stored contact
+      // for them, not only the one that changed.
+      const index = buildContactIndex(this.contacts, this._lidPhoneMap);
+      const chatJids = new Set<string>();
+      for (const contact of changed) {
+        for (const jid of index.identitiesOf.get(contact) ?? []) {
+          for (const sameParty of contactsForJid(jid, this.contacts, index)) {
+            for (const identity of index.identitiesOf.get(sameParty) ?? []) chatJids.add(identity);
+          }
+        }
+      }
+      let marked = 0;
+      for (const chatJid of chatJids) {
+        marked += this.stmts.markChatDaysDirty.run(chatJid).changes;
+      }
+      if (marked > 0) {
+        log.info(`Names changed for ${changed.length} contacts: ${marked} chat days to re-render`);
       }
     });
     tx(contacts);

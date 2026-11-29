@@ -2,9 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 // Recent items for a single source — portal equivalent of
-// `npm run cli -- recent <sourceId>`. Reachable from the clock icon on
-// /portal/sources. For document sources, shows the N newest documents and
-// clicks through to the existing viewer. For pure-structured sources the
+// `npm run cli -- recent <sourceId>`. Reachable from "See recent" in each
+// source's action menu on /portal/sources. For document sources, shows the N
+// newest documents and clicks through to the existing viewer. For pure-structured sources the
 // server transparently falls back to the best-matching analytics table
 // and we render it with the shared DataTable.
 
