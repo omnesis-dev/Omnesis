@@ -109,6 +109,58 @@ export interface LocalAgentSessionCursor extends SyncCursor {
   snapshotSafe?: boolean;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((v) => typeof v === "string");
+}
+
+function isFileState(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (typeof value.size !== "number") return false;
+  if (typeof value.mtimeMs !== "number") return false;
+  if (typeof value.ctimeMs !== "number") return false;
+  if (typeof value.ino !== "number") return false;
+  if (value.dev !== undefined && typeof value.dev !== "number") return false;
+  if (value.nlink !== undefined && typeof value.nlink !== "number") return false;
+  if (value.sessionId !== undefined && typeof value.sessionId !== "string") return false;
+  if (!isStringArray(value.externalIds)) return false;
+  if (value.projectFolder !== undefined && typeof value.projectFolder !== "string") return false;
+  if (typeof value.complete !== "boolean") return false;
+  return true;
+}
+
+/**
+ * The cursor {@link createLocalAgentSessionSource} wrote, or `null` when the
+ * stored value is not one. Every source built on it decodes its state with
+ * this, so a field the cursor gains is accepted by all of them at once.
+ *
+ * Accepts every phase a cycle can be paused in. `pendingFileKeys`,
+ * `cycleTotal`, `cyclePhase` and `snapshotSafe` are all present together on a
+ * mid-cycle page and all absent on a settled one — decoding both the same way
+ * is what keeps a page mid-walk from being reclassified as legacy and
+ * re-migrated on the next page.
+ */
+export function decodeLocalAgentSessionCursor(value: unknown): LocalAgentSessionCursor | null {
+  if (!isRecord(value)) return null;
+  if (value.version !== 2) return null;
+  if (typeof value.scanKey !== "string") return null;
+  if (!isRecord(value.files) || !Object.values(value.files).every(isFileState)) return null;
+  if (value.pendingFileKeys !== undefined && !isStringArray(value.pendingFileKeys)) return null;
+  if (value.cycleTotal !== undefined && typeof value.cycleTotal !== "number") return null;
+  if (
+    value.cyclePhase !== undefined &&
+    value.cyclePhase !== "bootstrap" &&
+    value.cyclePhase !== "incremental"
+  ) {
+    return null;
+  }
+  if (value.snapshotSafe !== undefined && typeof value.snapshotSafe !== "boolean") return null;
+  return value as unknown as LocalAgentSessionCursor;
+}
+
 export interface CreateLocalAgentSessionSourceOptions {
   adapter: LocalAgentSessionAdapter;
   providerId: ProviderId;

@@ -16,57 +16,15 @@
  * "rebootstrap"` matches what a normal complete cycle already does.
  */
 
+import {
+  decodeLocalAgentSessionCursor,
+  type LocalAgentSessionCursor,
+} from "@omnesis/source-sdk/local-agent-sessions";
 import type { SourceStateSpec } from "@omnesis/source-sdk";
-import type { LocalAgentSessionCursor } from "@omnesis/source-sdk/local-agent-sessions";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((v) => typeof v === "string");
-}
-
-function isFileState(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  if (typeof value.size !== "number") return false;
-  if (typeof value.mtimeMs !== "number") return false;
-  if (typeof value.ctimeMs !== "number") return false;
-  if (typeof value.ino !== "number") return false;
-  if (value.dev !== undefined && typeof value.dev !== "number") return false;
-  if (value.nlink !== undefined && typeof value.nlink !== "number") return false;
-  if (value.sessionId !== undefined && typeof value.sessionId !== "string") return false;
-  if (!isStringArray(value.externalIds)) return false;
-  if (value.projectFolder !== undefined && typeof value.projectFolder !== "string") return false;
-  if (typeof value.complete !== "boolean") return false;
-  return true;
-}
-
-function isFileMap(value: unknown): boolean {
-  return isRecord(value) && Object.values(value).every(isFileState);
-}
-
-function decode(value: unknown): LocalAgentSessionCursor | null {
-  if (!isRecord(value)) return null;
-  if (value.version !== 2) return null;
-  if (typeof value.scanKey !== "string") return null;
-  if (!isFileMap(value.files)) return null;
-  if (value.pendingFileKeys !== undefined && !isStringArray(value.pendingFileKeys)) return null;
-  if (value.cycleTotal !== undefined && typeof value.cycleTotal !== "number") return null;
-  if (
-    value.cyclePhase !== undefined &&
-    value.cyclePhase !== "bootstrap" &&
-    value.cyclePhase !== "incremental"
-  ) {
-    return null;
-  }
-  if (value.snapshotSafe !== undefined && typeof value.snapshotSafe !== "boolean") return null;
-  return value as unknown as LocalAgentSessionCursor;
-}
 
 export const antigravityStateSpec: SourceStateSpec<LocalAgentSessionCursor> = {
   version: 1,
-  decode,
+  decode: decodeLocalAgentSessionCursor,
   maxBytes: 20 * 1024 * 1024,
   onUnreadable: "rebootstrap",
 };
