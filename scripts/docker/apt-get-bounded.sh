@@ -54,6 +54,27 @@ fetch() {
 }
 
 case "${1:-}" in
+  update)
+    # A plain `apt-get update` that cannot reach the mirror only warns and exits
+    # 0, and the install that follows then finds no packages. --error-on=any
+    # makes a failed index fetch exit 100, which here is the mirror being
+    # unreachable, so it is tried again after a pause.
+    shift
+    pause="${APT_BOUNDED_RETRY_PAUSE:-15}"
+    try=1
+    while :; do
+      fetch update --error-on=any "$@"
+      status=$?
+      [ "$status" -eq 100 ] || exit "$status"
+      if [ "$try" -ge "$attempts" ]; then
+        echo "apt-get update could not fetch every package index, $attempts times; the package mirror is not reachable. The Err: lines above name it." >&2
+        exit 100
+      fi
+      echo "apt-get update could not fetch every package index (attempt $try of $attempts); trying again in $((pause * try))s." >&2
+      sleep $((pause * try))
+      try=$((try + 1))
+    done
+    ;;
   install | upgrade | dist-upgrade | full-upgrade)
     fetch "$@" --download-only || exit
     exec apt-get "$@"
