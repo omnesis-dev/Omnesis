@@ -60,7 +60,13 @@ import {
   partHeader,
   selfAuthoredMailText,
 } from "./gmail-message.js";
-import { gmailDirection, gmailHeaderFields, gmailReplyFields, gmailTriage } from "./gmail-reply.js";
+import {
+  gmailDirection,
+  gmailHeaderFields,
+  gmailReplyFields,
+  gmailTriage,
+  gmailTriageHeaderFields,
+} from "./gmail-reply.js";
 import { gmailDraftExternalId } from "./gmail-draft.js";
 import type {
   AttachmentInfo,
@@ -767,6 +773,7 @@ export class GmailSource {
               inReplyTo: getHeader("In-Reply-To"),
               references: getHeader("References"),
             }),
+            ...gmailTriageHeaderFields(msg.payload?.headers),
           },
         },
         sourceCreatedAt: sourceDate,
@@ -1424,6 +1431,7 @@ export class GmailSource {
             inReplyTo: getHeader("In-Reply-To"),
             references: getHeader("References"),
           }),
+          ...gmailTriageHeaderFields(msg.payload?.headers),
           ...(attachments.infos.length > 0 ? { attachments: attachments.infos } : {}),
         },
       },
