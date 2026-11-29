@@ -2493,7 +2493,6 @@ public final class AppStore {
 
     func onActive() async {
         adminCoord.appDidBecomeActive()
-        TaskWidgetAppBridge.configure(pairing: pairingCoord.pairing)
         AppExtensionPairing.configure(pairing: pairingCoord.pairing)
         Task { await TranscriptionVocabularyCache.shared.refreshIfDue() }
         // Decide navigation before any sync/network await. This gives the
@@ -2679,7 +2678,7 @@ public final class AppStore {
                 current,
                 currentPairing: self?.pairingCoord.pairing,
                 notificationStore: NotificationClaimCredentials.sharedKeychain(),
-                publishWidget: TaskWidgetAppBridge.configure(pairing:)
+                publishExtensions: AppExtensionPairing.configure(pairing:)
             )
         }
         adminCoord.rebuildAdmin(pairing: pairing, hintRefresher: hintRefresher) { [weak self] admin, currentPairing in
@@ -2709,12 +2708,12 @@ public final class AppStore {
         _ current: Pairing,
         currentPairing: Pairing?,
         notificationStore: PairingStore,
-        publishWidget: (Pairing?) -> Void
+        publishExtensions: (Pairing?) -> Void
     ) throws {
         guard let currentPairing, currentPairing.sameAuthority(as: current),
               currentPairing.directCandidates == current.directCandidates else { return }
         try OmnesisURLSession.updateDirectCandidates(expected: current, candidates: current.directCandidates ?? [])
-        publishWidget(current)
+        publishExtensions(current)
         try? NotificationClaimCredentialProvisioner.updateDirectCandidates(pairing: current, store: notificationStore)
     }
 

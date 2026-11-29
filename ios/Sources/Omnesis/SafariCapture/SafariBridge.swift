@@ -150,18 +150,42 @@ public struct SafariBridge: Sendable {
 
     private static let liveTransport: Transport = { request, credential in
         let session: URLSession
+        let pinned: PinnedSession?
         switch PairingTlsMode(rawValue: credential.tlsMode) {
         case .system:
+            pinned = nil
             session = URLSession(configuration: .ephemeral)
-        case .pinnedLeaf:
+        case .pinnedLeaf, .pinnedLeafStrict:
             guard let fingerprint = credential.fingerprint else {
                 throw URLError(.secureConnectionFailed)
             }
-            session = PinnedSession(fingerprintHex: fingerprint, host: request.url?.host).session
+            let strict = credential.tlsMode == PairingTlsMode.pinnedLeafStrict.rawValue
+            let leaf = PinnedSession(
+                fingerprintHex: fingerprint,
+                host: strict ? nil : request.url?.host,
+                requireCertificateValidity: strict,
+                directRoute: credential.directRoute
+            )
+            pinned = leaf
+            session = leaf.session
+        case .pinnedKeyStrict:
+            guard let spkiFingerprint = credential.spkiFingerprint else {
+                throw URLError(.secureConnectionFailed)
+            }
+            let key = PinnedSession(
+                spkiFingerprint: spkiFingerprint,
+                host: request.url?.host,
+                directRoute: credential.directRoute
+            )
+            pinned = key
+            session = key.session
         case .legacy, .none:
             throw URLError(.secureConnectionFailed)
         }
-        defer { session.finishTasksAndInvalidate() }
+        defer {
+            pinned?.retireRouting()
+            session.finishTasksAndInvalidate()
+        }
         let (data, response) = try await session.data(for: request, delegate: RedirectRefusal())
         guard let http = response as? HTTPURLResponse else {
             throw URLError(.badServerResponse)

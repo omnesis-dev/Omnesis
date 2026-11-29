@@ -2366,6 +2366,7 @@
       "value": "10.0.0.2",
       "paths": [
         "ios/Tests/OmnesisTests/GatewayExtensionCredentialPolicyTests.swift",
+        "ios/Tests/OmnesisTests/SafariCaptureStrictPairingTests.swift",
         "android/app/src/test/kotlin/dev/omnesis/android/ui/pairing/GoogleDefaultCompositionTest.kt",
         "android/app/src/test/kotlin/dev/omnesis/android/ui/pairing/GoogleSettingsRouteProjectionTest.kt",
         "android/app/src/test/kotlin/dev/omnesis/android/widgets/TaskWidgetRepositoryTest.kt",

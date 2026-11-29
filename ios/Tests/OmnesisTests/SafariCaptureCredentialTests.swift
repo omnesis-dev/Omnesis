@@ -48,7 +48,7 @@ final class SafariCaptureCredentialTests: XCTestCase {
 
     func testMintsAWebOnlyTokenOnceAndStoresItApartFromThePairing() async throws {
         let store = InMemoryStore()
-        let http = ScriptedHTTP([(200, minted)])
+        let http = SafariScriptedHTTP([(200, minted)])
         let provisioner = SafariCaptureCredentialProvisioner(
             pairing: pairing(),
             store: store,
@@ -83,7 +83,7 @@ final class SafariCaptureCredentialTests: XCTestCase {
         try await SafariCaptureCredentialProvisioner(
             pairing: pairing(fingerprint: nil, tlsMode: .system),
             store: store,
-            request: ScriptedHTTP([(200, minted)]).perform
+            request: SafariScriptedHTTP([(200, minted)]).perform
         ).ensure()
         let stored = try XCTUnwrap(SafariCaptureCredentials.stored(keychain: store))
         XCTAssertEqual(stored.tlsMode, "system")
@@ -93,7 +93,7 @@ final class SafariCaptureCredentialTests: XCTestCase {
 
     func testARepairOfTheSameDeviceRotatesTheCredential() async throws {
         let store = InMemoryStore()
-        let http = ScriptedHTTP([
+        let http = SafariScriptedHTTP([
             (200, minted),
             (200, #"{"deviceId":"device_1","scopes":["write:web"],"token":"omn_web_2"}"#),
         ])
@@ -110,7 +110,7 @@ final class SafariCaptureCredentialTests: XCTestCase {
     }
 
     func testRefusesAPairingWithoutAVerifiedConnectionBeforeAskingTheGateway() async throws {
-        let http = ScriptedHTTP([])
+        let http = SafariScriptedHTTP([])
         let insecure: [Pairing] = try [
             pairing(fingerprint: nil, tlsMode: .legacy),
             pairing(fingerprint: "abc", tlsMode: .pinnedLeaf),
@@ -142,7 +142,7 @@ final class SafariCaptureCredentialTests: XCTestCase {
             let store = InMemoryStore()
             do {
                 try await SafariCaptureCredentialProvisioner(
-                    pairing: pairing(), store: store, request: ScriptedHTTP([(200, answer)]).perform
+                    pairing: pairing(), store: store, request: SafariScriptedHTTP([(200, answer)]).perform
                 ).ensure()
                 XCTFail("an unexpected answer must not be stored")
             } catch {
@@ -158,7 +158,7 @@ final class SafariCaptureCredentialTests: XCTestCase {
             try await SafariCaptureCredentialProvisioner(
                 pairing: pairing(),
                 store: store,
-                request: ScriptedHTTP([(403, #"{"error":"forbidden"}"#)]).perform
+                request: SafariScriptedHTTP([(403, #"{"error":"forbidden"}"#)]).perform
             ).ensure()
             XCTFail("a refusal must throw")
         } catch {
@@ -172,7 +172,7 @@ final class SafariCaptureCredentialTests: XCTestCase {
 
     func testACredentialTheGatewayRefusedIsMintedAgain() async throws {
         let store = InMemoryStore()
-        let http = ScriptedHTTP([
+        let http = SafariScriptedHTTP([
             (200, minted),
             (200, #"{"deviceId":"device_1","scopes":["write:web"],"token":"omn_web_2"}"#),
         ])
@@ -194,7 +194,7 @@ final class SafariCaptureCredentialTests: XCTestCase {
 
     func testAChangedAddressOrTrustRuleKeepsTheToken() async throws {
         let store = InMemoryStore()
-        let http = ScriptedHTTP([(200, minted)])
+        let http = SafariScriptedHTTP([(200, minted)])
         try await SafariCaptureCredentialProvisioner(
             pairing: pairing(), store: store, request: http.perform
         ).ensure()
@@ -216,7 +216,7 @@ final class SafariCaptureCredentialTests: XCTestCase {
     func testACredentialForAPairingThatEndedMeanwhileIsNotStored() async throws {
         let store = InMemoryStore()
         try await SafariCaptureCredentialProvisioner(
-            pairing: pairing(), store: store, request: ScriptedHTTP([(200, minted)]).perform
+            pairing: pairing(), store: store, request: SafariScriptedHTTP([(200, minted)]).perform
         ).ensure { false }
         XCTAssertNil(try SafariCaptureCredentials.stored(keychain: store))
     }
@@ -262,7 +262,7 @@ final class SafariCaptureCredentialTests: XCTestCase {
     }
 }
 
-private final class ScriptedHTTP: @unchecked Sendable {
+final class SafariScriptedHTTP: @unchecked Sendable {
     private let lock = NSLock()
     private var answers: [(Int, String)]
     private var sent: [URLRequest] = []

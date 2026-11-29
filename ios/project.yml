@@ -398,6 +398,15 @@ targets:
       - path: Sources/Omnesis/Pairing/Keychain.swift
       - path: Sources/Omnesis/Pairing/PairingTlsMode.swift
       - path: Sources/Omnesis/Pairing/PinnedSession.swift
+      - path: Sources/Omnesis/Pairing/PinnedTrustPlatformOperations.swift
+      - path: Sources/Omnesis/Pairing/GatewayKeyFingerprint.swift
+      - path: Sources/Omnesis/Transport/GatewayDirectRoute.swift
+      - path: Sources/Omnesis/Transport/GatewayDirectProbe.swift
+      - path: Sources/Omnesis/Transport/GatewaySOCKSHandshake.swift
+      - path: Sources/Omnesis/Transport/GatewayRoutingProxy.swift
+      - path: Sources/Omnesis/Transport/GatewayNetworkTransport.swift
+      - path: Sources/Omnesis/Transport/GatewayTLSNetworkConnection.swift
+      - path: Sources/Omnesis/Transport/GatewayUnavailableProxy.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(OMNESIS_BUNDLE_ID).safari-extension

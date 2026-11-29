@@ -34,19 +34,25 @@ public struct SafariCaptureCredentialProvisioner: Sendable {
         guard pairing.url.scheme?.lowercased() == "https" else {
             throw SafariCaptureCredentialError.insecurePairing
         }
-        let fingerprint: String?
+        func pin(_ value: String?) throws -> String {
+            guard let value, value.count == 64, value.allSatisfy(\.isHexDigit) else {
+                throw SafariCaptureCredentialError.insecurePairing
+            }
+            return value.lowercased()
+        }
+        var fingerprint: String?
+        var spkiFingerprint: String?
         switch pairing.tlsMode {
         case .system:
-            fingerprint = nil
-        case .pinnedLeaf:
-            guard let value = pairing.fingerprint,
-                  value.count == 64,
-                  value.allSatisfy(\.isHexDigit)
-            else { throw SafariCaptureCredentialError.insecurePairing }
-            fingerprint = value.lowercased()
+            break
+        case .pinnedLeaf, .pinnedLeafStrict:
+            fingerprint = try pin(pairing.fingerprint)
+        case .pinnedKeyStrict:
+            spkiFingerprint = try pin(pairing.spkiFingerprint)
         case .legacy:
             throw SafariCaptureCredentialError.insecurePairing
         }
+        let directCandidates = pairing.tlsMode.isStrict ? pairing.directCandidates : nil
         if let stored = try SafariCaptureCredentials.stored(keychain: store),
            stored.deviceId == pairing.deviceId,
            stored.generation == pairing.pairingGeneration,
@@ -58,7 +64,9 @@ public struct SafariCaptureCredentialProvisioner: Sendable {
                 deviceId: stored.deviceId,
                 generation: stored.generation,
                 tlsMode: pairing.tlsMode.rawValue,
-                fingerprint: fingerprint
+                fingerprint: fingerprint,
+                spkiFingerprint: spkiFingerprint,
+                directCandidates: directCandidates
             )
             if current != stored { try SafariCaptureCredentials.commit(current, keychain: store) }
             return
@@ -105,7 +113,9 @@ public struct SafariCaptureCredentialProvisioner: Sendable {
                 deviceId: pairing.deviceId,
                 generation: pairing.pairingGeneration,
                 tlsMode: pairing.tlsMode.rawValue,
-                fingerprint: fingerprint
+                fingerprint: fingerprint,
+                spkiFingerprint: spkiFingerprint,
+                directCandidates: directCandidates
             ),
             keychain: store
         )
