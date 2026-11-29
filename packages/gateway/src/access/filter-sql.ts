@@ -67,7 +67,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { storedSpellings } from "@omnesis/core";
+import { canonicalFilterIdentifier, storedSpellings } from "@omnesis/core";
 import {
   FILTER_MEMBER_SQL_FUNCTION,
   FILTER_PEOPLE_SQL_FUNCTION,
@@ -373,7 +373,12 @@ export function compileSourceFilter(
         ) {
           return unusable("a person entry names an identifier the source does not declare");
         }
-        for (const spelling of storedSpellings(identifier)) {
+        // Read with the rules a record's people are read with now, which may
+        // be newer than the ones it was saved under.
+        const canonical = canonicalFilterIdentifier(identifier.type, identifier.value);
+        if (!canonical)
+          return unusable("a person entry names an identifier this build cannot read");
+        for (const spelling of storedSpellings(canonical)) {
           personKeys.add(filterPersonKey(identifier.type, spelling));
         }
       }

@@ -1069,9 +1069,9 @@ describe("hostile and oversized input", () => {
     ).toBeGreaterThan(hostile.length);
   });
 
-  it("treats a person identifier made of such characters as matching nobody", () => {
+  it("hides the account under a person identifier made of such characters, which no address can be", () => {
     for (const value of hostile) {
-      expect(verdict(hide(LEDGER, [person(value, ["email", value])]), "p-new-form")).toBe("R");
+      expect(verdict(hide(LEDGER, [person(value, ["email", value])]), "p-new-form")).toBe("U");
     }
   });
 
