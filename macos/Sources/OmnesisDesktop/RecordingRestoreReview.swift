@@ -122,17 +122,24 @@ final class DesktopRecordingReviewFlow {
     }
 }
 
-struct DesktopRecordingReviewNotice: View {
+/// Own the check on the caller's nonempty container even when the notice has no rendered content.
+struct DesktopRecordingReviewScope<Content: View>: View {
     @Environment(DesktopStore.self) private var store
     @State private var flow = DesktopRecordingReviewFlow()
-    var afterRestore = false
+    private let afterRestore: Bool
+    private let content: (DesktopRecordingReviewContent) -> Content
+
+    init(afterRestore: Bool = false, @ViewBuilder content: @escaping (DesktopRecordingReviewContent) -> Content) {
+        self.afterRestore = afterRestore
+        self.content = content
+    }
 
     var body: some View {
-        DesktopRecordingReviewContent(
+        content(DesktopRecordingReviewContent(
             state: flow.displayedState(api: store.api, afterRestore: afterRestore),
             openPortal: { store.openPortal() },
             check: { Task { await refresh() } }
-        )
+        ))
         .task(id: store.apiContextEpoch) { await refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification, object: NSApp)) { _ in
             Task { await refresh() }

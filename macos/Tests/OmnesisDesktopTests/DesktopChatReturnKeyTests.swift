@@ -13,6 +13,45 @@ import XCTest
 final class DesktopChatReturnKeyTests: XCTestCase {
     private enum FixtureFailure: Error { case autoSubmittedDraft, notOwnedEditor, invalidOwnedEvent }
 
+    private enum Phase: String {
+        case materialize, ownedComposerReady, streamReady, typeDraft, sendEnabled, editorProof, returnDispatch
+        case firstResponse, completionRequest, completedAnswer, presentationRetirement, streamsRetired, finalStatus
+    }
+
+    private enum Fact: String, CaseIterable {
+        case keyMatches, windowKey, appActive, runningActive, inputFound, contextCurrent, epochMatches, editorOwned
+        case eventReturned, streamsZero, streamsOne, sendsZero, sendsOne, unauthorizedZero
+    }
+
+    private var phase = Phase.materialize
+    // Each fact retains its last original read; fields can come from different polls.
+    private var facts: [Fact: Bool] = [:]
+    private var failureObserved = false
+
+    private func observed(_ fact: Fact, _ value: Bool) -> Bool {
+        facts[fact] = value
+        return value
+    }
+
+    private func observedStatus(_ status: ScriptedAgentFixture.Status) -> ScriptedAgentFixture.Status {
+        facts[.streamsZero] = status.streams == 0
+        facts[.streamsOne] = status.streams == 1
+        facts[.sendsZero] = status.sends == 0
+        facts[.sendsOne] = status.sends == 1
+        facts[.unauthorizedZero] = status.unauthorized == 0
+        return status
+    }
+
+    private func observeFailure() {
+        guard !failureObserved else { return }
+        failureObserved = true
+        var line = "return-key phase=" + phase.rawValue + " event=failed"
+        for fact in Fact.allCases {
+            line += " " + fact.rawValue + "=" + (facts[fact].map { String($0) } ?? "unobserved")
+        }
+        try? FileHandle.standardError.write(contentsOf: Data((line + "\n").utf8))
+    }
+
     private func wait(_ condition: @MainActor () async throws -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(8)
         while ContinuousClock.now < deadline {
@@ -66,16 +105,22 @@ final class DesktopChatReturnKeyTests: XCTestCase {
             api.session.invalidateAndCancel()
         }
         do {
+            phase = .materialize
             try await DesktopAccessibilityDriver.materializeOwnedApplication()
+            phase = .ownedComposerReady
             try await wait {
-                NSApp.keyWindow === window && window.isKeyWindow && NSApp.isActive &&
-                    NSRunningApplication.current.isActive &&
-                    (try? DesktopAccessibilityDriver.element("chat-input", in: hosting)) != nil
+                self.observed(.keyMatches, NSApp.keyWindow === window) && self.observed(.windowKey, window.isKeyWindow) &&
+                    self.observed(.appActive, NSApp.isActive) && self.observed(.runningActive, NSRunningApplication.current.isActive) &&
+                    self.observed(.inputFound, (try? DesktopAccessibilityDriver.element("chat-input", in: hosting)) != nil)
             }
-            try await wait { try await fixture.status().streams == 1 }
+            phase = .streamReady
+            try await wait { try await self.observedStatus(fixture.status()).streams == 1 }
             let question = "Summarize the fictional observatory notes."
+            phase = .typeDraft
             try DesktopAccessibilityDriver.type(question, into: "chat-input", in: hosting)
+            phase = .sendEnabled
             try await wait { try DesktopAccessibilityDriver.element("chat-send", in: hosting).isAccessibilityEnabled() }
+            phase = .editorProof
             let fields = descendants(hosting).compactMap { $0 as? NSTextField }.filter {
                 $0.isEditable && !$0.isHiddenOrHasHiddenAncestor && $0.window === window
             }
@@ -83,15 +128,18 @@ final class DesktopChatReturnKeyTests: XCTestCase {
             let field = try XCTUnwrap(fields.first)
             let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
             XCTAssertEqual(editor.string, question)
-            XCTAssertTrue(window.firstResponder === editor && editor.isFieldEditor && editor.window === window)
-            let before = try await fixture.status()
+            XCTAssertTrue(observed(.editorOwned, window.firstResponder === editor && editor.isFieldEditor && editor.window === window))
+            let before = try await observedStatus(fixture.status())
             XCTAssertEqual(before.sends, 0, "Typing a draft cannot send it automatically")
             XCTAssertTrue(before.messages.isEmpty)
             XCTAssertEqual(before.unauthorized, 0)
             guard before.sends == 0 else { throw FixtureFailure.autoSubmittedDraft }
-            XCTAssertTrue(store.apiContext === context && context.isCurrent)
-            XCTAssertEqual(store.apiContextEpoch, epoch)
+            XCTAssertTrue(observed(.contextCurrent, store.apiContext === context && context.isCurrent))
+            let observedEpoch = store.apiContextEpoch
+            facts[.epochMatches] = observedEpoch == epoch
+            XCTAssertEqual(observedEpoch, epoch)
 
+            phase = .returnDispatch
             guard store.apiContext === context, context.isCurrent,
                   window.contentView === hosting, window.attachedSheet == nil, window.sheetParent == nil,
                   NSApp.windows.contains(where: { $0 === window }), NSApp.keyWindow === window,
@@ -116,17 +164,21 @@ final class DesktopChatReturnKeyTests: XCTestCase {
                 throw FixtureFailure.invalidOwnedEvent
             }
             NSApp.sendEvent(event)
+            facts[.eventReturned] = true
+            phase = .firstResponse
             try await wait {
-                let status = try await fixture.status()
+                let status = try await observedStatus(fixture.status())
                 return try status.sends == 1 && DesktopAccessibilityDriver.contains("The fictional", in: hosting)
             }
             XCTAssertTrue(try DesktopAccessibilityDriver.element("chat-stop", in: hosting).isAccessibilityEnabled())
+            phase = .completionRequest
             try await fixture.complete()
+            phase = .completedAnswer
             try await wait {
                 try DesktopAccessibilityDriver.contains("Example reference: PROJECT-42", in: hosting) &&
                     (try? DesktopAccessibilityDriver.element("chat-stop", in: hosting)) == nil
             }
-            let completed = try await fixture.status()
+            let completed = try await observedStatus(fixture.status())
             XCTAssertEqual(completed.sends, 1)
             XCTAssertEqual(completed.cancels, 0)
             XCTAssertEqual(completed.unauthorized, 0)
@@ -136,14 +188,23 @@ final class DesktopChatReturnKeyTests: XCTestCase {
             XCTAssertTrue(store.apiContext === context && context.isCurrent)
             XCTAssertEqual(store.apiContextEpoch, epoch)
         } catch {
+            observeFailure()
             await closePresentation()
             throw error
         }
+        phase = .presentationRetirement
         await closePresentation()
-        try await wait { try await fixture.status().streams == 0 }
-        let final = try await fixture.status()
-        XCTAssertEqual(final.sends, 1, "Completion and retirement cannot duplicate the Return submission")
-        XCTAssertEqual(final.cancels, 0)
-        XCTAssertEqual(final.unauthorized, 0)
+        phase = .streamsRetired
+        do {
+            try await wait { try await self.observedStatus(fixture.status()).streams == 0 }
+            phase = .finalStatus
+            let final = try await observedStatus(fixture.status())
+            XCTAssertEqual(final.sends, 1, "Completion and retirement cannot duplicate the Return submission")
+            XCTAssertEqual(final.cancels, 0)
+            XCTAssertEqual(final.unauthorized, 0)
+        } catch {
+            observeFailure()
+            throw error
+        }
     }
 }

@@ -31,30 +31,8 @@ struct DesktopRestoreBackupView: View {
                         Text("This Mac connects to that library. Restore the library on its server.")
                             .foregroundStyle(DesktopTheme.secondary)
                     } else if flow.startupVerified {
-                        Label(
-                            flow.outcome?.status == .rolledBack ? "Previous library is running" : "Your backup is restored",
-                            systemImage: "checkmark.shield"
-                        )
-                        .font(DesktopDesignTokens.Typography.section).foregroundStyle(DesktopTheme.success)
-                        Text(
-                            "The library has passed its startup and encryption checks. Review Sources and resume only the connections you want to collect from."
-                        )
-                        if flow.outcome?.modelRolesPaused == true {
-                            Text("Your model connections are kept. Choose which models may use your restored information in Settings.")
-                        }
-                        if let review = flow.status?.review { DesktopRestoreReviewView(review: review) }
-                        DesktopRecordingReviewNotice(afterRestore: true)
-                        Button("Review models") { store.reviewModelsAfterRestore = true
-                            store.settingsTab = "ai"
-                            dismiss()
-                            openSettings()
-                        }
-                        if flow.outcome?.automaticDeletionPaused == true {
-                            Text("Automatic deletion stays paused until you review storage and retention choices.")
-                        }
-                        Button("Review storage and retention") { store.settingsTab = "storage"
-                            dismiss()
-                            openSettings()
+                        DesktopRecordingReviewScope(afterRestore: true) { notice in
+                            restoredLibrary(recordingReview: notice)
                         }
                     } else if let outcome = flow.outcome {
                         Label(
@@ -187,6 +165,36 @@ struct DesktopRestoreBackupView: View {
 
     private var accountParameters: [String: BridgeValue] {
         flow.requiresAccount ? accountIntent.parameters(invite: invitation, termsAccepted: termsAccepted) : [:]
+    }
+
+    private func restoredLibrary(recordingReview: DesktopRecordingReviewContent) -> some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
+            Label(
+                flow.outcome?.status == .rolledBack ? "Previous library is running" : "Your backup is restored",
+                systemImage: "checkmark.shield"
+            )
+            .font(DesktopDesignTokens.Typography.section).foregroundStyle(DesktopTheme.success)
+            Text(
+                "The library has passed its startup and encryption checks. Review Sources and resume only the connections you want to collect from."
+            )
+            if flow.outcome?.modelRolesPaused == true {
+                Text("Your model connections are kept. Choose which models may use your restored information in Settings.")
+            }
+            if let review = flow.status?.review { DesktopRestoreReviewView(review: review) }
+            recordingReview
+            Button("Review models") { store.reviewModelsAfterRestore = true
+                store.settingsTab = "ai"
+                dismiss()
+                openSettings()
+            }
+            if flow.outcome?.automaticDeletionPaused == true {
+                Text("Automatic deletion stays paused until you review storage and retention choices.")
+            }
+            Button("Review storage and retention") { store.settingsTab = "storage"
+                dismiss()
+                openSettings()
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var accountFields: some View {

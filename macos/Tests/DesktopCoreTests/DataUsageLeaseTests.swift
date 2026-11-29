@@ -182,7 +182,9 @@ final class DataUsageLeaseTests: XCTestCase {
                 Self.phase("process-join-enter")
                 if wasRunning {
                     exclusivePhase(.exclusiveTeardownProcessJoinEnter)
-                    process.waitUntilExit()
+                    try Task.checkCancellation()
+                    try await CatalogFixtureChild.Drain().waitForParent { !process.isRunning }
+                    try Task.checkCancellation()
                     exclusivePhase(.exclusiveTeardownProcessJoinReturned)
                 }
                 // These exact objects were launched or observed running. Foundation's

@@ -27,8 +27,14 @@ struct DesktopStorageView: View {
     }
 
     var body: some View {
+        DesktopRecordingReviewScope { notice in
+            content(recordingReview: notice)
+        }
+    }
+
+    private func content(recordingReview: DesktopRecordingReviewContent) -> some View {
         Form {
-            DesktopRecordingReviewNotice()
+            recordingReview
 
             Section("Library storage") {
                 if let snapshot {

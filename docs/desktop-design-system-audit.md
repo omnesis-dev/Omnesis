@@ -20,7 +20,7 @@ session causes from a capture error.
 
 ## Latest measured checkpoint
 
-Published source `624b6cda49f34272c25403f0fcf4f51c0747aab0` passed all 351
+Preceding source `624b6cda49f34272c25403f0fcf4f51c0747aab0` passed all 351
 portable Core cases on hosted ARM. The application suite executed 405 methods;
 four methods failed with 18 assertions. Ten assertions came from two newly added
 accessibility contrast fixtures targeting detached AppKit view wrappers rather
@@ -37,12 +37,14 @@ observed both pickers with native static-title associations in Light and Dark.
 The component images were inspected separately. The contrast-fixture correction
 mounts real controls and checks their represented cells, preserving role,
 unique identity, explicit-label authority and selected-value rejection. Its
-local execution still failed before proving those contrasts. Its cached facts
-show a visible mounted window without an active app or key window; no cell role
-had been queried. The follow-up removes focus prerequisites only from these
+earlier local execution failed before querying any cell role: its cached facts
+showed a visible mounted window without an active app or key window.
+The correction removes focus prerequisites only from these
 read-only metadata fixtures, retaining exact mounted control/tree identity,
 positive frames, title authority, role checks and deadlines. Capture and keyboard
-readiness are unchanged. Corrected metadata execution remains pending.
+readiness are unchanged. All four corrected focused metadata methods passed at
+source `45e9718d125e7160a4a41af3ca869b814cd1b6c7`. This establishes those mounted
+native-name contrasts, independently of active-window or keyboard qualification.
 
 The current phone matrix passed all sixteen cases. All sixteen native images
 were inspected: every active or many-device case contains the complete QR and
@@ -54,7 +56,10 @@ unverified. The follow-up displays the typed human error envelope, retains
 existing safe local and security guidance, and uses an operation-specific
 fallback for raw or unknown failures. Both new owned HTTP methods passed,
 covering human envelopes, safe fallbacks and security refusals. The independent
-long-message native matrix remains unrun. Eight current long account-move
+long-message matrix subsequently executed. Its four error images were inspected:
+the actual long message starts in the initial clip, with the header and footer
+intact and continuation available through scrolling. Their active-window receipts
+failed; these images remain unqualified. Eight current long account-move
 images were also inspected: the complete move
 consequence is initially visible, including the paused notice in all four
 paused-source cases. These results qualify only the rendered fixture sizes and
@@ -77,7 +82,16 @@ six to that call remains an inference until the correction passes. A separate
 minimum fixture now covers Backups, Memory and Storage through their real HTTP
 reads and native tabs. Backups intentionally retains the lower recovery
 service’s genuine unavailable-runtime state; it does not claim a working local
-recovery catalogue. These six additional visits and captures remain unrun.
+recovery catalogue. All twelve additional top/end images were inspected alongside
+twelve new General/Privacy/AI images. No further clipping defect was observed,
+but every receipt failed activity and on-screen requirements. The expanded
+Settings test also found that the initial recordings-review GET never arrived.
+That assertion remains intact. The prepared correction moves the notice's
+existing lifecycle onto its caller's nonempty Form or verified restore-result
+container, keeping a hidden notice absent from the Form's rows and retaining context and
+cancellation guards. The cold-mount regression compiled but its isolated attempt
+never launched its test app. Corrected request delivery and restore-container
+geometry still require execution.
 
 All five ordinary external UI methods passed on current hosted ARM. A separate
 current Intel comparison passed its standard AppKit and Omnesis queries in one
@@ -97,7 +111,15 @@ for sufficient descriptions, parent/child relationships and actions. It requires
 the actual incomplete Debug app's Welcome and runtime refusal, without starting
 setup, suppressing issues or changing system settings. Execution is pending;
 this narrow audit does not establish VoiceOver interaction or whole-app
-accessibility. VoiceOver remains unverified.
+accessibility. The subsequent external runner failed to initialize automation
+before running any audit or product UI method; no specific operating-system,
+permission or signing cause was established. VoiceOver remains unverified.
+
+The subsequent hosted application run executed 409 methods with 164 failures:
+158 active-window assertions, five unexpected readiness errors, and the missing
+recordings-review GET assertion. Those failures remain explicit. All 28 selected
+Settings and long-error images were inspected with receipts that failed activity
+checks; apparent layout fit does not establish successful native qualification.
 
 At source `624b6cda49f34272c25403f0fcf4f51c0747aab0`, local full unit,
 typecheck and lint jobs passed. Both selected E2E phases passed: 97 files with
@@ -121,7 +143,18 @@ join; its exact blocking cause remains unknown. Source inspection independently
 found that the fixture's replacement worker lacked its own cleanup owner. The
 corrected fixture registers and drains that exact replacement. Its safe control
 failed the intended two assertions and completed teardown; the corrected case
-passed on ARM. Broader Core and Intel requalification remain pending.
+passed on ARM. A later full Core attempt reached its existing command deadline.
+Its retained lifecycle callback named the controller/exclusive-erase case, and
+an owned XCTest stack sample located asynchronous fixture teardown inside
+Foundation's unbounded process wait. This is a distinct case from the replacement
+worker regression; the underlying Foundation stall cause remains unproved.
+The general fixture join now uses its existing strict five-second asynchronous
+drain to observe the same launched Foundation object's exit before reading its
+termination metadata or retiring readers. Timeout and cancellation retain the
+unconfirmed fixture. The focused controller case passed. All 351 cases then
+executed, with two assertions failing in one positive sampler control: sampling
+started but produced no report before its existing deadline. The whole Core
+verdict remains failed. Intel requalification remains pending.
 
 These are scoped results. The complete Settings family, display-scale, pointer,
 keyboard, VoiceOver, system accessibility preferences and installed-app
