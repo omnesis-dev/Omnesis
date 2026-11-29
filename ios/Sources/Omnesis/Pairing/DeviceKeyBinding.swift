@@ -61,13 +61,15 @@ final class DeviceKeyBindingGate: @unchecked Sendable {
 
 /// Puts this install's device key on the paired device's own gateway row, so that signing in
 /// with the Omnesis account later lands on the same device instead of a new one. Runs for any
-/// pairing, over the same transport the app uses for that pairing. Opportunistic: a gateway
-/// without the routes, an outage or a refusal changes nothing else and is never shown; it is
-/// tried again a day later, or at once for a new pairing.
+/// pairing whose gateway advertises `deviceKeyBinding` on `/status`, over the same transport
+/// the app uses for that pairing; a gateway that does not advertise it is never asked.
+/// Opportunistic: an outage or a refusal changes nothing else and is never shown; it is tried
+/// again a day later, or at once for a new pairing.
 struct DeviceKeyBinder: Sendable {
     enum Outcome: Equatable {
-        /// Nothing sent: already settled for this pairing, tried within the day, another run in
-        /// flight, or the device key is not readable yet.
+        /// Nothing sent: the gateway does not advertise binding, already settled for this
+        /// pairing, tried within the day, another run in flight, or the device key is not
+        /// readable yet.
         case skipped
         case bound
         /// The gateway's row holds another key, or another device holds this one.
@@ -84,9 +86,11 @@ struct DeviceKeyBinder: Sendable {
     var gate: DeviceKeyBindingGate = .shared
     var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
 
+    /// `capabilities` are those of the status snapshot for this pairing's gateway; nil when none
+    /// has been read yet.
     @discardableResult
-    func bindIfNeeded(pairing: Pairing) async -> Outcome {
-        guard gate.enter() else { return .skipped }
+    func bindIfNeeded(pairing: Pairing, capabilities: GatewayCapabilities?) async -> Outcome {
+        guard capabilities?.supportsDeviceKeyBinding == true, gate.enter() else { return .skipped }
         defer { gate.leave() }
         if let previous = DeviceKeyBindingRecord.load(store), previous.names(pairing),
            previous.settled || now() - previous.attemptedAt < Self.retryInterval {
@@ -155,17 +159,25 @@ extension AppStore {
     /// registration, and binding the device key so a later account sign-in finds this device.
     func startPairingFollowUps(for pairing: Pairing) {
         Task { await requestPushAndRegister() }
-        Task { await bindDeviceKeyIfNeeded(expected: pairing) }
+        Task {
+            // Whether the gateway takes the binding is on its status, which a new pairing may
+            // not have read yet.
+            if adminCoord.statusSnapshot == nil { await adminCoord.refreshGatewayStats() }
+            await bindDeviceKeyIfNeeded(expected: pairing)
+        }
     }
 
-    /// With `expected`, binds only while that pairing is still the current one.
+    /// With `expected`, binds only while that pairing is still the current one. Reads the
+    /// gateway's capabilities from the status snapshot of the admin clients built for the
+    /// current pairing; that snapshot is dropped whenever the pairing changes.
     func bindDeviceKeyIfNeeded(expected: Pairing? = nil) async {
         guard let pairing = pairingCoord.pairing else { return }
         if let expected, expected.url != pairing.url || expected.deviceId != pairing.deviceId
             || expected.pairingGeneration != pairing.pairingGeneration {
             return
         }
-        await DeviceKeyBinder().bindIfNeeded(pairing: pairing)
+        guard adminCoord.searchClient?.baseURL == pairing.url, adminCoord.localDeviceId == pairing.deviceId else { return }
+        await DeviceKeyBinder().bindIfNeeded(pairing: pairing, capabilities: adminCoord.statusSnapshot?.capabilities)
     }
 }
 #endif

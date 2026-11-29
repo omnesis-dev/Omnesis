@@ -5,6 +5,7 @@ package dev.omnesis.android.pairing
 
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.OmnesisJson
+import dev.omnesis.android.transport.dto.StatusSnapshot
 import dev.omnesis.android.transport.http.GatewayHttp
 import dev.omnesis.android.transport.http.postJson
 import kotlinx.coroutines.CancellationException
@@ -19,16 +20,22 @@ import kotlinx.serialization.encodeToString
  * row instead of creating a new device. A device paired with a code has no key there until this
  * runs; a device that joined by sign-in already holds it and the gateway answers the same way.
  *
- * Opportunistic: it never throws and never blocks the session. A pairing is settled once the
- * gateway has answered for it — bound, or holding a different key — and is not asked again.
- * Any other outcome, including a gateway without these routes, is retried a day later. A new
- * pairing generation is asked again: a re-pair or repair clears the key from the row, and after
- * a token rotation the gateway simply answers that the row already holds it.
+ * It asks only a gateway whose status advertises `deviceKeyBinding`; any other gateway gets no
+ * request at all. Opportunistic: it never throws and never blocks the session. A pairing is
+ * settled once the gateway has answered for it — bound, or holding a different key — and is not
+ * asked again. Any other outcome (a server error, a lost connection, a refusal) is retried a
+ * day later. A new pairing generation is asked again: a re-pair or repair clears the key from
+ * the row, and after a token rotation the gateway simply answers that the row already holds it.
+ *
+ * One instance serves the whole process: a call for a pairing whose attempt is still in flight
+ * returns at once, so status reads that race each other send one binding between them.
  */
 class DeviceKeyBinder(
     private val keys: DeviceKeyStore,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
+    private val inFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     @Serializable private data class Empty(val unused: String? = null)
     @Serializable private data class Challenge(val challenge: String)
     @Serializable private data class BindBody(val devicePublicKey: String, val challenge: String, val signature: String)
@@ -60,10 +67,23 @@ class DeviceKeyBinder(
         return elapsed < 0 || elapsed >= RETRY_INTERVAL_MILLIS
     }
 
-    /** True when the gateway settled this pairing's key, now or on an earlier attempt. */
-    suspend fun bind(pairing: Pairing, http: GatewayHttp, service: PairingService): Boolean {
-        if (!due(pairing, service)) return false
+    /** True when the gateway settled this pairing's key on this attempt. [status] is the gateway's own. */
+    suspend fun bind(pairing: Pairing, status: StatusSnapshot, http: GatewayHttp, service: PairingService): Boolean {
+        if (!status.supportsDeviceKeyBinding) return false
         val deviceId = pairing.deviceId ?: return false
+        val attempt = listOf(pairing.url, deviceId, pairing.pairingGeneration.orEmpty()).joinToString("\u001f")
+        if (!inFlight.add(attempt)) return false
+        try {
+            // Checked after claiming the attempt, so a call that lost the race to one just
+            // finished sees its record instead of asking again.
+            if (!due(pairing, service)) return false
+            return attemptBinding(pairing, deviceId, http, service)
+        } finally {
+            inFlight.remove(attempt)
+        }
+    }
+
+    private suspend fun attemptBinding(pairing: Pairing, deviceId: String, http: GatewayHttp, service: PairingService): Boolean {
         val settled = try {
             val key = withContext(Dispatchers.Default) { keys.loadOrCreate() }
             val challenge = http.postJson<Empty, Challenge>("devices/key/challenge", Empty()).challenge

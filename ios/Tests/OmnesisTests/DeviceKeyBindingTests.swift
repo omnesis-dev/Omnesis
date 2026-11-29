@@ -10,6 +10,29 @@ import XCTest
 /// pairing's own transport, so a later account sign-in lands on the same device.
 final class DeviceKeyBindingTests: XCTestCase {
     private let clock = 1_800_000_000.0
+    private let advertised = GatewayCapabilities(deviceKeyBinding: GatewayCapabilityRange(min: 1, max: 1))
+
+    func testAGatewayThatDoesNotAdvertiseBindingIsNeverAsked() async throws {
+        let unadvertised: [GatewayCapabilities?] = [
+            nil,
+            GatewayCapabilities(),
+            GatewayCapabilities(taskConversations: GatewayCapabilityRange(min: 1, max: 1)),
+            GatewayCapabilities(deviceKeyBinding: GatewayCapabilityRange(min: 2, max: 3)),
+        ]
+        let store = InMemoryStore()
+        let session = BindingSession()
+        let subject = try binder(store: store, session: session)
+        for capabilities in unadvertised {
+            let outcome = try await subject.bindIfNeeded(pairing: pairing(), capabilities: capabilities)
+            XCTAssertEqual(outcome, .skipped)
+        }
+        XCTAssertTrue(session.paths.isEmpty)
+        XCTAssertNil(DeviceKeyBindingRecord.load(store), "Nothing recorded, so the gateway is asked once it advertises binding")
+
+        let upgraded = try await subject.bindIfNeeded(pairing: pairing(), capabilities: advertised)
+        XCTAssertEqual(upgraded, .bound)
+        XCTAssertEqual(session.paths, ["/devices/key/challenge", "/devices/key/bind"])
+    }
 
     func testAPairingOfEveryTlsModeBindsAndSignsTheContractTranscript() async throws {
         for mode in [PairingTlsMode.pinnedLeaf, .pinnedLeafStrict, .pinnedKeyStrict, .system, .legacy] {
@@ -17,7 +40,10 @@ final class DeviceKeyBindingTests: XCTestCase {
             let session = BindingSession()
             let key = try softwareKey()
             let pairing = try pairing(tlsMode: mode)
-            let outcome = try await binder(store: store, session: session, key: key).bindIfNeeded(pairing: pairing)
+            let outcome = try await binder(store: store, session: session, key: key).bindIfNeeded(
+                pairing: pairing,
+                capabilities: advertised
+            )
             XCTAssertEqual(outcome, .bound, "\(mode)")
             XCTAssertEqual(session.paths, ["/devices/key/challenge", "/devices/key/bind"])
             XCTAssertEqual(session.methods, ["POST", "POST"])
@@ -49,12 +75,12 @@ final class DeviceKeyBindingTests: XCTestCase {
         let session = BindingSession()
         let pairing = try pairing()
         let subject = try binder(store: store, session: session)
-        let first = await subject.bindIfNeeded(pairing: pairing)
+        let first = await subject.bindIfNeeded(pairing: pairing, capabilities: advertised)
         XCTAssertEqual(first, .bound)
         var muchLater = subject
         let nextMonth = clock + 30 * DeviceKeyBinder.retryInterval
         muchLater.now = { nextMonth }
-        let again = await muchLater.bindIfNeeded(pairing: pairing)
+        let again = await muchLater.bindIfNeeded(pairing: pairing, capabilities: advertised)
         XCTAssertEqual(again, .skipped)
         XCTAssertEqual(session.paths.count, 2)
     }
@@ -63,10 +89,10 @@ final class DeviceKeyBindingTests: XCTestCase {
         let store = InMemoryStore()
         let session = BindingSession()
         let subject = try binder(store: store, session: session)
-        let first = try await subject.bindIfNeeded(pairing: pairing())
+        let first = try await subject.bindIfNeeded(pairing: pairing(), capabilities: advertised)
         XCTAssertEqual(first, .bound)
         let repaired = try pairing(generation: "tok_second")
-        let second = await subject.bindIfNeeded(pairing: repaired)
+        let second = await subject.bindIfNeeded(pairing: repaired, capabilities: advertised)
         XCTAssertEqual(second, .bound)
         XCTAssertEqual(session.paths.count, 4)
         XCTAssertEqual(session.generations.last, "tok_second")
@@ -77,10 +103,13 @@ final class DeviceKeyBindingTests: XCTestCase {
         let store = InMemoryStore()
         let session = BindingSession()
         let subject = try binder(store: store, session: session)
-        _ = try await subject.bindIfNeeded(pairing: pairing())
-        let elsewhere = try await subject.bindIfNeeded(pairing: pairing(url: "https://other.example.test"))
+        _ = try await subject.bindIfNeeded(pairing: pairing(), capabilities: advertised)
+        let elsewhere = try await subject.bindIfNeeded(pairing: pairing(url: "https://other.example.test"), capabilities: advertised)
         XCTAssertEqual(elsewhere, .bound)
-        let otherDevice = try await subject.bindIfNeeded(pairing: pairing(deviceId: "11111111-2222-4333-8444-555555555555"))
+        let otherDevice = try await subject.bindIfNeeded(
+            pairing: pairing(deviceId: "11111111-2222-4333-8444-555555555555"),
+            capabilities: advertised
+        )
         XCTAssertEqual(otherDevice, .bound)
         XCTAssertEqual(session.paths.count, 6)
     }
@@ -88,7 +117,7 @@ final class DeviceKeyBindingTests: XCTestCase {
     func testAFailureIsQuietAndWaitsADayBeforeTryingAgain() async throws {
         let refused = #"{"error":"Device key binding refused","code":"DEVICE_KEY_BINDING_REFUSED"}"#
         let failures: [(label: String, session: BindingSession)] = [
-            ("gateway without the routes", BindingSession(challengeReply: .status(404, #"{"error":"Not found"}"#))),
+            ("not found", BindingSession(challengeReply: .status(404, #"{"error":"Not found"}"#))),
             ("network", BindingSession(challengeReply: .failure(URLError(.notConnectedToInternet)))),
             ("unreadable challenge", BindingSession(challengeReply: .status(200, "<html>"))),
             ("bad token", BindingSession(challengeReply: .status(401, #"{"error":"Unauthorized"}"#))),
@@ -100,7 +129,7 @@ final class DeviceKeyBindingTests: XCTestCase {
             let store = InMemoryStore()
             let pairing = try pairing()
             let subject = try binder(store: store, session: session)
-            let first = await subject.bindIfNeeded(pairing: pairing)
+            let first = await subject.bindIfNeeded(pairing: pairing, capabilities: advertised)
             XCTAssertEqual(first, .failed, label)
             let record = try XCTUnwrap(DeviceKeyBindingRecord.load(store), label)
             XCTAssertFalse(record.settled, label)
@@ -110,14 +139,14 @@ final class DeviceKeyBindingTests: XCTestCase {
             var soon = subject
             let laterToday = clock + DeviceKeyBinder.retryInterval - 60
             soon.now = { laterToday }
-            let retried = await soon.bindIfNeeded(pairing: pairing)
+            let retried = await soon.bindIfNeeded(pairing: pairing, capabilities: advertised)
             XCTAssertEqual(retried, .skipped, label)
             XCTAssertEqual(session.paths.count, attempts, "\(label): a foreground soon after a failure must not retry")
 
             var tomorrow = subject
             let nextDay = clock + DeviceKeyBinder.retryInterval
             tomorrow.now = { nextDay }
-            _ = await tomorrow.bindIfNeeded(pairing: pairing)
+            _ = await tomorrow.bindIfNeeded(pairing: pairing, capabilities: advertised)
             XCTAssertGreaterThan(session.paths.count, attempts, label)
         }
     }
@@ -128,14 +157,14 @@ final class DeviceKeyBindingTests: XCTestCase {
             let session = BindingSession(bindReply: .status(409, #"{"error":"Refused","code":"\#(code)"}"#))
             let pairing = try pairing()
             let subject = try binder(store: store, session: session)
-            let outcome = await subject.bindIfNeeded(pairing: pairing)
+            let outcome = await subject.bindIfNeeded(pairing: pairing, capabilities: advertised)
             XCTAssertEqual(outcome, .refused, code)
             XCTAssertTrue(try XCTUnwrap(DeviceKeyBindingRecord.load(store)).settled, code)
 
             var nextWeek = subject
             let later = clock + 7 * DeviceKeyBinder.retryInterval
             nextWeek.now = { later }
-            let again = await nextWeek.bindIfNeeded(pairing: pairing)
+            let again = await nextWeek.bindIfNeeded(pairing: pairing, capabilities: advertised)
             XCTAssertEqual(again, .skipped, code)
             XCTAssertEqual(session.paths.count, 2, code)
         }
@@ -147,26 +176,26 @@ final class DeviceKeyBindingTests: XCTestCase {
         let pairing = try pairing()
         var locked = try binder(store: store, session: session)
         locked.deviceKey = { throw KeychainLocked() }
-        let outcome = await locked.bindIfNeeded(pairing: pairing)
+        let outcome = await locked.bindIfNeeded(pairing: pairing, capabilities: advertised)
         XCTAssertEqual(outcome, .skipped)
         XCTAssertTrue(session.paths.isEmpty)
         XCTAssertNil(DeviceKeyBindingRecord.load(store))
 
-        let unlocked = try await binder(store: store, session: session).bindIfNeeded(pairing: pairing)
+        let unlocked = try await binder(store: store, session: session).bindIfNeeded(pairing: pairing, capabilities: advertised)
         XCTAssertEqual(unlocked, .bound, "Once the key is readable the next run binds at once")
     }
 
     func testTheTokenRotationRecordIsLeftAlone() async throws {
         let store = InMemoryStore()
         let pairing = try pairing()
-        let none = try await binder(store: store, session: BindingSession()).bindIfNeeded(pairing: pairing)
+        let none = try await binder(store: store, session: BindingSession()).bindIfNeeded(pairing: pairing, capabilities: advertised)
         XCTAssertEqual(none, .bound)
         XCTAssertNil(DeviceEnrollmentRecord.load(store), "A QR pairing must never start rotating its token")
 
         let signedIn = InMemoryStore()
         DeviceEnrollmentRecord.begin(origin: pairing.url, spkiFingerprint: String(repeating: "c", count: 64), store: signedIn, now: 5)
         let before = try signedIn.get(DeviceEnrollmentRecord.key)
-        let outcome = try await binder(store: signedIn, session: BindingSession()).bindIfNeeded(pairing: pairing)
+        let outcome = try await binder(store: signedIn, session: BindingSession()).bindIfNeeded(pairing: pairing, capabilities: advertised)
         XCTAssertEqual(outcome, .bound)
         XCTAssertEqual(try signedIn.get(DeviceEnrollmentRecord.key), before)
     }
@@ -178,12 +207,12 @@ final class DeviceKeyBindingTests: XCTestCase {
         var subject = try binder(store: store, session: session)
         subject.gate = gate
         XCTAssertTrue(gate.enter())
-        let concurrent = try await subject.bindIfNeeded(pairing: pairing())
+        let concurrent = try await subject.bindIfNeeded(pairing: pairing(), capabilities: advertised)
         XCTAssertEqual(concurrent, .skipped)
         XCTAssertTrue(session.paths.isEmpty)
         XCTAssertNil(DeviceKeyBindingRecord.load(store))
         gate.leave()
-        let next = try await subject.bindIfNeeded(pairing: pairing())
+        let next = try await subject.bindIfNeeded(pairing: pairing(), capabilities: advertised)
         XCTAssertEqual(next, .bound)
         XCTAssertTrue(gate.enter(), "A finished run releases the gate")
     }
@@ -228,6 +257,27 @@ final class DeviceKeyBindingTests: XCTestCase {
             gate: DeviceKeyBindingGate(),
             now: { clock }
         )
+    }
+}
+
+/// `deviceKeyBinding` on `GET /status` is what lets the app ask a gateway to bind.
+final class DeviceKeyBindingCapabilityTests: XCTestCase {
+    func testOnlyAnAdvertisedVersionOneSupportsBinding() throws {
+        XCTAssertFalse(try status(nil).capabilities.supportsDeviceKeyBinding)
+        XCTAssertFalse(try status("{}").capabilities.supportsDeviceKeyBinding)
+        XCTAssertFalse(try status(#"{"taskConversations":{"min":1,"max":1}}"#).capabilities.supportsDeviceKeyBinding)
+        XCTAssertFalse(try status(#"{"deviceKeyBinding":{"min":2,"max":3}}"#).capabilities.supportsDeviceKeyBinding)
+        XCTAssertFalse(try status(#"{"deviceKeyBinding":true}"#).capabilities.supportsDeviceKeyBinding)
+        let advertised = try status(#"{"taskNoteCapture":{"min":1,"max":1},"deviceKeyBinding":{"min":1,"max":1}}"#)
+        XCTAssertEqual(advertised.capabilities.deviceKeyBinding, GatewayCapabilityRange(min: 1, max: 1))
+        XCTAssertTrue(advertised.capabilities.supportsDeviceKeyBinding)
+        XCTAssertTrue(advertised.capabilities.supportsTaskNoteCapture, "One entry does not disturb another")
+        XCTAssertTrue(try status(#"{"deviceKeyBinding":{"min":1,"max":4}}"#).capabilities.supportsDeviceKeyBinding)
+    }
+
+    private func status(_ capabilities: String?) throws -> StatusSnapshot {
+        let field = capabilities.map { #","capabilities":\#($0)"# } ?? ""
+        return try JSONDecoder().decode(StatusSnapshot.self, from: Data(#"{"documents":{"total":0,"bySource":{}}\#(field)}"#.utf8))
     }
 }
 

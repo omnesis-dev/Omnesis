@@ -4,8 +4,12 @@
 package dev.omnesis.android.pairing
 
 import dev.omnesis.android.transport.dto.OmnesisJson
+import dev.omnesis.android.transport.dto.StatusSnapshot
 import dev.omnesis.android.transport.http.GatewayHttp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
 import okhttp3.OkHttpClient
@@ -27,6 +31,10 @@ class DeviceKeyBinderTest {
     private val start = 1_800_000_000_000L
     private val client = OkHttpClient()
     private val credentialKey = "gateway.credential.v1"
+    private fun status(capabilities: String?) = OmnesisJson.decodeFromString<StatusSnapshot>(
+        if (capabilities == null) """{"documents":{"total":0}}""" else """{"documents":{"total":0},"capabilities":$capabilities}""",
+    )
+    private val advertising = status("""{"taskNoteCapture":{"min":1,"max":1},"deviceKeyBinding":{"min":1,"max":1}}""")
 
     private fun bundle(generation: String, recorded: Boolean = false) = PairingCredentialBundle(
         url = "https://gateway.example.test", token = "device-token", pairingGeneration = generation, accountId = "local",
@@ -51,10 +59,11 @@ class DeviceKeyBinderTest {
         binder: DeviceKeyBinder,
         service: PairingService,
         vararg responses: MockResponse,
+        gatewayStatus: StatusSnapshot = advertising,
     ): Pair<Boolean, Int> = MockWebServer().use { server ->
         responses.forEach(server::enqueue)
         val pairing = service.current()!!
-        val settled = binder.bind(pairing, http(server, pairing), service)
+        val settled = binder.bind(pairing, gatewayStatus, http(server, pairing), service)
         settled to server.requestCount
     }
 
@@ -65,7 +74,7 @@ class DeviceKeyBinderTest {
         MockWebServer().use { server ->
             server.enqueue(challengeResponse())
             server.enqueue(boundResponse())
-            assertTrue(DeviceKeyBinder({ key }, { start }).bind(pairing, http(server, pairing), pairingService))
+            assertTrue(DeviceKeyBinder({ key }, { start }).bind(pairing, advertising, http(server, pairing), pairingService))
             val first = server.takeRequest()
             assertEquals("/devices/key/challenge", first.path)
             assertEquals("POST", first.method)
@@ -110,7 +119,45 @@ class DeviceKeyBinderTest {
         assertFalse(binder.due(repaired.current()!!, repaired))
     }
 
-    @Test fun `an old gateway, a server error or a dropped connection waits a day, then tries again`(): Unit = runBlocking {
+    @Test fun `a gateway that does not advertise binding is sent nothing, and binds as soon as it does`(): Unit = runBlocking {
+        val key = softwareDeviceKey()
+        val pairingService = service()
+        val binder = DeviceKeyBinder({ key }, { start })
+        for (silent in listOf(
+            status(null),
+            status("""{"taskNoteCapture":{"min":1,"max":1}}"""),
+            status("""{"deviceKeyBinding":{"min":2,"max":2}}"""),
+        )) {
+            assertEquals(false to 0, bindAgainst(binder, pairingService, challengeResponse(), boundResponse(), gatewayStatus = silent))
+        }
+        // Not asking records nothing, so no retry delay holds back the first advertising gateway.
+        assertNull(pairingService.deviceKeyBindingAttempt())
+        assertEquals(true to 2, bindAgainst(binder, pairingService, challengeResponse(), boundResponse()))
+    }
+
+    @Test fun `status reads that race each other send one binding between them`(): Unit = runBlocking {
+        val key = softwareDeviceKey()
+        val pairingService = service()
+        val pairing = pairingService.current()!!
+        val binder = DeviceKeyBinder({ key }, { start })
+        MockWebServer().use { server ->
+            server.enqueue(challengeResponse().setBodyDelay(300, java.util.concurrent.TimeUnit.MILLISECONDS))
+            server.enqueue(boundResponse())
+            server.enqueue(challengeResponse())
+            server.enqueue(boundResponse())
+            val http = http(server, pairing)
+            val first = async(Dispatchers.IO) { binder.bind(pairing, advertising, http, pairingService) }
+            // The second read arrives while the first binding waits on its challenge.
+            while (server.requestCount == 0) yield()
+            val second = async(Dispatchers.IO) { binder.bind(pairing, advertising, http, pairingService) }
+            assertEquals(setOf(true, false), setOf(first.await(), second.await()))
+            // A read after the first has settled finds its record.
+            assertFalse(binder.bind(pairing, advertising, http, pairingService))
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test fun `a server error, a missing route or a dropped connection waits a day, then tries again`(): Unit = runBlocking {
         val key = softwareDeviceKey()
         for (failure in listOf(
             arrayOf(MockResponse().setResponseCode(404)),
@@ -170,7 +217,7 @@ class DeviceKeyBinderTest {
         store.set(credentialKey, OmnesisJson.encodeToString(bundle("generation-2")))
         MockWebServer().use { server ->
             server.enqueue(challengeResponse()); server.enqueue(boundResponse())
-            DeviceKeyBinder({ key }, { start }).bind(stale, http(server, stale), pairingService)
+            DeviceKeyBinder({ key }, { start }).bind(stale, advertising, http(server, stale), pairingService)
         }
         assertTrue(DeviceKeyBinder({ key }, { start }).due(pairingService.current()!!, pairingService))
     }

@@ -624,10 +624,11 @@ and a row paired with a code has no `K` until the device binds it:
    holds stays there (`409 DEVICE_KEY_HELD_ELSEWHERE`), and binding the key the row
    already holds is a no-op `200`. Binding releases an earlier hold on `K` (below):
    the device redeemed a code the owner minted, which is the owner's approval.
-3. The apps bind on every foreground and after every pairing until the gateway
+3. A gateway that serves these routes advertises `deviceKeyBinding` in the
+   `capabilities` of `GET /status` and `GET /health`, and the apps call them only
+   then. They bind on every foreground and after every pairing until the gateway
    answers, once per pairing generation. A pairing with a code clears the row's key
-   (it proved nothing about `K`), so the next generation binds again. A gateway
-   without these routes answers `404`, and the app tries again a day later.
+   (it proved nothing about `K`), so the next generation binds again.
 
 No TLS key is bound into the transcript: binding gives the signer nothing its token
 does not already give it, and only an empty slot is filled.

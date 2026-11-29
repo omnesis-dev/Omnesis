@@ -537,7 +537,7 @@ public final class AppStore {
     @ObservationIgnored
     private let syncCoord: SyncCoordinator
     @ObservationIgnored
-    private let adminCoord: AdminCoordinator
+    let adminCoord: AdminCoordinator
     @ObservationIgnored
     private let agentCoord: AgentCoordinator
     @ObservationIgnored

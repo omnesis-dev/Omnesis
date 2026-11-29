@@ -106,7 +106,9 @@ class DeviceEnrollmentLiveE2ETest {
         assertFalse(pairing.deviceKeyRecorded)
         val key = softwareDeviceKey()
         val http = deviceHttp(pairing)
-        assertTrue(DeviceKeyBinder({ key }).bind(pairing, http, service))
+        val status = GatewayClient(http).status()
+        assertTrue(status.supportsDeviceKeyBinding)
+        assertTrue(DeviceKeyBinder({ key }).bind(pairing, status, http, service))
         assertFalse(DeviceKeyBinder({ key }).due(pairing, service))
         // The same key again is answered as bound; another key for this row is refused as different.
         assertTrue(bindDirectly(http, pairing.deviceId!!, key).bound)

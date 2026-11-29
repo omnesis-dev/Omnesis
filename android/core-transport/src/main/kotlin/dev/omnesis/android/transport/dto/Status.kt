@@ -99,6 +99,13 @@ data class StatusSnapshot(
     val recordings: Boolean
         get() = speaks("recordings", 1)
 
+    /**
+     * The gateway lets a paired device put its device key on its own row
+     * (`POST /devices/key/challenge` and `/devices/key/bind`).
+     */
+    val supportsDeviceKeyBinding: Boolean
+        get() = speaks(DEVICE_KEY_BINDING, DEVICE_KEY_BINDING_VERSION)
+
     /** Whether the capability [name] advertises a version range that includes [version]. */
     private fun speaks(name: String, version: Int): Boolean {
         val range = ((capabilities as? JsonObject)?.get(name) as? JsonObject) ?: return false
@@ -124,6 +131,11 @@ data class StatusSnapshot(
 
         /** The `taskConversations` protocol version this build speaks. */
         const val TASK_CONVERSATIONS_VERSION = 1
+
+        const val DEVICE_KEY_BINDING = "deviceKeyBinding"
+
+        /** The `deviceKeyBinding` protocol version this build speaks. */
+        const val DEVICE_KEY_BINDING_VERSION = 1
     }
 
     @Serializable

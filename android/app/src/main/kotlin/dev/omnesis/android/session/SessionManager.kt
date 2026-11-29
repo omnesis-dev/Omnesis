@@ -267,6 +267,8 @@ class SessionManager @Inject constructor(
         val photos: PhotosSyncCoordinator,
         initialNotifications: NotificationsClient?,
         private val agentEventSourceFactory: () -> AgentEventSource,
+        /** This session's own device-token HTTP, for the device's requests about itself. */
+        internal val deviceHttp: GatewayHttp,
     ) {
         @Volatile var notifications: NotificationsClient? = initialNotifications
             internal set
@@ -425,7 +427,6 @@ class SessionManager @Inject constructor(
     private val deviceTokenRotator by lazy { DeviceTokenRotator(KeystoreDeviceKeys()) }
     private val tokenRotationAttempts = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val deviceKeyBinder by lazy { DeviceKeyBinder(KeystoreDeviceKeys()) }
-    private val deviceKeyBindingsInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /** Whether a status read has completed, in success or failure, for the current session. */
     private val statusProbed = MutableStateFlow(false)
@@ -717,6 +718,7 @@ class SessionManager @Inject constructor(
             agentEventSourceFactory = {
                 AgentEventSource(streaming, pairing.url, pairing.token)
             },
+            deviceHttp = http,
         )
         session = built
         // Everything the session starts is a child of its job, so a rebuild cancels the
@@ -734,7 +736,6 @@ class SessionManager @Inject constructor(
                 probeStatus(built)
             }
             launch { rotateDeviceTokenIfDue(built, http) }
-            launch { bindDeviceKeyIfDue(built, http) }
             launch {
                 pushRegistrationMutex.withLock {
                     retryPushRegistrationForSession(
@@ -937,7 +938,7 @@ class SessionManager @Inject constructor(
      * Refresh feature-gate state after a settings mutation that can change readiness, or
      * when a surface that depends on it opens. False when no status could be read.
      */
-    suspend fun refreshStatus(): Boolean = session?.let { probeStatus(it) } ?: false
+    suspend fun refreshStatus(): Boolean = session?.let { probeStatus(it) } != null
 
     /**
      * Suspends until the current pairing's gateway status has been read once — or the
@@ -950,13 +951,18 @@ class SessionManager @Inject constructor(
         statusProbed.first { it }
     }
 
-    private suspend fun probeStatus(current: GatewaySession): Boolean =
+    /**
+     * The status this session read, or null when the read failed or a newer session replaced it.
+     * Every successful read can start the device-key binding, so a gateway upgraded under a
+     * running app is bound at its next status refresh.
+     */
+    private suspend fun probeStatus(current: GatewaySession): StatusSnapshot? =
         statusProbeSerializer.run {
             readStatus(current).also { if (session === current) statusProbed.value = true }
-        }
+        }?.also { status -> bindDeviceKeyIfAdvertised(current, status) }
 
-    private suspend fun readStatus(current: GatewaySession): Boolean {
-        if (session !== current) return false
+    private suspend fun readStatus(current: GatewaySession): StatusSnapshot? {
+        if (session !== current) return null
         // Re-reading status may reveal an updated gateway, so search re-asks its capabilities.
         val vocabularyOwner = speechVocabulary.cache.ownerToken()
         current.search.invalidateSearchCapabilities()
@@ -964,9 +970,9 @@ class SessionManager @Inject constructor(
             if (session === current && (it is GatewayException.Unauthorized || it is GatewayException.Forbidden)) {
                 speechVocabulary.cache.reset(expectedOwner = vocabularyOwner)
             }
-            return false
+            return null
         }
-        if (session !== current) return false
+        if (session !== current) return null
         _modelHealth.value = status.modelHealth
         _experimentalEnabled.value = status.experimental
         _labAvailable.value = status.labAvailable
@@ -989,7 +995,7 @@ class SessionManager @Inject constructor(
         this.current()?.let { childScope ->
             speechVocabulary.cache.warm(status.transcriptionVocabulary, Locale.getDefault().toLanguageTag(), childScope, ownerToken = vocabularyOwner, fetch = current.vocabulary::fetch)
         }
-        return true
+        return status
     }
 
     private companion object {
@@ -1224,19 +1230,15 @@ class SessionManager @Inject constructor(
     }
 
     /**
-     * One attempt at a time per pairing; the binder's stored record decides whether one is due,
-     * so a later session of a long-lived process can still retry once a day has passed.
+     * Starts the binding in the session's own scope, so it never delays the status read's caller
+     * and ends with the session. The binder sends nothing unless [status] advertises binding,
+     * keeps one attempt per pairing in flight, and its stored record spaces out retries.
      */
-    private suspend fun bindDeviceKeyIfDue(current: GatewaySession, http: GatewayHttp) {
-        val pairing = current.pairing
-        val binder = deviceKeyBinder
-        if (!binder.due(pairing, pairingService)) return
-        val attempt = listOf(pairing.url, pairing.deviceId.orEmpty(), pairing.pairingGeneration.orEmpty()).joinToString("\u001f")
-        if (!deviceKeyBindingsInFlight.add(attempt)) return
-        try {
-            binder.bind(pairing, http, pairingService)
-        } finally {
-            deviceKeyBindingsInFlight.remove(attempt)
+    private fun bindDeviceKeyIfAdvertised(current: GatewaySession, status: StatusSnapshot) {
+        if (!status.supportsDeviceKeyBinding || session !== current) return
+        val sessionScope = this.current() ?: return
+        sessionScope.launch {
+            if (session === current) deviceKeyBinder.bind(current.pairing, status, current.deviceHttp, pairingService)
         }
     }
 }
