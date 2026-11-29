@@ -104,11 +104,12 @@ bounded() {
 # waits (briefly) for "Recording started", and a recorder that still has not
 # exited a while after the interrupt is killed rather than waited on forever.
 RECORDER_PID=""
+RECORDER_LOG=""
 stop_recording() {
   if [[ -n "$RECORDER_PID" ]]; then
     local waited=0
     while ((waited < 30)) && kill -0 "$RECORDER_PID" 2>/dev/null \
-      && ! grep -q 'Recording started' "$ARTIFACTS/recorder.log" 2>/dev/null; do
+      && ! grep -q 'Recording started' "$RECORDER_LOG" 2>/dev/null; do
       sleep 1
       waited=$((waited + 1))
     done
@@ -250,8 +251,9 @@ print(json.dumps({"gatewayURL": os.environ["URL"], "token": os.environ["TOKEN"],
   # without that block waits here for a replacement in progress.
   node "$ROOT/scripts/ci/wait-ios-trust-service.mjs" "$udid" || return 1
 
+  RECORDER_LOG="$ARTIFACTS/recorder-$phase.log"
   xcrun simctl io "$udid" recordVideo --codec h264 --force "$recording" \
-    >"$ARTIFACTS/recorder-$phase.log" 2>&1 &
+    >"$RECORDER_LOG" 2>&1 &
   RECORDER_PID=$!
 
   echo "→ Running the iOS journeys ($phase gateway)…"
