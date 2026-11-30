@@ -138,6 +138,7 @@ extension AppStore {
     public func onActiveThenRotateDeviceToken() async {
         await onActive()
         await rotateDeviceTokenIfDue()
+        await bindDeviceKeyIfNeeded()
     }
 
     func rotateDeviceTokenIfDue() async {

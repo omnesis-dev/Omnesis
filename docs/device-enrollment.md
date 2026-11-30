@@ -607,22 +607,55 @@ joined with (`enrollment.signInId`: the id `omnesis cloud trusted-sign-ins` show
 so a passkey id or a Google account's digest) and join time. The portal shows the
 sign-in in the device's details.
 
+### One device, however it pairs
+
+Sources, memberships and sync cursors hang off the device id, so a phone has to
+land on its own row whichever way it pairs next. A pairing with a code adopts by
+install id, previous id or name, as it always has. A sign-in adopts only by `K`,
+and a row paired with a code has no `K` until the device binds it:
+
+1. While paired, the app asks `POST /devices/key/challenge` and sends
+   `POST /devices/key/bind` with `{ devicePublicKey, challenge, signature }`,
+   signing `["omnesis-device-key-binding-v1", deviceId, challenge, thumbprint(K)]`
+   with its device token. The token says which row; the signature proves `K`.
+2. The gateway fills the row's empty key slot and records nothing else: the row
+   stays a code pairing, with no `enrollment` in any response. A row that holds
+   another key keeps it (`409 DEVICE_KEY_DIFFERS`), a key another row of the kind
+   holds stays there (`409 DEVICE_KEY_HELD_ELSEWHERE`), and binding the key the row
+   already holds is a no-op `200`. Binding releases an earlier hold on `K` (below):
+   the device redeemed a code the owner minted, which is the owner's approval.
+3. A gateway that serves these routes advertises `deviceKeyBinding` in the
+   `capabilities` of `GET /status` and `GET /health`, and the apps call them only
+   then. They bind on every foreground and after every pairing until the gateway
+   answers, once per pairing generation. A pairing with a code clears the row's key
+   (it proved nothing about `K`), so the next generation binds again.
+
+No TLS key is bound into the transcript: binding gives the signer nothing its token
+does not already give it, and only an empty slot is filled.
+
 ### Revocation sticks
 
-Revoking or forgetting a device that joined by signing in records its device key
-in `revoked_device_keys`. A request signed by that key never joins automatically,
+Revoking or forgetting a device that holds a device key records the key in
+`revoked_device_keys`. A request signed by that key never joins automatically,
 whatever the sign-in and the policy: it is held with a comparison code and
 `revokedDevice: true` in `GET /admin/cloud-pairing/requests`, so whoever holds the
 lost device cannot bring it back by signing in again. One approval restores it:
 the redemption adopts the revoked row (same id, sources and cursors), clears
 `revoked_at` and releases the key. Only an approval does; an automatic redemption
-that meets a revoked row or key is refused, so joining automatically never clears
-`revoked_at`. Installing the app again makes a new key, and that request is judged
-on its sign-in like any other device; removing the sign-in (below) covers that.
+that meets a held key is refused. Installing the app again makes a new key, and that
+request is judged on its sign-in like any other device; removing the sign-in
+(below) covers that.
+
+A device that unpairs itself (`DELETE /admin/devices/:id` with its own token, which
+is what Unpair in the apps sends) left on its own: its key is not held. Signing in
+with it again adopts the revoked row automatically under the ordinary policy, as a
+new device would join, so unpairing and signing in with the account keeps the
+device. The owner revoking or forgetting it afterwards holds the key as above.
 
 `omnesis cloud remove-sign-in <id> --revoke-devices` (the route's
 `?revokeDevices=true`) also revokes every paired device that joined with that
-sign-in, after the sign-in is removed. Without the flag those devices stay paired.
+sign-in, after the sign-in is removed, and holds the key of each one that unpaired
+itself. Without the flag those devices stay paired.
 The portal's revoke dialog for a device that joined by signing in offers to stop
 trusting that sign-in as well, unticked by default.
 
@@ -846,7 +879,7 @@ are, and are now joined by every relay-page sign-in:
 5. A passkey vouched for by Google with a signing key Google has since retired,
    or a sign-in the gateway's owner removed there.
 6. The device key belongs to a device the owner revoked or forgot (Revocation
-   sticks, above).
+   sticks, above). A device that unpaired itself is not held for that.
 
 Each pin records its `source`: `link-page` (the relay's link or signup page),
 `approval` (approving a request signed in on a relay page: desktop or portal),

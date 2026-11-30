@@ -134,6 +134,22 @@ class PairingService(
         true
     }
 
+    /**
+     * The device-key binder's last attempt, kept beside the credential rather than inside it so
+     * the stored pairing keeps its shape. Unpairing clears it with everything else but the install id.
+     */
+    internal fun deviceKeyBindingAttempt(): String? = mutations.withLock { store.get(Keys.DEVICE_KEY_BINDING) }
+
+    /** Saves [attempt] only while [expected] is still the current pairing. */
+    internal fun recordDeviceKeyBindingAttempt(expected: Pairing, attempt: String): Boolean = mutations.withLock {
+        val saved = current() ?: return false
+        if (saved.url != expected.url || saved.deviceId != expected.deviceId ||
+            saved.pairingGeneration != expected.pairingGeneration
+        ) return false
+        store.set(Keys.DEVICE_KEY_BINDING, attempt)
+        true
+    }
+
     /** Pair from manual entry (V2-style; V3 when a fingerprint is supplied). */
     suspend fun pairManually(gatewayUrl: String, pairingCode: String, fingerprint: String? = null): Pairing {
         PairingPayload.requireHttpsUrl(gatewayUrl)
@@ -519,6 +535,7 @@ class PairingService(
         const val INSTALL_ID = "install.id"
         const val CREDENTIAL = "gateway.credential.v1"
         const val PENDING_REVOCATION = "gateway.pendingRevocation.v1"
+        const val DEVICE_KEY_BINDING = "gateway.deviceKeyBinding.v1"
         const val URL = "gateway.url"
         const val TOKEN = "gateway.token"
         const val ACCOUNT_ID = "gateway.accountId"

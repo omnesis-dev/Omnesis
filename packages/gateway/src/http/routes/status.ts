@@ -121,8 +121,8 @@ export interface StatusRoutesDeps {
  * `/health` and `/status` so a client shows an action only where it works.
  * `taskConversations`: `POST /tasks/:id/conversation` ("Chat about this").
  * `taskNoteCapture`: text and voice captures accept their originating task ID.
- */
-/**
+ * `deviceKeyBinding`: `POST /devices/key/challenge` and `/devices/key/bind`,
+ * which a paired app calls only when this is advertised.
  * `phoneWebCapture`: a phone may capture web pages into the gateway-hosted web
  * source with a token for its own device that writes web pages only. The
  * gateway keeps that token to its one scope and refuses a resync of a source it
@@ -133,6 +133,7 @@ const GENERAL_CAPABILITIES = {
   taskConversations: { min: 1, max: 1 },
   taskNoteCapture: { min: 1, max: 1 },
   phoneWebCapture: { min: 1, max: 1 },
+  deviceKeyBinding: { min: 1, max: 1 },
 } as const;
 
 /**

@@ -562,7 +562,7 @@ public final class AppStore {
     @ObservationIgnored
     private let syncCoord: SyncCoordinator
     @ObservationIgnored
-    private let adminCoord: AdminCoordinator
+    let adminCoord: AdminCoordinator
     @ObservationIgnored
     private let agentCoord: AgentCoordinator
     @ObservationIgnored
@@ -2697,10 +2697,10 @@ public final class AppStore {
         notesCoord.rebuild(baseURL: pairing.url, token: pairing.token, deviceId: pairing.deviceId)
         // Deliver notes captured while unpaired / before this launch.
         Task { await self.notesCoord.drainPending() }
-        // Register on every fresh pair so a new pairing's device id gets the
-        // APNs token when notifications are already allowed — iOS re-fires
-        // `didRegister…` with the same (or rotated) token.
-        Task { await self.requestPushAndRegister() }
+        // Register push on every fresh pair (iOS re-fires `didRegister…`), and
+        // bind the device key so a later account sign-in finds this device;
+        // see `startPairingFollowUps`.
+        startPairingFollowUps(for: pairing)
     }
 
     /// Fresh route facts can update availability without replacing any consumer's authority or token.

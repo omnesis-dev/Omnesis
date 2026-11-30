@@ -48,6 +48,11 @@ class DeviceEnrollmentContractTest {
         DeviceEnrollmentContract.tokenRotationTranscript("99999999-8888-4777-8666-555555555555", gatewaySpkiFingerprint, challenge, devicePublicKey).toString(Charsets.UTF_8),
     )
 
+    @Test fun `device key binding transcript`() = assertEquals(
+        """["omnesis-device-key-binding-v1","99999999-8888-4777-8666-555555555555","Y2hhbGxlbmdlY2hhbGxlbmdlY2hhbGxlbmdlY2hhbGw","cf8e024c4f3ae3b188f18ea464529450e7d54f36ceafce6ac1db70b7668fa5ba"]""",
+        DeviceEnrollmentContract.deviceKeyBindingTranscript("99999999-8888-4777-8666-555555555555", challenge, devicePublicKey).toString(Charsets.UTF_8),
+    )
+
     /** `packages/cloud-relay/src/gateway-passkey.test.ts`'s vectors, on the gateway page's origin. */
     @Test fun `gateway passkey challenges match the gateway's vectors for every purpose`() {
         val origin = "https://g-abcdefgh.relay.example.test"

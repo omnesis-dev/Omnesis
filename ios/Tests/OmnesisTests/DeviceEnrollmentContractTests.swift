@@ -90,6 +90,20 @@ final class DeviceEnrollmentContractTests: XCTestCase {
         )
     }
 
+    func testDeviceKeyBindingTranscript() throws {
+        let transcript = try DeviceEnrollmentContract.deviceKeyBindingTranscript(
+            deviceId: "99999999-8888-4777-8666-555555555555",
+            challenge: challenge,
+            devicePublicKey: devicePublicKey
+        )
+        XCTAssertEqual(
+            String(bytes: transcript, encoding: .utf8),
+            #"["omnesis-device-key-binding-v1","99999999-8888-4777-8666-555555555555","#
+                + #""Y2hhbGxlbmdlY2hhbGxlbmdlY2hhbGxlbmdlY2hhbGw","#
+                + #""cf8e024c4f3ae3b188f18ea464529450e7d54f36ceafce6ac1db70b7668fa5ba"]"#
+        )
+    }
+
     func testTranscriptNeverEscapesSlashesAndRefusesWhatJavaScriptWouldEscape() throws {
         XCTAssertEqual(try DeviceEnrollmentContract.transcript(["a/b", "c d"]), Data(#"["a/b","c d"]"#.utf8))
         for value in ["quote\"", "back\\slash", "caf\u{E9}", "line\nbreak", "\u{7F}"] {

@@ -449,11 +449,13 @@ import {
   consumePairing,
   redeemDevicePairing,
   rotateDeviceToken,
+  bindDeviceKey,
   revokePairing,
   redeemAgentIntegrationPairing,
   cleanupExpiredPairings,
   renameDevice,
   type RelayPushConsentOutcome,
+  type DeviceRevocationInitiator,
   type CreatePairingOptions,
 } from "../data/repositories/DeviceRepository.js";
 import {
@@ -1240,6 +1242,7 @@ export const writerHandlers = {
     id: string,
     pairingFence?: PairingGenerationFence,
     expectedImpactFingerprint?: string,
+    revokedBy?: DeviceRevocationInitiator,
   ) =>
     withPairingGenerationFence(db, pairingFence, () =>
       revokeDeviceWithPermissionInvalidation(
@@ -1247,6 +1250,7 @@ export const writerHandlers = {
         DeviceId(id),
         Date.now(),
         expectedImpactFingerprint,
+        revokedBy,
       ),
     ),
   "devices.renameDevice": (db: Db, id: string, name: string) =>
@@ -1361,6 +1365,8 @@ export const writerHandlers = {
   "devices.revokePairing": (db: Db, pairingCode: string) => revokePairing(db, pairingCode),
   "devices.rotateDeviceToken": (db: Db, input: Parameters<typeof rotateDeviceToken>[1]) =>
     rotateDeviceToken(db, input),
+  "devices.bindDeviceKey": (db: Db, id: string, devicePublicKey: string) =>
+    bindDeviceKey(db, DeviceId(id), devicePublicKey),
   "devices.redeemAgentIntegrationPairing": (
     db: Db,
     input: Parameters<typeof redeemAgentIntegrationPairing>[1],
