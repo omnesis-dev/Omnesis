@@ -13,6 +13,9 @@ const api = vi.hoisted(() => ({
   getAccessAuthorization: vi.fn(),
   getAccessOverview: vi.fn(),
   getHostIdentity: vi.fn(),
+  bindHostIdentity: vi.fn(),
+  unbindHostIdentity: vi.fn(),
+  checkHostKeys: vi.fn(),
   setHostAgentDefault: vi.fn(),
   clearHostAgentDefault: vi.fn(),
   setHostAgentLevel: vi.fn(),
@@ -752,7 +755,7 @@ describe("AccessView", () => {
     expect(others.querySelector(".access-level-subhead")?.textContent).toBe("Connected agents (1)");
     expect(others.querySelector(".access-level-edit")).toBeNull();
     expect(others.querySelector(".access-level-head .row-action-trigger")).toBeNull();
-    expect(await menuItems("Actions for Fictional helper")).toEqual(["Rename", "Move to another access level…", "Remove"]);
+    expect(await menuItems("Actions for Fictional helper")).toEqual(["Rename", "Move to another access level…", "Agent host…", "Remove"]);
   });
 
   test("shows the empty state only when there is no level and no connection", async () => {
@@ -795,7 +798,7 @@ describe("AccessView", () => {
     });
     await mount();
     expect(connectionRow("Fictional laptop").querySelector(".access-state-pending")?.textContent).toBe("pending");
-    expect(await menuItems("Actions for Fictional laptop")).toEqual(["Rename", "Move to another access level…", "Remove"]);
+    expect(await menuItems("Actions for Fictional laptop")).toEqual(["Rename", "Move to another access level…", "Agent host…", "Remove"]);
   });
 
   test("always shows connection facts without collapsible rows or nested panels", async () => {
@@ -962,10 +965,42 @@ describe("AccessView", () => {
     expect(api.getAccessOverview).toHaveBeenCalledTimes(2);
   });
 
+  test("binds a connection to an agent host from its menu, on the gateway's own address", async () => {
+    api.getAccessOverview.mockResolvedValue(levelOverview);
+    api.getHostIdentity.mockResolvedValue({
+      bindings: [],
+      audiences: ["https://omnesis.example.com/mcp"],
+    });
+    api.bindHostIdentity.mockResolvedValue({ binding: { issuer: "https://agents.example.com" } });
+    await mount();
+    await chooseAction("Actions for Fictional laptop", "Agent host…");
+    const dialog = host.querySelector(".access-host-binding")!;
+    expect(dialog).not.toBeNull();
+    expect(host.textContent).toContain("Bind this connection to the agent host that calls through it");
+    const issuer = dialog.querySelector<HTMLInputElement>("input[type=url]")!;
+    await act(async () => {
+      Object.defineProperty(issuer, "value", { configurable: true, get: () => "https://agents.example.com" });
+      issuer.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      dialog.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+    });
+    for (let i = 0; i < 6; i += 1) await act(async () => { await Promise.resolve(); });
+    expect(api.bindHostIdentity).toHaveBeenCalledWith(
+      "principal-laptop",
+      "https://agents.example.com",
+      "https://omnesis.example.com/mcp",
+    );
+    expect(host.querySelector(".access-host-binding")).toBeNull();
+    expect(host.querySelector(".access-notice")?.textContent).toBe(
+      "“Fictional laptop” is bound to https://agents.example.com. Each tool call now needs the host's signature.",
+    );
+  });
+
   test("removes a connection that shares its level without touching the level", async () => {
     api.getAccessOverview.mockResolvedValue(levelOverview);
     await mount();
-    expect(await menuItems("Actions for Fictional laptop")).toEqual(["Rename", "Move to another access level…", "Remove"]);
+    expect(await menuItems("Actions for Fictional laptop")).toEqual(["Rename", "Move to another access level…", "Agent host…", "Remove"]);
     await chooseAction("Actions for Fictional laptop", "Remove");
 
     expect(host.querySelector(".confirm-modal-title")?.textContent).toBe("Remove “Fictional laptop”?");
@@ -1084,7 +1119,7 @@ describe("AccessView", () => {
     expect(connectionRow("Fictional tablet").getAttribute("class")).not.toContain("is-inactive");
     // It is not active access, but it is still a live connection a new sign-in can take over.
     expect(host.querySelector(".access-header p")?.textContent).toContain("2 active connections.");
-    expect(await menuItems("Actions for Fictional laptop")).toEqual(["Rename", "Move to another access level…", "Remove"]);
+    expect(await menuItems("Actions for Fictional laptop")).toEqual(["Rename", "Move to another access level…", "Agent host…", "Remove"]);
     expect(host.querySelector('[id="access-connection-grant-principal-laptop"] .access-muted')?.textContent).toBe("No active sign-in");
 
     // Approved and never signed in is access granted, still waiting for its first sign-in.

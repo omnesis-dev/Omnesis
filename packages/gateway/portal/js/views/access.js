@@ -23,6 +23,8 @@
 //   `buildAuthorizationSelection`, `reviewSourceScopes`, `sourceSummary`).
 // - `access/connection-step.js` — the approval's Connection step, and
 //   `initialAuthorizationRules`.
+// - `access/host-binding.js` — `HostBindingDialog`, binding a connection to
+//   the agent host that calls through it.
 // - `access/move-dialog.js` — `MoveConnectionDialog`.
 // - `access/pending-requests.js` — `PendingRequests`, the authorization
 //   requests still waiting on the owner.
@@ -64,6 +66,7 @@ import {
 import { ConnectAgentDialog } from "./access/connect-dialog.js";
 import { HostAgents, hostLevelUses } from "./access/host-agents.js";
 import { LevelEditorPage, NewLevelPage } from "./access/level-editor.js";
+import { HostBindingDialog } from "./access/host-binding.js";
 import { MoveConnectionDialog } from "./access/move-dialog.js";
 import { LEVEL_NAME_TAKEN_MESSAGE } from "./access/name-fields.js";
 import { PendingRequests } from "./access/pending-requests.js";
@@ -121,7 +124,9 @@ export function AccessView({
   },
 } = {}) {
   const [overview, setOverview] = useState(EMPTY_OVERVIEW);
-  const [hostIdentity, setHostIdentity] = useState({ bindings: [] });
+  const [hostIdentity, setHostIdentity] = useState({ bindings: [], audiences: [] });
+  // The connection whose agent-host binding is open in its dialog.
+  const [hostBindingFor, setHostBindingFor] = useState(null);
   const [overviewReady, setOverviewReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -176,7 +181,7 @@ export function AccessView({
   async function loadHostIdentity() {
     try {
       const loaded = await getHostIdentity();
-      setHostIdentity({ bindings: loaded?.bindings ?? [] });
+      setHostIdentity({ bindings: loaded?.bindings ?? [], audiences: loaded?.audiences ?? [] });
     } catch {
       // Keeps the last read.
     }
@@ -488,6 +493,7 @@ export function AccessView({
     }
   }
 
+  const hostBindingEntry = hostBindingFor ? entries.find((entry) => entry.id === hostBindingFor) ?? null : null;
   const movingEntry = moving ? entries.find((entry) => entry.id === moving.connectionId) ?? null : null;
 
   /**
@@ -718,6 +724,7 @@ export function AccessView({
             connectionActions=${{
               onRename: renameConnection,
               onMove: (entry) => setMoving({ connectionId: entry.id, busy: false, error: "" }),
+              onAgentHost: (entry) => setHostBindingFor(entry.id),
               onRemove: askRemoval,
             }}
           />`}
@@ -728,6 +735,7 @@ export function AccessView({
             levels=${levels}
             entries=${entries}
             onChanged=${loadHostIdentity}
+            onEditBinding=${(connectionId) => setHostBindingFor(connectionId)}
           />`
         : null}
 
@@ -737,6 +745,20 @@ export function AccessView({
         tailscale=${tailscale}
         onClose=${closeConnect}
         onRefresh=${() => refresh({ background: true })}
+      />`}
+
+      ${hostBindingEntry && html`<${HostBindingDialog}
+        key=${hostBindingEntry.id}
+        entry=${hostBindingEntry}
+        binding=${hostIdentity.bindings.find((binding) => binding.connectionId === hostBindingEntry.id) ?? null}
+        audiences=${hostIdentity.audiences ?? []}
+        onDone=${async (said) => {
+          setHostBindingFor(null);
+          setError("");
+          setNotice(said);
+          await loadHostIdentity();
+        }}
+        onClose=${() => setHostBindingFor(null)}
       />`}
 
       ${movingEntry && html`<${MoveConnectionDialog}

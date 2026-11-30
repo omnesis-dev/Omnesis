@@ -1354,7 +1354,8 @@ a:hover { text-decoration: underline; }
 .access-host-remove { padding: 5px 10px; font-size: 12px; }
 .access-host-agent + .access-host-agent { border-top: 1px solid var(--border-light); }
 .access-host-default,
-.access-host-new {
+.access-host-new,
+.access-host-new-agent {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1364,6 +1365,7 @@ a:hover { text-decoration: underline; }
 .access-host-default label,
 .access-host-new label { color: var(--text-secondary); font-weight: 600; }
 .access-host-new input,
+.access-host-new-agent input,
 .access-host-select {
   padding: 6px 10px;
   background: var(--bg-secondary);
@@ -1376,9 +1378,41 @@ a:hover { text-decoration: underline; }
 .access-host-new input { flex: 1 1 200px; min-width: 0; max-width: 340px; }
 .access-host-select { max-width: 100%; min-width: 160px; }
 .access-host-new input:focus,
+.access-host-new-agent input:focus,
 .access-host-select:focus { outline: none; border-color: var(--accent); }
 .access-host-new input:focus-visible,
+.access-host-new-agent input:focus-visible,
 .access-host-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.access-host-ceiling { color: var(--text-secondary); font-size: 12px; }
+.access-host-edit { flex: none; padding: 5px 10px; font-size: 12px; }
+.access-host-agent-name { display: grid; gap: 2px; min-width: 0; }
+.access-host-reach { color: var(--warning); font-size: 11.5px; }
+.access-host-default-note { flex-basis: 100%; color: var(--text-muted); font-size: 11.5px; }
+.access-host-default .access-host-reach { flex-basis: 100%; }
+.access-host-new-label { color: var(--text-secondary); font-weight: 600; }
+.access-host-new-agent input { flex: 1 1 180px; min-width: 0; max-width: 340px; }
+.access-host-new-agent .access-field-error { flex-basis: 100%; }
+.access-host-binding .access-host-field { display: grid; gap: 4px; font-size: 13px; }
+.access-host-binding .access-host-field > span { font-weight: 600; }
+.access-host-binding .access-host-field small { color: var(--text-muted); font-size: 11.5px; }
+.access-host-binding input,
+.access-host-binding select {
+  padding: 7px 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  min-width: 0;
+}
+.access-host-check { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 12.5px; }
+.access-host-check-ok { color: var(--success); }
+.access-host-check-failed { color: var(--danger); }
+.access-host-warning { margin: 0; color: var(--warning); font-size: 12.5px; }
+.access-host-unbind { margin-right: auto; color: var(--danger); }
+.access-host-unbind-confirm { display: grid; gap: 8px; font-size: 13px; }
+.access-host-unbind-confirm p { margin: 0; }
 .access-device-link,
 .access-impact-device {
   display: inline-flex;

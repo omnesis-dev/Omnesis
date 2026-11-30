@@ -455,6 +455,25 @@
           level or denial replaces every grant that names it in any letter case.
         </p>
         <p>
+          In the portal, bind a connection from its menu under Settings → Access with
+          <strong>Agent host…</strong>: enter the host's issuer and choose the address of this
+          gateway that the host saved, which the dialog lists. <strong>Check host</strong> fetches
+          the keys the issuer publishes and says how many it could sign with, so a mistyped issuer
+          shows before any call depends on it. The same dialog, reopened with
+          <strong>Edit host…</strong> in the Agent hosts section, changes the host or unbinds the
+          connection. Under each bound connection, <strong>Name an agent</strong> gives an agent a
+          level or <strong>No access</strong> before it first calls. A level that allows more than
+          the connection's own level is marked, since a call gets only what both allow.
+        </p>
+        <p>
+          Binding a connection, giving an agent or a person's other agents a level, and removing an
+          agent onto its person's default can widen what agents read. Once a passkey is confirmed on
+          a linked Omnesis account (see <a href="setup#new-devices">New devices</a>), each of them
+          asks for that passkey when it is made away from home through the relay, like moving a
+          device to another access level. Denying an agent, clearing a default, removing an agent
+          onto nothing and unbinding only narrow access and never ask.
+        </p>
+        <p>
           The binding and the agents' levels are set from a portal session: bind a connection with
           <code>PUT /admin/access/connections/&lt;connection&gt;/host-identity</code> and a body of
           <code
@@ -470,10 +489,14 @@
           <code>DELETE /admin/access/host-agents/&lt;id&gt;</code>, which answers
           <code>409</code> with <code>default-would-apply</code> while its person has a default and
           revokes it onto the default only with <code>?fallback=default</code>; and list them with
-          <code>GET /admin/access/host-identity</code>. Changing the issuer or audience, or removing
-          the binding with <code>DELETE</code> on the binding, revokes every agent's level, and a
-          level that an agent still uses cannot be deleted. Removing the connection does the same,
-          and drops its binding.
+          <code>GET /admin/access/host-identity</code>, which also lists the addresses a binding may
+          name under <code>audiences</code> and marks each level that allows more than the
+          connection's own with <code>"beyondConnection": true</code>; check an issuer's keys with
+          <code>POST /admin/access/host-identity/check</code> and
+          <code>{"issuer": "https://agents.example.com"}</code>. Changing the issuer or audience, or
+          removing the binding with <code>DELETE</code> on the binding, revokes every agent's level,
+          and a level that an agent still uses cannot be deleted. Removing the connection does the
+          same, and drops its binding.
         </p>
         <p>
           Under Settings → Access → Agent hosts, each agent has its level or

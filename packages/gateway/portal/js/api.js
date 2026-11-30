@@ -1128,6 +1128,24 @@ export const moveConnectionLevel = (connectionId, target, expectedGrantRevision)
 export const getHostIdentity = () =>
   request("GET", "/admin/access/host-identity", { cache: "no-store" });
 
+/**
+ * Bind a connection to the agent host that calls through it: `issuer` is the
+ * host's address, whose published keys check each call, and `audience` the
+ * gateway address the host saved. Changing either removes the agents' levels.
+ */
+export const bindHostIdentity = (connectionId, issuer, audience) =>
+  request("PUT", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-identity`, {
+    body: { issuer, audience },
+  });
+
+/** Unbind a connection from its agent host, removing every agent level and default on it. */
+export const unbindHostIdentity = (connectionId) =>
+  request("DELETE", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-identity`);
+
+/** Ask the gateway to fetch the keys an agent host publishes and count the usable ones. */
+export const checkHostKeys = (issuer) =>
+  request("POST", "/admin/access/host-identity/check", { body: { issuer } });
+
 /** Give every agent of a bound host that no grant names, acting for `person`, an access level. */
 export const setHostAgentDefault = (connectionId, person, levelId) =>
   request("PUT", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-agent-default`, {

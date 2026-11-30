@@ -186,7 +186,12 @@ function ConnectionRow({ entry, actions }) {
   const items = [
     { label: "Rename", onSelect: () => setRenaming(true) },
     ...(isLiveConnection(entry)
-      ? [{ label: "Move to another access level…", onSelect: () => actions.onMove(entry) }]
+      ? [
+          { label: "Move to another access level…", onSelect: () => actions.onMove(entry) },
+          ...(actions.onAgentHost
+            ? [{ label: "Agent host…", onSelect: () => actions.onAgentHost(entry) }]
+            : []),
+        ]
       : []),
     { label: "Remove", onSelect: () => actions.onRemove(entry), danger: true },
   ];
@@ -369,7 +374,7 @@ export function accessListIsEmpty(entries, levels) {
  *
  * `levelActions` carries `onEdit(level)`, `onRename(level, name)` and
  * `onDelete(level)`; `connectionActions` carries `onRename(entry, name)`,
- * `onMove(entry)` and `onRemove(entry)`. Both renames answer whether the name
+ * `onMove(entry)`, `onAgentHost(entry)` and `onRemove(entry)`. Both renames answer whether the name
  * was taken.
  */
 export function AccessList({
