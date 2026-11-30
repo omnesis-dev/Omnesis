@@ -6,7 +6,16 @@ import { expectUnchangedUpstreamIsNoOp } from "@omnesis/source-sdk/testing";
 import { ProviderId, SourceId, SyncError } from "@omnesis/types";
 import { KondoClient, TAB_REMEDIATION } from "./client.js";
 import { MemoryTokens } from "./credentials.js";
-import { DAVID, FakeKondo, ISSUER, JAMIE, MAYA, OWNER, OWNER_URN, msg } from "./fake-kondo.js";
+import {
+  DAVID,
+  FakeKondo,
+  ISSUER,
+  JAMIE,
+  MAYA,
+  OWNER,
+  OWNER_URN,
+  msg,
+} from "./testing/fake-kondo.js";
 import { KondoSource } from "./source.js";
 import type { DocumentInput } from "@omnesis/types";
 import type { KondoCursor } from "./state.js";

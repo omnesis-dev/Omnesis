@@ -5,7 +5,7 @@ import { describe, expect, test } from "vitest";
 import { SyncError } from "@omnesis/types";
 import { KondoClient, parseToolResult, TAB_REMEDIATION } from "./client.js";
 import { MemoryTokens } from "./credentials.js";
-import { FakeKondo, ISSUER, MAYA, msg } from "./fake-kondo.js";
+import { FakeKondo, ISSUER, MAYA, msg } from "./testing/fake-kondo.js";
 
 function setup(configure?: (fake: FakeKondo) => void) {
   const fake = new FakeKondo();

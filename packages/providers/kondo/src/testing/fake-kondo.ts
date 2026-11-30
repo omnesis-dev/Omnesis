@@ -17,7 +17,7 @@ export const ISSUER = "https://supa.trykondo.com/auth/v1";
 export interface FakeParticipant {
   fullName: string;
   profileUrn: string;
-  profileUrl: string;
+  profileUrl?: string;
 }
 
 export const OWNER_URN = "100000001";
@@ -90,12 +90,12 @@ export class FakeKondo {
   readonly refuse = new Set<string>();
   /** When false, `initialize` assigns no session id. */
   assignSession = true;
+  /** Tool calls still answered before the Kondo tab closes; see {@link closeTabAfter}. */
+  private callsUntilTabCloses: number | undefined;
 
   private readonly chats = new Map<string, FakeChat>();
-  private readonly labels = [
-    { key: "all", name: "All", category: "inbox", isLabel: false, isComposite: true },
-    { key: "lbl-hiring", name: "Hiring", category: "label", isLabel: true, isComposite: false },
-  ];
+  private readonly labels: Array<Record<string, unknown>>;
+  private readonly linkedin: string;
   private readonly codes = new Map<
     string,
     { clientId: string; redirectUri: string; challenge: string; resource?: string }
@@ -104,6 +104,25 @@ export class FakeKondo {
   private readonly refreshTokens = new Map<string, string>();
   private readonly sessions = new Set<string>();
   private serial = 0;
+
+  /**
+   * `labels` are the user's Kondo labels (one "Hiring" label by default);
+   * `linkedin` is the name `read_status` reports for the signed-in member.
+   */
+  constructor(
+    opts: { labels?: ReadonlyArray<{ key: string; name: string }>; linkedin?: string } = {},
+  ) {
+    this.labels = [
+      { key: "all", name: "All", category: "inbox", isLabel: false, isComposite: true },
+      ...(opts.labels ?? [{ key: "lbl-hiring", name: "Hiring" }]).map((label) => ({
+        ...label,
+        category: "label",
+        isLabel: true,
+        isComposite: false,
+      })),
+    ];
+    this.linkedin = opts.linkedin ?? OWNER.fullName;
+  }
 
   addChat(chat: {
     threadKey: string;
@@ -134,6 +153,11 @@ export class FakeKondo {
 
   archive(threadKey: string): void {
     this.chats.get(threadKey)!.archived = true;
+  }
+
+  /** The Kondo tab closes once `calls` more tool calls have been answered. */
+  closeTabAfter(calls: number): void {
+    this.callsUntilTabCloses = calls;
   }
 
   /** Every access token now in circulation stops working, as an expiry would. */
@@ -333,7 +357,12 @@ export class FakeKondo {
       this.forbidden.push(name);
       return this.reply(body.id, toolResult({ ok: false, error: "not allowed in fake" }));
     }
-    return this.reply(body.id, this.tool(name, args));
+    const reply = this.reply(body.id, this.tool(name, args));
+    if (this.callsUntilTabCloses !== undefined && --this.callsUntilTabCloses <= 0) {
+      this.tabConnected = false;
+      this.callsUntilTabCloses = undefined;
+    }
+    return reply;
   }
 
   private tool(name: string, args: Record<string, unknown>): unknown {
@@ -343,7 +372,7 @@ export class FakeKondo {
         data: {
           connected: this.tabConnected,
           lastSeenAt: "2026-03-10T08:00:00.000Z",
-          linkedin: "Sarah Mendez",
+          linkedin: this.linkedin,
           salesNavigatorSeat: false,
         },
       });

@@ -242,7 +242,10 @@ function renderDay(
   const lastRendered = rendered[rendered.length - 1].message;
   const lastSelf = selfMessages[selfMessages.length - 1]?.message;
 
-  const title = `LinkedIn chat with ${shared.chatName} — ${day}`;
+  const title =
+    shared.people.others.length > 0
+      ? `LinkedIn chat with ${shared.chatName} — ${day}`
+      : `LinkedIn chat — ${day}`;
   const lines = [`# ${title}`, ""];
   let length = lines[0].length + 1;
   let shown = 0;

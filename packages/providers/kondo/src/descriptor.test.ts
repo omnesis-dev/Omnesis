@@ -6,11 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { resolveSourceState } from "@omnesis/source-sdk";
-import { fakeProviderHost } from "@omnesis/source-sdk/testing";
+import { fakeProviderHost, fakeSourceHost } from "@omnesis/source-sdk/testing";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { KondoClient } from "./client.js";
 import { MemoryTokens } from "./credentials.js";
-import { FakeKondo, ISSUER, JAMIE, MAYA, OWNER, OWNER_URN, msg } from "./fake-kondo.js";
+import { FakeKondo, ISSUER, JAMIE, MAYA, OWNER, OWNER_URN, msg } from "./testing/fake-kondo.js";
 import { KondoSource } from "./source.js";
 import { kondoStateSpec } from "./state.js";
 import provider, { kondoDocumentProfile } from "./index.js";
@@ -139,6 +139,41 @@ describe("Kondo descriptor contract", () => {
     expect(b.accountId).toBe("100000002");
     expect(a.client).not.toBe(b.client);
     expect(await provider.credentialState!(a)).toEqual({ status: "never-connected" });
+  });
+
+  test("the created source measures its history window from the host's clock", async () => {
+    const fake = new FakeKondo();
+    // Twenty months before the real clock this suite runs on, two days before the host's.
+    fake.addChat({
+      threadKey: "t-host-clock",
+      participants: [OWNER, MAYA],
+      messages: [msg(MAYA, "2025-03-08T09:00:00.000Z", "Following up")],
+    });
+    const grant = fake.issueGrant();
+    const configDir = join(tmpdir(), `omnesis-kondo-${randomUUID()}`);
+    const client = new KondoClient(
+      new MemoryTokens({ accessToken: grant.accessToken }, `${ISSUER}/oauth/token`, grant.clientId),
+      { fetchImpl: fake.fetch, callGapMs: 0 },
+    );
+    const instance = await entry.create!(
+      {
+        sourceId: SourceId(`kondo:${OWNER_URN}`),
+        providerId: ProviderId(`kondo:${OWNER_URN}`),
+        accountId: OWNER_URN,
+        config: { historyDays: 30 },
+        host: fakeSourceHost({ configDir, now: new Date("2025-03-10T00:00:00.000Z") }),
+      } as never,
+      { accountId: OWNER_URN, configDir, client },
+    );
+    const docs: DocumentInput[] = [];
+    let cursor: Parameters<typeof instance.sync>[0] = null;
+    for (let i = 0; i < 20; i++) {
+      const page = await instance.sync(cursor);
+      docs.push(...page.documents);
+      cursor = page.cursor;
+      if (!page.hasMore) break;
+    }
+    expect(docs.map((d) => d.externalId)).toEqual(["t-host-clock:2025-03-08"]);
   });
 
   test("the history setting defaults to a year and is the only setting", () => {

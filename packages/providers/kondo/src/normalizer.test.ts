@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from "vitest";
 import { ProviderId, SourceId } from "@omnesis/types";
-import { JAMIE, MAYA, OWNER, OWNER_URN, msg } from "./fake-kondo.js";
+import { JAMIE, MAYA, OWNER, OWNER_URN, msg } from "./testing/fake-kondo.js";
 import { linkedinHandle, messageId, normalizeChat } from "./normalizer.js";
 import { parseChat } from "./types.js";
 import type { NormalizeContext } from "./normalizer.js";
@@ -180,6 +180,8 @@ describe("normalizeChat", () => {
     );
     expect(doc.metadata.people?.[1]).toEqual({ role: "participant", lids: ["linkedin:100000009"] });
     expect(doc.metadata.extra?.participants).toEqual([]);
+    expect(doc.metadata.extra?.chatName).toBe("LinkedIn conversation");
+    expect(doc.title).toBe("LinkedIn chat — 2026-03-08");
   });
 
   test("the owner is recognised by the name on their own messages when the member ids differ", () => {

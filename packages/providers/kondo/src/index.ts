@@ -13,12 +13,14 @@ import { DEFAULT_HISTORY_DAYS } from "./types.js";
 import type { DocumentEventProfile } from "@omnesis/source-sdk";
 
 export { KondoClient, READ_ONLY_TOOLS } from "./client.js";
+export type { TokenSource } from "./client.js";
 export { KondoSource } from "./source.js";
 export { normalizeChat, messageId } from "./normalizer.js";
 export { kondoStateSpec } from "./state.js";
 export type { KondoCursor } from "./state.js";
 
-interface KondoContext {
+/** The account context every Kondo source is created with. */
+export interface KondoContext {
   accountId: string;
   configDir?: string;
   client: KondoClient;
@@ -194,6 +196,8 @@ export default defineProvider<KondoContext>({
           ownerUrn: isMemberAccount(ctx.accountId) ? ctx.accountId : undefined,
           historyDays: Number(options.config?.historyDays ?? DEFAULT_HISTORY_DAYS),
           dataCutoff: options.dataCutoff,
+          // The host's clock, where it lends one, measures the history window.
+          ...(options.host ? { now: () => options.host!.now().getTime() } : {}),
         });
         const label = await readGrant(ctx.accountId, ctx.configDir)
           .then((grant) => grant?.label)

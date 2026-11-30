@@ -9,7 +9,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { AuthFailure } from "@omnesis/source-sdk";
 import { fakeProviderHost } from "@omnesis/source-sdk/testing";
 import { grantState, readGrant } from "./credentials.js";
-import { FakeKondo, MAYA, OWNER, OWNER_URN, SUBJECT, msg } from "./fake-kondo.js";
+import { FakeKondo, MAYA, OWNER, OWNER_URN, SUBJECT, msg } from "./testing/fake-kondo.js";
 import { authenticateWith, cleanupCredentials, discoverAccounts } from "./provider.js";
 import type { AskableChallenge, AuthChallenge, AuthSession } from "@omnesis/source-sdk";
 

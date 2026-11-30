@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { SyncError } from "@omnesis/types";
 import { KondoClient } from "./client.js";
 import { grantState, readGrant, StoredTokens, writeGrant } from "./credentials.js";
-import { FakeKondo, ISSUER, OWNER_URN } from "./fake-kondo.js";
+import { FakeKondo, ISSUER, OWNER_URN } from "./testing/fake-kondo.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
