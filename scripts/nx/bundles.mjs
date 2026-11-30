@@ -20,6 +20,7 @@ export const bundles = {
       "*handoff*.e2e.test.ts",
       "device-*.e2e.test.ts",
       "phone-cursor-authority.e2e.test.ts",
+      "phone-analytics-accounts.e2e.test.ts",
       "things-multi-device.e2e.test.ts",
       "needs-auth-reminder.e2e.test.ts",
       "permission-remediation.e2e.test.ts",

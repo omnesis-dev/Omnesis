@@ -7,6 +7,7 @@ import dev.omnesis.android.transport.dto.AnalyticsTableSchema
 import dev.omnesis.android.transport.dto.OmnesisJson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -32,6 +33,17 @@ class SchemasTest {
             ),
             HealthSchemas.ALL_SCHEMAS.map { it.tableName },
         )
+    }
+
+    @Test
+    fun everyTableNamesItsAccountColumn() {
+        // A second Health Connect account (another phone's, a synthetic twin)
+        // shares these tables only when each declares the column its rows'
+        // account is in; without it the gateway refuses that account's deletes.
+        for (schema in HealthSchemas.ALL_SCHEMAS) {
+            assertEquals(schema.tableName, HealthSchemas.ACCOUNT_COLUMN, schema.sharedDiscriminatorColumn)
+            assertTrue(schema.tableName, schema.columns.any { it.name == HealthSchemas.ACCOUNT_COLUMN })
+        }
     }
 
     @Test

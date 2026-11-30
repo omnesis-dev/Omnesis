@@ -210,6 +210,30 @@ function reconstructsKey(
   return named.length === primaryKey.length && primaryKey.every((column) => named.includes(column));
 }
 
+/**
+ * A write that would delete from an analytics table another account of the
+ * same source type also writes, refused because the table's schema declares
+ * no account column (`sharedDiscriminatorColumn`) to keep the accounts' rows
+ * apart. Deleting without one could remove the other account's rows, so the
+ * page is refused whole. The fix is on the producer's side: a schema that
+ * declares the account column, or removing the other account.
+ */
+export class AnalyticsTableNotShareableError extends Error {
+  constructor(
+    readonly tableName: string,
+    readonly sourceId: string,
+  ) {
+    const type = sourceTypeOf(sourceId);
+    super(
+      `Analytics table ${tableName} also holds rows of another ${type} account, and its schema ` +
+        `declares no account column (sharedDiscriminatorColumn) to keep the two apart, so ${sourceId} cannot delete from it. ` +
+        `Update the app or collector that sends ${sourceId} to a version whose schema declares one, ` +
+        `or remove the other ${type} account.`,
+    );
+    this.name = "AnalyticsTableNotShareableError";
+  }
+}
+
 export class AnalyticsTableManager {
   private readonly ownership: AnalyticsAccountOwnership;
   /** Tables whose key widening already logged why it waits, so the warning is said once. */
@@ -1306,10 +1330,7 @@ export class AnalyticsTableManager {
 
     const discriminator = schema.sharedDiscriminatorColumn;
     if (!discriminator || !schema.columns.some((column) => column.name === discriminator)) {
-      throw new Error(
-        `Cannot mutate shared analytics table ${tableName} for ${sourceId}; ` +
-          "schema must declare a valid sharedDiscriminatorColumn",
-      );
+      throw new AnalyticsTableNotShareableError(tableName, sourceId);
     }
     const accountId = sourceAccountOf(sourceId);
     return `${quoteIdent(discriminator)} = '${escapeStr(accountId)}'`;

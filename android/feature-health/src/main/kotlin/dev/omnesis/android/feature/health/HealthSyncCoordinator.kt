@@ -11,6 +11,7 @@ import dev.omnesis.android.transport.GatewayFailureKind
 import dev.omnesis.android.transport.gatewayConnectionAdvice
 import dev.omnesis.android.transport.RetryOutcome
 import dev.omnesis.android.transport.classifyGatewayFailure
+import dev.omnesis.android.transport.gatewayRefusalMessage
 import dev.omnesis.android.transport.client.AnalyticsClient
 import dev.omnesis.android.transport.dto.AnalyticsIngestBody
 import dev.omnesis.android.transport.dto.SourceFamilyBody
@@ -368,7 +369,11 @@ class HealthSyncCoordinator(
         val failure = if (e is HealthSyncException) e.cause ?: e else e
         emitStatus {
             put("state", "error")
-            put("errorMessage", gatewayConnectionAdvice(failure) ?: e.message ?: "Health Connect sync failed")
+            put(
+                "errorMessage",
+                gatewayConnectionAdvice(failure) ?: gatewayRefusalMessage(failure) ?: e.message
+                    ?: "Health Connect sync failed",
+            )
         }
     }
 

@@ -486,7 +486,10 @@ includeAudioTypes })` and the injected `extractAttachment`; no bespoke
   categorical columns carry `description` and `allowedValues` /
   `canonicalValues`; `boundDocument` keys equal the primary key as a set;
   `sharedDiscriminatorColumn` when sibling sources share a table, or one
-  source's removal drops the sibling's rows. Fixed schemas evolve
+  source's removal drops the sibling's rows and a sibling's deleting page is
+  refused with 409 `ANALYTICS_TABLE_NOT_SHAREABLE`. A device-hosted source's
+  schema (sent by the phone app) needs it as much as a collector's: a
+  synthetic twin and a real phone are two accounts. Fixed schemas evolve
   additively; `dynamicColumns: true` only when upstream users can reshape
   the table.
 

@@ -37,6 +37,16 @@ describe("synthetic Apple Health schemas", () => {
     ]);
   });
 
+  it("names the account column on every table so a second account can share it", () => {
+    for (const schema of ALL_HEALTH_SCHEMAS) {
+      expect(schema.sharedDiscriminatorColumn, schema.tableName).toBe("account_id");
+      expect(
+        schema.columns.map(({ name }) => name),
+        schema.tableName,
+      ).toContain("account_id");
+    }
+  });
+
   it("declares the complete vitals metric domain beyond the example query", () => {
     const values = HEALTH_VITALS.columns.find(
       (column) => column.name === "metric_slug",

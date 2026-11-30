@@ -434,9 +434,10 @@ class HealthSyncCoordinatorTest {
         settings: HealthSettings,
         at: Instant,
         status: Int = 400,
+        refusal: String = """{"error":"refused"}""",
     ): HealthSyncCoordinator.SyncResult {
         server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":"not found"}"""))
-        server.enqueue(MockResponse().setResponseCode(status).setBody("""{"error":"refused"}"""))
+        server.enqueue(MockResponse().setResponseCode(status).setBody(refusal))
         enqueueOk()
         return coordinator(fake, settings, now = at).syncNow()
     }
@@ -518,6 +519,38 @@ class HealthSyncCoordinatorTest {
         for (cursor in persistedCursors()) {
             assertNull(tokenFor(cursor, "Weight"))
         }
+    }
+
+    @Test
+    fun a_table_another_account_shares_is_an_error_that_keeps_the_data() = runTest {
+        val fake = grantAllFake()
+        fake.insertRecords(listOf(weight(70.0)))
+        val settings = enabledSettings()
+        val message = "Analytics table hc_body also holds rows of another health-connect account"
+        val refusal = """{"error":"$message","code":"ANALYTICS_TABLE_NOT_SHAREABLE"}"""
+
+        // Well past both the attempt budget and the grace window: the page
+        // lands unchanged once the operator acts, so it is never given up.
+        repeat(RefusalPolicy.MAX_REFUSALS * 2) { attempt ->
+            val at = fixedNow.plus(RefusalPolicy.GRACE.multipliedBy(attempt.toLong()))
+            val result = refusedPass(fake, settings, at, status = 409, refusal = refusal)
+            assertEquals(HealthSyncCoordinator.SyncResult.Failed("server error 409", retryable = true), result)
+        }
+
+        assertNull(settings.pushRefusals.openRun)
+        assertEquals(emptyList<SkippedPush>(), settings.pushRefusals.skipped)
+        for (cursor in persistedCursors()) {
+            assertNull("a refused page must not advance its type", tokenFor(cursor, "Weight"))
+        }
+        // Every pass reports the refusal as the source's error, in the
+        // gateway's own words, never as a completed sync.
+        val states = eventStates()
+        assertTrue("no pass may report completed: $states", "completed" !in states)
+        val errors = synchronized(events) {
+            events.map { it.second }.filter { it["state"]!!.jsonPrimitive.content == "error" }
+        }
+        assertEquals(RefusalPolicy.MAX_REFUSALS * 2, errors.size)
+        for (error in errors) assertEquals(message, error["errorMessage"]!!.jsonPrimitive.content)
     }
 
     @Test

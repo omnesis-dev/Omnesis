@@ -855,7 +855,11 @@ export default defineSource({
                 <td><code>sharedDiscriminatorColumn</code></td>
                 <td>
                   For a table written by several accounts: the column carrying the source account ID
-                  — not the actor who commented on or modified a record.
+                  — not the actor who commented on or modified a record. Declare it on every table a
+                  second account of the same source could write, including a phone's. Without it, a
+                  page that deletes from a table another account also writes is refused with 409
+                  <code>ANALYTICS_TABLE_NOT_SHAREABLE</code>, and the refusal is the source's sync
+                  error until the schema declares one or the other account is removed.
                 </td>
               </tr>
             </tbody>

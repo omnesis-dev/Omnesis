@@ -1942,6 +1942,36 @@ export class SourceService {
   }
 
   /**
+   * Record a push the gateway refused as the source's sync error, on the
+   * cursor row the push was scoped to, so the portal and `omnesis status`
+   * show it as they show a collector's failed sync. A push client learns of
+   * the refusal from the response; this is what makes it visible to the
+   * operator even when the client does not report it. The next accepted
+   * cursor save or completed sync clears it.
+   */
+  async recordPushRefusal(
+    sourceId: string,
+    cursorRow: string,
+    auth: { deviceId?: DeviceId | null },
+    message: string,
+  ): Promise<void> {
+    try {
+      await this.deps.writeGate.setSyncError(
+        sourceId,
+        message,
+        cursorRow,
+        undefined,
+        auth.deviceId ?? undefined,
+      );
+      this.deps.statusCache.bump();
+    } catch (err) {
+      log.warn(
+        `failed to record the refused push for ${sourceId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  /**
    * Register a push source's `sources` row on first ingest.
    *
    * Pull sources get their row from the collector's bulk-upsert. A push

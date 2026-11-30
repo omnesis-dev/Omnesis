@@ -48,6 +48,7 @@ export const schema: AnalyticsTableSchema = {
     { name: "confidence", type: "VARCHAR", description: "Observation confidence" },
   ],
   primaryKey: ["id"],
+  sharedDiscriminatorColumn: "account_id",
   semanticTimeColumn: "start_time",
   record: { titleColumns: ["type"], keyColumns: ["type", "start_time", "duration_seconds"] },
 };

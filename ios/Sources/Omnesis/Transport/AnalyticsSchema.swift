@@ -46,6 +46,14 @@ public struct AnalyticsTableSchema: Codable, Equatable, Sendable {
     /// A semantic-time citation anchor alone never opts a table in.
     public let temporalProjection: AnalyticsTemporalProjectionSpec?
 
+    /// The column that carries the source account (the `<account>` of
+    /// `<type>:<account>`) on every row, so the gateway can keep the rows of
+    /// two accounts of one source type apart in the same table and scope each
+    /// account's deletions to its own rows. Without it the gateway refuses a
+    /// deleting page into a table another account also writes. Serializes to
+    /// the camelCase `sharedDiscriminatorColumn` key the gateway reads.
+    public let sharedDiscriminatorColumn: String?
+
     public init(
         tableName: String,
         displayName: String,
@@ -56,7 +64,8 @@ public struct AnalyticsTableSchema: Codable, Equatable, Sendable {
         semanticTimeColumn: String? = nil,
         record: RecordDisplaySpec? = nil,
         boundDocument: BoundDocumentSpec? = nil,
-        temporalProjection: AnalyticsTemporalProjectionSpec? = nil
+        temporalProjection: AnalyticsTemporalProjectionSpec? = nil,
+        sharedDiscriminatorColumn: String? = nil
     ) {
         self.tableName = tableName
         self.displayName = displayName
@@ -68,6 +77,7 @@ public struct AnalyticsTableSchema: Codable, Equatable, Sendable {
         self.record = record
         self.boundDocument = boundDocument
         self.temporalProjection = temporalProjection
+        self.sharedDiscriminatorColumn = sharedDiscriminatorColumn
     }
 }
 
