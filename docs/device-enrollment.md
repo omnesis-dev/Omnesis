@@ -467,8 +467,50 @@ loosening actions will ask, by the same rule as above. The portal then labels th
 button ("Yes, approve with passkey", "Turns on with your passkey"). A `428` that arrives
 anyway first shows a short note ("Confirm it's you") before the browser's prompt.
 These are labels only: every guarded request is still checked on its own, and a
-label never stands in for a step-up. The native admin apps don't run it yet: through the relay,
-those actions answer `428 STEP_UP_REQUIRED` (or `403 STEP_UP_UNAVAILABLE`).
+label never stands in for a step-up.
+
+### Step-up from an app
+
+A native app cannot run the assertion on the gateway's origin itself: it cannot
+claim that origin as an associated domain for every gateway. It runs the
+ceremony on a gateway page in the system's sign-in browser instead
+(`gateway/src/http/step-up-page.ts`), and the step-up id stays between the app
+and the gateway:
+
+1. Refused with `428 STEP_UP_REQUIRED`, the app sends `POST /admin/step-up/page`
+   (admin, with its own credential) with the refusal's `{ method, path,
+bodySha256 }`. The gateway binds a ceremony to that request and the app's
+   device, exactly as `POST /admin/step-up/options` would, and answers
+   `{ ceremony, page, expiresAt }`: a non-secret ceremony id and
+   `<gateway origin>/portal/step-up#<ceremony>`, which lasts five minutes.
+2. The app shows `page` with callback scheme `omnesis-step-up`. The page needs
+   no login. `GET /devices/step-up/:ceremony` tells it the requesting device's
+   name and the action, both in the gateway's words (an app sends neither);
+   `POST /devices/step-up/options` with `{ ceremony }` returns the `step-up`
+   ceremony and `POST /devices/step-up` with `{ ceremony, proof }` checks the
+   assertion with the same verifier as `POST /admin/step-up`, so an assertion
+   made on a relay page or a sibling gateway's is refused (`403
+STEP_UP_REFUSED`). Confirmed, the page returns to
+   `omnesis-step-up://done?ceremony=<ceremony>`. These public routes are rate
+   limited like the approval page's.
+3. The app sends `POST /admin/step-up/page/result` with `{ ceremony }` and the
+   same credential, and gets `{ stepUpId, expiresAt }` once; before the owner
+   confirms it gets `409 STEP_UP_PENDING`, and for a ceremony that is gone,
+   spent, or opened by another credential `404 STEP_UP_EXPIRED`.
+4. It sends the request again with `X-Omnesis-Step-Up`, as above. A second `428`
+   (the id expired or was spent meanwhile) starts the exchange over once.
+
+The step-up id never appears in a URL, and the browser that ran the prompt gets
+nothing it could use: only the credential that opened the ceremony collects it,
+and it is bound to that device's request. While no step-up can start,
+`POST /admin/step-up/page` answers `403 STEP_UP_UNAVAILABLE` like the options
+route. A gateway that serves these routes advertises `appStepUp` in the
+`capabilities` of `/health` and `/status`; an app offers the confirmation only
+then. The iPhone app runs it for the Safari extension's token
+(`ios/Sources/Omnesis/Transport/GatewayStepUp.swift`), started from
+Settings → Safari; approving a device and minting a pairing code from the
+phones still answer `428` (or `403 STEP_UP_UNAVAILABLE`) through the relay, and
+the Android app does not run it yet.
 
 ## Comparison code
 

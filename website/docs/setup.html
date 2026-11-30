@@ -1413,9 +1413,13 @@ omnesis.example.com {
           and iPad cannot load extensions, so only Safari is covered. Safari's access is a token the
           app asks the gateway for. Once a passkey is confirmed on a linked Omnesis account, the
           gateway asks for that passkey before issuing it to a phone that joined by signing in, or
-          to any phone reaching it through the relay; the app does not ask for the passkey, so
-          <strong>Settings → Safari</strong> says it is waiting for one. A phone paired with a code
-          or QR code gets the token on the home network.
+          to any phone reaching it through the relay. <strong>Settings → Safari</strong> then shows
+          <strong>Confirm with passkey</strong>, which opens your gateway's own page in the system's
+          sign-in sheet: it names the phone and the change, and your passkey confirms that one
+          request, after which the sheet returns to the app and capture starts. Closing the sheet
+          changes nothing, and the button stays until you confirm. With a gateway older than the
+          app, the section says it is waiting for a passkey instead; a phone paired with a code or
+          QR code then gets the token on the home network.
         </p>
 
         <h2 id="agent-harness">Agent harness</h2>

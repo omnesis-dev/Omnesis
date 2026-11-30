@@ -38,12 +38,12 @@ import type { AppEnv, RouteApp } from "./routes/types.js";
 /** How long the owner has to confirm on the page. */
 export const STEP_UP_PAGE_TTL_MS = 5 * 60_000;
 /** Where a confirmed page returns to; an app's sign-in browser session stops on this scheme. */
-export const STEP_UP_CALLBACK_SCHEME = "omnesis-step-up";
+const STEP_UP_CALLBACK_SCHEME = "omnesis-step-up";
 const MAX_PENDING = 32;
 const CEREMONY_ID = /^[A-Za-z0-9_-]{43}$/;
 
 /** The request a ceremony is for, as `requireStepUp` named it in its 428. */
-export interface StepUpTarget {
+interface StepUpTarget {
   method: string;
   path: string;
   bodySha256: string;
@@ -78,12 +78,12 @@ export function stepUpAction(method: string, path: string): string {
 }
 
 /** The page's return address for `ceremony`. */
-export function stepUpCallback(ceremony: string): string {
+function stepUpCallback(ceremony: string): string {
   return `${STEP_UP_CALLBACK_SCHEME}://done?ceremony=${ceremony}`;
 }
 
 /** Ceremonies apps opened, each until it is collected or five minutes pass. */
-export class StepUpPages {
+class StepUpPages {
   private readonly pending = new Map<string, Pending>();
   constructor(private readonly now: () => number) {}
 
@@ -124,7 +124,7 @@ export class StepUpPages {
   }
 }
 
-export interface StepUpPageDeps {
+interface StepUpPageDeps {
   now: () => number;
   /** The gateway's own origin a passkey works on, or undefined while no step-up can start. */
   origin(): string | undefined;
