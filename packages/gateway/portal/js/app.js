@@ -712,8 +712,9 @@ function App() {
         ${demo === false && html`<${FleetHostUpdate} releaseUpdate=${releaseUpdate} />`}
 
         <div class="sidebar-convos" ref=${menuRootRef}>
-          <input
-            class="sidebar-convos-search"
+          <label class="sidebar-convos-search">
+            <span class="sidebar-convos-search-icon">${ICONS.search}</span>
+            <input
             type="search"
             placeholder="Search conversations"
             aria-label="Search conversations"
@@ -726,7 +727,8 @@ function App() {
                 setConversationSearchInput("");
               }
             }}
-          />
+            />
+          </label>
           <div class="sidebar-convos-list">
             ${conversations.length === 0 && !conversationPage.error
               ? html`<div class="sidebar-convos-empty">

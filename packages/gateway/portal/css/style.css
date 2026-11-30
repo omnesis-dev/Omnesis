@@ -455,23 +455,49 @@ a:hover { text-decoration: underline; }
   padding: 6px 2px;
 }
 .sidebar-convos-search {
-  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0 10px;
+  height: 32px;
   box-sizing: border-box;
-  margin: 0 0 6px;
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--bg-primary);
+  border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: text;
+  transition: border-color 0.15s;
+}
+.sidebar-convos-search:hover {
+  border-color: var(--border);
+}
+.sidebar-convos-search:focus-within {
+  border-color: var(--accent);
+}
+.sidebar-convos-search-icon {
+  display: flex;
+  flex: none;
+}
+.sidebar-convos-search-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.sidebar-convos-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
   color: var(--text-primary);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
 }
-.sidebar-convos-search::placeholder {
+.sidebar-convos-search input::placeholder {
   color: var(--text-muted);
 }
-.sidebar-convos-search:focus {
+.sidebar-convos-search input:focus {
   outline: none;
-  border-color: var(--accent);
 }
 /* A search result shows the passage that matched under its title. */
 .sidebar-convo-row.has-snippet .sidebar-convo-item {
