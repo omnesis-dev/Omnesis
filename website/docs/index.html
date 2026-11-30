@@ -536,11 +536,23 @@
           With a decision model assigned, the decision model can judge the suggestions instead. Set
           <code>gateway.backfill.mergeCandidates.judge</code> to <code>enforce</code> and it reads
           each suggestion's evidence (both people's names and addresses, their recent documents and
-          shared conversations), then merges the ones it judges the same person, dismisses the ones
-          it judges different people or not a person at all (a meeting room, a mailing list, a
-          newsletter sender), and leaves the rest for you. Its merges are reversible and name the
-          model in their reason, and suggestions involving you always stay with you.
-          <code>shadow</code> logs its verdicts without acting on them.
+          shared conversations) and answers two questions: whether both sides are individual people,
+          and how likely they are the same person on a scale of 0 to 4. It merges two individuals
+          scored 3 or higher, dismisses a pair scored 0.5 or lower or one that is not two people at
+          all (a meeting room, a mailing list, a newsletter sender), and leaves the rest for you.
+          Its merges are reversible and name the model in their reason, and suggestions involving
+          you always stay with you. <code>shadow</code> records its verdicts without acting on them;
+          the default, <code>off</code>, asks nothing.
+        </p>
+        <p>
+          The four cut points are settings under
+          <code>gateway.backfill.mergeCandidates.judgeThresholds</code>:
+          <code>samePersonMergeAt</code> (default 3) and <code>samePersonDismissAt</code> (0.5) on
+          the 0–4 scale, and <code>individualsMergeAt</code> (0.8) and
+          <code>individualsDismissAt</code> (0.1) for the probability that both sides are people. A
+          merge needs both merge cut points; either dismissal cut point dismisses. Every verdict, in
+          either mode, appears on the suggestion or the merge rule it produced in the portal, with
+          the model's scores and, until activity retention clears it, the request it was sent.
         </p>
         <p>
           It also records references between documents (links, shared attachments, threads) in a
