@@ -3116,6 +3116,7 @@
     {
       "value": "Jamie Lopez",
       "paths": [
+        "packages/gateway/src/domain/merge/merge-judge.test.ts",
         "evals/universes/sacha-bellamy/cast.json",
         "evals/universes/sacha-bellamy/sources/apple-imessage/messages.json",
         "evals/universes/sacha-bellamy/sources/granola-meetings/meetings.json",
@@ -3233,6 +3234,7 @@
     {
       "value": "Maya Reeves",
       "paths": [
+        "packages/gateway/src/domain/merge/merge-judge.test.ts",
         "evals/universes/immich-sync/cast.json",
         "evals/universes/immich-sync/sources/immich/fake-corpus.json",
         "evals/universes/sacha-bellamy/sources/gmail/messages.json",
@@ -5859,6 +5861,7 @@
     {
       "value": "Alex Chen",
       "paths": [
+        "packages/gateway/src/domain/merge/merge-judge.test.ts",
         "evals/universes/default/agent-demos/_build/build-trip-spending.mjs",
         "evals/universes/default/agent-demos/trip-spending.jsonl",
         "evals/universes/default/agent-demos/trip-spending.meta.json",
@@ -5910,6 +5913,7 @@
     {
       "value": "Alex Rivera",
       "paths": [
+        "packages/gateway/src/domain/merge/merge-judge.test.ts",
         "evals/universes/loops-test-life/cast.json",
         "packages/collector/src/e2e/brain-bench/docs.ts",
         "packages/gateway/src/people.test.ts"
@@ -7050,7 +7054,9 @@
       "value": "Dana Whitfield",
       "paths": [
         "evals/universes/loops-test-life/cast.json",
-        "evals/universes/loops-test-life/sources/gmail/messages.json"
+        "evals/universes/loops-test-life/sources/gmail/messages.json",
+        "packages/gateway/portal/js/components/decision-card.callers.test.ts",
+        "packages/gateway/src/domain/merge/merge-judge.views.test.ts"
       ],
       "reason": "invented loops-test-life fixture (Briefs epic, fully fictional)"
     },
@@ -7114,7 +7120,8 @@
       "value": "David Bond",
       "paths": [
         "packages/gateway/src/domain/MergeCandidateDetector.ts",
-        "packages/gateway/src/merge-candidates.test.ts"
+        "packages/gateway/src/merge-candidates.test.ts",
+        "packages/gateway/src/domain/merge/merge-judge.test.ts"
       ],
       "reason": "reviewed invented fixture"
     },
@@ -8972,7 +8979,8 @@
       "value": "Maya Bond",
       "paths": [
         "packages/gateway/src/domain/MergeCandidateDetector.ts",
-        "packages/gateway/src/merge-candidates.test.ts"
+        "packages/gateway/src/merge-candidates.test.ts",
+        "packages/gateway/src/domain/merge/merge-judge.test.ts"
       ],
       "reason": "reviewed invented fixture"
     },
@@ -9497,7 +9505,8 @@
         "packages/gateway/src/brain/merge-adjudication.test.ts",
         "packages/gateway/src/domain/MergeCandidateDetector.ts",
         "packages/gateway/src/merge-candidates.test.ts",
-        "packages/gateway/src/people.test.ts"
+        "packages/gateway/src/people.test.ts",
+        "packages/gateway/src/domain/merge/merge-judge.test.ts"
       ],
       "reason": "reviewed existing fixture"
     },
@@ -11643,7 +11652,10 @@
     },
     {
       "value": "Theo Marsh",
-      "paths": ["packages/collector/src/e2e/search-readiness.e2e.test.ts"],
+      "paths": [
+        "packages/collector/src/e2e/search-readiness.e2e.test.ts",
+        "packages/gateway/src/domain/merge/merge-judge.views.test.ts"
+      ],
       "reason": "invented fixture name"
     },
     {
@@ -13432,6 +13444,31 @@
       "value": "Stellar Sound",
       "paths": ["packages/providers/quo/src/contact-names.test.ts"],
       "reason": "Invented Quo contact fixture from the CLAUDE.md example set; no corpus provenance."
+    },
+    {
+      "value": "Ivy Chen",
+      "paths": ["packages/gateway/src/domain/merge/merge-judge.views.test.ts"],
+      "reason": "Invented merge-judge fixture person (merge candidates, rooms, shared mailboxes); no corpus provenance."
+    },
+    {
+      "value": "Morgan Reeves",
+      "paths": ["packages/gateway/src/domain/merge/merge-judge.test.ts"],
+      "reason": "Invented merge-judge fixture person (merge candidates, rooms, shared mailboxes); no corpus provenance."
+    },
+    {
+      "value": "Rowan Ellis",
+      "paths": ["packages/gateway/src/domain/merge/merge-judge.views.test.ts"],
+      "reason": "Invented merge-judge fixture person (merge candidates, rooms, shared mailboxes); no corpus provenance."
+    },
+    {
+      "value": "Rowan Pike",
+      "paths": ["packages/gateway/src/domain/merge/merge-judge.views.test.ts"],
+      "reason": "Invented merge-judge fixture person (merge candidates, rooms, shared mailboxes); no corpus provenance."
+    },
+    {
+      "value": "Sam Okafor",
+      "paths": ["packages/gateway/src/domain/merge/merge-judge.test.ts"],
+      "reason": "Invented merge-judge fixture person (merge candidates, rooms, shared mailboxes); no corpus provenance."
     },
     {
       "value": "Open Kondo",
