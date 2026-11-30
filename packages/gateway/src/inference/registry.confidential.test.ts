@@ -122,6 +122,7 @@ function tinfoilConfig(overrides: { allowRemoteInference?: boolean } = {}): Omne
         plain: { type: "http", url: "http://127.0.0.1:18099" },
       },
       assignments: { embedder: "tinfoil/nomic-embed-text", agent: "plain/chat-1" },
+      entailment: { promptStyle: "judge" },
     },
   };
 }
