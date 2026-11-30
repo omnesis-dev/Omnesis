@@ -17,6 +17,7 @@ import {
   installGatewayAccess,
   readGatewayAccessCredentials,
   resetGatewayAccessForTests,
+  scrubGatewayAccessSecretFromEnv,
 } from "./gateway-access.js";
 import type { AddressInfo } from "node:net";
 
@@ -200,6 +201,17 @@ describe("an inline secret leaves the environment once read", () => {
     const second = await readGatewayAccessCredentials(tmpdir());
     expect(second?.clientSecret).toBe(CLIENT_SECRET);
   });
+
+  test("scrubbing at startup removes it before any read, which still finds it", async () => {
+    await resetGatewayAccessForTests();
+    vi.stubEnv("OMNESIS_ACCESS_CLIENT_ID", CLIENT_ID);
+    vi.stubEnv("OMNESIS_ACCESS_CLIENT_SECRET", CLIENT_SECRET);
+    vi.stubEnv("OMNESIS_ACCESS_GATEWAY_URL", "https://omnesis.example.com");
+    scrubGatewayAccessSecretFromEnv();
+    expect(process.env.OMNESIS_ACCESS_CLIENT_SECRET).toBeUndefined();
+    expect(process.env.OMNESIS_ACCESS_CLIENT_ID).toBe(CLIENT_ID);
+    expect((await readGatewayAccessCredentials(tmpdir()))?.clientSecret).toBe(CLIENT_SECRET);
+  });
 });
 
 describe("a Cloudflare refusal names what refused it", () => {
@@ -210,7 +222,10 @@ describe("a Cloudflare refusal names what refused it", () => {
   test("a firewall block is not blamed on the service token", async () => {
     const refusal = await cloudflareAccessRefusal(
       url,
-      html("<html>Sorry, you have been blocked</html>", { "cf-ray": "8f0e1d2c3b4a5968-SJC" }),
+      html(
+        '<html><div id="cf-error-details">Sorry, you have been blocked. Cloudflare Ray ID: 8f0e1d2c3b4a5968</div></html>',
+        { "cf-ray": "8f0e1d2c3b4a5968-SJC" },
+      ),
     );
     expect(refusal).not.toBeInstanceOf(CloudflareAccessRefusedError);
     expect(refusal?.message).toContain("Cloudflare blocked the request (ray 8f0e1d2c3b4a5968-SJC)");

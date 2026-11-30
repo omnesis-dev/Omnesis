@@ -9,6 +9,7 @@ import {
   enableGatewayAccess,
   ensureGatewayTrust,
   readPackageVersion,
+  scrubGatewayAccessSecretFromEnv,
   DEFAULT_CONFIG_DIR,
 } from "@omnesis/core";
 import { GATEWAY_REQUEST_URL, GATEWAY_URL } from "./utils.js";
@@ -60,6 +61,11 @@ const isUpdateInvocation = rawArgs[0] === "update";
 const isLocalInvocation = isDefaultGatewayTrustExempt(rawArgs);
 
 const configDir = process.env.OMNESIS_CONFIG_DIR ?? DEFAULT_CONFIG_DIR;
+
+// An inline Cloudflare Access secret leaves the environment before anything
+// else runs, whatever the command, so no process this one starts — a daemon's
+// children included — inherits it. The collector still reads it from here.
+scrubGatewayAccessSecretFromEnv();
 
 // A gateway behind Cloudflare Access is reached with this machine's service
 // token on every request to it, the trust probe below included. The daemons

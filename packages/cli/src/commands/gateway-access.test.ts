@@ -138,3 +138,22 @@ describe("omnesis gateway access-token", () => {
     expect(await readGatewayAccessCredentials(configDir, {})).toBeNull();
   });
 });
+
+describe("pairing with a service token", () => {
+  test("--trust-fingerprint is refused before anything is dialled", async () => {
+    const { redeemPairingCode } = await import("./devices.js");
+    const { resetGatewayAccessForTests } = await import("@omnesis/core");
+    const secretFile = join(directory, "secret-pair.txt");
+    writeFileSync(secretFile, `${CLIENT_SECRET}\n`);
+    await run("set", "--gateway-url", GATEWAY, "--id", CLIENT_ID, "--secret-file", secretFile);
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    try {
+      await expect(
+        redeemPairingCode(GATEWAY, "K7QX2M9ZB4", configDir, `sha256:${"ab".repeat(32)}`),
+      ).rejects.toThrow(/--trust-fingerprint cannot be used with the Cloudflare Access/);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      await resetGatewayAccessForTests();
+    }
+  });
+});

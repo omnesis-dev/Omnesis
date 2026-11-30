@@ -967,11 +967,22 @@ export async function redeemPairingCode(
 ): Promise<RedeemedPairing> {
   // A gateway behind Cloudflare Access is reached with this machine's service
   // token, the trust probe and the redeem alike.
+  let access: Awaited<ReturnType<typeof enableGatewayAccess>>;
   try {
-    await enableGatewayAccess([gatewayUrl], trustConfigDir);
+    access = await enableGatewayAccess([gatewayUrl], trustConfigDir);
   } catch (err) {
     throw new CliError(
       `${c.red}${err instanceof Error ? err.message : String(err)}${c.reset}`,
+      EXIT_USER_ERROR,
+    );
+  }
+  // A pinned redeem goes through its own TLS client, which carries no Access
+  // headers, and the edge serves Cloudflare's certificate rather than the
+  // gateway's, so the pin could never match.
+  if (expectedFingerprint && access && access.origins.length > 0) {
+    throw new CliError(
+      `${c.red}--trust-fingerprint cannot be used with the Cloudflare Access service token for ${gatewayUrl}: ` +
+        `Cloudflare's edge serves its own certificate, which is verified without a pin. Leave the flag out.${c.reset}`,
       EXIT_USER_ERROR,
     );
   }

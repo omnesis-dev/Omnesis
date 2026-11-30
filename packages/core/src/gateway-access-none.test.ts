@@ -12,17 +12,24 @@ import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { Agent, getGlobalDispatcher } from "undici";
 import {
   cloudflareAccessRefusal,
   enableGatewayAccess,
   gatewayAccessClientIdFor,
   readGatewayAccessCredentials,
+  scrubGatewayAccessSecretFromEnv,
   withGatewayAccessDispatcher,
 } from "./gateway-access.js";
 import { fetchAllowingSlowResponse } from "./models/slow-response-fetch.js";
+import { readSecretJsonFile } from "./secret-file.js";
 import type { AddressInfo } from "node:net";
+
+vi.mock("./secret-file.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./secret-file.js")>();
+  return { ...actual, readSecretJsonFile: vi.fn(actual.readSecretJsonFile) };
+});
 
 const seen: IncomingHttpHeaders[] = [];
 let gateway: Server;
@@ -54,7 +61,7 @@ afterAll(() => {
 });
 
 describe("with no service token configured", () => {
-  test("enabling Access installs nothing and writes nothing", async () => {
+  test("enabling Access reads no secret file, installs nothing and writes nothing", async () => {
     const dispatcher = getGlobalDispatcher();
     const env: NodeJS.ProcessEnv = { OMNESIS_GATEWAY_URL: gatewayUrl };
     expect(await readGatewayAccessCredentials(dir, env)).toBeNull();
@@ -63,6 +70,8 @@ describe("with no service token configured", () => {
     expect(env).toEqual({ OMNESIS_GATEWAY_URL: gatewayUrl });
     expect(readdirSync(dir)).toEqual([]);
     expect(gatewayAccessClientIdFor(gatewayUrl)).toBeNull();
+    // No secret-file read, so no root key or keyring is ever opened for it.
+    expect(readSecretJsonFile).not.toHaveBeenCalled();
   });
 
   test("a request's own dispatcher is handed back untouched", () => {
@@ -106,6 +115,33 @@ describe("with no service token configured", () => {
       expect(res.bodyUsed).toBe(false);
     },
   );
+
+  test.each([
+    ["the gateway's plain-text 401", 401, "Unauthorized"],
+    ["the gateway's HTML 403", 403, "<html>Forbidden</html>"],
+    [
+      "an HTML 403 carrying Cloudflare's injected scripts",
+      403,
+      '<html><script src="/cdn-cgi/scripts/email-decode.min.js"></script>Forbidden</html>',
+    ],
+  ] as const)(
+    "%s through Cloudflare is still the gateway's, and its body stays readable",
+    async (_, status, body) => {
+      const res = new Response(body, {
+        status,
+        headers: { "content-type": "text/html", "cf-ray": "8f0e1d2c3b4a5968-SJC" },
+      });
+      expect(await cloudflareAccessRefusal(`${gatewayUrl}/documents/preview`, res)).toBeNull();
+      expect(res.bodyUsed).toBe(false);
+      expect(await res.text()).toBe(body);
+    },
+  );
+
+  test("scrubbing the environment changes nothing when no inline secret is set", () => {
+    const before = { ...process.env };
+    scrubGatewayAccessSecretFromEnv();
+    expect(process.env).toEqual(before);
+  });
 
   test("a followed redirect that stayed on the gateway is not the Access login page", async () => {
     expect(

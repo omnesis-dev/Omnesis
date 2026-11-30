@@ -30,7 +30,7 @@
  * message.
  */
 
-import { readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createLogger } from "./logger.js";
 import { readSecretJsonFile, writeSecretJsonFile } from "./secret-file.js";
@@ -39,15 +39,15 @@ import type { Dispatcher } from "undici";
 
 const log = createLogger("gateway-access");
 
-export const ACCESS_CLIENT_ID_HEADER = "CF-Access-Client-Id";
-export const ACCESS_CLIENT_SECRET_HEADER = "CF-Access-Client-Secret";
+const ACCESS_CLIENT_ID_HEADER = "CF-Access-Client-Id";
+const ACCESS_CLIENT_SECRET_HEADER = "CF-Access-Client-Secret";
 
-export const ACCESS_CLIENT_ID_ENV = "OMNESIS_ACCESS_CLIENT_ID";
-export const ACCESS_CLIENT_SECRET_ENV = "OMNESIS_ACCESS_CLIENT_SECRET";
-export const ACCESS_CLIENT_SECRET_FILE_ENV = "OMNESIS_ACCESS_CLIENT_SECRET_FILE";
-export const ACCESS_GATEWAY_URL_ENV = "OMNESIS_ACCESS_GATEWAY_URL";
+const ACCESS_CLIENT_ID_ENV = "OMNESIS_ACCESS_CLIENT_ID";
+const ACCESS_CLIENT_SECRET_ENV = "OMNESIS_ACCESS_CLIENT_SECRET";
+const ACCESS_CLIENT_SECRET_FILE_ENV = "OMNESIS_ACCESS_CLIENT_SECRET_FILE";
+const ACCESS_GATEWAY_URL_ENV = "OMNESIS_ACCESS_GATEWAY_URL";
 
-export const GATEWAY_ACCESS_CREDENTIALS_FILE = "gateway-access-credentials.json";
+const GATEWAY_ACCESS_CREDENTIALS_FILE = "gateway-access-credentials.json";
 
 const MAX_CREDENTIAL_LENGTH = 1024;
 
@@ -128,12 +128,21 @@ function readSecretFromFile(path: string): string {
  */
 let scrubbedInlineSecret: string | undefined;
 
+/**
+ * Move an inline secret out of `process.env` into this module, so no process
+ * started from here on inherits it. Every CLI invocation calls it first, the
+ * daemons included; reading the token later still finds it. A no-op when the
+ * variable is not set.
+ */
+export function scrubGatewayAccessSecretFromEnv(): void {
+  if (process.env[ACCESS_CLIENT_SECRET_ENV] === undefined) return;
+  scrubbedInlineSecret = process.env[ACCESS_CLIENT_SECRET_ENV];
+  delete process.env[ACCESS_CLIENT_SECRET_ENV];
+}
+
 function credentialsFromEnv(env: NodeJS.ProcessEnv): LoadedGatewayAccessCredentials | null {
   const id = env[ACCESS_CLIENT_ID_ENV]?.trim() ?? "";
-  if (env === process.env && env[ACCESS_CLIENT_SECRET_ENV] !== undefined) {
-    scrubbedInlineSecret = env[ACCESS_CLIENT_SECRET_ENV];
-    delete env[ACCESS_CLIENT_SECRET_ENV];
-  }
+  if (env === process.env) scrubGatewayAccessSecretFromEnv();
   const rawInline =
     env[ACCESS_CLIENT_SECRET_ENV] ?? (env === process.env ? scrubbedInlineSecret : undefined);
   const inline = rawInline?.trim() ?? "";
@@ -177,6 +186,10 @@ export async function readGatewayAccessCredentials(
   const fromEnv = credentialsFromEnv(env);
   if (fromEnv) return fromEnv;
   const path = gatewayAccessCredentialsPath(configDir);
+  // Most machines have no token: a plain existence check keeps every process
+  // that reads it from opening the secret-file machinery (on Windows, the
+  // private-file helper) for a file that is not there.
+  if (!existsSync(path)) return null;
   type Saved = { clientId?: unknown; clientSecret?: unknown; gatewayOrigin?: unknown };
   let saved: Saved | null;
   try {
@@ -249,7 +262,7 @@ export function gatewayAccessOrigin(gatewayUrl: string): string | null {
 }
 
 /** `url` with any userinfo removed, for a log line. */
-export function redactGatewayUrl(url: string): string {
+function redactGatewayUrl(url: string): string {
   try {
     const parsed = new URL(url);
     parsed.username = "";
@@ -500,7 +513,7 @@ export class CloudflareAccessRefusedError extends CloudflareRefusalError {
 }
 
 /** A Cloudflare security rule, not Access, blocked the request. */
-export class CloudflareBlockedError extends CloudflareRefusalError {
+class CloudflareBlockedError extends CloudflareRefusalError {
   constructor(
     gatewayUrl: string,
     status: number,
@@ -560,7 +573,16 @@ export interface AccessCheckedResponse {
   url?: string;
   redirected?: boolean;
   text?: () => Promise<string>;
+  clone?: () => { text: () => Promise<string> };
 }
+
+/**
+ * Cloudflare's own error page — the one it serves when a firewall or security
+ * rule blocks a request — as opposed to any HTML that merely passed through
+ * Cloudflare, which may carry its injected `/cdn-cgi/` scripts.
+ */
+const CLOUDFLARE_ERROR_PAGE =
+  /cf-error-details|Cloudflare Ray ID|\/cdn-cgi\/(?:styles\/cf\.errors|challenge-platform)/iu;
 
 function hasAccessHeader(headers: Pick<Headers, "forEach">): boolean {
   let found = false;
@@ -581,8 +603,10 @@ function hasAccessHeader(headers: Pick<Headers, "forEach">): boolean {
  * 401 or 403 that came through Cloudflare (`cf-ray`) as anything else is
  * Cloudflare's own; it is named as Access only when it carries an Access
  * marker — a `cf-access-*` header, or a page that names the Access login —
- * and otherwise as a Cloudflare block, by its ray ID. Reading the page
- * consumes the body, which is only done once the answer is not the gateway's.
+ * and as a Cloudflare block, by its ray ID, only when the page is Cloudflare's
+ * own error page. Anything else is the gateway's answer, or a proxy's, and is
+ * left to the caller as it would be without Cloudflare in the path. The page
+ * is read from a clone, so the response's own body is never consumed here.
  */
 export async function cloudflareAccessRefusal(
   requestUrl: string,
@@ -614,9 +638,13 @@ export async function cloudflareAccessRefusal(
     return null;
   }
   if (hasAccessHeader(headers)) return access();
-  const page = response.text ? await response.text().catch(() => "") : "";
+  // Read from a copy, so an answer that turns out to be the gateway's own
+  // still reaches its caller whole.
+  const readable = response.clone ? response.clone() : response;
+  const page = readable.text ? await readable.text().catch(() => "") : "";
   if (/\/cdn-cgi\/access\/|\.cloudflareaccess\.com/iu.test(page)) return access();
-  return new CloudflareBlockedError(gatewayUrl, status, ray);
+  if (CLOUDFLARE_ERROR_PAGE.test(page)) return new CloudflareBlockedError(gatewayUrl, status, ray);
+  return null;
 }
 
 /** Throw when `response` is Cloudflare refusing the request, discarding its body. */

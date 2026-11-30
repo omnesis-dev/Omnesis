@@ -13436,6 +13436,7 @@
     {
       "value": "Cloudflare Access",
       "paths": [
+        "packages/cli/src/commands/gateway-access.test.ts",
         "packages/cli/src/gateway-access-none.test.ts",
         "packages/collector/src/auth-subprocess-env.test.ts",
         "packages/collector/src/e2e/cloudflare-access.e2e.test.ts",
@@ -13453,6 +13454,11 @@
       "value": "The Cloudflare Access",
       "paths": ["scripts/release/install-sh-collector.test.mjs"],
       "reason": "Start of an invented installer refusal about Cloudflare's access-control service, not a person."
+    },
+    {
+      "value": "Cloudflare Ray",
+      "paths": ["packages/core/src/gateway-access-binding.test.ts"],
+      "reason": "Cloudflare's error-page label \"Cloudflare Ray ID\", not a person."
     }
   ],
   "secretFixtures": [
