@@ -79,6 +79,29 @@ const screenLegacy = {
   affectedDates: ["2026-01-02"],
 };
 
+const slackCursor = {
+  v: 1,
+  startedAt: 1767312000000,
+  lastDeepAt: 1767312000000,
+  channels: {
+    C100: { newest: "1767355200.000100", through: "2026-01-02T00:00:00.000Z", complete: true },
+  },
+  pending: {
+    cut: 1767398400000,
+    deep: false,
+    queue: [{ id: "C100", name: "general", is_member: true }],
+    day: "2026-01-02T00:00:00.000Z",
+  },
+};
+
+const quoCursor = {
+  v: 1,
+  watermark: { at: timestamp, ids: ["ACmsg0001"] },
+  walk: {
+    top: { at: "2026-01-03T00:00:00.000Z", ids: ["ACmsg0009"] },
+    below: { at: "2026-01-02T12:00:00.000Z", ids: ["ACmsg0004", "ACmsg0005"] },
+  },
+};
 const current: Record<string, unknown> = {
   "apple-notes": { lastModifiedTimestamp: 700, lastModifiedPk: 12 },
   "apple-reminders": { lastModifiedTimestamp: 700, lastModifiedPk: 12 },
@@ -236,6 +259,9 @@ const current: Record<string, unknown> = {
     lastSnapshotAt: timestamp,
     snapshot: { ids: { recordings: ["rec-1", "rec-2"] } },
   },
+  "quo-messages": { ...quoCursor, v: 2 },
+  slack: slackCursor,
+  "slack-session": slackCursor,
   "telegram-messages": { phase: "incremental", committedSeq: 42, storeId: "store-1" },
   "whatsapp-messages": {
     phase: "incremental",
@@ -246,6 +272,7 @@ const current: Record<string, unknown> = {
 };
 
 const historical: Record<string, unknown> = {
+  "quo-messages": quoCursor,
   "granola-meetings": { phase: "incremental", pageCursor: "page-2", syncedUpTo: timestamp },
   "google-calendar": calendarLegacy,
   "notion-databases": notionCursor,
@@ -303,6 +330,21 @@ const installed: Record<string, Record<string, Record<string, unknown>>> = {
       lastSnapshotAt: timestamp,
     },
   },
+  "quo-messages": {
+    // Between walks: only the watermark and the ids sharing its millisecond.
+    settled: { v: 2, watermark: { at: timestamp, ids: ["ACmsg0001"] } },
+    // Partway through the first walk, before any watermark exists.
+    bootstrap: {
+      v: 2,
+      walk: {
+        floor: "2025-07-06T00:00:00.000Z",
+        top: { at: timestamp, ids: ["ACmsg0009"] },
+        below: { at: "2025-12-01T00:00:00.000Z", ids: ["ACmsg0002"] },
+      },
+    },
+    // A first walk that found an empty workspace settles on its floor.
+    empty: { v: 2, watermark: { at: "2025-07-06T00:00:00.000Z", ids: [] } },
+  },
   "telegram-messages": {
     // Mid-way through the history walk: the drain acknowledges during bootstrap.
     bootstrap: { phase: "bootstrap", committedSeq: 17, storeId: "store-1" },
@@ -311,6 +353,7 @@ const installed: Record<string, Record<string, Record<string, unknown>>> = {
   },
 };
 const expectations: Record<string, (state: Record<string, unknown>) => void> = {
+  "quo-messages": (state) => expect(state).toEqual({ v: 2 }),
   "granola-meetings": (state) =>
     expect(state).toEqual({
       ...(historical["granola-meetings"] as Record<string, unknown>),

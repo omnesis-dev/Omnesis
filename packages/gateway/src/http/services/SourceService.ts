@@ -120,6 +120,8 @@ import { listSourceSyncIssues } from "../../data/repositories/SourceSyncIssueRep
 import { withActivity } from "../../observability/main-activity.js";
 import { getSourceFamilyMeta } from "../../data/repositories/SourceFamilyMetaRepository.js";
 import { gatewayHostedDefinitions } from "../../internal-source-descriptors.js";
+import { isGatewayInternalSource } from "../../internal-sources.js";
+import { SyncNowCoordinator, type SyncNowRequest, type SyncNowResult } from "../../sync-now.js";
 import { assertSourceJoinDiscoverable } from "./source-join-preflight.js";
 import { SourceStreamCleanupCoordinator } from "./SourceStreamCleanupCoordinator.js";
 import {
@@ -393,6 +395,15 @@ export interface PendingRemovalEntry {
   state: "removing";
 }
 
+/** One device's answer to a sync trigger: the collector's reply, or why it never arrived. */
+export type SyncDispatchReply = { deviceId: DeviceId } & WsResponsePayload<"source.sync">;
+
+export interface SyncDispatch {
+  /** The source was sent to each online member rather than to one device. */
+  fanOut: boolean;
+  replies: SyncDispatchReply[];
+}
+
 export class SourceService {
   private readonly streamCleanup: SourceStreamCleanupCoordinator;
   private readonly modeTransition: SourceModeTransitionCoordinator | null;
@@ -411,6 +422,9 @@ export class SourceService {
 
   /** Retry timers, so shutdown can drop them. */
   private readonly retryTimers = new Map<SourceId, NodeJS.Timeout>();
+
+  /** Shares in-flight sync-now runs between callers; created on first use. */
+  private syncNowCoordinator: SyncNowCoordinator | undefined;
 
   constructor(private readonly deps: SourceServiceDeps) {
     this.streamCleanup = new SourceStreamCleanupCoordinator({
@@ -872,6 +886,82 @@ export class SourceService {
       return this.membersOf(source);
     }
     return [source.deviceId];
+  }
+
+  /**
+   * Trigger a sync of the source on the devices `syncTargets` names. A
+   * source reached on several members is sent to the ones online, and
+   * `fanOut` says so; otherwise the one hosting device is sent the command,
+   * falling back to the device that last reported a status for an
+   * unregistered source. A device that cannot be reached answers with
+   * `ok: false` and its error rather than throwing.
+   */
+  async dispatchSync(id: SourceId): Promise<SyncDispatch> {
+    const wsServer = this.deps.wsServer;
+    if (!wsServer) throw new ServiceUnavailableError("no WS server");
+    const send = async (deviceId: DeviceId): Promise<SyncDispatchReply> => {
+      try {
+        return {
+          deviceId,
+          ...(await wsServer.sendCommand(deviceId, "source.sync", { sourceId: id })),
+        };
+      } catch (err) {
+        return { deviceId, ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    };
+    const targets = this.syncTargets(id);
+    if (targets.length > 1) {
+      const online = targets.filter((d) => wsServer.isConnected(d));
+      log.info(`Sync triggered: ${id} → ${online.length}/${targets.length} member device(s)`);
+      return { fanOut: true, replies: await Promise.all(online.map(send)) };
+    }
+    const deviceId =
+      targets[0] ?? getSource(this.deps.db, id)?.deviceId ?? this.deps.syncStatus?.deviceFor(id);
+    if (!deviceId) throw new NotFoundError("source not found");
+    log.info(`Sync triggered: ${id} → device ${deviceId}`);
+    return { fanOut: false, replies: [await send(deviceId)] };
+  }
+
+  /**
+   * Sync the named sources, or every source of one type, now and wait a
+   * bounded time for the result; see `SyncNowCoordinator`. Gateway-internal
+   * sources have no sync and are never targets.
+   */
+  async syncNow(req: SyncNowRequest): Promise<SyncNowResult> {
+    this.syncNowCoordinator ??= new SyncNowCoordinator({
+      listSources: () =>
+        this.deps.statusCache.listSources.filter((s) => !isGatewayInternalSource(s.id)),
+      status: (id) => {
+        const st = this.syncStatusFor(SourceId(id));
+        if (!st) return null;
+        return {
+          state: st.state,
+          lastSyncAt: st.lastSyncAt ?? null,
+          erroredAt: st.erroredAt,
+          errorMessage: st.errorMessage,
+        };
+      },
+      dispatch: async (id) => {
+        const { replies } = await this.dispatchSync(SourceId(id));
+        const accepted = replies.filter((r) => r.ok);
+        const sum = (key: "triggered" | "skipped" | "disabled"): number =>
+          accepted.reduce((n, r) => n + (r[key] ?? 0), 0);
+        const errors = replies.map((r) => r.error).filter(Boolean);
+        return {
+          ok: accepted.length > 0,
+          triggered: sum("triggered"),
+          skipped: sum("skipped"),
+          disabled: sum("disabled"),
+          ...(accepted.length === 0
+            ? { error: errors.join("; ") || "no device hosting the source is online" }
+            : {}),
+        };
+      },
+    });
+    const result = await this.syncNowCoordinator.syncNow(req);
+    const outcomes = result.sources.map((s) => `${s.sourceId}=${s.outcome}`).join(", ");
+    log.info(`Sync-now: ${outcomes} in ${result.elapsedMs}ms`);
+    return result;
   }
 
   /**
