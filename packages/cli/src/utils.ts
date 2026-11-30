@@ -229,9 +229,7 @@ export async function gatewayFetch(path: string, init: RequestInit = {}): Promis
     }
     url = `${GATEWAY_REQUEST_URL.replace(/\/+$/u, "")}${target.pathname}${target.search}`;
   }
-  // Never followed: a 307 or 308 would resend the request to whatever it names.
   const res = await fetch(url, {
-    redirect: "manual",
     ...init,
     ...(paired ? { redirect: "error" as const } : {}),
     headers: {

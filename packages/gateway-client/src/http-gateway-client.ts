@@ -273,10 +273,7 @@ export class HttpGatewayClient implements GatewayClient {
       }
       try {
         const url = `${this.baseUrl}${path}`;
-        // A redirect is never followed: a 307 or 308 would resend this
-        // request, body and credentials included, to whatever it names.
         const res = await fetch(url, {
-          redirect: "manual",
           ...options,
           headers: {
             "Content-Type": "application/json",
@@ -652,7 +649,6 @@ export class HttpGatewayClient implements GatewayClient {
     try {
       await this.beforeRequest?.();
       res = await fetchAllowingSlowResponse(`${this.baseUrl}${path}${qs}`, {
-        redirect: "manual",
         method: "POST",
         headers: {
           ...extraHeaders,

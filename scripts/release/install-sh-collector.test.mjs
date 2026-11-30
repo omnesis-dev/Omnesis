@@ -95,6 +95,12 @@ case "$1" in
     mkdir -p "$HOME/.config/omnesis"
     printf 'fake-device-token\\n' > "$HOME/.config/omnesis/collector-token"
     ;;
+  gateway)
+    if [ "$2" = access-token ] && [ -n "\${OMNESIS_TEST_ACCESS_TOKEN_SET_FAILS:-}" ]; then
+      echo "The Cloudflare Access client secret must be 1 to 1024 visible ASCII characters, with no spaces." >&2
+      exit 2
+    fi
+    ;;
   service)
     if [ "$2" = install ] && [ -n "\${OMNESIS_TEST_COLLECTOR_ONLINE:-}" ]; then
       mkdir -p "$HOME/.config/omnesis"
@@ -571,11 +577,44 @@ describe("install.sh --collector: a gateway behind Cloudflare Access", () => {
       run.calls.findIndex((call) => call.startsWith("pair ")),
     );
     expect(callStartingWith(run.calls, "pair ")).toBe(
-      `pair --code-file <file> --gateway-url ${ACCESS_URL} ` +
-        `--save ${join(run.configDir, "collector-token")}`,
+      `pair ${PAIRING_CODE} --gateway-url ${ACCESS_URL} ` +
+        `--save ${join(run.configDir, "collector-token")} --name ${PAIR_NAME}`,
     );
     // The secret is read from its file by the CLI; it never reaches an argument.
     expect(run.calls.join("\n")).not.toContain("fictional-access-secret");
+  });
+
+  test("without the Access flags no service token is saved and pairing is unchanged", () => {
+    const run = runInstaller("no-access", [...CODED, "--gateway-url", GATEWAY_URL], {
+      OMNESIS_TEST_COLLECTOR_ONLINE: GATEWAY_URL,
+    });
+    expect(run.status, run.output).toBe(0);
+    expect(run.calls.some((call) => call.startsWith("gateway access-token"))).toBe(false);
+    expect(run.output).not.toContain("Cloudflare Access");
+    expect(callStartingWith(run.calls, "pair ")).toBe(
+      `pair ${PAIRING_CODE} --gateway-url ${GATEWAY_URL} ` +
+        `--save ${join(run.configDir, "collector-token")} --name ${PAIR_NAME}`,
+    );
+  });
+
+  test("a token the CLI refuses to save stops the install before pairing", () => {
+    const secret = secretFile("refused");
+    const run = runInstaller(
+      "access-save-fails",
+      [
+        ...CODED,
+        "--gateway-url",
+        ACCESS_URL,
+        "--access-client-id",
+        ACCESS_ID,
+        "--access-client-secret-file",
+        secret,
+      ],
+      { OMNESIS_TEST_ACCESS_TOKEN_SET_FAILS: "1" },
+    );
+    expect(run.status).toBe(1);
+    expect(run.output).toContain("Could not save the Cloudflare Access service token");
+    expect(run.calls.some((call) => call.startsWith("pair "))).toBe(false);
   });
 
   test("half a token, no gateway URL, an unreadable file or no collector role is refused", () => {
@@ -613,6 +652,20 @@ describe("install.sh --collector: a gateway behind Cloudflare Access", () => {
         fixturePath("no-such-secret"),
       ],
       "is not a readable file",
+    );
+    refuse(
+      "access-docker",
+      [
+        ...CODED,
+        "--docker",
+        "--gateway-url",
+        ACCESS_URL,
+        "--access-client-id",
+        ACCESS_ID,
+        "--access-client-secret-file",
+        secret,
+      ],
+      "configure a native collector",
     );
     refuse(
       "access-no-role",
