@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { nodeCommandInvocation } from "../../packages/core/src/node-command.ts";
 import { runCheckCommand, checkFailureMessage } from "../lib/check-process.mjs";
@@ -16,6 +17,7 @@ import {
   bundleTestArgs,
   uncoveredE2ETests,
 } from "./bundles.mjs";
+import { reachedFiles } from "./test-reach.mjs";
 import { assertTreeFingerprint, treeFingerprint } from "./tree-state.mjs";
 
 const require = createRequire(import.meta.url);
@@ -375,6 +377,20 @@ export function buildPlan({ base = "origin/main", extraBundles = [], files: file
   ) {
     validationProjects.push("omnesis-workspace");
   }
+  // A project whose unit config tests or measures another project's files
+  // runs when one of them changes. Nx sees the same files as the project's
+  // `unitReach` input, but the portal-only narrowing above drops what it adds.
+  // The configs are loaded in a child process, as TypeScript.
+  const reaching =
+    broad || !nxFiles.length
+      ? {}
+      : reachedFiles(
+          jsonCommand(process.execPath, [
+            fileURLToPath(new URL("./test-reach.mjs", import.meta.url)),
+          ]),
+          nxFiles,
+        );
+  validationProjects.push(...Object.keys(reaching));
   validationProjects = [...new Set(validationProjects)].sort();
   const releaseMetadata =
     hasVersionMetadata(state.files, selectedFiles) ||
@@ -411,6 +427,8 @@ export function buildPlan({ base = "origin/main", extraBundles = [], files: file
             : "explicitly requested bundle",
         ];
       }
+      const reached = reaching[task.slice(0, task.lastIndexOf(":"))];
+      if (reached) return [task, `unit config tests or measures ${reached.join(", ")}`];
       return [task, "Nx affected project or dependent project"];
     }),
   );

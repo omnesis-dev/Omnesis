@@ -283,6 +283,29 @@ describe("Nx change selection", () => {
     ]);
   });
 
+  test("a file another project's unit config tests or measures selects that project", () => {
+    process.chdir(originalCwd);
+    const covered = buildFixturePlan(["packages/gateway/src/http/step-up.ts"]);
+    expect(covered.affectedProjects).toContain("@omnesis/cloud-relay");
+    expect(covered.tasks).toContain("@omnesis/cloud-relay:nx-unit");
+    expect(covered.taskReasons["@omnesis/cloud-relay:nx-unit"]).toBe(
+      "unit config tests or measures packages/gateway/src/http/step-up.ts",
+    );
+
+    // The portal-only narrowing keeps a project that reaches the changed file.
+    const portal = buildFixturePlan(["packages/gateway/portal/js/lib/gateway-passkey.js"]);
+    expect(portal.affectedProjects).toEqual(["@omnesis/cloud-relay", "omnesis-portal"]);
+    // A glob in the config reaches the files it matches.
+    expect(
+      buildFixturePlan(["packages/gateway/portal/js/components/cloud-pairing-login.js"])
+        .affectedProjects,
+    ).toContain("@omnesis/cloud-relay");
+
+    const unrelated = buildFixturePlan(["packages/gateway/src/runtime.ts"]);
+    expect(unrelated.affectedProjects).toContain("@omnesis/gateway");
+    expect(unrelated.affectedProjects).not.toContain("@omnesis/cloud-relay");
+  });
+
   test("representative Nx plans narrow leaf, portal, search and native changes", () => {
     process.chdir(originalCwd);
     const provider = buildFixturePlan(["packages/providers/google/src/index.ts"]);
