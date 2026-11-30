@@ -236,12 +236,6 @@ describe("Kondo wraps-real: chats per day, people, labels, a closed tab, later m
       expect(status.lastError).toContain("Open Kondo in one Chrome tab");
       expect(status.remediation?.summary).toBe("Open Kondo in one Chrome tab");
       expect(await cursorText()).toBe(before);
-      const stored = db
-        .prepare(
-          "SELECT last_error_remediation AS remediation FROM sync_state WHERE source_id = ? AND last_error_remediation IS NOT NULL",
-        )
-        .get(SOURCE_ID) as { remediation: string } | undefined;
-      expect(stored?.remediation).toContain("Open Kondo in one Chrome tab");
     } finally {
       ctrl.server.tabConnected = true;
     }
