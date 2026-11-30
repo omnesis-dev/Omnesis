@@ -80,6 +80,7 @@ export class DecisionClients {
       ...(cfg.apiKey ? { apiKey: cfg.apiKey } : {}),
       auth: cfg.auth ?? "bearer",
       allowRemoteInference: resolved.allowRemoteInference,
+      ...(cfg.confidential ? { confidential: cfg.confidential } : {}),
       label: preset?.name ?? resolved.backendKey,
       limiter: this.limiter(
         `decision:${resolved.backendKey}`,
@@ -93,7 +94,10 @@ export class DecisionClients {
     };
     switch (resolved.protocol) {
       case "openai-decisions":
-        return new OpenAIDecisionsDecision(common);
+        return new OpenAIDecisionsDecision({
+          ...common,
+          ...(cfg.inputFormat ? { inputFormat: cfg.inputFormat } : {}),
+        });
       case "gemini":
         return new GeminiDecisionsDecision(common);
       case "systemone":

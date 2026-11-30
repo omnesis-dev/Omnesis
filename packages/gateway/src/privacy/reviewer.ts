@@ -5,10 +5,12 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { PRIVACY_POLICY_CREDENTIAL_APPROVAL_CLAUSE } from "./policy-store.js";
 import { PrivacyReviewSubmissionError, runPrivacyReviewSubmission } from "./reviewer-submission.js";
+
+const log = createLogger("gateway:privacy:reviewer");
 import { applyCitationReductions, credentialScanText } from "./answer-citations.js";
 import type { AnswerProfiler } from "./answer-profile.js";
 import type { ChatBackend } from "@omnesis/agent";
-import type { RateLimitPatience } from "@omnesis/core";
+import { createLogger, type RateLimitPatience } from "@omnesis/core";
 import type {
   AnswerCitation,
   PrivacyCumulativeDisclosure,
@@ -295,6 +297,9 @@ export class PrivacyReviewer {
                 }
               : null;
         if (limitFailure === null) {
+          // The failure's code and message are Omnesis's own, never the
+          // provider's text, so they are safe to log.
+          log.warn(`Privacy reviewer request failed (${err.failure.code}): ${err.failure.message}`);
           return fallbackReview(
             input,
             "request_failed",
@@ -313,6 +318,8 @@ export class PrivacyReviewer {
           backend,
         );
       }
+      // Only the error's type: its message can carry provider or model text.
+      log.warn(`Privacy reviewer request failed (${err instanceof Error ? err.name : "unknown"})`);
       return fallbackReview(
         input,
         "request_failed",

@@ -1771,6 +1771,14 @@ export const removeHttpBackend = (key) =>
 export const probeBackend = (key) =>
   request("POST", `/admin/inference/backends/${encodeURIComponent(key)}/probe`);
 
+/**
+ * A confidential backend's enclave evidence: what the gateway verified and
+ * the provider's own verification document. `fresh` verifies the enclave
+ * again first.
+ */
+export const getBackendAttestation = (key, { fresh = false } = {}) =>
+  request(fresh ? "POST" : "GET", `/admin/inference/backends/${encodeURIComponent(key)}/attestation`);
+
 // Behavioral check that `model` on backend `key` can serve `role` — the
 // gateway issues one minimal call for the role (a transcription of a
 // one-second clip for the transcriber) and caches the verdict.

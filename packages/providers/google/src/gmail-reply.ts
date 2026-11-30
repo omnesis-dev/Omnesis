@@ -91,3 +91,36 @@ export function gmailHeaderFields(headers: {
     gmailLabels: [...headers.labelIds],
   };
 }
+
+const SKIPPED_RAW_HEADERS = new Set([
+  "received",
+  "x-received",
+  "dkim-signature",
+  "arc-seal",
+  "arc-message-signature",
+  "arc-authentication-results",
+  "authentication-results",
+  "received-spf",
+  "x-google-dkim-signature",
+  "x-google-smtp-source",
+]);
+
+function isTransportBlobHeader(lowerName: string): boolean {
+  return SKIPPED_RAW_HEADERS.has(lowerName) || lowerName.startsWith("x-gm-");
+}
+
+export function gmailTriageHeaderFields(
+  rawPayloadHeaders: readonly { name?: string | null; value?: string | null }[] | undefined,
+): Record<string, string[]> {
+  if (!Array.isArray(rawPayloadHeaders)) return {};
+  const rawHeaders: string[] = [];
+  for (const h of rawPayloadHeaders) {
+    const name = typeof h?.name === "string" ? h.name.trim() : "";
+    const value = typeof h?.value === "string" ? h.value.trim() : "";
+    if (!name || !value) continue;
+    if (isTransportBlobHeader(name.toLowerCase())) continue;
+    const bounded = value.length > 2000 ? value.slice(0, 2000) : value;
+    rawHeaders.push(`${name}: ${bounded}`);
+  }
+  return { rawHeaders };
+}

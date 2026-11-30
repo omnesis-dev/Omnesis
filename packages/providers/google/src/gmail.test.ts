@@ -1206,6 +1206,29 @@ describe("GmailSource", () => {
       expect(extra.gmailLabels).toEqual(["INBOX", "UNREAD", "Label_123"]);
     });
 
+    test("keeps the message's non-transport headers in extra.rawHeaders", async () => {
+      serve(
+        makeGmailMessage("msg-raw", {
+          internalDate: "1704067200000",
+          labelIds: ["INBOX"],
+          from: "news@example.com",
+          to: "alice@example.com",
+          extraHeaders: [
+            { name: "List-Unsubscribe", value: "<mailto:unsub@example.com>" },
+            { name: "Precedence", value: "bulk" },
+            { name: "DKIM-Signature", value: "v=1; a=rsa-sha256; b=blob" },
+            { name: "Received", value: "from mail.example.com" },
+          ],
+        }),
+      );
+      const rawHeaders = (await source.sync(null)).documents[0].metadata.extra!
+        .rawHeaders as string[];
+      expect(rawHeaders).toContain("From: news@example.com");
+      expect(rawHeaders).toContain("List-Unsubscribe: <mailto:unsub@example.com>");
+      expect(rawHeaders).toContain("Precedence: bulk");
+      expect(rawHeaders.some((h) => /^(DKIM-Signature|Received):/.test(h))).toBe(false);
+    });
+
     test("leaves reply-to out when the header is absent", async () => {
       serve(
         makeGmailMessage("msg-n", {

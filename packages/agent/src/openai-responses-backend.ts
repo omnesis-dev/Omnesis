@@ -41,6 +41,7 @@ import {
   type AgentContextAssessment,
   type AgentEvent,
   type ToolResult,
+  type ConfidentialInferenceConfig,
 } from "@omnesis/core";
 
 import { toolInputJsonSchema } from "./zod-to-json-schema.js";
@@ -145,6 +146,8 @@ export interface OpenAIResponsesBackendOptions {
   timeoutMs?: number;
   apiKey?: string;
   allowRemoteInference?: boolean;
+  /** Set when the backend is confidential: requests go only to its verified enclave, sealed. */
+  confidential?: ConfidentialInferenceConfig;
   modelLimits?: ModelTokenLimits;
   contextSafetyMarginTokens?: number;
   modelControls?: ModelControls;
@@ -166,6 +169,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
   private readonly timeoutMs: number;
   private readonly apiKey?: string;
   private readonly allowRemoteInference: boolean;
+  private readonly confidential?: ConfidentialInferenceConfig;
   private readonly modelLimits: ModelTokenLimits;
   private readonly modelControls?: ModelControls;
   private readonly modelBehavior?: ModelBehaviorValues;
@@ -186,6 +190,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
     this.extendedOutputTimeoutMs = opts.timeoutMs ?? EXTENDED_HTTP_TIMEOUT_MS;
     this.apiKey = opts.apiKey;
     this.allowRemoteInference = opts.allowRemoteInference === true;
+    this.confidential = opts.confidential;
     this.modelLimits = opts.modelLimits ?? {};
     this.modelControls = opts.modelControls;
     this.modelBehavior = opts.modelBehavior;
@@ -932,7 +937,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
         body: JSON.stringify(body),
         signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
       },
-      { allowRemoteInference: this.allowRemoteInference },
+      { allowRemoteInference: this.allowRemoteInference, confidential: this.confidential },
     );
   }
 
@@ -949,7 +954,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
           ? AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)])
           : AbortSignal.timeout(this.timeoutMs),
       },
-      { allowRemoteInference: this.allowRemoteInference },
+      { allowRemoteInference: this.allowRemoteInference, confidential: this.confidential },
     );
   }
 }

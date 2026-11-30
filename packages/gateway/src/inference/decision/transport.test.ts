@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setConfidentialChannelFactoryForTests, summarizeTinfoilVerification } from "@omnesis/core";
 import {
   DecisionHttpError,
   DecisionTransport,
@@ -68,5 +69,36 @@ describe("decisionAuthHeaders", () => {
     expect(decisionAuthHeaders("x-api-key", "k")).toEqual({ "x-api-key": "k" });
     expect(decisionAuthHeaders("x-goog-api-key", "k")).toEqual({ "x-goog-api-key": "k" });
     expect(decisionAuthHeaders("x-goog-api-key", undefined)).toEqual({});
+  });
+});
+
+describe("DecisionTransport on a confidential backend", () => {
+  afterEach(() => setConfidentialChannelFactoryForTests(undefined));
+
+  it("sends each decision through the verified enclave's sealed channel", async () => {
+    const sealed: string[] = [];
+    setConfidentialChannelFactoryForTests(() => ({
+      ready: async () => {},
+      reverify: async () => {},
+      async fetch(url, init) {
+        sealed.push(`${new URL(url).pathname} ${String(init?.body)}`);
+        return Response.json({ verdict: "yes" });
+      },
+      attestation: () => summarizeTinfoilVerification({ steps: {} }, "a/b"),
+    }));
+    const fetchFn = vi.fn(async () => Response.json({})) as unknown as typeof fetch;
+    const transport = new DecisionTransport({
+      url: "http://127.0.0.1:9/v1/decisions",
+      allowRemoteInference: true,
+      confidential: { provider: "tinfoil" },
+      sleep: async () => {},
+      fetchFn,
+    });
+    await expect(
+      transport.post("http://127.0.0.1:9/v1/decisions", { question: "q" }),
+    ).resolves.toEqual({ verdict: "yes" });
+    expect(sealed).toEqual(['/v1/decisions {"question":"q"}']);
+    // The fake channel is the only thing that saw the request.
+    expect(fetchFn).not.toHaveBeenCalled();
   });
 });

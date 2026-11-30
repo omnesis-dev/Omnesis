@@ -168,6 +168,12 @@ export const gmailDocumentEventProfile: DocumentEventProfile = {
         "The raw Gmail label ids on the message (INBOX, UNREAD, Label_123), unresolved, unlike tags which carry label names.",
     },
     {
+      path: "extra.rawHeaders",
+      type: "string-array",
+      description:
+        "Complete non-transport RFC 5322 headers as Name: Value strings, preserving routing and classification headers such as List-Unsubscribe, Auto-Submitted, Precedence, List-Id, X-Autoreply, and X-Autorespond. Absent on mail synced before it was captured.",
+    },
+    {
       path: "bulkMail",
       type: "boolean",
       description:

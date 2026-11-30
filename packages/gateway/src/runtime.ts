@@ -1195,6 +1195,9 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       // thread, build the date recognizer's models: one worker at a time, once
       // the gateway is serving (see `warmDateRecognizers` after `listen`).
       warmTemporalIntent: resolveTemporalConfig(searchConfig).enabled,
+      // Alerts start once the service below has published an index.
+      onLexicalIndexAlert: (alert, worker) =>
+        lexicalIndexService?.report(alert, `search worker ${worker}`),
     });
     searchWorkerPool = pool;
     searchPipeline.setSearchPool(pool);
@@ -1241,7 +1244,11 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
                 .get()?.seq ?? 0) - changeSeq,
             ),
           publish: (data) => {
-            searchPipeline.setLexicalRanker(new LexicalIndex(data));
+            searchPipeline.setLexicalRanker(
+              new LexicalIndex(data, {
+                onAlert: (alert) => lexicalIndexService?.report(alert, "main thread"),
+              }),
+            );
             searchWorkerPool?.setLexicalIndex(data);
           },
           switchVersion: (version) => indexerLifecycle.switchLexicalIndex(version),
@@ -3175,6 +3182,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       return nowMs;
     },
     probeBackend: (key: string) => inferenceRegistry.probeBackend(key),
+    backendAttestation: (key, aopts) => inferenceRegistry.backendAttestation(key, aopts),
     verifyModel: (key, model, role, vopts) =>
       inferenceRegistry.verifyModel(key, model, role, vopts),
     vetAssignment: async (role, value, body) => {
