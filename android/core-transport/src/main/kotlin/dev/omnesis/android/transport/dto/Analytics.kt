@@ -83,6 +83,14 @@ data class AnalyticsTableSchema(
     val exampleQueries: List<String>? = null,
     val semanticTimeColumn: String? = null,
     val record: RecordDisplaySpec? = null,
+    /**
+     * The column that carries the source account (the `<account>` of
+     * `<type>:<account>`) on every row. With it the gateway keeps two accounts
+     * of one source type apart in a shared table and scopes each account's
+     * deletions to its own rows; without it, a deleting page into a table
+     * another account also writes is refused.
+     */
+    val sharedDiscriminatorColumn: String? = null,
 )
 
 /**

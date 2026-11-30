@@ -8,7 +8,8 @@ import { RowKeyError } from "@omnesis/source-sdk";
 import { sourceTypeOf } from "@omnesis/types";
 import { AnalyticsPageReceiptConflict } from "../../analytics/page-receipt-store.js";
 import { catalogOwnerIds } from "../../analytics/catalog-store.js";
-import { BadRequestError, ConflictError, InsufficientStorageError } from "../errors.js";
+import { AnalyticsTableNotShareableError } from "../../analytics/table-manager.js";
+import { BadRequestError, ConflictError, HttpError, InsufficientStorageError } from "../errors.js";
 import { hasFreeDiskSpace, type DiskSpaceCheck } from "../../disk-guard.js";
 import { epochScope, type SourceWriteEpochFence } from "../../source-write-epoch-fence.js";
 import type { EventBus } from "../../events.js";
@@ -104,6 +105,14 @@ export interface AnalyticsReplicaLedger {
   recordRestorerOmissions(args: AnalyticsRestorerSnapshotArgs): Promise<string[]>;
 }
 
+/**
+ * The stable code of a page refused because it would delete from an analytics
+ * table another account of its source type shares, under a schema that names
+ * no account column. Answered with 409: the payload is sound, and the same
+ * page lands once the producer declares the column or the other account goes.
+ */
+export const ANALYTICS_TABLE_NOT_SHAREABLE = "ANALYTICS_TABLE_NOT_SHAREABLE";
+
 export class AnalyticsService {
   constructor(
     private readonly analyticsDb: AnalyticsDb,
@@ -156,6 +165,11 @@ export class AnalyticsService {
       );
     } catch (error) {
       if (error instanceof RowKeyError) throw new BadRequestError(error.message);
+      if (error instanceof AnalyticsTableNotShareableError)
+        throw new HttpError(409, ANALYTICS_TABLE_NOT_SHAREABLE, error.message, {
+          tableName: error.tableName,
+          sourceId: error.sourceId,
+        });
       throw error;
     }
   }

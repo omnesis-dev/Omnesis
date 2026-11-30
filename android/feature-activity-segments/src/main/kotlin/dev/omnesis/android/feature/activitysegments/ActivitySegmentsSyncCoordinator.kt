@@ -11,6 +11,7 @@ import dev.omnesis.android.transport.RetryOutcome
 import dev.omnesis.android.transport.SkippedPush
 import dev.omnesis.android.transport.classifyGatewayFailure
 import dev.omnesis.android.transport.countOf
+import dev.omnesis.android.transport.gatewayRefusalMessage
 import dev.omnesis.android.transport.client.AnalyticsClient
 import dev.omnesis.android.transport.client.DocumentsClient
 import dev.omnesis.android.transport.dto.AnalyticsIngestBody
@@ -438,7 +439,7 @@ class ActivitySegmentsSyncCoordinator(
     private fun emitError(e: Exception) {
         emitStatus {
             put("state", "error")
-            put("errorMessage", e.message ?: "Activity Segments sync failed")
+            put("errorMessage", gatewayRefusalMessage(e) ?: e.message ?: "Activity Segments sync failed")
         }
         Log.w(TAG, "Sync failed: $e")
     }

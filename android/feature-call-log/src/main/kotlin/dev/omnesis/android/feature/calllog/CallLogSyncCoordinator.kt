@@ -10,6 +10,7 @@ import dev.omnesis.android.transport.GatewayFailureKind
 import dev.omnesis.android.transport.RetryOutcome
 import dev.omnesis.android.transport.classifyGatewayFailure
 import dev.omnesis.android.transport.countOf
+import dev.omnesis.android.transport.gatewayRefusalMessage
 import dev.omnesis.android.transport.readableMoment
 import dev.omnesis.android.transport.client.AnalyticsClient
 import dev.omnesis.android.transport.client.DocumentsClient
@@ -361,7 +362,7 @@ class CallLogSyncCoordinator(
     private fun emitError(e: Exception) {
         emitStatus {
             put("state", "error")
-            put("errorMessage", e.message ?: "Call Log sync failed")
+            put("errorMessage", gatewayRefusalMessage(e) ?: e.message ?: "Call Log sync failed")
         }
     }
 
