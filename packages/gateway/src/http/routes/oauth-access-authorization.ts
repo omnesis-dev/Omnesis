@@ -788,9 +788,10 @@ export function mountOAuthAuthorizationRoutes(
       // the binding would be refused; a mistyped audience is caught here.
       const served = resolveOAuthOverviewUrls(
         c.req.url,
-        options.publicBaseUrl,
-        options.mcpResourceUrls,
+        options.publicAddress?.baseUrl(),
+        options.publicAddress?.mcpResourceUrls(),
         options.loopbackBaseUrl,
+        options.additionalOAuthIssuerUrls,
       )?.supportedResources.map(normalizeHostAudience);
       const audience = normalizeHostAudience(body.audience);
       if (!audience || !served?.includes(audience)) {

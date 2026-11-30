@@ -7,6 +7,7 @@ import { DeviceId, Scope, TokenId } from "@omnesis/types";
 import { beforeEach, describe, expect, test } from "vitest";
 
 import { AccessService } from "../../access/service.js";
+import { fixedPublicAddress } from "../../public-address.js";
 import { createAccessLevel, defaultAuthorizationScope } from "../../access/store.js";
 import { authorizeInteractiveAccess } from "../../access/test-utils.js";
 import { runSchemaSetup } from "../../data/schema.js";
@@ -71,8 +72,7 @@ beforeEach(() => {
     await next();
   });
   mountOAuthAccessRoutes(app, new AccessService(db, directWriteGate(db)), {
-    publicBaseUrl: ORIGIN,
-    mcpResourceUrls: ["https://omnesis-alias.example.org/mcp"],
+    publicAddress: fixedPublicAddress(ORIGIN, ["https://omnesis-alias.example.org/mcp"]),
   });
 });
 
