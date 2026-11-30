@@ -231,6 +231,35 @@ describe("source-to-package migration", () => {
     expect(events).not.toContain("reload:gateway");
   });
 
+  test("installs the package again while npm catches up with a publish", async () => {
+    const { deps, events } = harness();
+    const baseRun = deps.run;
+    const waits: number[] = [];
+    deps.sleep = async (ms) => {
+      waits.push(ms);
+    };
+    let installs = 0;
+    deps.run = async (spec, mode, control) => {
+      if (spec.command === "npm" && spec.args[0] === "install" && ++installs === 1) {
+        const logsDir = spec.env?.npm_config_logs_dir;
+        if (!logsDir) throw new Error("the install names no npm logs directory");
+        mkdirSync(logsDir, { recursive: true });
+        writeFileSync(
+          join(logsDir, "debug-0.log"),
+          "25 error code E404\n26 error 404 Not Found - GET https://registry.example/fake-dep/-/fake-dep-1.2.4.tgz - Not found\n",
+        );
+        return { code: 1, stdout: "" };
+      }
+      return baseRun(spec, mode, control);
+    };
+    await migrateSourceToPackage({ dryRun: false, keepCheckout: true, healthTimeoutMs: 10 }, deps);
+    expect(installs).toBe(2);
+    expect(waits).toEqual([30_000]);
+    expect(
+      events.some((event) => event.includes("npm lists a version it does not serve yet")),
+    ).toBe(true);
+  });
+
   test("never selects an npm package prefix inside the retiring source checkout", async () => {
     const { fx, deps, events } = harness();
     const baseRun = deps.run;
@@ -1055,6 +1084,7 @@ describe("migration helpers", () => {
         "--registry",
         "https://registry.example",
       ],
+      retriesNpmPublishLag: true,
     });
     expect(packageUninstallSpec("/prefix")).toEqual({
       command: "npm",

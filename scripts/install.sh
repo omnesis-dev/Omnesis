@@ -1391,6 +1391,59 @@ warn_if_ffmpeg_missing() {
   warn "ffmpeg's download failed during this install, so voice notes can't be transcribed on this machine yet. Everything else works. To fetch it, run the installer again: curl -fsSL https://omnesis.dev/install.sh | sh"
 }
 
+# For a few minutes after a version is published, npm's registry can list it
+# in the package's metadata while the version's tarball still answers 404, and
+# a dependency's metadata can lag behind a release that requires its new
+# version (ETARGET). A global install resolves the newest dependency in each
+# caret range, so it meets this whenever one of them was published moments
+# earlier, and the same install succeeds once the registry catches up. npm
+# retries a dropped connection or a timeout on its own, but never a 404.
+#
+# The window is usually seconds and has lasted a few minutes. Three tries with
+# 30s and then 60s between them get past most of it, and a version that really
+# is missing still fails within two minutes, with npm's own error.
+NPM_PUBLISH_LAG_ATTEMPTS=3
+NPM_PUBLISH_LAG_RETRY_SECONDS=30
+
+# Whether the npm logs in directory $1 show a version the registry lists but
+# does not serve yet. packages/cli/src/update/npm-publish-lag.ts matches the
+# same lines for `omnesis update`.
+npm_publish_lag() {
+  cat "$1"/*.log 2>/dev/null | grep -Eq '404 Not Found - GET [^ ]+\.tgz|code ETARGET'
+}
+
+# `npm install -g` with its arguments in "$@", tried again while npm reports a
+# version it lists but does not serve yet. Any other failure returns npm's
+# exit code at once. The cause is read from the debug log npm writes into a
+# private directory, so the terminal keeps npm's output as it is. The logs are
+# kept after a failure that wrote them, where npm's error says they are.
+npm_install_global() {
+  NPM_LOG_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/omnesis-npm-logs.XXXXXX")" ||
+    fail "Could not create a private temporary directory for npm's logs."
+  NPM_INSTALL_ATTEMPT=1
+  while :; do
+    NPM_LOG_DIR="$NPM_LOG_ROOT/attempt-$NPM_INSTALL_ATTEMPT"
+    NPM_INSTALL_STATUS=0
+    npm install -g "$@" --logs-dir "$NPM_LOG_DIR" || NPM_INSTALL_STATUS=$?
+    if [ "$NPM_INSTALL_STATUS" = 0 ]; then
+      rm -rf "$NPM_LOG_ROOT"
+      return 0
+    fi
+    if ! npm_publish_lag "$NPM_LOG_DIR"; then
+      rmdir "$NPM_LOG_ROOT" 2>/dev/null || true
+      return "$NPM_INSTALL_STATUS"
+    fi
+    if [ "$NPM_INSTALL_ATTEMPT" -ge "$NPM_PUBLISH_LAG_ATTEMPTS" ]; then
+      warn "npm still could not download a version it lists after $NPM_PUBLISH_LAG_ATTEMPTS attempts. A version published in the last few minutes can do this; wait a few minutes and run the installer again."
+      return "$NPM_INSTALL_STATUS"
+    fi
+    NPM_RETRY_WAIT=$((NPM_INSTALL_ATTEMPT * NPM_PUBLISH_LAG_RETRY_SECONDS))
+    warn "npm lists a version it does not serve yet, which happens for a few minutes after one is published (attempt $NPM_INSTALL_ATTEMPT of $NPM_PUBLISH_LAG_ATTEMPTS); retrying in ${NPM_RETRY_WAIT}s."
+    sleep "$NPM_RETRY_WAIT"
+    NPM_INSTALL_ATTEMPT=$((NPM_INSTALL_ATTEMPT + 1))
+  done
+}
+
 install_package() {
   ensure_writable_prefix
   PACKAGE_PREFIX="$(npm prefix -g)"
@@ -1445,7 +1498,7 @@ install_package() {
   fi
   info "Installing $SPEC globally (native modules fetch their own prebuilds here)..."
   # shellcheck disable=SC2046
-  npm install -g "$SPEC" $(npm_flags)
+  npm_install_global "$SPEC" $(npm_flags)
   OMNESIS_BIN="$PACKAGE_BIN_DIR/omnesis"
   [ -x "$OMNESIS_BIN" ] || fail "npm install succeeded but its direct omnesis binary is missing at $OMNESIS_BIN."
   package_entry_owned_by_prefix "$OMNESIS_BIN" "$PACKAGE_PREFIX" || \
