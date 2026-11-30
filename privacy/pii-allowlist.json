@@ -13478,6 +13478,75 @@
       "value": "Studio Northstar",
       "paths": ["packages/providers/kondo/src/source.test.ts"],
       "reason": "Invented Kondo provider fixture identity or prose from the AGENTS.md fictional-name list; never personal corpus data."
+    },
+    {
+      "value": "John Smith",
+      "paths": [
+        "evals/universes/default/sources/kondo/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "packages/collector/src/e2e/kondo-sync.e2e.test.ts"
+      ],
+      "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
+    },
+    {
+      "value": "Sarah Mendez",
+      "paths": [
+        "evals/universes/default/sources/kondo/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "packages/collector/src/e2e/kondo-sync.e2e.test.ts",
+        "packages/providers-synth/kondo/src/index.test.ts"
+      ],
+      "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
+    },
+    {
+      "value": "Nora Patel",
+      "paths": [
+        "evals/universes/default/sources/kondo/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "packages/collector/src/e2e/kondo-sync.e2e.test.ts",
+        "packages/providers-synth/kondo/src/index.test.ts"
+      ],
+      "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
+    },
+    {
+      "value": "Leo Martins",
+      "paths": [
+        "evals/universes/default/sources/kondo/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "packages/collector/src/e2e/kondo-sync.e2e.test.ts",
+        "packages/providers-synth/kondo/src/index.test.ts"
+      ],
+      "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
+    },
+    {
+      "value": "Hi John",
+      "paths": [
+        "evals/universes/default/sources/kondo/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json"
+      ],
+      "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
+    },
+    {
+      "value": "Thanks Sarah",
+      "paths": [
+        "evals/universes/default/sources/kondo/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "packages/collector/src/e2e/kondo-sync.e2e.test.ts"
+      ],
+      "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
+    },
+    {
+      "value": "Riverside Estate",
+      "paths": [
+        "evals/universes/default/sources/kondo/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json"
+      ],
+      "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
+    },
+    {
+      "value": "Open Kondo",
+      "paths": ["packages/collector/src/e2e/kondo-sync.e2e.test.ts"],
+      "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
     }
   ],
   "secretFixtures": [

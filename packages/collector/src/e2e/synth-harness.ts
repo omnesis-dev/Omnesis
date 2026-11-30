@@ -185,6 +185,25 @@ export function syntheticGatewayEnv(
   return { ...base, ...GATEWAY_ENV_BY_MODE[mode] };
 }
 
+/**
+ * Whether the harness's collector offers a descriptor under a gateway mode.
+ * The collector runs with the gateway's flags, as a gateway-hosted one does,
+ * so an experimental source is offered only where experimental surfaces are
+ * visible (the collector's own `experimentalDescriptorHidden` rule) — a
+ * stable gateway never hosts one, whatever the universe seeds.
+ */
+export function syntheticModeOffersDescriptor(
+  descriptor: Pick<SourceDescriptor, "experimental">,
+  gatewayMode: SyntheticGatewayMode,
+): boolean {
+  const selected = GATEWAY_ENV_BY_MODE[requireSyntheticGatewayMode(gatewayMode)];
+  return (
+    !descriptor.experimental ||
+    selected.OMNESIS_SYNTHETIC === "1" ||
+    selected.OMNESIS_EXPERIMENTAL === "1"
+  );
+}
+
 /** Verify the public health signal before a suite exercises the selected surface. */
 export function assertSyntheticGatewayVisibility(
   gatewayMode: SyntheticGatewayMode,
@@ -576,6 +595,7 @@ export class SyntheticE2EHarness {
     // (default / e2e-minimal) ship every fixture, so nothing is skipped there.
     const sourceConfigs: Record<string, SourceConfig> = {};
     for (const desc of allDescriptors) {
+      if (!syntheticModeOffersDescriptor(desc, this.gatewayMode)) continue;
       let accounts: DiscoveredAccount[];
       try {
         accounts = (await desc.discover?.()) ?? [];

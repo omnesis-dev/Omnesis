@@ -87,6 +87,7 @@
     "@omnesis/provider-hermes-synth": "*",
     "@omnesis/provider-imap-synth": "*",
     "@omnesis/provider-immich-synth": "*",
+    "@omnesis/provider-kondo-synth": "*",
     "@omnesis/provider-local-files-synth": "*",
     "@omnesis/provider-lunchflow-synth": "*",
     "@omnesis/provider-maildir-synth": "*",

@@ -114,6 +114,7 @@
         "@omnesis/provider-health-connect-synth",
         "@omnesis/provider-hermes",
         "@omnesis/provider-kondo",
+        "@omnesis/provider-kondo-synth",
         "@omnesis/provider-immich",
         "@omnesis/provider-immich-synth",
         "@omnesis/provider-imap",
