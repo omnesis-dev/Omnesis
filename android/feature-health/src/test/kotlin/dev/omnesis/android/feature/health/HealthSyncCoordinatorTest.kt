@@ -43,6 +43,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import dev.omnesis.android.transport.LiveSyncPass
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import okhttp3.mockwebserver.SocketPolicy
 
 /**
  * The coordinator's gateway contract, exercised end-to-end: a real
@@ -54,6 +60,7 @@ class HealthSyncCoordinatorTest {
 
     private lateinit var server: MockWebServer
     private val events = mutableListOf<Pair<String, JsonObject>>()
+    private val livePass = LiveSyncPass()
     private val fixedNow = Instant.parse("2030-01-01T00:00:00Z")
     private val t0 = Instant.parse("2026-06-10T08:00:00Z")
 
@@ -96,6 +103,7 @@ class HealthSyncCoordinatorTest {
             settings = settings,
             availability = { availability },
             sendEvent = { type, payload -> synchronized(events) { events += type to payload } },
+            livePass = livePass,
             clock = { now },
         )
     }
@@ -120,8 +128,18 @@ class HealthSyncCoordinatorTest {
     private fun body(request: RecordedRequest): JsonObject =
         OmnesisJson.parseToJsonElement(request.body.readUtf8()).jsonObject
 
-    private fun eventStates(): List<String> =
-        synchronized(events) { events.map { it.second["state"]!!.jsonPrimitive.content } }
+    /** Each pass's opening `syncing` and how it ended; the progress reports in between are left out. */
+    private fun lifecycle(): List<JsonObject> = synchronized(events) {
+        events.map { it.second }.filterNot { it["state"]!!.jsonPrimitive.content == "syncing" && "progress" in it }
+    }
+
+    private fun eventStates(): List<String> = lifecycle().map { it["state"]!!.jsonPrimitive.content }
+
+    /** The progress reports a pass sent between opening and ending. */
+    private fun progressReports(): List<JsonObject> = synchronized(events) {
+        events.map { it.second }.filter { it["state"]!!.jsonPrimitive.content == "syncing" && "progress" in it }
+            .map { it["progress"]!!.jsonObject }
+    }
 
     private fun enqueueOk(json: String = """{"ok":true}""") {
         server.enqueue(MockResponse().setBody(json))
@@ -194,13 +212,20 @@ class HealthSyncCoordinatorTest {
 
         // sync.status sequence: syncing → completed, iOS field names.
         assertEquals(listOf("syncing", "completed"), eventStates())
-        val syncing = events[0].second
+        val syncing = lifecycle()[0]
         assertEquals("health-connect:local", syncing["sourceId"]!!.jsonPrimitive.content)
         assertEquals(fixedNow.toEpochMilli().toString(), syncing["startedAt"]!!.jsonPrimitive.content)
-        val completed = events[1].second
+        val completed = lifecycle()[1]
         assertEquals("health-connect:local", completed["sourceId"]!!.jsonPrimitive.content)
         assertEquals(fixedNow.toEpochMilli().toString(), completed["completedAt"]!!.jsonPrimitive.content)
         assertEquals("2", completed["progress"]!!.jsonObject["processed"]!!.jsonPrimitive.content)
+
+        // In between, one step across the whole catalog; the live state is gone once it ends.
+        val reading = progressReports().single()
+        assertEquals("reading-history", reading["phase"]!!.jsonPrimitive.content)
+        assertEquals("Reading Health Connect history", reading["message"]!!.jsonPrimitive.content)
+        assertEquals(HealthTypeCatalog.entries.size.toString(), reading["total"]!!.jsonPrimitive.content)
+        assertNull(livePass.progress.value)
     }
 
     // ── delta: cursor round-trips, tombstones carry the delete key ────
@@ -315,7 +340,7 @@ class HealthSyncCoordinatorTest {
         assertEquals(listOf("syncing", "completed", "syncing", "completed"), eventStates())
         assertEquals(
             "1",
-            events[3].second["progress"]!!.jsonObject["processed"]!!.jsonPrimitive.content,
+            lifecycle()[3]["progress"]!!.jsonObject["processed"]!!.jsonPrimitive.content,
         )
     }
 
@@ -403,7 +428,7 @@ class HealthSyncCoordinatorTest {
         assertNull(tokens["Steps"])
 
         assertEquals(listOf("syncing", "error"), eventStates())
-        val error = events[1].second
+        val error = lifecycle()[1]
         assertEquals("health-connect:local", error["sourceId"]!!.jsonPrimitive.content)
         assertTrue(error["errorMessage"]!!.jsonPrimitive.content.isNotBlank())
     }
@@ -677,7 +702,26 @@ class HealthSyncCoordinatorTest {
             HealthSyncCoordinator.SyncResult.SourcePaused("Health Connect is paused in Omnesis"),
             result,
         )
+        // The pass ends saying so: the gateway is never left showing it syncing.
+        assertEquals(listOf("syncing", "idle"), eventStates())
+        assertNull(livePass.progress.value)
         // A pause is resumable — the source stays enabled.
         assertEquals(true, settings.healthConnectEnabled)
+    }
+
+    @Test
+    fun `a cancelled pass ends idle instead of leaving the source syncing`() = runTest {
+        val fake = grantAllFake()
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        val coordinator = coordinator(fake)
+
+        val pass = launch(Dispatchers.IO) { coordinator.syncNow() }
+        // The pass is waiting on the gateway when it is cancelled.
+        assertNotNull(server.takeRequest(10, TimeUnit.SECONDS))
+        assertNotNull(livePass.progress.value)
+        pass.cancelAndJoin()
+
+        assertEquals(listOf("syncing", "idle"), eventStates())
+        assertNull(livePass.progress.value)
     }
 }

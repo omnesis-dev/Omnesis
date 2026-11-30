@@ -521,4 +521,28 @@ class SourceEnableSequenceTest {
             assertEquals(state, SetupStatusLine(headline, SetupStatusKind.ATTENTION), setupStatusLine(SourceSyncStatus("s", state = state), unit))
         }
     }
+
+    @Test
+    fun aNamedStepReadsInTheSourcesOwnWordsWithItsCount() {
+        val unit = SetupUnit("photo", "photos")
+        val checking = SourceSyncStatus(
+            "s",
+            state = "syncing",
+            progress = SourceSyncStatus.Progress(phase = "checking-library", message = "Checking your photo library", processed = 2_340, total = 5_787),
+        )
+        assertEquals(
+            SetupStatusLine("Checking your photo library · 2,340 of 5,787", SetupStatusKind.SYNCING, 2_340f / 5_787f),
+            setupStatusLine(checking, unit),
+        )
+        val reading = SourceSyncStatus(
+            "s",
+            state = "syncing",
+            progress = SourceSyncStatus.Progress(phase = "reading-events", message = "Reading app usage", processed = 1_204),
+        )
+        assertEquals(SetupStatusLine("Reading app usage · 1,204 so far", SetupStatusKind.SYNCING), setupStatusLine(reading, unit))
+        val named = reading.copy(progress = SourceSyncStatus.Progress(message = "Reading app usage", processed = 0))
+        assertEquals("a step with nothing counted yet is just its name", "Reading app usage", setupStatusLine(named, unit).text)
+        val ended = SourceSyncStatus("s", state = "synced", progress = checking.progress)
+        assertEquals("Up to date", setupStatusLine(ended, unit).text)
+    }
 }

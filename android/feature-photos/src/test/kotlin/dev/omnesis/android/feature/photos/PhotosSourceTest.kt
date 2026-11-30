@@ -20,6 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.shadows.ShadowContentResolver
+import dev.omnesis.android.transport.SyncProgressSink
 
 @RunWith(RobolectricTestRunner::class)
 class PhotosSourceTest {
@@ -265,4 +266,63 @@ class NullCursorMediaProvider : ContentProvider() {
         selection: String?,
         selectionArgs: Array<out String>?,
     ): Int = 0
+
+    @Test
+    fun `backfill progress counts against the whole library and resumes where the last pass stopped`() = runTest {
+        insertImage(1_000, relativePath = "Pictures/Screenshots/")
+        insertImage(recentDateAddedSec, relativePath = "DCIM/Camera/")
+        insertImage(recentDateAddedSec + 1, relativePath = "DCIM/Camera/")
+        insertImage(1_000_000, relativePath = "DCIM/Camera/")
+        insertImage(1_000_001, relativePath = "DCIM/Camera/")
+        insertImage(1_000_002, relativePath = "DCIM/Camera/")
+
+        // One recorder per pass: each pass names its own step.
+        val passes = mutableListOf<List<RecordingProgress.Step>>()
+        var cursor = PhotosCursor()
+        while (cursor.phase != PhotosPhase.STEADY) {
+            val progress = RecordingProgress()
+            cursor = source.sync(cursor, pageLimit = 2, clock = fixedClock, progress = progress).cursor
+            passes += progress.steps
+        }
+
+        assertEquals(
+            listOf(
+                listOf(RecordingProgress.Step("analysing", "Analysing screenshots", total = 6, processed = 1)),
+                listOf(RecordingProgress.Step("analysing", "Analysing recent photos", total = 6, processed = 3)),
+                // The recent phase's last page is empty: nothing to analyse, no step.
+                emptyList(),
+                listOf(RecordingProgress.Step("analysing", "Analysing older photos", total = 6, processed = 5)),
+                listOf(RecordingProgress.Step("analysing", "Analysing older photos", total = 6, processed = 6)),
+            ),
+            passes,
+        )
+
+        insertImage(recentDateAddedSec + 100, relativePath = "DCIM/Camera/")
+        val steady = RecordingProgress()
+        source.sync(cursor, clock = fixedClock, progress = steady)
+        assertEquals(listOf(RecordingProgress.Step("analysing", "Analysing new photos", total = 1, processed = 1)), steady.steps)
+
+        val snapshot = RecordingProgress()
+        assertEquals(7, source.fetchAllExternalIds(snapshot)!!.size)
+        assertEquals(
+            listOf(RecordingProgress.Step("checking-library", "Checking your photo library", total = 7, processed = 7)),
+            snapshot.steps,
+        )
+    }
+}
+
+/** Keeps every step a pass names, with how many items it then counted. */
+private class RecordingProgress : SyncProgressSink {
+    data class Step(val key: String, val label: String, val total: Int?, val processed: Int)
+
+    val steps = mutableListOf<Step>()
+
+    override fun phase(key: String, label: String, total: Int?, done: Int) {
+        steps += Step(key, label, total, done)
+    }
+
+    override fun advance(by: Int) {
+        val last = steps.removeAt(steps.lastIndex)
+        steps += last.copy(processed = last.processed + by)
+    }
 }

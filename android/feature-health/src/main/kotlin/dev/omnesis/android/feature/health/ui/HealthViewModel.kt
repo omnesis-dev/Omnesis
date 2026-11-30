@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import dev.omnesis.android.transport.SyncPassProgress
 import dev.omnesis.android.transport.PermissionHealthCoordinator
 import dev.omnesis.android.transport.SourceMembership
 import dev.omnesis.android.transport.SourceSyncStatusReader
@@ -62,6 +63,8 @@ class HealthViewModel @Inject constructor(
         val backgroundAccessSupported: Boolean = false,
         val historyAccessSupported: Boolean = false,
         val syncing: Boolean = false,
+        /** This phone's running pass of the source, whoever started it; null while none runs. */
+        val pass: SyncPassProgress? = null,
         /** Outcome of the most recent in-app sync; null until one ran this session. */
         val lastResult: HealthSyncCoordinator.SyncResult? = null,
         /** Gateway-owned status, including background and remotely requested runs. */
@@ -90,6 +93,7 @@ class HealthViewModel @Inject constructor(
         // a StateFlow hands a new collector its current value, so a refusal
         // that already stands is in state before refresh() reads it.
         observeMembershipRefusals()
+        observeSyncPass()
         observeAuthoritativeStatus()
         refresh()
     }
@@ -158,6 +162,12 @@ class HealthViewModel @Inject constructor(
             }
         }
         permissionHealth.refresh()
+    }
+
+    private fun observeSyncPass() {
+        viewModelScope.launch {
+            integration.livePass.progress.collect { pass -> _state.update { it.copy(pass = pass) } }
+        }
     }
 
     private fun observeAuthoritativeStatus() {

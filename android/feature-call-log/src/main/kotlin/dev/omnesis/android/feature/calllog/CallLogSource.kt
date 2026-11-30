@@ -8,6 +8,7 @@ import android.database.Cursor
 import android.os.Build
 import android.provider.CallLog
 import android.util.Log
+import dev.omnesis.android.transport.SyncProgressSink
 import dev.omnesis.android.transport.dto.DocumentInputDto
 import java.time.Instant
 import java.time.LocalDate
@@ -87,12 +88,22 @@ class CallLogSource(private val resolver: ContentResolver) {
         }
     }
 
-    suspend fun sync(cursor: CallLogCursor): CallLogSyncResult = withContext(Dispatchers.IO) {
-        val newRows = queryNewRows(cursor)
+    /**
+     * One pass. [progress] hears three steps, each counted against the rows
+     * or days it goes through: reading the calls logged since [cursor],
+     * rebuilding the days they fall on, and checking every call still in the
+     * log for the deletion snapshot.
+     */
+    suspend fun sync(
+        cursor: CallLogCursor,
+        progress: SyncProgressSink = SyncProgressSink.None,
+    ): CallLogSyncResult = withContext(Dispatchers.IO) {
+        val newRows = queryNewRows(cursor, progress)
         val affectedDates = newRows.map { CallLogNormalizer.callDate(it) }.toSet()
         val analyticsRows = newRows.map { CallLogNormalizer.analyticsRow(it) }
 
-        val documents = affectedDates.map { date -> buildDayDocument(date) }
+        progress.phase("rebuilding-days", "Rebuilding call days", affectedDates.size)
+        val documents = affectedDates.map { date -> buildDayDocument(date).also { progress.advance() } }
         if (documents.isNotEmpty()) {
             Log.i(TAG, "Rebuilt ${documents.size} call-log day document(s): ${affectedDates.joinToString(", ")}")
         }
@@ -101,7 +112,7 @@ class CallLogSource(private val resolver: ContentResolver) {
         // permission surfaces as an exception, but a provider that is simply
         // unavailable hands back no cursor at all, and that is indistinguishable
         // from an empty call log unless it is kept distinct here.
-        val presentExternalIds = queryDistinctDates()
+        val presentExternalIds = queryDistinctDates(progress)
             ?.map { "call-log:${it.format(DateTimeFormatter.ISO_LOCAL_DATE)}" }
         if (presentExternalIds == null) {
             Log.w(TAG, "Call log could not be enumerated; withholding the snapshot so no day document is swept")
@@ -149,7 +160,7 @@ class CallLogSource(private val resolver: ContentResolver) {
     // insertion order (a backfilled/imported call landing with an
     // older-than-watermark timestamp), mirroring apple-call-log's own
     // insertion high-water-mark membership clause.
-    private suspend fun queryNewRows(cursor: CallLogCursor): List<RawCallRow> = query(
+    private suspend fun queryNewRows(cursor: CallLogCursor, progress: SyncProgressSink): List<RawCallRow> = query(
         selection = "(${CallLog.Calls.DATE} > ?) OR (${CallLog.Calls.DATE} = ? AND ${CallLog.Calls._ID} > ?) OR (${CallLog.Calls._ID} > ?)",
         selectionArgs = arrayOf(
             cursor.lastDateMillis.toString(),
@@ -158,6 +169,8 @@ class CallLogSource(private val resolver: ContentResolver) {
             cursor.insertIdHighWater.toString(),
         ),
         sortOrder = "${CallLog.Calls.DATE} ASC, ${CallLog.Calls._ID} ASC",
+        onOpen = { count -> progress.phase("reading-new", "Reading new calls", count) },
+        onRow = { progress.advance() },
     )
 
     private suspend fun queryRange(startMillis: Long, endMillis: Long): List<RawCallRow> = query(
@@ -166,16 +179,17 @@ class CallLogSource(private val resolver: ContentResolver) {
         sortOrder = "${CallLog.Calls.DATE} ASC",
     )
 
-    /** Every distinct UTC calendar date currently present in the call log. */
-    /** Every day the call log holds, or null when the query could not be run. */
-    private suspend fun queryDistinctDates(): Set<LocalDate>? = withContext(Dispatchers.IO) {
+    /** Every distinct UTC calendar date the call log holds, or null when the query could not be run. */
+    private suspend fun queryDistinctDates(progress: SyncProgressSink): Set<LocalDate>? = withContext(Dispatchers.IO) {
         val dates = mutableSetOf<LocalDate>()
         val cursor = resolver.query(CallLog.Calls.CONTENT_URI, arrayOf(CallLog.Calls.DATE), null, null, null)
             ?: return@withContext null
         cursor.use { c ->
+            progress.phase("checking-history", "Checking your call history", c.count)
             val dateIdx = c.getColumnIndexOrThrow(CallLog.Calls.DATE)
             while (c.moveToNext()) {
                 dates += Instant.ofEpochMilli(c.getLong(dateIdx)).atZone(ZoneOffset.UTC).toLocalDate()
+                progress.advance()
             }
         }
         dates
@@ -185,9 +199,12 @@ class CallLogSource(private val resolver: ContentResolver) {
         selection: String?,
         selectionArgs: Array<String>?,
         sortOrder: String?,
+        onOpen: (rowCount: Int) -> Unit = {},
+        onRow: () -> Unit = {},
     ): List<RawCallRow> = withContext(Dispatchers.IO) {
         val rows = mutableListOf<RawCallRow>()
         resolver.query(CallLog.Calls.CONTENT_URI, PROJECTION, selection, selectionArgs, sortOrder)?.use { c ->
+            onOpen(c.count)
             val idIdx = c.getColumnIndexOrThrow(CallLog.Calls._ID)
             val numberIdx = c.getColumnIndexOrThrow(CallLog.Calls.NUMBER)
             val nameIdx = c.getColumnIndexOrThrow(CallLog.Calls.CACHED_NAME)
@@ -204,6 +221,7 @@ class CallLogSource(private val resolver: ContentResolver) {
             }
             while (c.moveToNext()) {
                 rows += c.toRawCallRow(idIdx, numberIdx, nameIdx, dateIdx, durationIdx, typeIdx, countryIdx, featuresIdx, presentationIdx, missedReasonIdx)
+                onRow()
             }
         }
         rows

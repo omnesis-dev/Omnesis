@@ -16,6 +16,7 @@ import dev.omnesis.android.transport.PermissionHealthReporter
 import dev.omnesis.android.transport.PermissionHealthSnapshot
 import dev.omnesis.android.transport.PermissionRepairAction
 import dev.omnesis.android.transport.PermissionRequirement
+import dev.omnesis.android.transport.LiveSyncPass
 import dev.omnesis.android.transport.SourceMembership
 import dev.omnesis.android.transport.SourceMultiDeviceMode
 import dev.omnesis.android.transport.client.AnalyticsClient
@@ -42,6 +43,9 @@ class CallLogIntegration @Inject constructor(
     private val settings: CallLogSettings,
 ) : PermissionHealthReporter, HostedSourceOptIn {
     override val sourceId = CallLogSyncCoordinator.SOURCE_ID
+    /** This phone's running pass of the source, which every coordinator it builds reports to. */
+    val livePass = LiveSyncPass()
+
     override val hostedSourceContract = HostedSourceContract(
         CallLogSource.SOURCE_TYPE,
         SourceMultiDeviceMode.PARTITIONED,
@@ -64,6 +68,7 @@ class CallLogIntegration @Inject constructor(
         settings = settings,
         hasPermission = ::hasPermission,
         sendEvent = sendEvent,
+        livePass = livePass,
     )
 
     /**
