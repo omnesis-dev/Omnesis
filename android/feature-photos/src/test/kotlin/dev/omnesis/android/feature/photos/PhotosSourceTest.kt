@@ -240,32 +240,6 @@ class PhotosSourceTest {
         try { source.sync(PhotosCursor(), clock = fixedClock) } catch (_: IllegalStateException) { failed = true }
         assertTrue("an unavailable provider must never exhaust a phase", failed)
     }
-}
-
-/** A media provider that returns no cursor at all. */
-class NullCursorMediaProvider : ContentProvider() {
-    override fun onCreate(): Boolean = true
-
-    override fun query(
-        uri: Uri,
-        projection: Array<out String>?,
-        selection: String?,
-        selectionArgs: Array<out String>?,
-        sortOrder: String?,
-    ): Cursor? = null
-
-    override fun getType(uri: Uri): String? = null
-
-    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
-
-    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
-
-    override fun update(
-        uri: Uri,
-        values: ContentValues?,
-        selection: String?,
-        selectionArgs: Array<out String>?,
-    ): Int = 0
 
     @Test
     fun `backfill progress counts against the whole library and resumes where the last pass stopped`() = runTest {
@@ -309,6 +283,33 @@ class NullCursorMediaProvider : ContentProvider() {
             snapshot.steps,
         )
     }
+}
+
+/** A media provider that returns no cursor at all. */
+class NullCursorMediaProvider : ContentProvider() {
+    override fun onCreate(): Boolean = true
+
+    override fun query(
+        uri: Uri,
+        projection: Array<out String>?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+        sortOrder: String?,
+    ): Cursor? = null
+
+    override fun getType(uri: Uri): String? = null
+
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+
+    override fun update(
+        uri: Uri,
+        values: ContentValues?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+    ): Int = 0
+
 }
 
 /** Keeps every step a pass names, with how many items it then counted. */
