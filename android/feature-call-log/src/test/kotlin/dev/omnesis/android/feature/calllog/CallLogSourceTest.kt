@@ -15,6 +15,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.shadows.ShadowContentResolver
+import dev.omnesis.android.transport.SyncProgressSink
 
 /**
  * Exercises [CallLogSource] against [FakeCallLogProvider] — a real,
@@ -193,5 +194,43 @@ class CallLogSourceTest {
         // person mention (there's no identity to attach one to).
         assertEquals(2, people.size)
         assertEquals(1, people.count { it.isSelf != true })
+    }
+
+    @Test
+    fun `a pass counts every call it reads and every call it checks, against known totals`() = runTest {
+        insertCall("+15550100101", day1)
+        val first = source.sync(CallLogCursor())
+        insertCall("+15550100102", day2)
+        insertCall("+15550100103", day2)
+
+        val progress = RecordingProgress()
+        source.sync(first.cursor, progress)
+
+        // Only the two new calls are read and rebuilt into their one day, but
+        // the deletion snapshot checks all three calls the log holds.
+        assertEquals(
+            listOf(
+                RecordingProgress.Step("reading-new", "Reading new calls", total = 2, processed = 2),
+                RecordingProgress.Step("rebuilding-days", "Rebuilding call days", total = 1, processed = 1),
+                RecordingProgress.Step("checking-history", "Checking your call history", total = 3, processed = 3),
+            ),
+            progress.steps,
+        )
+    }
+}
+
+/** Keeps every step a pass names, with how many items it then counted. */
+private class RecordingProgress : SyncProgressSink {
+    data class Step(val key: String, val label: String, val total: Int?, val processed: Int)
+
+    val steps = mutableListOf<Step>()
+
+    override fun phase(key: String, label: String, total: Int?, done: Int) {
+        steps += Step(key, label, total, done)
+    }
+
+    override fun advance(by: Int) {
+        val last = steps.removeAt(steps.lastIndex)
+        steps += last.copy(processed = last.processed + by)
     }
 }

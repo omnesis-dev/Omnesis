@@ -23,6 +23,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import dev.omnesis.android.transport.SyncPassProgress
 
 /**
  * Render-review screenshots for the Activity Segments settings section
@@ -192,5 +193,11 @@ class ActivitySegmentsParityScreenshotTest {
     fun settings_not_supported_dark() =
         capture("activity_segments_settings_not_supported_dark", dark = true) {
             section(ActivitySegmentsViewModel.UiState(availability = ActivitySegmentsAvailability.NotSupported))()
+        }
+
+    @Test
+    fun settings_progress_determinate_dark() =
+        capture("activity_segments_settings_progress_determinate_dark", dark = true) {
+            section(enabledState().copy(lastResult = null, pass = SyncPassProgress("resending-history", "Resending activity history", processed = 200, total = 250)))()
         }
 }
