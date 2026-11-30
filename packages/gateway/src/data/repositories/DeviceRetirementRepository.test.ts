@@ -10,7 +10,13 @@ import { enqueueNotification } from "../../push/queue.js";
 import { needsAuthCollapseId } from "../../push/producers/needs-auth.js";
 import { collapseId as permissionCollapseId } from "../../push/producers/source-permission.js";
 import { createDevice, getDevice, findDeviceByName, listDevices } from "./DeviceRepository.js";
-import { createSource, getSource, addSourceMember, listSourceMembers } from "./SourceRepository.js";
+import {
+  createSource,
+  getSource,
+  addSourceMember,
+  listRemovedSourceHosts,
+  listSourceMembers,
+} from "./SourceRepository.js";
 import { deviceForgetImpact, sourceArchivedDevices } from "./DeviceRetirementRepository.js";
 import { getRecentDocuments } from "./DocumentRepository.js";
 import { setSyncError } from "./SyncStateRepository.js";
@@ -131,7 +137,8 @@ describe("device retirement", () => {
     expect(getSource(db, source.id)).toBeNull();
     expect(
       db.prepare("SELECT cleanup_done_at FROM removed_sources WHERE id = ?").get(source.id),
-    ).toEqual({ cleanup_done_at: null });
+    ).toEqual({ cleanup_done_at: null }); // The forgotten device is the host a later approved re-pairing may resume.
+    expect(listRemovedSourceHosts(db, source.id)).toEqual([device.id]);
   });
 
   test("deleting the last active partition preserves earlier forgotten history", () => {

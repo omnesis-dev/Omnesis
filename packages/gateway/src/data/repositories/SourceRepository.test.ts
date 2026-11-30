@@ -25,7 +25,9 @@ import {
   findRemovedSourceIds,
   markSourceRemoved,
   clearSourceRemoved,
+  clearRemovedSourcesHostedBy,
   isSourceRemoved,
+  listRemovedSourceHosts,
   listRemovedSources,
   addSourceMember,
   removeSourceMember,
@@ -550,5 +552,80 @@ describe("removal tombstones", () => {
     expect(isSourceRemoved(db, s.id)).toBe(false);
     markSourceRemoved(db, s.id);
     expect(isSourceRemoved(db, s.id)).toBe(true);
+  });
+  describe("lifting tombstones for a device that pairs again", () => {
+    function newPhone(name: string): DeviceId {
+      return createDevice(db, { name, kind: "ios" }).id;
+    }
+
+    test("lifts only the sources that device hosted, of the types it may write", () => {
+      const phone = newPhone("phone-a");
+      const sibling = newPhone("phone-b");
+      const collector = newCollector("host-collector");
+      const own = SourceId("apple-health:local");
+      const siblings = SourceId("apple-health:phone-b-account");
+      const collectors = SourceId("apple-health:synthetic-account");
+      const otherType = SourceId("health-connect:local");
+      markSourceRemoved(db, own, { hostDeviceIds: [phone] });
+      markSourceRemoved(db, siblings, { hostDeviceIds: [sibling] });
+      markSourceRemoved(db, collectors, { hostDeviceIds: [collector] });
+      markSourceRemoved(db, otherType, { hostDeviceIds: [phone] });
+
+      expect(clearRemovedSourcesHostedBy(db, phone, ["apple-health"])).toEqual([own]);
+
+      expect(isSourceRemoved(db, own)).toBe(false);
+      expect(listRemovedSourceHosts(db, own)).toEqual([]);
+      expect(isSourceRemoved(db, siblings)).toBe(true);
+      expect(isSourceRemoved(db, collectors)).toBe(true);
+      // A type the new credential cannot write stays removed even when the
+      // device hosted it.
+      expect(isSourceRemoved(db, otherType)).toBe(true);
+    });
+
+    test("a member of a shared source may lift it; a device that was never one may not", () => {
+      const owner = newPhone("owner-phone");
+      const member = newPhone("member-phone");
+      const stranger = newPhone("stranger-phone");
+      const shared = SourceId("apple-health:local");
+      markSourceRemoved(db, shared, { hostDeviceIds: [owner, member] });
+      expect(listRemovedSourceHosts(db, shared)).toEqual([owner, member].sort());
+
+      expect(clearRemovedSourcesHostedBy(db, stranger, ["apple-health"])).toEqual([]);
+      expect(isSourceRemoved(db, shared)).toBe(true);
+      expect(clearRemovedSourcesHostedBy(db, member, ["apple-health"])).toEqual([shared]);
+      expect(isSourceRemoved(db, shared)).toBe(false);
+    });
+
+    test("a removal still being purged keeps its tombstone", () => {
+      const phone = newPhone("purging-phone");
+      const id = SourceId("apple-health:local");
+      markSourceRemoved(db, id, { cleanupPending: true, hostDeviceIds: [phone] });
+
+      expect(clearRemovedSourcesHostedBy(db, phone, ["apple-health"])).toEqual([]);
+      expect(isSourceRemoved(db, id)).toBe(true);
+    });
+
+    test("a tombstone that names no host is never lifted by pairing", () => {
+      const phone = newPhone("any-phone");
+      const id = SourceId("apple-health:local");
+      markSourceRemoved(db, id);
+
+      expect(clearRemovedSourcesHostedBy(db, phone, ["apple-health"])).toEqual([]);
+      expect(isSourceRemoved(db, id)).toBe(true);
+    });
+
+    test("removing the source again records the new hosts in place of the old", () => {
+      const first = newPhone("first-phone");
+      const second = newPhone("second-phone");
+      const id = SourceId("apple-health:local");
+      markSourceRemoved(db, id, { hostDeviceIds: [first] });
+      clearSourceRemoved(db, id);
+      expect(listRemovedSourceHosts(db, id)).toEqual([]);
+      markSourceRemoved(db, id, { hostDeviceIds: [second] });
+
+      expect(listRemovedSourceHosts(db, id)).toEqual([second]);
+      expect(clearRemovedSourcesHostedBy(db, first, ["apple-health"])).toEqual([]);
+      expect(isSourceRemoved(db, id)).toBe(true);
+    });
   });
 });

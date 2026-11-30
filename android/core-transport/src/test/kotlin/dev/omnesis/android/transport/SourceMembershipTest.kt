@@ -56,6 +56,8 @@ class SourceMembershipTest {
         var withdrawals = 0
         val source = object : HostedSourceOptIn {
             override fun forget() {}
+            override fun stopCollection() {}
+            override fun restartCollection() {}
             override val sourceId = "photos:local"
             override fun withdraw() { withdrawals++ }
         }
@@ -140,6 +142,8 @@ class SourceMembershipTest {
         var client: AdminClient? = null
         val source = object : HostedSourceOptIn {
             override fun forget() {}
+            override fun stopCollection() {}
+            override fun restartCollection() {}
             override val sourceId = "photos:local"
             override fun withdraw() = error("Explicit resume must stay enabled")
         }
@@ -229,6 +233,8 @@ class SourceMembershipTest {
         var withdrawn = false
         val source = object : HostedSourceOptIn {
             override fun forget() {}
+            override fun stopCollection() {}
+            override fun restartCollection() {}
             override val sourceId = "photos:local"
             override fun withdraw() { withdrawn = true }
         }

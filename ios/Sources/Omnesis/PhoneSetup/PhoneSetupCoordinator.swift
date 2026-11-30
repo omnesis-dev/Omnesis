@@ -213,9 +213,9 @@ public final class PhoneSetupCoordinator {
         close()
     }
 
-    /// Forgets setup for the device being unpaired, so the next pairing is
-    /// offered it again.
-    public func resetForUnpair() {
+    /// Forgets setup for the device the local state was kept for, so a
+    /// pairing that names another device is offered it again.
+    public func resetForAnotherDevice() {
         progressStore.reset()
         endForPairingLoss()
     }

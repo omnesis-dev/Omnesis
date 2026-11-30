@@ -23,7 +23,9 @@ private const val TAG = "Omnesis:activitysegments"
  * convenience, not the primary robustness mechanism: the hourly
  * `ActivitySegmentsSyncWorker` unconditionally re-subscribes on every run
  * regardless of whether a boot broadcast was ever missed (a more OEM- and
- * timing-robust guarantee than relying on this receiver alone).
+ * timing-robust guarantee than relying on this receiver alone). An unpaired
+ * phone keeps its switch for a later pairing of the same device but collects
+ * nothing, so it is not re-subscribed.
  */
 class BootCompletedReceiver : BroadcastReceiver() {
 
@@ -33,6 +35,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
         fun bootReceiverSettings(): ActivitySegmentsSettings
 
         fun bootReceiverIntegration(): ActivitySegmentsIntegration
+
+        fun bootReceiverSessionProvider(): ActivitySegmentsSessionProvider
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -41,7 +45,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val deps = EntryPointAccessors.fromApplication(context.applicationContext, Deps::class.java)
-                val shouldResubscribe = deps.bootReceiverSettings().activitySegmentsEnabled &&
+                val shouldResubscribe = deps.bootReceiverSessionProvider().coordinator() != null &&
+                    deps.bootReceiverSettings().activitySegmentsEnabled &&
                     deps.bootReceiverIntegration().hasPermission() &&
                     ActivitySegmentsAvailability.detect(context) == ActivitySegmentsAvailability.Available
                 if (!shouldResubscribe) return@launch

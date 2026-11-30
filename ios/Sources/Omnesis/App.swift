@@ -1808,6 +1808,12 @@ public final class AppStore {
         }
     }
 
+    /// Forget the pairing and stop all collection. Credentials, queued notes
+    /// and buffered uploads go; each phone source's switch, its Health
+    /// categories and the setup record stay with the device id they were
+    /// kept for, so the next pairing resumes them when the gateway gives this
+    /// phone the same device back and clears them otherwise
+    /// (`claimLocalSources(for:)`).
     public func unpair() async {
         pushRegistrationAttempts.invalidate()
         pushCallbackRequests.invalidate()
@@ -1829,26 +1835,24 @@ public final class AppStore {
         // actually cleared — notes are user-authored content, and a
         // failed clear (still paired) must not have pre-discarded them.
         notesCoord.teardownAndWipeQueue()
-        resetLocalSourceOptIns()
+        endLocalSourceWorkForUnpair()
         #if canImport(UserNotifications)
         // Drop any pending stale-sync reminder so the user doesn't
         // get nagged about an app they've intentionally stopped using.
         Task { await staleSyncReminder.cancelReminder() }
         #endif
-        await syncCoord.tearDownCollector()
+        // With no pairing left this stops every collector, HealthKit
+        // observer and background delivery, the Photos library observer and
+        // visit monitoring, whatever the source switches read.
+        await rebuildCollectorWithCurrentSources()
         #if os(iOS) && canImport(CoreLocation)
-        // Stop visit monitoring so the CLLocationManager doesn't keep
-        // running (and holding the Always-location indicator) after unpair,
-        // and wipe the durable buffer so a fresh pairing (whose sync cursor
-        // is gateway-side and starts empty) doesn't re-flush a previous
-        // session's places.
-        visitProvider?.stop()
-        visitProvider = nil
+        // Undelivered places are not kept on an unpaired phone. The gateway
+        // keeps the visits it received, and the source's cursor on the
+        // gateway is what a later pairing of this device resumes from.
         VisitStore().reset()
         #endif
         adminCoord.clearCaches()
         lastError = nil
-        localSourceOwner.deviceId = nil
         permissionHealthCoordinator.reset()
         relayPushConsentRequest = nil
         await retryPendingDeviceRevocation()
@@ -3296,6 +3300,23 @@ extension AppStore {
     /// a pairing. Used by lifecycle regression tests.
     var pairingTransportRuntimeActiveForTesting: Bool {
         adminCoord.admin != nil || agentCoord.client != nil || syncCoord.core != nil
+    }
+
+    /// Whether anything still collects from the phone's sources: a collector,
+    /// HealthKit background delivery, the Photos library observer or visit
+    /// monitoring.
+    var localCollectionActiveForTesting: Bool {
+        var active = syncCoord.core != nil
+        #if canImport(HealthKit)
+        active = active || backgroundDelivery != nil
+        #endif
+        #if canImport(Photos)
+        active = active || photoLibraryObserver != nil
+        #endif
+        #if os(iOS) && canImport(CoreLocation)
+        active = active || visitProvider != nil
+        #endif
+        return active
     }
 
     /// Wait for the pairing transition `reload()` / `pair(raw:)` started to
