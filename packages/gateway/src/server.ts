@@ -1401,6 +1401,7 @@ export function createServer(
     enrollment: () => opts?.cloudRelayManagement?.accountPairingIdentity?.()?.enrollment,
     enrollmentMethod: (deviceId) =>
       getDevice(db, deviceId as DeviceId)?.enrollment?.method ?? undefined,
+    deviceName: (deviceId) => getDevice(db, deviceId as DeviceId)?.name,
   });
 
   // ── Closure helpers shared across route modules ─────────────────────

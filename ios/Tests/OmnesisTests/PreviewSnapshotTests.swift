@@ -9149,6 +9149,7 @@ final class PreviewSnapshotTests: XCTestCase {
         struct SafariCase {
             let status: SafariCaptureStatus
             var expanded = false
+            var outcome: SafariCaptureConfirmation?
             var height: CGFloat = 620
             let name: String
         }
@@ -9156,7 +9157,10 @@ final class PreviewSnapshotTests: XCTestCase {
             SafariCase(status: .ready, name: "ready"),
             SafariCase(status: .ready, expanded: true, height: 860, name: "whats-sent"),
             SafariCase(status: .preparing, name: "connecting"),
-            SafariCase(status: .blocked(.stepUp(.required)), name: "waiting-for-passkey"),
+            SafariCase(status: .blocked(.confirmWithPasskey), name: "confirm-with-passkey"),
+            SafariCase(status: .blocked(.confirmWithPasskey), outcome: .cancelled, name: "passkey-page-closed"),
+            SafariCase(status: .blocked(.confirmWithPasskey), outcome: .notConfirmed, name: "passkey-not-confirmed"),
+            SafariCase(status: .blocked(.stepUp(.required)), name: "passkey-on-older-gateway"),
             SafariCase(status: .blocked(.stepUp(.unavailable)), name: "security-lock"),
             SafariCase(status: .blocked(.gatewayUpdateNeeded), name: "gateway-update-needed"),
             SafariCase(status: .unpaired, name: "unpaired"),
@@ -9166,7 +9170,8 @@ final class PreviewSnapshotTests: XCTestCase {
                 SafariCaptureSettingsSection(
                     pairing: nil,
                     status: safariCase.status,
-                    showsWhatsSent: safariCase.expanded
+                    showsWhatsSent: safariCase.expanded,
+                    outcome: safariCase.outcome
                 )
             }
             snapshot(

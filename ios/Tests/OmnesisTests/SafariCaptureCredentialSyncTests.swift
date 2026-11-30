@@ -33,7 +33,7 @@ final class SafariCaptureCredentialSyncTests: XCTestCase {
     func testNewAddressesDuringAMintMintOnceAndAreStored() async throws {
         let store = InMemoryStore()
         let http = SafariGatedHTTP()
-        let sync = SafariCaptureCredentialSync(store: store, request: http.perform) { _ in true }
+        let sync = SafariCaptureCredentialSync(store: store, request: http.perform) { _ in .webCapture }
         var arrivals = http.arrivals.makeAsyncIterator()
 
         let mintTask = sync.configure(pairing: pairing(addresses: ["10.0.0.2"]))
@@ -54,7 +54,7 @@ final class SafariCaptureCredentialSyncTests: XCTestCase {
     func testNewAddressesLaterKeepTheTokenAndAreStored() async throws {
         let store = InMemoryStore()
         let http = SafariGatedHTTP()
-        let sync = SafariCaptureCredentialSync(store: store, request: http.perform) { _ in true }
+        let sync = SafariCaptureCredentialSync(store: store, request: http.perform) { _ in .webCapture }
         var arrivals = http.arrivals.makeAsyncIterator()
 
         let mintTask = sync.configure(pairing: pairing(addresses: ["10.0.0.2"]))
@@ -73,7 +73,7 @@ final class SafariCaptureCredentialSyncTests: XCTestCase {
     func testANewPairingDuringAMintStoresOnlyItsOwnCredential() async throws {
         let store = InMemoryStore()
         let http = SafariGatedHTTP()
-        let sync = SafariCaptureCredentialSync(store: store, request: http.perform) { _ in true }
+        let sync = SafariCaptureCredentialSync(store: store, request: http.perform) { _ in .webCapture }
         var arrivals = http.arrivals.makeAsyncIterator()
 
         let firstTask = sync.configure(pairing: pairing(addresses: ["10.0.0.2"]))
@@ -96,7 +96,7 @@ final class SafariCaptureCredentialSyncTests: XCTestCase {
     func testUnpairingDuringAMintStoresNothing() async throws {
         let store = InMemoryStore()
         let http = SafariGatedHTTP()
-        let sync = SafariCaptureCredentialSync(store: store, request: http.perform) { _ in true }
+        let sync = SafariCaptureCredentialSync(store: store, request: http.perform) { _ in .webCapture }
         var arrivals = http.arrivals.makeAsyncIterator()
 
         let mintTask = sync.configure(pairing: pairing(addresses: ["10.0.0.2"]))

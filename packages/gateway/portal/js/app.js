@@ -954,6 +954,12 @@ async function init() {
     render(html`<${ErrorBoundary}><${ApproveView} /></${ErrorBoundary}>`, document.getElementById("app"));
     return;
   }
+  // Nor does confirming an app's change: the app opened this page and collects the result itself.
+  if (window.location.pathname === "/portal/step-up") {
+    const { StepUpView } = await import("./views/step-up.js");
+    render(html`<${ErrorBoundary}><${StepUpView} /></${ErrorBoundary}>`, document.getElementById("app"));
+    return;
+  }
   if (session.authenticated) {
     render(html`<${ErrorBoundary}><${App} /></${ErrorBoundary}>`, document.getElementById("app"));
   } else {
