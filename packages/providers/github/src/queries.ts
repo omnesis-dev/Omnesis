@@ -35,7 +35,7 @@ const PR_FIELDS = `
   assignees(first: 10) { nodes { login name } }
   milestone { title }
   headRefOid
-  reviewRequests(first: 10) { nodes { requestedReviewer { __typename ... on User { login } ... on Team { combinedSlug } } } }
+  reviewRequests(first: 10) { nodes { requestedReviewer { ... on User { login } } } }
   reviewThreads(first: 20) { nodes { id } }
   isDraft merged mergedAt mergedBy { ...A }
   baseRefName headRefName additions deletions changedFiles

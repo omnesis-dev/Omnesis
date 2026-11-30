@@ -16,9 +16,14 @@ describe("thread queries request the identifiers the documents emit", () => {
     expect(batch).toMatch(/fragment PrF on PullRequest \{[^]*__typename id number/);
     expect(batch).toContain("headRefOid");
     expect(batch).toContain("reviewRequests(first: 10)");
-    expect(batch).toContain("... on Team { combinedSlug }");
     expect(batch).toContain("reviewThreads(first: 20) { nodes { id } }");
     expect(batch).toContain("stateReason");
+  });
+
+  it("asks nothing of a team, whose fields need organization permissions the token lacks", () => {
+    expect(batch).toContain("requestedReviewer { ... on User { login } }");
+    expect(batch).not.toMatch(/on Team\b/);
+    expect(batch).not.toContain("combinedSlug");
   });
 
   it("selects the id of every comment, review and inline review comment", () => {

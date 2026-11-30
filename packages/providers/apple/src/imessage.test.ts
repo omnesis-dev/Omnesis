@@ -3645,6 +3645,81 @@ describe("AppleIMessageSource write and read-state metadata", () => {
     expect(day?.metadata.extra?.unreadCount).toBe(0);
   });
 
+  /**
+   * A cursor as a release before message state existed left it: each day
+   * signature without its state part, and a snapshot signature over those.
+   */
+  function preStateCursor(cursor: SyncCursor): SyncCursor {
+    const current = cursor as AppleIMessageSyncCursor;
+    const lastDaySignatures = Object.fromEntries(
+      Object.entries(current.lastDaySignatures!).map(([key, signature]) => [
+        key,
+        signature.replace(/~[0-9a-f]+/, ""),
+      ]),
+    );
+    expect(lastDaySignatures).not.toEqual(current.lastDaySignatures);
+    return { ...current, lastDaySignatures, lastSnapshotSignature: "pre-state" };
+  }
+
+  function seedDays(days: number): void {
+    for (let i = 0; i < days; i++) {
+      insertMessage(testDb, i + 1, 1, {
+        text: `Day ${i}`,
+        handleId: 1,
+        date: dateToImessageNs(new Date(Date.UTC(2026, 0, 1 + i, 9))),
+      });
+    }
+    testDb.prepare("UPDATE message SET is_read = 1, is_delivered = 1").run();
+  }
+
+  test("an upgraded cursor re-renders message state in bounded shares, newest first", async () => {
+    await open(true);
+    seedDays(203);
+    const first = await source.sync(null);
+    expect(first.documents).toHaveLength(203);
+
+    const second = await source.sync(preStateCursor(first.cursor));
+    expect(second.documents).toHaveLength(200);
+    expect(second.documents.map((d) => d.externalId.slice(-10)).sort()[0]).toBe("2026-01-04");
+    expect(second.presentExternalIds).toHaveLength(203);
+
+    const third = await source.sync(second.cursor);
+    expect(third.documents.map((d) => d.externalId.slice(-10)).sort()).toEqual([
+      "2026-01-01",
+      "2026-01-02",
+      "2026-01-03",
+    ]);
+
+    const fourth = await source.sync(third.cursor);
+    expect(fourth.documents).toEqual([]);
+    expect(fourth.presentExternalIds).toBeUndefined();
+    expect(fourth.cursor).toEqual(first.cursor);
+  });
+
+  test("a message change is not held back by pending state re-renders", async () => {
+    await open(true);
+    seedDays(203);
+    const first = await source.sync(null);
+
+    testDb.prepare("UPDATE message SET text = ? WHERE ROWID = 1").run("Day 0, edited");
+    const second = await source.sync(preStateCursor(first.cursor));
+    expect(second.documents).toHaveLength(201);
+    const oldest = second.documents.find((d) => d.externalId === "+15550100001:2026-01-01");
+    expect(oldest?.content).toContain("Day 0, edited");
+  });
+
+  test("a day with no message state keeps a content-only signature", async () => {
+    await open(false);
+    insertMessage(testDb, 1, 1, { text: "Ping", handleId: 1 });
+    testDb.exec("UPDATE chat SET guid = NULL");
+    const first = await source.sync(null);
+    const signatures = Object.values(
+      (first.cursor as { lastDaySignatures: Record<string, string> }).lastDaySignatures,
+    );
+    expect(signatures).toHaveLength(1);
+    expect(signatures[0]).toMatch(/^[0-9a-f]+$/);
+  });
+
   test("an RCS conversation keeps its service", async () => {
     await open(false);
     insertMessage(testDb, 1, 1, { text: "Hi", handleId: 1, service: "RCS" });

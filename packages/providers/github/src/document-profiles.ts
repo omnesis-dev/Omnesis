@@ -105,7 +105,7 @@ export const githubThreadsDocumentProfile: DocumentEventProfile = {
       type: "string-array",
       identifiesPeople: true,
       description:
-        "Who a pull request is still waiting on for review: user logins, and teams as org/team-slug. Absent when no review is requested and on issues.",
+        "GitHub logins of the people a pull request is still waiting on for review. A request to a team is not listed. Absent when no person's review is requested and on issues.",
     },
     {
       path: "extra.commentIds",

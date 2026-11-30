@@ -380,7 +380,8 @@ export interface GqlPullRequest extends GqlThreadBase {
   headRefOid?: string;
   reviewRequests?: {
     nodes?: Array<{
-      requestedReviewer?: { __typename?: string; login?: string; combinedSlug?: string } | null;
+      /** A user's login; a team request selects nothing, so it comes back empty. */
+      requestedReviewer?: { login?: string } | null;
     } | null> | null;
   } | null;
   reviewThreads?: { nodes?: Array<{ id?: string } | null> | null } | null;

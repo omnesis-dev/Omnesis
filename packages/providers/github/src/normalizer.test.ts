@@ -521,10 +521,7 @@ describe("document-event profiles", () => {
         id: "PR_synthetic_34",
         headRefOid: "c".repeat(40),
         reviewRequests: {
-          nodes: [
-            { requestedReviewer: { __typename: "User", login: "Maya-Reeves" } },
-            { requestedReviewer: { __typename: "Team", combinedSlug: "acme/reviewers" } },
-          ],
+          nodes: [{ requestedReviewer: { login: "Maya-Reeves" } }, { requestedReviewer: {} }],
         },
         reviewThreads: { nodes: [{ id: "PRRT_synthetic_1" }] },
         reviews: {
@@ -727,8 +724,8 @@ describe("structured ids and self flags", () => {
         headRefOid: "d".repeat(40),
         reviewRequests: {
           nodes: [
-            { requestedReviewer: { __typename: "User", login: "bob-example" } },
-            { requestedReviewer: { __typename: "Team", combinedSlug: "acme/core" } },
+            { requestedReviewer: { login: "bob-example" } },
+            { requestedReviewer: {} },
             { requestedReviewer: null },
             null,
           ],
@@ -755,7 +752,7 @@ describe("structured ids and self flags", () => {
     expect(extraOf(doc)).toMatchObject({
       nodeId: "PR_1",
       headSha: "d".repeat(40),
-      requestedReviewers: ["bob-example", "acme/core"],
+      requestedReviewers: ["bob-example"],
       reviewIds: ["R_1"],
       reviewCommentIds: ["RC_1"],
       reviewThreadIds: ["T_1", "T_2"],
@@ -852,16 +849,9 @@ describe("structured ids and self flags", () => {
         undefined,
         SELF,
       ).doc;
-    expect(
-      extraOf(requested({ __typename: "User", login: "maya-reeves" })).reviewRequestedFromSelf,
-    ).toBe(true);
-    expect(
-      extraOf(requested({ __typename: "Team", combinedSlug: "acme/maya-reeves" }))
-        .reviewRequestedFromSelf,
-    ).toBe(false);
-    expect(
-      extraOf(requested({ __typename: "User", login: "bob-example" })).reviewRequestedFromSelf,
-    ).toBe(false);
+    expect(extraOf(requested({ login: "maya-reeves" })).reviewRequestedFromSelf).toBe(true);
+    expect(extraOf(requested({})).reviewRequestedFromSelf).toBe(false);
+    expect(extraOf(requested({ login: "bob-example" })).reviewRequestedFromSelf).toBe(false);
   });
 
   it("commits flag authorIsSelf by login or noreply address, and omit it without a login", () => {
