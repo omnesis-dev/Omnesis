@@ -547,7 +547,8 @@ export function resolveHostAgentGrants(
  * A connection that is no longer live takes its host access with it: once
  * its last grant or its principal is revoked, every host agent grant and
  * default under it is revoked and its binding dropped, as unbinding does.
- * Nothing happens while the connection still holds a live grant.
+ * Nothing happens while the connection still holds an unrevoked grant, even
+ * an expired one: the same rule `connectionHeld` gives the listing.
  */
 export function releaseHostIdentityOfGoneConnection(
   db: Db,
@@ -556,7 +557,7 @@ export function releaseHostIdentityOfGoneConnection(
   now: number,
 ): void {
   if (!getHostIdentityBinding(db, connectionId)) return;
-  if (getConnectionGrant(db, connectionId, now)) return;
+  if (connectionHeld(db, connectionId)) return;
   revokeConnectionAgentGrants(db, connectionId, now);
   db.prepare("DELETE FROM access_host_identity_bindings WHERE principal_id = ?").run(connectionId);
   appendAudit(db, {

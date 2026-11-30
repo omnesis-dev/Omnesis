@@ -80,7 +80,7 @@ function relaxLevelColumn(db: Db): void {
     .find((column) => column.name === "level_id");
   if (levelColumn?.notnull !== 1) return;
   db.exec(`
-    CREATE TABLE access_host_agent_grants_208 (
+    CREATE TABLE access_host_agent_grants_rebuilt (
       id TEXT PRIMARY KEY,
       principal_id TEXT NOT NULL REFERENCES access_principals(id) ON DELETE CASCADE,
       person TEXT NOT NULL,
@@ -89,12 +89,12 @@ function relaxLevelColumn(db: Db): void {
       created_at INTEGER NOT NULL,
       revoked_at INTEGER
     );
-    INSERT INTO access_host_agent_grants_208
+    INSERT INTO access_host_agent_grants_rebuilt
       (id, principal_id, person, agent, level_id, created_at, revoked_at)
       SELECT id, principal_id, person, agent, level_id, created_at, revoked_at
         FROM access_host_agent_grants;
     DROP TABLE access_host_agent_grants;
-    ALTER TABLE access_host_agent_grants_208 RENAME TO access_host_agent_grants;
+    ALTER TABLE access_host_agent_grants_rebuilt RENAME TO access_host_agent_grants;
     CREATE UNIQUE INDEX IF NOT EXISTS idx_access_host_agent_grants_live
       ON access_host_agent_grants(principal_id, person, agent) WHERE revoked_at IS NULL;
     CREATE INDEX IF NOT EXISTS idx_access_host_agent_grants_level

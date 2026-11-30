@@ -57,7 +57,8 @@ export type HostIdentityRefusal =
   | "audience"
   | "expired"
   | "lifetime"
-  | "replayed";
+  | "replayed"
+  | "replay-cache-full";
 
 export class HostIdentityError extends Error {
   constructor(readonly reason: HostIdentityRefusal) {
@@ -87,6 +88,8 @@ export interface VerifiedHostCaller {
 
 export interface HostIdentityVerifierDependencies {
   now(): number;
+  /** How many unexpired `jti`s are remembered at most; tests make it small. */
+  replayCapacity?: number;
 }
 
 /**
@@ -192,11 +195,12 @@ export async function probeHostKeys(
         reason: response.status === 404 ? "not-found" : "unreachable",
       };
     }
-    body = await response.text();
+    const read = await readBounded(response, MAX_JWKS_BYTES);
+    if (read === null) return { ok: false, issuer, reason: "not-a-key-set" };
+    body = read;
   } catch {
     return { ok: false, issuer, reason: "unreachable" };
   }
-  if (body.length > MAX_JWKS_BYTES) return { ok: false, issuer, reason: "not-a-key-set" };
   let parsed: unknown;
   try {
     parsed = JSON.parse(body);
@@ -221,6 +225,25 @@ export async function probeHostKeys(
   return usable > 0
     ? { ok: true, issuer, keys: usable }
     : { ok: false, issuer, reason: "no-signing-keys" };
+}
+
+/** A response body as text, or null once it passes `limit` bytes; it stops reading there. */
+async function readBounded(response: Response, limit: number): Promise<string | null> {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 export class HostIdentityVerifier {
@@ -284,9 +307,17 @@ export class HostIdentityVerifier {
     const key = `${caller.issuer}\u0000${caller.jti}`;
     const seenUntil = this.seenJtis.get(key);
     if (seenUntil !== undefined && seenUntil >= now) throw new HostIdentityError("replayed");
-    if (this.seenJtis.size >= MAX_REPLAY_ENTRIES) {
-      const oldest = this.seenJtis.keys().next().value as string | undefined;
-      if (oldest !== undefined) this.seenJtis.delete(oldest);
+    const capacity = this.dependencies.replayCapacity ?? MAX_REPLAY_ENTRIES;
+    if (this.seenJtis.size >= capacity) {
+      // Entries expire out of insertion order, so a full cache is swept
+      // whole. One still unexpired is never dropped to make room: that
+      // would let its assertion be replayed, so the call is refused instead.
+      for (const [seen, until] of this.seenJtis) {
+        if (until < now) this.seenJtis.delete(seen);
+      }
+      if (this.seenJtis.size >= capacity) {
+        throw new HostIdentityError("replay-cache-full");
+      }
     }
     this.seenJtis.set(key, caller.expiresAt + CLOCK_TOLERANCE_SECONDS);
   }

@@ -124,7 +124,8 @@ export function intersectCapabilities(
     const rules = sets.map((set) => set.find((rule) => rule.capability === capability));
     if (rules.some((rule) => rule === undefined)) continue;
     const present = rules as AccessGrantCapability[];
-    const sources = present.slice(1).reduce<SourceRule>(intersectSources, present[0]!);
+    const first = normalized(present[0]!.sourceMode, present[0]!.sourceIds);
+    const sources = present.slice(1).reduce<SourceRule>(intersectSources, first);
     if (sources.sourceMode === "allowlist" && sources.sourceIds.length === 0) continue;
     if (capability !== "answer") {
       result.push({

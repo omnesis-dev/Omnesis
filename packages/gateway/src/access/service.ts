@@ -232,8 +232,9 @@ export class AccessService {
       bindings: overview.bindings.map((binding) => {
         const grant = getConnectionGrant(this.reader, binding.connectionId, now);
         const ceiling = grant ? getGrantCapabilities(this.reader, grant.id) : null;
+        // A retired level gives a call nothing, so it reaches nowhere either.
         const reach = (levelId: string | null): boolean | null =>
-          ceiling && levelId
+          ceiling && levelId && getLiveLevelRow(this.reader, levelId)
             ? exceedsCeiling(getLevelCapabilities(this.reader, levelId), ceiling)
             : null;
         return {

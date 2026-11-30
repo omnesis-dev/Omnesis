@@ -181,6 +181,28 @@ describe("HostIdentityVerifier", () => {
     expect(await refusal(sameJti)).toBe("replayed");
   });
 
+  it("refuses a call rather than forget an unexpired jti when its memory is full", async () => {
+    let now = Date.now();
+    verifier = new HostIdentityVerifier({ now: () => now, replayCapacity: 2 });
+    const mint = () =>
+      host.mint({
+        audience: AUDIENCE,
+        person: PERSON,
+        agents: [RESEARCHER],
+        issuedAt: Math.floor(now / 1_000),
+        lifetimeSeconds: 60,
+      });
+    const first = mint();
+    await verifier.verify(first, trust());
+    await verifier.verify(mint(), trust());
+    expect(await refusal(mint())).toBe("replay-cache-full");
+    // The first assertion is still remembered, so it cannot come back.
+    expect(await refusal(first)).toBe("replayed");
+    // Once those two expire, their room is reclaimed.
+    now += 70_000;
+    await verifier.verify(mint(), trust());
+  });
+
   it("refuses the wrong type, an unsigned or symmetric algorithm, and a missing key id", async () => {
     expect(
       await refusal(

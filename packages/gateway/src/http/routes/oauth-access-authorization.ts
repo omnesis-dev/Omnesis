@@ -781,10 +781,12 @@ export function mountOAuthAuthorizationRoutes(
   // from a portal session like the rest; reading them back is ordinary admin.
   //
   // Whatever lets a host's agents read more takes the passkey step-up, like
-  // moving a device to another access level: binding, giving an agent or a
-  // person's other agents a level, and revoking an agent onto the default.
-  // Denying an agent, clearing a default, revoking an agent onto nothing and
-  // unbinding only narrow, and never ask.
+  // moving a device to another access level: unbinding, which gives every
+  // caller the connection's own level again, giving an agent or a person's
+  // other agents a level, and revoking an agent onto the default. Binding
+  // (a new host revokes every agent level given under the old one), denying
+  // an agent, clearing a default and revoking an agent onto nothing only
+  // narrow, and never ask.
   /** The MCP URLs of this gateway an assertion may name as its audience. */
   const hostAudiences = (requestUrl: string) =>
     resolveOAuthOverviewUrls(
@@ -821,7 +823,6 @@ export function mountOAuthAuthorizationRoutes(
     "/admin/access/connections/:id/host-identity",
     noStore,
     scope.portalAdmin(),
-    stepUp,
     validateJson(accessHostIdentityBody),
     async (c) => {
       const connectionId = oauthApprovalId.safeParse(c.req.param("id"));
@@ -857,6 +858,7 @@ export function mountOAuthAuthorizationRoutes(
     "/admin/access/connections/:id/host-identity",
     noStore,
     scope.portalAdmin(),
+    stepUp,
     async (c) => {
       const connectionId = oauthApprovalId.safeParse(c.req.param("id"));
       if (!connectionId.success) return c.json({ error: "not-found" }, 404);

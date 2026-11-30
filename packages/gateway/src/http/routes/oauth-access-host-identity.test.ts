@@ -435,11 +435,7 @@ describe("passkey step-up on host access", () => {
     const agents = `/admin/access/connections/${connectionId}/host-agents`;
     const granted = createGrant(readerLevel);
     for (const [method, path, body] of [
-      [
-        "PUT",
-        `/admin/access/connections/${connectionId}/host-identity`,
-        { issuer: "https://other-agents.example.org", audience: RESOURCE },
-      ],
+      ["DELETE", `/admin/access/connections/${connectionId}/host-identity`, undefined],
       ["POST", agents, { person: PERSON, agent: "instance:agent-b", levelId: readerLevel }],
       ["PUT", agents, { person: PERSON, agent: "instance:agent-b", levelId: readerLevel }],
       [
@@ -461,7 +457,7 @@ describe("passkey step-up on host access", () => {
     expect(listed.defaults).toEqual([]);
   });
 
-  test("denying, clearing, revoking onto nothing, unbinding and checking a host never ask", async () => {
+  test("binding, denying, clearing, revoking onto nothing and checking a host never ask", async () => {
     const agents = `/admin/access/connections/${connectionId}/host-agents`;
     const grantId = await createGrant(readerLevel);
     expect(
@@ -484,10 +480,17 @@ describe("passkey step-up on host access", () => {
     expect(
       await send("POST", "/admin/access/host-identity/check", { issuer: ISSUER }),
     ).toMatchObject({ status: 200, body: { ok: true, keys: 1 } });
+    // A change of host revokes every agent level given under the old one.
     expect(
-      (await send("DELETE", `/admin/access/connections/${connectionId}/host-identity`)).status,
-    ).toBe(200);
-    expect(access().hostIdentity().bindings).toEqual([]);
+      await send("PUT", `/admin/access/connections/${connectionId}/host-identity`, {
+        issuer: "https://other-agents.example.org",
+        audience: RESOURCE,
+      }),
+    ).toMatchObject({
+      status: 200,
+      body: { binding: { issuer: "https://other-agents.example.org" } },
+    });
+    expect(access().hostIdentity().bindings[0]?.agents).toEqual([]);
   });
 
   function access() {
