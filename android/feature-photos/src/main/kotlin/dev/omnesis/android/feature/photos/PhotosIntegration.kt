@@ -30,6 +30,7 @@ import dev.omnesis.android.transport.PermissionHealthReporter
 import dev.omnesis.android.transport.PermissionHealthSnapshot
 import dev.omnesis.android.transport.PermissionRepairAction
 import dev.omnesis.android.transport.PermissionRequirement
+import dev.omnesis.android.transport.LiveSyncPass
 import dev.omnesis.android.transport.SourceMembership
 import dev.omnesis.android.transport.client.DocumentsClient
 import javax.inject.Inject
@@ -55,6 +56,9 @@ class PhotosIntegration @Inject constructor(
     private val settings: PhotosSettings,
 ) : PermissionHealthReporter, HostedSourceOptIn {
     override val sourceId: String = PhotosSyncCoordinator.SOURCE_ID
+    /** This phone's running pass of the source, which every coordinator it builds reports to. */
+    val livePass = LiveSyncPass()
+
     // MediaStore IDs and permission-limited libraries belong to this device.
     // The gateway owns stream identity; cloud copies may appear on both phones,
     // but neither phone can reconcile another phone's library away.
@@ -89,7 +93,15 @@ class PhotosIntegration @Inject constructor(
     override fun forget() {
         // Settings first: a failure to cancel the background work must not leave the opt-in behind.
         settings.reset()
+        stopCollection()
+    }
+
+    override fun stopCollection() {
         cancelBackgroundSync()
+    }
+
+    override fun restartCollection() {
+        if (settings.photosEnabled) scheduleBackgroundSync()
     }
 
     fun hasPermission(): Boolean = access() != PhotosAccess.DENIED
@@ -126,6 +138,7 @@ class PhotosIntegration @Inject constructor(
         hasFullAccess = { access() == PhotosAccess.FULL },
         accessGeneration = { settings.accessGeneration },
         sendEvent = sendEvent,
+        livePass = livePass,
         prepareSync = {
             checkNotNull(deviceId) { "Re-pair this phone before syncing Photos" }
             preparePhotosPartition(admin, deviceId)

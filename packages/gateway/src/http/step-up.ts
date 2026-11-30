@@ -38,6 +38,7 @@ import { z } from "zod";
 import { arrivedThroughRelay } from "./client-ip.js";
 import { HttpError } from "./errors.js";
 import { scope } from "./scope.js";
+import { mountStepUpPage } from "./step-up-page.js";
 import { validateJson } from "./validate.js";
 import type { Context, MiddlewareHandler } from "hono";
 import type { AppEnv, AuthContext, RouteApp } from "./routes/types.js";
@@ -54,6 +55,8 @@ export interface StepUpSource {
   enrollment(): GatewayEnrollment | undefined;
   /** How a device joined: `automatic`, `approved`, or undefined for every other device. */
   enrollmentMethod(deviceId: string): string | undefined;
+  /** A device's name, which the app step-up page shows the owner. */
+  deviceName?(deviceId: string): string | undefined;
   now?(): number;
 }
 
@@ -218,8 +221,9 @@ const stepUpAssertion = z
   .strict();
 
 /**
- * Installs step-up on `app`: the id store every guarded route reads, and the two routes that
- * hand out an id. Mount it before any guarded route. Until the owner confirms a passkey on a
+ * Installs step-up on `app`: the id store every guarded route reads, the two routes that hand
+ * out an id, and the app ceremony on the gateway's page (`step-up-page.ts`). Mount it before any
+ * guarded route. Until the owner confirms a passkey on a
  * linked account no request requires one, and every guarded route behaves as without it.
  */
 export function mountStepUp(app: RouteApp, source: StepUpSource): void {
@@ -248,5 +252,18 @@ export function mountStepUp(app: RouteApp, source: StepUpSource): void {
         "That passkey can't approve changes here. Use the passkey you set up for this gateway.",
       );
     return c.json(stepUps.issue(value));
+  });
+  mountStepUpPage(app, {
+    now: source.now ?? Date.now,
+    origin: () => source.enrollment()?.gatewayPasskey?.()?.origin,
+    binding,
+    requester: (c) => requester(c.get("auth")),
+    deviceId: (c) => requestingDevice(c.get("auth")),
+    deviceName: (deviceId) => source.deviceName?.(deviceId),
+    unavailable: () => unavailable(source),
+    ceremony: (value) => source.enrollment()?.stepUpCeremony?.(value),
+    verify: async (proof, value) =>
+      (await source.enrollment()?.verifyStepUp?.(proof, value)) ?? false,
+    issue: (value) => stepUps.issue(value),
   });
 }

@@ -107,7 +107,8 @@ public struct HealthSettings: Sendable {
     /// User has opted in to Apple Health post-pairing. The collector
     /// includes `AppleHealthSource` and the gateway carries an
     /// `apple-health:<account>` row only when this is true.
-    /// Reset on `unpair()` so a fresh pair starts from defaults.
+    /// Kept across an unpair for the device it was set on; reset when a
+    /// pairing names another device.
     public var appleHealthEnabled: Bool {
         get { (defaults.object(forKey: Keys.appleHealthEnabled) as? Bool) ?? false }
         nonmutating set { defaults.set(newValue, forKey: Keys.appleHealthEnabled) }
@@ -143,8 +144,8 @@ public struct HealthSettings: Sendable {
         enabledCategories = current
     }
 
-    /// Wipe every setting — called on unpair so a fresh pairing starts
-    /// from defaults.
+    /// Wipe every setting — called when a pairing names another device, so
+    /// it starts from defaults.
     public func reset() {
         defaults.removeObject(forKey: Keys.hasRequested)
         defaults.removeObject(forKey: Keys.enabledCategories)

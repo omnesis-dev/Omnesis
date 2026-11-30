@@ -121,10 +121,23 @@ export interface StatusRoutesDeps {
  * `/health` and `/status` so a client shows an action only where it works.
  * `taskConversations`: `POST /tasks/:id/conversation` ("Chat about this").
  * `taskNoteCapture`: text and voice captures accept their originating task ID.
+ * `deviceKeyBinding`: `POST /devices/key/challenge` and `/devices/key/bind`,
+ * which a paired app calls only when this is advertised.
+ * `phoneWebCapture`: a phone may capture web pages into the gateway-hosted web
+ * source with a token for its own device that writes web pages only. The
+ * gateway keeps that token to its one scope and refuses a resync of a source it
+ * hosts, which no capturing client can replay. An app asks for the token only
+ * when this is advertised.
+ * `appStepUp`: an app refused with 428 `STEP_UP_REQUIRED` can confirm the request with the
+ * owner's passkey on the gateway's own page (`POST /admin/step-up/page`, see step-up-page.ts).
+ * An app offers that confirmation only when this is advertised.
  */
 const GENERAL_CAPABILITIES = {
   taskConversations: { min: 1, max: 1 },
   taskNoteCapture: { min: 1, max: 1 },
+  phoneWebCapture: { min: 1, max: 1 },
+  deviceKeyBinding: { min: 1, max: 1 },
+  appStepUp: { min: 1, max: 1 },
 } as const;
 
 /**

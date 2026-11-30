@@ -310,6 +310,27 @@ export function tokenRotationTranscript(input: {
   );
 }
 
+/**
+ * What a paired device signs to put its device key on the device record it already holds. Its
+ * token says which device it is; the signature proves it holds the key, so a later sign-in with
+ * that key lands on this record. No TLS key is bound in: the binding gives the signer nothing its
+ * token does not already give it.
+ */
+export function deviceKeyBindingTranscript(input: {
+  deviceId: string;
+  challenge: string;
+  devicePublicKey: string;
+}): Buffer {
+  return Buffer.from(
+    JSON.stringify([
+      "omnesis-device-key-binding-v1",
+      input.deviceId,
+      input.challenge,
+      deviceKeyThumbprint(input.devicePublicKey),
+    ]),
+  );
+}
+
 /** Loads a device key, refusing anything other than the P-256 keys every platform can hold. */
 export function parseDevicePublicKey(devicePublicKey: string): KeyObject {
   const parsed = devicePublicKeySchema.parse(devicePublicKey);

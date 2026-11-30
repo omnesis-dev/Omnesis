@@ -374,8 +374,10 @@ export {
   DEFAULT_CONFIG_DIR,
   GATEWAY_ANALYTICS_STORE_FILE,
   GATEWAY_INDEX_STORE_FILE,
+  GATEWAY_PREVIEW_STORE_FILE,
   GATEWAY_STORE_FILE,
   OPERATOR_INSTRUCTIONS_FILENAME,
+  PREVIEW_STORE_SCHEMA_VERSION,
   WATCH_JOURNAL_FILENAME,
   stripThinkTags,
   createThinkTagFilter,
@@ -862,6 +864,7 @@ export {
   fileKindName,
   resolveEffectiveMimeType,
   buildAttachmentDocument,
+  buildMediaAttachmentDocument,
   deriveAttachmentStableId,
   assignAttachmentSeqs,
   formatAttachmentMarkers,
@@ -874,6 +877,7 @@ export {
 
 export type {
   AttachmentInfo,
+  AttachmentChildMeta,
   AttachmentExtractionConfig,
   ExtractionResult,
   AttachmentExtractFn,

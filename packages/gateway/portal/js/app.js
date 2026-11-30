@@ -712,8 +712,9 @@ function App() {
         ${demo === false && html`<${FleetHostUpdate} releaseUpdate=${releaseUpdate} />`}
 
         <div class="sidebar-convos" ref=${menuRootRef}>
-          <input
-            class="sidebar-convos-search"
+          <label class="sidebar-convos-search">
+            <span class="sidebar-convos-search-icon">${ICONS.search}</span>
+            <input
             type="search"
             placeholder="Search conversations"
             aria-label="Search conversations"
@@ -726,7 +727,8 @@ function App() {
                 setConversationSearchInput("");
               }
             }}
-          />
+            />
+          </label>
           <div class="sidebar-convos-list">
             ${conversations.length === 0 && !conversationPage.error
               ? html`<div class="sidebar-convos-empty">
@@ -952,6 +954,12 @@ async function init() {
   if (window.location.pathname === "/portal/approve") {
     const { ApproveView } = await import("./views/approve.js");
     render(html`<${ErrorBoundary}><${ApproveView} /></${ErrorBoundary}>`, document.getElementById("app"));
+    return;
+  }
+  // Nor does confirming an app's change: the app opened this page and collects the result itself.
+  if (window.location.pathname === "/portal/step-up") {
+    const { StepUpView } = await import("./views/step-up.js");
+    render(html`<${ErrorBoundary}><${StepUpView} /></${ErrorBoundary}>`, document.getElementById("app"));
     return;
   }
   if (session.authenticated) {

@@ -16,11 +16,8 @@ import {
 } from "@omnesis/core";
 import { makeCursorValidator } from "@omnesis/source-sdk";
 import { SourceId, ProviderId, SyncError, isTransientSyncError } from "@omnesis/types";
-import {
-  normalizeDayChat,
-  buildContactsByLidJid,
-  whatsappPersonIdentifiers,
-} from "./normalizer.js";
+import { normalizeDayChat, whatsappPersonIdentifiers } from "./normalizer.js";
+import { buildContactIndex, type ContactIndex } from "./contact-identity.js";
 import type {
   AttachmentInfo,
   AttachmentExtractionConfig,
@@ -47,7 +44,6 @@ import type {
   WhatsAppSyncCursor,
   StoredMessage,
   MediaOutcome,
-  StoredContact,
 } from "./types.js";
 
 const log = createLogger("source:whatsapp");
@@ -265,10 +261,11 @@ export class WhatsAppMessagesSource {
     let skippedKeys = 0;
     let messagesProcessed = 0;
 
-    // Build the LID→contact index once for this whole page — it depends only on
-    // `contacts` (invariant across the page), so rebuilding it per day-chat is
-    // wasted O(totalContacts) work, especially on resync / backfill re-renders.
-    const contactsByLidJid = buildContactsByLidJid(contacts);
+    // Build the contact index once for this whole page — it depends only on
+    // `contacts` and `lidPhoneMap` (invariant across the page), so rebuilding it
+    // per day-chat is wasted O(totalContacts) work, especially on resync /
+    // backfill re-renders.
+    const contactIndex = buildContactIndex(contacts, lidPhoneMap);
     // Only durable `pending` rows consume this page-wide budget. Legacy media
     // has no independent retry wakeup, so it retains its uncapped opportunistic
     // behavior until a resync enrolls it in the lifecycle.
@@ -307,7 +304,7 @@ export class WhatsAppMessagesSource {
       const participants: TranscriptionPerson[] = [
         { isSelf: true },
         ...participantJids.map((jid) => ({
-          identifiers: whatsappPersonIdentifiers(jid, this.id, lidPhoneMap, contactsByLidJid),
+          identifiers: whatsappPersonIdentifiers(jid, this.id, lidPhoneMap, contactIndex),
         })),
       ];
       await this.transcribeVoiceNotes(
@@ -315,7 +312,7 @@ export class WhatsAppMessagesSource {
         mediaBudget,
         participants,
         lidPhoneMap,
-        contactsByLidJid,
+        contactIndex,
       );
 
       const doc = normalizeDayChat(
@@ -327,7 +324,7 @@ export class WhatsAppMessagesSource {
         this.providerId,
         this.id,
         lidPhoneMap,
-        contactsByLidJid,
+        contactIndex,
         vocabularyEnabled,
       );
 
@@ -658,7 +655,7 @@ export class WhatsAppMessagesSource {
     mediaBudget: MediaAttemptBudget,
     participants: TranscriptionPerson[],
     lidPhoneMap: Map<string, string>,
-    contactsByLidJid: Map<string, StoredContact>,
+    contactIndex: ContactIndex,
   ): Promise<void> {
     if (!this.transcribeAudio || !this.downloadMedia) return;
     const now = Math.floor(Date.now() / 1000);
@@ -698,7 +695,7 @@ export class WhatsAppMessagesSource {
                     msg.senderJid,
                     this.id,
                     lidPhoneMap,
-                    contactsByLidJid,
+                    contactIndex,
                   ),
                 },
             conversation: { sourceId: this.id, threadId: msg.chatJid },

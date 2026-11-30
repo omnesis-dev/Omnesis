@@ -1550,9 +1550,9 @@ export function nearDupAlgoSweepTask(
         trackers.nearDupAlgoSweep.recordSweepStarted();
         const config = getNearDupConfig();
         const startMs = Date.now();
-        // The stale-ALGO pass, once per tick. It is guarded so that when
-        // no bump is outstanding it costs a primary-key seek rather than a
-        // read of the table.
+        // The stale-ALGO pass, once per tick. Each of its deletes seeks an
+        // index on the version, so when no bump is outstanding it costs a
+        // few seeks rather than a read of the tables.
         const algo = await writeGate.nearDupAlgoSweepStep(config);
         let cleared = algo.cleared;
         let done = algo.done;

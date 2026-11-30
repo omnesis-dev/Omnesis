@@ -28,8 +28,11 @@ struct SearchView: View {
     @State private var hasSearched = false
     @State private var lastQuery: String = ""
 
-    init(menuOpen: Binding<Bool>) {
+    /// `initialQuery` seeds the field without running a search (previews
+    /// and snapshots use it to show chips already selected).
+    init(menuOpen: Binding<Bool>, initialQuery: String = "") {
         self._menuOpen = menuOpen
+        self._query = State(initialValue: initialQuery)
     }
 
     @FocusState private var queryFocused: Bool
@@ -39,6 +42,7 @@ struct SearchView: View {
             VStack(spacing: 0) {
                 logoHeader
                 searchField
+                sourceChips
                 content
             }
             .background(Theme.bgPrimary.ignoresSafeArea())
@@ -72,7 +76,7 @@ struct SearchView: View {
                 .frame(height: 64)
                 .foregroundStyle(AppBuild.isDemo ? Theme.brandLogoDemo : Theme.brandLogo)
             Text("Search")
-                .font(.system(size: 22, weight: .semibold))
+                .scaledFont(size: 22, weight: .semibold)
                 .foregroundStyle(Theme.textPrimary)
         }
         .frame(maxWidth: .infinity)
@@ -114,6 +118,49 @@ struct SearchView: View {
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .padding(.horizontal, Theme.Spacing.lg)
         .padding(.bottom, Theme.Spacing.sm)
+    }
+
+    /// One chip per source type the user has. A chip is a view of the
+    /// query: it reads as selected while the text holds its `source:`
+    /// token, and tapping it adds or removes that token.
+    @ViewBuilder
+    private var sourceChips: some View {
+        let chips = store.searchSourceChips
+        if !chips.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(chips) { chip in
+                        SourceFilterChip(
+                            chip: chip,
+                            selected: SourceFilterQuery.contains(chip.type, in: query),
+                            store: store
+                        ) { toggleSource(chip.type) }
+                    }
+                }
+                .padding(.horizontal, Theme.Spacing.lg)
+            }
+            .padding(.bottom, Theme.Spacing.sm)
+            .accessibilityIdentifier("search.sourceChips")
+        }
+    }
+
+    /// Edit the query's `source:` token. With text already there, re-run
+    /// the search; on an empty query only set the token and focus the field,
+    /// so the user types what to look for (as the portal does).
+    private func toggleSource(_ type: String) {
+        let hadText = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        query = SourceFilterQuery.toggling(type, in: query)
+        if hadText {
+            Task { await runSearch() }
+        } else {
+            queryFocused = true
+        }
+    }
+
+    private func showEmptyState() {
+        results = []
+        hasSearched = false
+        loadError = nil
     }
 
     @ViewBuilder
@@ -173,7 +220,7 @@ struct SearchView: View {
                 Image(systemName: "sparkle.magnifyingglass")
                     .foregroundStyle(Theme.accent)
                 Text(text)
-                    .font(Theme.monospace(size: 13))
+                    .scaledFont(size: 13, design: .monospaced)
                     .foregroundStyle(Theme.textPrimary)
                 Spacer()
             }
@@ -244,9 +291,7 @@ struct SearchView: View {
     private func runSearch() async {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            results = []
-            hasSearched = false
-            loadError = nil
+            showEmptyState()
             return
         }
         guard let client = store.search else {
@@ -268,8 +313,9 @@ struct SearchView: View {
     }
 }
 
-/// One search result row — title, source/type/date meta, and a chunk-text
-/// snippet. Mirrors the portal's `result-card.js`.
+/// One search result row — title, source/type/date meta, a chunk-text
+/// snippet, and the document's preview thumbnail when it has one. Mirrors
+/// the portal's `result-card.js`.
 @available(iOS 17.0, *)
 struct SearchResultRow: View {
     let item: SearchResultItem
@@ -281,13 +327,13 @@ struct SearchResultRow: View {
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 4) {
                 Text(displayTitle)
-                    .font(.system(size: 14, weight: .semibold))
+                    .scaledFont(size: 14, weight: .semibold)
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(2)
                 metaRow
                 if !item.chunkText.isEmpty {
                     Text(snippet)
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(3)
                 }
@@ -295,6 +341,11 @@ struct SearchResultRow: View {
                     ScoreBreakdownStrip(breakdown: breakdown)
                         .padding(.top, 2)
                 }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let preview = item.preview {
+                DocumentPreviewThumbnail(preview: preview)
+                    .padding(.top, 2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -318,7 +369,7 @@ struct SearchResultRow: View {
                 let parts = metaPartsExcludingDocLabel
                 if !parts.isEmpty {
                     Text(parts.joined(separator: " · "))
-                        .font(.system(size: 11))
+                        .scaledFont(size: 11)
                         .foregroundStyle(Theme.textMuted)
                         .lineLimit(1)
                 }
@@ -327,7 +378,7 @@ struct SearchResultRow: View {
             let parts = metaParts
             if !parts.isEmpty {
                 Text(parts.joined(separator: " · "))
-                    .font(.system(size: 11))
+                    .scaledFont(size: 11)
                     .foregroundStyle(Theme.textMuted)
                     .lineLimit(1)
             }
@@ -341,7 +392,7 @@ struct SearchResultRow: View {
     private var metaParts: [String] {
         var parts: [String] = []
         let type = sourceTypeFromId(item.sourceId)
-        parts.append(humanName(for: type))
+        parts.append(store.sourceDisplayName(forType: type))
         if let label = docTypeLabel(item.documentType) { parts.append(label) }
         if let when = formatTimeAgo(item.sourceCreatedAt) { parts.append(when) }
         if let author = item.author, !author.isEmpty { parts.append(author) }
@@ -353,7 +404,7 @@ struct SearchResultRow: View {
     private var metaPartsExcludingDocLabel: [String] {
         var parts: [String] = []
         let type = sourceTypeFromId(item.sourceId)
-        parts.append(humanName(for: type))
+        parts.append(store.sourceDisplayName(forType: type))
         if let when = formatTimeAgo(item.sourceCreatedAt) { parts.append(when) }
         if let author = item.author, !author.isEmpty { parts.append(author) }
         return parts
@@ -424,7 +475,7 @@ struct ScoreBreakdownStrip: View {
             Text(value)
                 .foregroundStyle(emphasised ? Theme.accent : Theme.textSecondary)
         }
-        .font(Theme.monospace(size: 10))
+        .scaledFont(size: 10, design: .monospaced)
     }
 
     private func format(_ value: Double, places: Int, signed: Bool = false) -> String {
@@ -465,13 +516,13 @@ struct SearchPipelineFooter: View {
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.accent)
             Text("SEARCH PIPELINE")
-                .font(.system(size: 10, weight: .semibold))
+                .scaledFont(size: 10, weight: .semibold)
                 .tracking(0.6)
                 .foregroundStyle(Theme.textSecondary)
             Spacer()
             if let total = response.timing?.totalMs {
                 Text("\(Int(total))ms")
-                    .font(Theme.monospace(size: 10, weight: .semibold))
+                    .scaledFont(size: 10, weight: .semibold, design: .monospaced)
                     .foregroundStyle(Theme.textSecondary)
             }
         }
@@ -480,7 +531,7 @@ struct SearchPipelineFooter: View {
     private func section(_ label: String, @ViewBuilder _ body: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
-                .font(.system(size: 9, weight: .semibold))
+                .scaledFont(size: 9, weight: .semibold)
                 .tracking(0.5)
                 .foregroundStyle(Theme.textMuted)
             body()
@@ -511,31 +562,31 @@ struct SearchPipelineFooter: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(name)
-                    .font(Theme.monospace(size: 11, weight: .semibold))
+                    .scaledFont(size: 11, weight: .semibold, design: .monospaced)
                     .foregroundStyle(stageColor(report))
                 if let status = report.status, status != "ran" {
                     Text(status)
-                        .font(Theme.monospace(size: 10))
+                        .scaledFont(size: 10, design: .monospaced)
                         .foregroundStyle(Theme.warning)
                 }
                 Spacer()
                 if let ms = report.durationMs {
                     Text("\(Int(ms))ms")
-                        .font(Theme.monospace(size: 10))
+                        .scaledFont(size: 10, design: .monospaced)
                         .foregroundStyle(Theme.textSecondary)
                 }
             }
             let metrics = stageMetrics(name: name, report: report)
             if !metrics.isEmpty {
                 Text(metrics.joined(separator: " · "))
-                    .font(Theme.monospace(size: 10))
+                    .scaledFont(size: 10, design: .monospaced)
                     .foregroundStyle(Theme.textMuted)
                     .padding(.leading, 8)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let reason = report.reason, !reason.isEmpty {
                 Text(reason)
-                    .font(.system(size: 10))
+                    .scaledFont(size: 10)
                     .foregroundStyle(Theme.textMuted)
                     .padding(.leading, 8)
             }
@@ -596,17 +647,17 @@ struct SearchPipelineFooter: View {
             HStack(spacing: 10) {
                 if let cands = timing.bm25Candidates {
                     Text("bm25 \(cands)")
-                        .font(Theme.monospace(size: 10))
+                        .scaledFont(size: 10, design: .monospaced)
                         .foregroundStyle(Theme.textMuted)
                 }
                 if let cands = timing.vectorCandidates {
                     Text("vec \(cands)")
-                        .font(Theme.monospace(size: 10))
+                        .scaledFont(size: 10, design: .monospaced)
                         .foregroundStyle(Theme.textMuted)
                 }
                 Spacer()
                 Text("\(response.results.count) result\(response.results.count == 1 ? "" : "s")")
-                    .font(Theme.monospace(size: 10))
+                    .scaledFont(size: 10, design: .monospaced)
                     .foregroundStyle(Theme.textSecondary)
             }
             .padding(.top, 2)
@@ -616,11 +667,11 @@ struct SearchPipelineFooter: View {
     private func kv(label: String, value: String, valueColor: Color = Theme.textPrimary, mono: Bool = false) -> some View {
         HStack(alignment: .top, spacing: 6) {
             Text(label)
-                .font(Theme.monospace(size: 10))
+                .scaledFont(size: 10, design: .monospaced)
                 .foregroundStyle(Theme.textMuted)
                 .frame(minWidth: 60, alignment: .leading)
             Text(value)
-                .font(mono ? Theme.monospace(size: 10) : .system(size: 10))
+                .scaledFont(size: 10, design: mono ? .monospaced : nil)
                 .foregroundStyle(valueColor)
                 .textSelection(.enabled)
             Spacer(minLength: 0)
@@ -634,6 +685,17 @@ struct SearchPipelineFooter: View {
     @Previewable @State var menuOpen = false
     return SearchView(menuOpen: $menuOpen)
         .environment(AppStore.preview())
+}
+
+@available(iOS 17.0, *)
+#Preview("Search — source chips, one selected") {
+    @Previewable @State var menuOpen = false
+    return SearchView(menuOpen: $menuOpen, initialQuery: "invoice source:gmail")
+        .environment(AppStore.preview(
+            sources: PreviewMocks.searchChipSources,
+            statusSnapshot: PreviewMocks.searchChipStatusSnapshot,
+            sourceLabelByType: PreviewMocks.searchChipLabelByType
+        ))
 }
 
 @available(iOS 17.0, *)
@@ -670,6 +732,47 @@ struct SearchPipelineFooter: View {
         .background(Theme.bgPrimary.ignoresSafeArea())
         .navigationTitle("Search")
     }
+    .preferredColorScheme(.dark)
+}
+
+@available(iOS 17.0, *)
+#Preview("Search — result from a source the gateway names") {
+    NavigationStack {
+        ScrollView {
+            SearchResultRow(
+                item: PreviewMocks.searchResultFromGatewayNamedSource,
+                store: AppStore.preview(sourceLabelByType: PreviewMocks.gatewayNamedSourceLabels)
+            )
+            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.vertical, 10)
+            .padding(.horizontal, Theme.Spacing.lg)
+        }
+        .background(Theme.bgPrimary.ignoresSafeArea())
+        .navigationTitle("Search")
+    }
+    .environment(AppStore.preview(sourceLabelByType: PreviewMocks.gatewayNamedSourceLabels))
+    .preferredColorScheme(.dark)
+}
+
+@available(iOS 17.0, *)
+#Preview("Search — results with previews") {
+    NavigationStack {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(PreviewMocks.searchResultsWithPreviews) { item in
+                    SearchResultRow(item: item, store: AppStore.preview())
+                        .padding(.horizontal, Theme.Spacing.md)
+                        .padding(.vertical, 10)
+                    Divider().background(Theme.borderLight).padding(.leading, 44)
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.lg)
+        }
+        .background(Theme.bgPrimary.ignoresSafeArea())
+        .navigationTitle("Search")
+    }
+    .environment(AppStore.preview())
+    .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
     .preferredColorScheme(.dark)
 }
 

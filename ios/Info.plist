@@ -54,6 +54,8 @@
 	<string>$(AppIdentifierPrefix)$(OMNESIS_BUNDLE_ID).notifications</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Omnesis connects directly to your paired gateway on your local network when available.</string>
+	<key>OmnesisSafariAccessGroup</key>
+	<string>$(AppIdentifierPrefix)$(OMNESIS_BUNDLE_ID).safari</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Omnesis uses the camera only to scan the gateway pairing QR code during setup.</string>
 	<key>NSHealthShareUsageDescription</key>
@@ -92,6 +94,8 @@
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>

@@ -5,6 +5,7 @@ package dev.omnesis.android.feature.activitysegments
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.time.LocalDate
@@ -105,6 +106,16 @@ class ActivitySegmentsHistoryStore(context: Context) {
             orderBy = "$COL_ID ASC",
             limit = limit.toString(),
         )
+    }
+
+    /** How many canonical records [segmentsPage] would page through from [afterId]. */
+    suspend fun countAfter(afterId: String? = null): Int = withContext(Dispatchers.IO) {
+        DatabaseUtils.queryNumEntries(
+            helper.readableDatabase,
+            TABLE,
+            afterId?.let { "$COL_ID > ?" },
+            afterId?.let { arrayOf(it) },
+        ).toInt()
     }
 
     private fun readSegments(

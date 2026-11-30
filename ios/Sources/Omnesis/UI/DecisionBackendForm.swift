@@ -275,12 +275,12 @@ struct DecisionBackendForm: View {
                 ProviderIcon(providerId: preset?.brandId ?? "http", size: 22)
                     .foregroundStyle(Theme.textPrimary)
                 Text(preset?.name ?? "Other server")
-                    .font(.system(size: 17, weight: .semibold))
+                    .scaledFont(size: 17, weight: .semibold)
                     .foregroundStyle(Theme.textPrimary)
             }
             if !headerNote.isEmpty {
                 Text(headerNote)
-                    .font(.system(size: 13))
+                    .scaledFont(size: 13)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -314,7 +314,7 @@ struct DecisionBackendForm: View {
                     Link("Documentation", destination: docsLink)
                 }
             }
-            .font(.system(size: 13, weight: .semibold))
+            .scaledFont(size: 13, weight: .semibold)
             .tint(Theme.accent)
         }
     }
@@ -347,10 +347,10 @@ struct DecisionBackendForm: View {
     private func endpointCaption(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
-                .font(.system(size: 12, weight: .semibold))
+                .scaledFont(size: 12, weight: .semibold)
                 .foregroundStyle(Theme.textSecondary)
             Text(value)
-                .font(.system(size: 12, design: .monospaced))
+                .scaledFont(size: 12, design: .monospaced)
                 .foregroundStyle(Theme.textPrimary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
@@ -370,7 +370,7 @@ struct DecisionBackendForm: View {
             )
             if enabling != nil {
                 Text(DecisionModelSetup.sharedKeyNote)
-                    .font(.system(size: 12))
+                    .scaledFont(size: 12)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -507,12 +507,12 @@ struct DecisionModelField: View {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
                     Text("Asking the server for its models…")
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(Theme.textSecondary)
                 }
             } else if let probeNote {
                 Text(probeNote)
-                    .font(.system(size: 12))
+                    .scaledFont(size: 12)
                     .foregroundStyle(Theme.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -536,13 +536,13 @@ struct DecisionModelField: View {
             HStack(spacing: Theme.Spacing.sm) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(option.id)
-                        .font(.system(size: 14, weight: selected ? .semibold : .regular))
+                        .scaledFont(size: 14, weight: selected ? .semibold : .regular)
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     if let detail = DecisionModelSetup.modelDetail(option) {
                         Text(detail)
-                            .font(.system(size: 12))
+                            .scaledFont(size: 12)
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }

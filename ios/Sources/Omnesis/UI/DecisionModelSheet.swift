@@ -69,7 +69,7 @@ struct DecisionModelSheet: View {
                 VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                     if let description = overview.capabilities.first(where: { $0.role == DecisionModelSetup.role })?.description {
                         Text(description)
-                            .font(.system(size: 13))
+                            .scaledFont(size: 13)
                             .foregroundStyle(Theme.textSecondary)
                     }
                     currentModelCard
@@ -118,19 +118,20 @@ struct DecisionModelSheet: View {
                         .foregroundStyle(Theme.textPrimary)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(display.providerLabel)
-                            .font(.system(size: 15, weight: .semibold))
+                            .scaledFont(size: 15, weight: .semibold)
                             .foregroundStyle(Theme.textPrimary)
                         Text(display.modelName)
                             .foregroundStyle(Theme.textSecondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                            .confidentialShield(display.confidential, font: .system(size: 13))
+                            .confidentialShield(display.confidential)
+                            .scaledFont(size: 13)
                     }
                     Spacer(minLength: 0)
                 }
                 if current?.available == false, let reason = current?.reason, !reason.isEmpty {
                     Text(reason)
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(Theme.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -141,10 +142,10 @@ struct DecisionModelSheet: View {
             } else {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("No decision model yet")
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledFont(size: 15, weight: .semibold)
                         .foregroundStyle(Theme.textPrimary)
                     Text("Pick a decision server on your machine or a hosted decision API.")
-                        .font(.system(size: 13))
+                        .scaledFont(size: 13)
                         .foregroundStyle(Theme.textSecondary)
                 }
                 changeProviderLink(title: "Choose a provider")
@@ -178,7 +179,7 @@ struct DecisionModelSheet: View {
                     .frame(height: 1)
                 HStack {
                     Text(title)
-                        .font(.system(size: 14, weight: .semibold))
+                        .scaledFont(size: 14, weight: .semibold)
                         .foregroundStyle(Theme.accent)
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right")

@@ -36,6 +36,16 @@ enum class GatewayFailureKind {
 private val RETRY_LATER_STATUSES = setOf(408, 425, 429)
 
 /**
+ * Refusal codes that are verdicts on the gateway's state rather than on the
+ * payload: the same push lands unchanged once the operator acts.
+ * `ANALYTICS_TABLE_NOT_SHAREABLE` refuses a page that would delete from a
+ * table another account of the source shares, until that account is removed
+ * or the gateway learns the table's account column. Giving the page up would
+ * advance the cursor past data the gateway is ready to take a moment later.
+ */
+private val RETRY_LATER_CODES = setOf("ANALYTICS_TABLE_NOT_SHAREABLE")
+
+/**
  * The one classifier every device-hosted source uses to decide what a failed
  * push means. It exists as a single function because the answer is a property
  * of HTTP and of [GatewayException], not of any one source, and because the
@@ -54,7 +64,21 @@ fun classifyGatewayFailure(cause: Throwable): GatewayFailureKind = when {
 
     cause is GatewayException.ServerError &&
         cause.status in 400..499 &&
-        cause.status !in RETRY_LATER_STATUSES -> GatewayFailureKind.PERMANENT
+        cause.status !in RETRY_LATER_STATUSES &&
+        cause.code !in RETRY_LATER_CODES -> GatewayFailureKind.PERMANENT
 
     else -> GatewayFailureKind.TRANSIENT
 }
+
+/**
+ * The gateway's own explanation of a refused push — the `error` of its
+ * envelope — for a source's status, where "server error 409" would say only
+ * that something failed. Null when the failure is not a gateway refusal or the
+ * response was not the gateway's envelope (a proxy's page carries no code).
+ */
+fun gatewayRefusalMessage(cause: Throwable): String? =
+    (cause as? GatewayException.ServerError)
+        ?.takeIf { it.code != null }
+        ?.body
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }

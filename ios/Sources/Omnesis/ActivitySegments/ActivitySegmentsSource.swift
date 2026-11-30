@@ -49,13 +49,24 @@ public struct ActivitySegmentsSource: OmnesisSource {
         self.provider = provider
     }
 
+    /// What a pass shows while it reads the motion history.
+    public static let progressPhase = "Reading motion activity"
+
     public func sync(cursor: SyncCursor?) async throws -> SyncResult {
+        try await sync(cursor: cursor, progress: .ignored)
+    }
+
+    /// One range read of unknown length, then the activity samples it
+    /// returned, all gone through.
+    public func sync(cursor: SyncCursor?, progress: SourceProgressReporter) async throws -> SyncResult {
         let typed = ActivitySegmentsCursor.decode(from: cursor)
         let now = Date()
         let retentionFloor = now.addingTimeInterval(-Double(Self.retentionDays) * 86400)
         let from = max(typed.lastConfirmedStart ?? retentionFloor, retentionFloor)
 
+        await progress.report(SourceProgress(phase: Self.progressPhase, processed: 0))
         let samples = try await provider.queryActivity(from: from, to: now)
+        await progress.report(phase: Self.progressPhase, processed: samples.count, total: samples.count)
         let outcome = ActivitySegmentMerger.merge(samples: samples, now: now)
 
         let records = outcome.closedSegments.map { ActivitySegmentSchema.record(from: $0, accountId: Self.accountId) }

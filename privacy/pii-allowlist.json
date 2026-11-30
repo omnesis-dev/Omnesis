@@ -1767,6 +1767,58 @@
       "value": "pass@omnesis.example-net.ts.net",
       "paths": ["packages/cli/src/commands/tailscale.test.ts"],
       "reason": "invented URL userinfo in a --gateway refusal test"
+    },
+    {
+      "value": "2@s.whatsapp.net",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "1-2@g.us",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "14155550142@s.whatsapp.net",
+      "paths": [
+        "packages/providers/whatsapp/src/contact-identity.test.ts",
+        "packages/providers/whatsapp/src/contact-names-rerender.test.ts",
+        "packages/providers/whatsapp/src/normalizer.test.ts"
+      ],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "123-456@g.us",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "x@s.whatsapp.net",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "3@s.whatsapp.net",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "14155550199@s.whatsapp.net",
+      "paths": [
+        "packages/providers/whatsapp/src/contact-names-rerender.test.ts",
+        "packages/providers/whatsapp/src/normalizer.test.ts"
+      ],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "14155550123@s.whatsapp.net",
+      "paths": ["packages/providers/whatsapp/src/contact-names-rerender.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "14155550177@s.whatsapp.net",
+      "paths": ["packages/providers/whatsapp/src/contact-names-rerender.test.ts"],
+      "reason": "reviewed invented fixture"
     }
   ],
   "phones": [
@@ -2356,6 +2408,7 @@
     {
       "value": "10.0.0.4",
       "paths": [
+        "ios/Tests/OmnesisTests/SafariCaptureCredentialSyncTests.swift",
         "ios/Tests/OmnesisTests/CloudConnectivityTests.swift",
         "ios/Tests/OmnesisTests/GatewayPairingCoordinatorTests.swift",
         "packages/gateway/src/http/services/DirectCandidates.test.ts"
@@ -2365,7 +2418,9 @@
     {
       "value": "10.0.0.2",
       "paths": [
+        "ios/Tests/OmnesisTests/SafariCaptureCredentialSyncTests.swift",
         "ios/Tests/OmnesisTests/GatewayExtensionCredentialPolicyTests.swift",
+        "ios/Tests/OmnesisTests/SafariCaptureStrictPairingTests.swift",
         "android/app/src/test/kotlin/dev/omnesis/android/ui/pairing/GoogleDefaultCompositionTest.kt",
         "android/app/src/test/kotlin/dev/omnesis/android/ui/pairing/GoogleSettingsRouteProjectionTest.kt",
         "android/app/src/test/kotlin/dev/omnesis/android/widgets/TaskWidgetRepositoryTest.kt",
@@ -12701,6 +12756,19 @@
       "reason": "invented Telegram fixture user from the CLAUDE.md example set (packages/providers/telegram/src/testing/fixtures.ts)"
     },
     {
+      "value": "Maya Reeves",
+      "paths": ["packages/core/src/attachments.test.ts"],
+      "reason": "invented sender from the CLAUDE.md example set in the attachment-document builder tests; no corpus provenance"
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": [
+        "packages/gateway/src/http/routes/document-previews.test.ts",
+        "packages/collector/src/e2e/source-previews.e2e.test.ts"
+      ],
+      "reason": "invented sender from the CLAUDE.md example set in the document-preview route and E2E tests; no corpus provenance"
+    },
+    {
       "value": "This Omnesis",
       "paths": ["packages/providers/telegram/src/session-store.test.ts"],
       "reason": "sentence start in a connection-state detail string, not a name"
@@ -13146,6 +13214,81 @@
       "value": "Jamie Lopez",
       "paths": ["packages/gateway/src/recordings/service.test.ts"],
       "reason": "Invented cast for recording participant tests; no personal-corpus provenance."
+    },
+    {
+      "value": "United Kingdom",
+      "paths": ["packages/providers/apple/src/contact-names.test.ts"],
+      "reason": "invented contact-card postal address in the Apple Contacts handle-name tests; no corpus provenance"
+    },
+    {
+      "value": "Jamie Lopez",
+      "paths": [
+        "packages/providers/apple/src/contact-names.test.ts",
+        "packages/providers/apple/src/imessage-normalizer.test.ts",
+        "packages/providers/apple/src/imessage.test.ts"
+      ],
+      "reason": "invented iMessage sender and contact name from the CLAUDE.md example set in the Apple provider's iMessage and contact-name tests; no corpus provenance"
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": [
+        "packages/providers/apple/src/contact-names.test.ts",
+        "packages/providers/apple/src/imessage-normalizer.test.ts",
+        "packages/providers/apple/src/imessage.test.ts"
+      ],
+      "reason": "invented iMessage sender and contact name from the CLAUDE.md example set in the Apple provider's iMessage and contact-name tests; no corpus provenance"
+    },
+    {
+      "value": "David Lin",
+      "paths": ["packages/providers/apple/src/contact-names.test.ts"],
+      "reason": "invented contact name from the CLAUDE.md example set in the Apple Contacts handle-name tests; no corpus provenance"
+    },
+    {
+      "value": "Studio Northstar",
+      "paths": ["packages/providers/apple/src/contact-names.test.ts"],
+      "reason": "invented organization from the CLAUDE.md example set in the Apple Contacts handle-name tests; no corpus provenance"
+    },
+    {
+      "value": "Sarah Mendez",
+      "paths": [
+        "packages/providers/apple/src/contact-names.test.ts",
+        "packages/providers/apple/src/imessage.test.ts"
+      ],
+      "reason": "invented contact name from the CLAUDE.md example set in the Apple provider's iMessage and contact-name tests; no corpus provenance"
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": [
+        "packages/providers/whatsapp/src/contact-identity.test.ts",
+        "packages/providers/whatsapp/src/contact-names-rerender.test.ts",
+        "packages/providers/whatsapp/src/normalizer.test.ts"
+      ],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Studio Northstar",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Stellar Sound",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Sarah Mendez",
+      "paths": ["packages/providers/whatsapp/src/contact-names-rerender.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Jamie Lopez",
+      "paths": ["packages/providers/whatsapp/src/contact-names-rerender.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Riverside Book Club",
+      "paths": ["packages/providers/whatsapp/src/normalizer.test.ts"],
+      "reason": "reviewed invented fixture"
     }
   ],
   "secretFixtures": [

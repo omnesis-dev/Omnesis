@@ -31,7 +31,8 @@ public enum ActivitySegmentSchema {
                 + "WHERE start_time >= CURRENT_DATE - INTERVAL 7 DAY GROUP BY type ORDER BY hours DESC",
         ],
         semanticTimeColumn: "start_time",
-        record: RecordDisplaySpec(titleColumns: ["type"], keyColumns: ["type", "start_time", "duration_seconds"])
+        record: RecordDisplaySpec(titleColumns: ["type"], keyColumns: ["type", "start_time", "duration_seconds"]),
+        sharedDiscriminatorColumn: "account_id"
     )
 
     public static func record(from segment: ActivitySegment, accountId: String) -> [String: JSONValue] {

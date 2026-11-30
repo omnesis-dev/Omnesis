@@ -489,6 +489,8 @@ import {
   type PendingPairing,
   type DevicePairingRedemption,
   type DeviceTokenRotation,
+  type DeviceKeyBinding,
+  type DeviceRevocationInitiator,
   bootstrapSelfFromDevices,
   clearApnsToken,
   clearFcmToken,
@@ -510,6 +512,7 @@ import {
   consumePairing,
   redeemDevicePairing,
   rotateDeviceToken,
+  bindDeviceKey,
   revokePairing,
   redeemAgentIntegrationPairing,
   cleanupExpiredPairings,
@@ -727,7 +730,7 @@ import {
   markSourceRemoved,
   markSourceCleanupDone,
   clearSourceRemoved,
-  clearSourceRemovedIfCleanupDone,
+  clearRemovedSourcesHostedBy,
 } from "./data/repositories/SourceRepository.js";
 import type {
   RemoveSourceMemberResult,
@@ -1449,6 +1452,7 @@ export interface WriteGate extends KnowledgeWriteGate {
     id: DeviceId,
     pairingFence?: PairingGenerationFence,
     expectedImpactFingerprint?: string,
+    revokedBy?: DeviceRevocationInitiator,
   ): Promise<boolean>;
   /** Display rename; refused when the name is taken. See renameDevice. */
   renameDevice(id: DeviceId, name: string): Promise<RenameDeviceResult>;
@@ -1565,6 +1569,8 @@ export interface WriteGate extends KnowledgeWriteGate {
   }): Promise<DevicePairingRedemption>;
   revokePairing(pairingCode: string): Promise<boolean>;
   rotateDeviceToken(input: Parameters<typeof rotateDeviceToken>[1]): Promise<DeviceTokenRotation>;
+  /** Put a paired device's proven key on its own row. See bindDeviceKey. */
+  bindDeviceKey(id: DeviceId, devicePublicKey: string): Promise<DeviceKeyBinding>;
   redeemAgentIntegrationPairing(
     input: Parameters<typeof redeemAgentIntegrationPairing>[1],
   ): Promise<AgentIntegrationPairingResult>;
@@ -1746,8 +1752,14 @@ export interface WriteGate extends KnowledgeWriteGate {
   markSourceCleanupDone(id: SourceId): Promise<void>;
   /** Clear the removal tombstone for `id` (explicit re-enable). */
   clearSourceRemoved(id: SourceId): Promise<void>;
-  /** Clear only a completed tombstone; a concurrent pending removal wins. */
-  clearSourceRemovedIfCleanupDone(id: SourceId): Promise<boolean>;
+  /**
+   * Lift the completed tombstones of sources `deviceId` hosted when they were
+   * removed, limited to `sourceTypes`; returns the ids cleared.
+   */
+  clearRemovedSourcesHostedBy(
+    deviceId: DeviceId,
+    sourceTypes: readonly string[],
+  ): Promise<SourceId[]>;
   /**
    * Replace the stored per-source-type document-event profiles with the
    * publishing collector's full declaration. See
@@ -2476,8 +2488,9 @@ export interface WriteGate extends KnowledgeWriteGate {
    */
   nearDupAlgoSweepStep(config: ResolvedNearDupConfig): Promise<{ cleared: number; done: boolean }>;
   /**
-   * Reclaim one chunk of a superseded DF generation. Cheap where
-   * `nearDupAlgoSweepStep` is not, so the periodic task repeats this one.
+   * Reclaim one chunk of a superseded DF generation. Owed after every
+   * rebuild rather than only after a bump, so the periodic task repeats
+   * this one.
    */
   nearDupGenerationSweepStep(
     config: ResolvedNearDupConfig,
@@ -2798,8 +2811,8 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     createDevice: (opts) => call("devices.createDevice", [opts]),
     createOrAdoptDevice: (input) => call("devices.createOrAdoptDevice", [input]),
     deleteDevice: (id, options) => call("devices.deleteDevice", [id, options]),
-    revokeDevice: (id, pairingFence, expectedImpactFingerprint) =>
-      call("devices.revokeDevice", [id, pairingFence, expectedImpactFingerprint]),
+    revokeDevice: (id, pairingFence, expectedImpactFingerprint, revokedBy) =>
+      call("devices.revokeDevice", [id, pairingFence, expectedImpactFingerprint, revokedBy]),
     renameDevice: (id, name) => call("devices.renameDevice", [id, name]),
     replaceDeviceForRepair: (oldId, opts) => call("devices.replaceDeviceForRepair", [oldId, opts]),
     updateDeviceCapabilities: (id, caps, protocolVersion) =>
@@ -2836,6 +2849,7 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
       call("devices.consumePairing", [pairingCode, expectedKind]),
     redeemDevicePairing: (input) => call("devices.redeemDevicePairing", [input]),
     rotateDeviceToken: (input) => call("devices.rotateDeviceToken", [input]),
+    bindDeviceKey: (id, devicePublicKey) => call("devices.bindDeviceKey", [id, devicePublicKey]),
     revokePairing: (pairingCode) => call("devices.revokePairing", [pairingCode]),
     redeemAgentIntegrationPairing: (input) =>
       call("devices.redeemAgentIntegrationPairing", [input]),
@@ -2949,7 +2963,8 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     markSourceRemoved: (id, opts) => call("sources.markSourceRemoved", [id, opts]),
     markSourceCleanupDone: (id) => call("sources.markSourceCleanupDone", [id]),
     clearSourceRemoved: (id) => call("sources.clearSourceRemoved", [id]),
-    clearSourceRemovedIfCleanupDone: (id) => call("sources.clearSourceRemovedIfCleanupDone", [id]),
+    clearRemovedSourcesHostedBy: (deviceId, sourceTypes) =>
+      call("sources.clearRemovedSourcesHostedBy", [deviceId, [...sourceTypes]]),
     upsertSourceDocumentProfiles: (entries, publishedAt) =>
       call("sources.upsertDocumentProfiles", [entries, publishedAt]),
 
@@ -3474,9 +3489,15 @@ export function directWriteGate(db: Db): WriteGate {
     createDevice: async (opts) => createDevice(db, opts),
     createOrAdoptDevice: async (input) => createOrAdoptDevice(db, input),
     deleteDevice: async (id, options) => forgetDeviceWithPermissionInvalidation(db, id, options),
-    revokeDevice: async (id, pairingFence, expectedImpactFingerprint) =>
+    revokeDevice: async (id, pairingFence, expectedImpactFingerprint, revokedBy) =>
       withPairingGenerationFence(db, pairingFence, () =>
-        revokeDeviceWithPermissionInvalidation(db, id, Date.now(), expectedImpactFingerprint),
+        revokeDeviceWithPermissionInvalidation(
+          db,
+          id,
+          Date.now(),
+          expectedImpactFingerprint,
+          revokedBy,
+        ),
       ),
     renameDevice: async (id, name) => renameDevice(db, id, name),
     replaceDeviceForRepair: async (oldId, opts) => replaceDeviceForRepair(db, oldId, opts),
@@ -3529,6 +3550,7 @@ export function directWriteGate(db: Db): WriteGate {
       consumePairing(db, pairingCode, expectedKind),
     redeemDevicePairing: async (input) => redeemDevicePairing(db, input),
     rotateDeviceToken: async (input) => rotateDeviceToken(db, input),
+    bindDeviceKey: async (id, devicePublicKey) => bindDeviceKey(db, id, devicePublicKey),
     revokePairing: async (pairingCode) => revokePairing(db, pairingCode),
     redeemAgentIntegrationPairing: async (input) => redeemAgentIntegrationPairing(db, input),
     cleanupExpiredPairings: async () => cleanupExpiredPairings(db),
@@ -3668,7 +3690,8 @@ export function directWriteGate(db: Db): WriteGate {
     markSourceRemoved: async (id, opts) => markSourceRemoved(db, id, opts),
     markSourceCleanupDone: async (id) => markSourceCleanupDone(db, id),
     clearSourceRemoved: async (id) => clearSourceRemoved(db, id),
-    clearSourceRemovedIfCleanupDone: async (id) => clearSourceRemovedIfCleanupDone(db, id),
+    clearRemovedSourcesHostedBy: async (deviceId, sourceTypes) =>
+      clearRemovedSourcesHostedBy(db, deviceId, sourceTypes),
     upsertSourceDocumentProfiles: async (entries, publishedAt) =>
       upsertSourceDocumentProfiles(db, entries, publishedAt),
 

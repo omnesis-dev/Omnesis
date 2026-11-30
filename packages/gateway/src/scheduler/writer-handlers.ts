@@ -449,11 +449,13 @@ import {
   consumePairing,
   redeemDevicePairing,
   rotateDeviceToken,
+  bindDeviceKey,
   revokePairing,
   redeemAgentIntegrationPairing,
   cleanupExpiredPairings,
   renameDevice,
   type RelayPushConsentOutcome,
+  type DeviceRevocationInitiator,
   type CreatePairingOptions,
 } from "../data/repositories/DeviceRepository.js";
 import {
@@ -501,7 +503,7 @@ import {
   markSourceRemoved,
   markSourceCleanupDone,
   clearSourceRemoved,
-  clearSourceRemovedIfCleanupDone,
+  clearRemovedSourcesHostedBy,
 } from "../data/repositories/SourceRepository.js";
 import {
   completeSourceStreamCleanup,
@@ -1240,6 +1242,7 @@ export const writerHandlers = {
     id: string,
     pairingFence?: PairingGenerationFence,
     expectedImpactFingerprint?: string,
+    revokedBy?: DeviceRevocationInitiator,
   ) =>
     withPairingGenerationFence(db, pairingFence, () =>
       revokeDeviceWithPermissionInvalidation(
@@ -1247,6 +1250,7 @@ export const writerHandlers = {
         DeviceId(id),
         Date.now(),
         expectedImpactFingerprint,
+        revokedBy,
       ),
     ),
   "devices.renameDevice": (db: Db, id: string, name: string) =>
@@ -1361,6 +1365,8 @@ export const writerHandlers = {
   "devices.revokePairing": (db: Db, pairingCode: string) => revokePairing(db, pairingCode),
   "devices.rotateDeviceToken": (db: Db, input: Parameters<typeof rotateDeviceToken>[1]) =>
     rotateDeviceToken(db, input),
+  "devices.bindDeviceKey": (db: Db, id: string, devicePublicKey: string) =>
+    bindDeviceKey(db, DeviceId(id), devicePublicKey),
   "devices.redeemAgentIntegrationPairing": (
     db: Db,
     input: Parameters<typeof redeemAgentIntegrationPairing>[1],
@@ -1588,8 +1594,8 @@ export const writerHandlers = {
     markSourceRemoved(db, SourceId(id), opts),
   "sources.markSourceCleanupDone": (db: Db, id: string) => markSourceCleanupDone(db, SourceId(id)),
   "sources.clearSourceRemoved": (db: Db, id: string) => clearSourceRemoved(db, SourceId(id)),
-  "sources.clearSourceRemovedIfCleanupDone": (db: Db, id: string) =>
-    clearSourceRemovedIfCleanupDone(db, SourceId(id)),
+  "sources.clearRemovedSourcesHostedBy": (db: Db, deviceId: string, sourceTypes: string[]) =>
+    clearRemovedSourcesHostedBy(db, DeviceId(deviceId), sourceTypes),
   "sources.upsertDocumentProfiles": (
     db: Db,
     entries: readonly SourceDocumentProfileEntry[],
@@ -2197,11 +2203,6 @@ export const writerHandlers = {
   // already-active version is a no-op. Single transaction inside the
   // helper, so this op doesn't need to yield.
   "nearDup.bumpAlgo": (db: Db, config: ResolvedNearDupConfig) => bumpNearDupAlgo(db, config),
-  // One-shot pass through the four near-dup tables, deleting up to
-  // `chunkSize` rows tagged with non-active algos. Returns
-  // `{cleared, done}` — the periodic task calls this in a loop until
-  // `done: true`. Not yieldable; one pass fits in <100ms.
-  "nearDup.algoSweepStep": (db: Db, config: ResolvedNearDupConfig) => algoSweepStep(db, config),
   "nearDup.generationSweepStep": (db: Db, config: ResolvedNearDupConfig) =>
     generationSweepStep(db, config),
   // OCC dirty-mark for the DF refresh job. Direct callers (admin
@@ -2570,6 +2571,16 @@ export const writerYieldableHandlers = {
       retargeted: result.retargeted,
     };
   },
+
+  /**
+   * One pass through the four near-dup tables, deleting up to
+   * `algoSweepChunkSize` rows per table tagged with non-active algos. The
+   * token is checked after each delete; a preempted pass returns what it
+   * cleared with `done: false`, and the periodic task's next tick runs a
+   * fresh pass, so there is no resume state to carry.
+   */
+  "nearDup.algoSweepStep": (db: Db, token: PreemptToken, config: ResolvedNearDupConfig) =>
+    algoSweepStep(db, config, { token }),
 
   /**
    * Yieldable apply of a NearDupApplyBatch. Bounded chunk transactions

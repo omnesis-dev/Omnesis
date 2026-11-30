@@ -149,7 +149,7 @@ final class CollectorCoverageClaimTests: XCTestCase {
             coverage: CollectorCore.CoverageClaim(coverage: .partial, detail: "Some history is missing.")
         )
 
-        let payload = try XCTUnwrap(syncStatusProgressPayload(for: event, processed: 12))
+        let payload = try XCTUnwrap(syncStatusProgressPayload(for: event, progress: SourceProgress(phase: nil, processed: 12)))
         XCTAssertEqual(payload["processed"], .int(12))
         XCTAssertEqual(payload["coverage"], .string("partial"))
         XCTAssertEqual(payload["detail"], .string("Some history is missing."))
@@ -164,7 +164,7 @@ final class CollectorCoverageClaimTests: XCTestCase {
             coverage: nil
         )
 
-        let payload = try XCTUnwrap(syncStatusProgressPayload(for: event, processed: 12))
+        let payload = try XCTUnwrap(syncStatusProgressPayload(for: event, progress: SourceProgress(phase: nil, processed: 12)))
         XCTAssertEqual(payload["processed"], .int(12))
         XCTAssertNil(payload["coverage"])
         XCTAssertNil(payload["detail"])
@@ -176,6 +176,6 @@ final class CollectorCoverageClaimTests: XCTestCase {
             displayName: "Mock",
             message: "upstream refused the page"
         )
-        XCTAssertNil(syncStatusProgressPayload(for: event, processed: nil))
+        XCTAssertNil(syncStatusProgressPayload(for: event, progress: nil))
     }
 }

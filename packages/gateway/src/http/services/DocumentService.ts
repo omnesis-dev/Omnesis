@@ -62,7 +62,10 @@ import {
   countLiveDependentsForAnnotation,
   listLiveDependentsForAnnotation,
 } from "../../brain/storage/consumption-edges.js";
-import { cascadeCognitiveStateThroughGate } from "../../brain/cognitive-state-cascade.js";
+import {
+  cascadeDeletedDocuments,
+  type DeletedDocumentPreviews,
+} from "../../document-deletion-cascade.js";
 import {
   InvalidAnalyticsRecentCursorError,
   type AnalyticsDb,
@@ -136,6 +139,11 @@ export interface DocumentServiceDeps {
   sourceDataRemoval: SourceDataRemovalService;
   indexerWake?: () => void;
   onDocumentsUpserted?: (sourceId: string, count: number) => void;
+  /**
+   * The preview store, whose rows go with their documents on every delete
+   * path here. Absent when the gateway runs without previews.
+   */
+  previewStore?: DeletedDocumentPreviews;
   /**
    * Sub-batch size for the ingest before-state capture's event-loop yield
    * (`gateway.ingestYieldBatch`). Omitted in tests → DEFAULT_INGEST_YIELD_BATCH.
@@ -256,8 +264,9 @@ export class DocumentService {
    * collector re-sends the same page on its next scheduled sync once disk
    * frees (the source shows a transient error state meanwhile) — nothing is
    * lost. Inert when no `gatewayDbPath` / `minFreeDiskBytes` is wired.
+   * Preview uploads apply the same guard.
    */
-  private assertDiskSpace(): void {
+  assertDiskSpace(): void {
     this.deps.assertStorageCanGrow?.();
     const { gatewayDbPath, minFreeDiskBytes } = this.deps;
     if (!gatewayDbPath || minFreeDiskBytes === undefined) return;
@@ -561,12 +570,18 @@ export class DocumentService {
   }
 
   /**
-   * Purge the cognitive state grounded on deleted documents. Wired at every
-   * document-delete path here that yields deleted ids (explicit deletes + sync
-   * reconcile); source removal runs the same cascade from `SourceService`.
+   * Run the deleted-documents cascade (cognitive state, then previews). Wired
+   * at every document-delete path here that yields deleted ids (explicit
+   * deletes + sync reconcile); source removal runs the same cascade from
+   * `SourceService`.
    */
   private async cascadeCognitionFor(deletedDocIds: readonly string[]): Promise<void> {
-    await cascadeCognitiveStateThroughGate(this.deps.db, this.deps.writeGate, deletedDocIds);
+    await cascadeDeletedDocuments(
+      this.deps.db,
+      this.deps.writeGate,
+      this.deps.previewStore,
+      deletedDocIds,
+    );
   }
 
   async deleteByIds(

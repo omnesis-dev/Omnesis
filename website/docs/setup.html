@@ -1131,10 +1131,10 @@ omnesis.example.com {
         </ul>
         <p>
           Automatic capture sends the readable text as Markdown, the title, the URL, the visit time
-          and how long the page was focused. Form values, drafts in editable fields, raw HTML,
-          scripts, images and screenshots never do. Credentials in the address (tokens, signatures,
-          one-time codes, passwords, session ids, an OAuth callback's code and state) are removed
-          before it is recorded.
+          and how long the page was focused. Form values, drafts in editable fields, raw HTML and
+          scripts never do, and images only as the optional page screenshot below. Credentials in
+          the address (tokens, signatures, one-time codes, passwords, session ids, an OAuth
+          callback's code and state) are removed before it is recorded.
         </p>
         <p>
           The capture token can add pages but cannot search or read. The extension loads no remote
@@ -1339,6 +1339,32 @@ omnesis.example.com {
           same way and stops watching that page at once. Its pause controls pause capture in every
           paired browser for one hour, one day, or until someone resumes it.
         </p>
+        <p id="browser-extension-screenshots">
+          <strong>Page screenshots.</strong> <em>Save a screenshot of each page</em>, on the Options
+          page, in the popup and in the portal under <strong>Settings → Devices</strong> once a
+          browser is paired or <a href="#safari-iphone">Safari on a paired phone</a> has captured a
+          page, is off by default. Turned on, it applies to every paired browser: when a page is
+          captured, the browser also saves a screenshot of the visible part of the page, the
+          viewport only, as that page's preview, shown in the portal's document view and the apps.
+          The shot is taken only while the captured tab is the active tab of a focused window and
+          still shows exactly the address the capture came from, only of a page the extension would
+          capture anyway, and only once the page confirms it has no password, one-time-code or card
+          field and nothing being typed; it is downscaled to at most 1280 pixels on its longest side
+          and dropped if it is still over 512 KB. A page that is not in view when it is captured,
+          because another tab, window or app is in front or the page is still being typed into, is
+          shot the next time its tab comes back into view, by the same checks, for up to half an
+          hour and a few tries; navigating the tab elsewhere or closing it drops the shot. A page is
+          shot again only when its text has changed. Screenshots are not redacted the way captured
+          text is: whatever the page shows on screen is in the image. Chrome lets an extension take
+          screenshots only with access to all sites, so turning this on in a browser asks Chrome for
+          that permission there; another paired browser shows
+          <em>Allow screenshots in this browser</em> on its Options page until it is granted, and
+          takes none before. The gateway keeps one per page, in its own encrypted store, includes it
+          in backups and exports, and deletes it with the page, for good or as a copy, and with an
+          excluded domain's pages. Turning screenshots off stops new ones; those already saved stay
+          with their pages. A gateway whose preview store cannot be opened reports screenshots as
+          unavailable, and browsers take none.
+        </p>
         <p>
           A browser rereads the settings when its copy is older than fifteen minutes, whenever the
           popup opens, and after each change it makes; if they changed, open pages are judged again
@@ -1346,6 +1372,54 @@ omnesis.example.com {
           a phone, adds it to these settings so no browser captures it again; deleting
           <em>this copy</em> lets it be captured again. See
           <a href="search#beyond-search">Deleting documents</a>.
+        </p>
+
+        <h3 id="safari-iphone">Safari on iPhone and iPad</h3>
+        <p>
+          The Omnesis app for iPhone and iPad contains a Safari extension that captures the pages
+          you read in Safari into the same Web Pages source, by the same rules: the page is read
+          after a few seconds in view, the same sites and pages are skipped, and the capture
+          settings above apply to it as they do to every paired browser. It needs no pairing of its
+          own and no certificate Safari trusts. The extension holds no gateway address and no
+          credential; it hands each page to the app, which sends it over the phone's own gateway
+          connection with a credential that can only add web pages. Pages read while the gateway is
+          out of reach wait on the phone and are sent when it answers.
+        </p>
+        <ol>
+          <li>Pair the app with your gateway (see <a href="#ios-app">iOS app</a>).</li>
+          <li>
+            In the Settings app, open <strong>Apps → Safari → Extensions → Omnesis</strong> (<strong
+              >Safari → Extensions → Omnesis</strong
+            >
+            on iOS 17) and allow the extension.
+          </li>
+          <li>
+            Choose the websites it may read: <em>All Websites</em>, or allow sites one at a time
+            when Safari asks.
+          </li>
+        </ol>
+        <p>
+          The app's <strong>Settings → Safari</strong> shows whether capture is ready and lists what
+          is sent. The Omnesis button in Safari's page menu shows the state, pauses capture, and
+          excludes the open page's site; both are the gateway's shared capture settings, so they
+          apply to every browser. Pages in Private Browsing are never read. While
+          <a href="#browser-extension-screenshots">page screenshots</a> are switched on in the
+          shared settings, Safari saves one of each captured page by the same rules: only of the
+          front tab while it still shows the captured page, never in Private Browsing, and sent by
+          the app after the page itself. The switch is not in Safari or the app: turn it on from a
+          paired desktop browser, or in the portal under <strong>Settings → Devices</strong>, where
+          <em>Browser capture</em> appears once Safari has captured its first page. Unpairing the
+          app stops capture and discards pages still waiting to be sent. Other browsers on iPhone
+          and iPad cannot load extensions, so only Safari is covered. Safari's access is a token the
+          app asks the gateway for. Once a passkey is confirmed on a linked Omnesis account, the
+          gateway asks for that passkey before issuing it to a phone that joined by signing in, or
+          to any phone reaching it through the relay. <strong>Settings → Safari</strong> then shows
+          <strong>Confirm with passkey</strong>, which opens your gateway's own page in the system's
+          sign-in sheet: it names the phone and the change, and your passkey confirms that one
+          request, after which the sheet returns to the app and capture starts. Closing the sheet
+          changes nothing, and the button stays until you confirm. With a gateway older than the
+          app, the section says it is waiting for a passkey instead; a phone paired with a code or
+          QR code then gets the token on the home network.
         </p>
 
         <h2 id="agent-harness">Agent harness</h2>

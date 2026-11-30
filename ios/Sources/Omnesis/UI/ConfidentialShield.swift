@@ -49,10 +49,11 @@ struct ConfidentialShieldExplanation: View {
 }
 
 extension View {
-    /// Sets `font` on this label and, when `isConfidential`, follows it with
-    /// a `ConfidentialShield` in the same font, aligned on the text baseline,
-    /// so the mark scales with the name it qualifies.
-    func confidentialShield(_ isConfidential: Bool, font: Font) -> some View {
+    /// When `isConfidential`, follows this label with a `ConfidentialShield`
+    /// aligned on the text baseline. Both take the surrounding font, so a font
+    /// applied outside (a fixed one, or `scaledFont`) sizes the name and the
+    /// mark together and the mark scales with the name it qualifies.
+    func confidentialShield(_ isConfidential: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             self
             if isConfidential {
@@ -60,7 +61,6 @@ extension View {
                     .layoutPriority(1)
             }
         }
-        .font(font)
     }
 }
 
@@ -69,21 +69,26 @@ extension View {
     VStack(alignment: .leading, spacing: Theme.Spacing.md) {
         Text("Tinfoil")
             .foregroundStyle(Theme.textPrimary)
-            .confidentialShield(true, font: .system(size: 15, weight: .semibold))
+            .confidentialShield(true)
+            .font(.system(size: 15, weight: .semibold))
         Text("Tinfoil · deepseek-v4-1-flash")
             .foregroundStyle(Theme.textSecondary)
-            .confidentialShield(true, font: .system(size: 13))
+            .confidentialShield(true)
+            .font(.system(size: 13))
         Text("A very long confidential model name that must truncate before the shield")
             .foregroundStyle(Theme.textSecondary)
             .lineLimit(1)
             .truncationMode(.middle)
-            .confidentialShield(true, font: .system(size: 13))
+            .confidentialShield(true)
+            .font(.system(size: 13))
         Text("OpenAI")
             .foregroundStyle(Theme.textPrimary)
-            .confidentialShield(false, font: .system(size: 15, weight: .semibold))
+            .confidentialShield(false)
+            .font(.system(size: 15, weight: .semibold))
         Text("Dynamic Type")
             .foregroundStyle(Theme.textPrimary)
-            .confidentialShield(true, font: .title)
+            .confidentialShield(true)
+            .font(.title)
     }
     .padding()
     .background(Theme.bgPrimary)

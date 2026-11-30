@@ -26,6 +26,11 @@ import {
 import { CaptureActivation } from "./capture-activation.js";
 import { attachCaptureStatusListener } from "./content-status.js";
 import { applyCaptureStorageAction, captureStorageAction } from "./capture-storage-change.js";
+import {
+  checkScreenshot,
+  isScreenshotCheckMessage,
+  SCREENSHOT_IN_VIEW_TYPE,
+} from "./screenshot-check.js";
 
 /**
  * Content-script glue — the thin boundary that wires the browser (DOM, History
@@ -120,6 +125,8 @@ export function startContentScript(env: ContentScriptEnvironment): void {
   let pageCaptureReason: CaptureContentStatus["reason"];
   /** The policy's password-field rule as the worker last reported it; on by default. */
   let skipPasswordForms = true;
+  /** The content hash of the last capture this page emitted, which a screenshot illustrates. */
+  let lastEmittedHash: string | null = null;
   const contentInstanceId = crypto.randomUUID();
   const handoffBindings = new WeakMap<CaptureEmission, Promise<HandoffBinding | null>>();
   let handoffSequence = 0;
@@ -313,7 +320,10 @@ export function startContentScript(env: ContentScriptEnvironment): void {
         return false;
       }
     },
-    emit: (emission) => handoff.enqueue(emission),
+    emit: (emission) => {
+      lastEmittedHash = emission.contentHash;
+      return handoff.enqueue(emission);
+    },
   });
 
   /**
@@ -367,6 +377,23 @@ export function startContentScript(env: ContentScriptEnvironment): void {
     chrome.runtime.onMessage,
   );
 
+  // The worker asks just before it screenshots this tab whether the page is
+  // still the capture it is about to illustrate, and safe to shoot.
+  const onScreenshotCheck = (
+    message: unknown,
+    _sender: chrome.runtime.MessageSender,
+    sendResponse: (response?: unknown) => void,
+  ): boolean => {
+    if (!isScreenshotCheckMessage(message)) return false;
+    sendResponse(
+      torndown
+        ? { ok: false, reason: "navigated" }
+        : checkScreenshot({ document, location, lastEmittedHash }, message),
+    );
+    return false;
+  };
+  chrome.runtime.onMessage?.addListener(onScreenshotCheck);
+
   // --- Wire browser events into the state machine -----------------------------
 
   /** Whether the rendered page currently carries a password field. */
@@ -387,9 +414,19 @@ export function startContentScript(env: ContentScriptEnvironment): void {
   }
 
   // Focus / visibility — pause the dwell clock when the tab is hidden or blurred.
+  let wasInView = false;
   const syncFocus = (): void => {
-    if (document.visibilityState === "visible" && document.hasFocus()) lifecycle.onFocus();
+    const inView = document.visibilityState === "visible" && document.hasFocus();
+    if (inView) lifecycle.onFocus();
     else lifecycle.onBlur();
+    // Back in view after a capture: a screenshot this tab missed may be taken
+    // now. The worker asks the page again before shooting.
+    if (inView && !wasInView && lastEmittedHash !== null && !torndown && contextAlive()) {
+      void Promise.resolve()
+        .then(() => chrome.runtime.sendMessage({ type: SCREENSHOT_IN_VIEW_TYPE }))
+        .catch(() => undefined);
+    }
+    wasInView = inView;
   };
   document.addEventListener("visibilitychange", syncFocus);
   window.addEventListener("focus", syncFocus);
@@ -467,6 +504,11 @@ export function startContentScript(env: ContentScriptEnvironment): void {
     // may already be invalid. Detach the popup responder first so a throwing
     // storage API cannot prevent the more important status cleanup.
     detachCaptureStatus();
+    try {
+      chrome.runtime.onMessage?.removeListener(onScreenshotCheck);
+    } catch {
+      // Extension reload invalidated the context before teardown ran.
+    }
     try {
       chrome.storage.onChanged.removeListener(onStorageChanged);
     } catch {

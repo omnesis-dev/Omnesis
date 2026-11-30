@@ -120,10 +120,11 @@ struct DecisionProviderList: View {
                         Text(title)
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1)
-                            .confidentialShield(confidential, font: .system(size: 15, weight: .semibold))
+                            .confidentialShield(confidential)
+                            .scaledFont(size: 15, weight: .semibold)
                         if let badge {
                             Text(badge)
-                                .font(.system(size: 9, weight: .semibold))
+                                .scaledFont(size: 9, weight: .semibold)
                                 .textCase(.uppercase)
                                 .tracking(0.5)
                                 .foregroundStyle(Theme.success)
@@ -134,7 +135,7 @@ struct DecisionProviderList: View {
                         }
                     }
                     Text(subtitle)
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(2)
                 }

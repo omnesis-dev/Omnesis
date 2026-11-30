@@ -173,7 +173,7 @@
           run on a collector — some on any machine, some only on macOS because they read local Apple
           databases. A few run inside the <a href="apps">phone apps</a> and push straight to the
           gateway. A handful live on the gateway itself: Web Pages (type <code>web</code>), fed by
-          the browser extension, and the Omnesis-native sources listed under
+          the browser extension and by Safari on iPhone, and the Omnesis-native sources listed under
           <a href="#omnesis-itself">Omnesis itself</a>.
         </p>
         <p>
@@ -318,17 +318,41 @@
                   <span class="pill">Full Disk Access</span>
                 </td>
                 <td>
-                  Messages as conversational documents, with attachment text inline, and voice-clip
-                  transcripts
-                  <a href="operating#models">when a transcriber model is assigned</a>; participants
-                  feed the people graph. A clip without a transcript says why in its placeholder and
-                  is retried on a schedule; the source's notice on the Sources page counts the clips
-                  still waiting. Transcription failures are retried without reporting a missing
-                  model; an unavailable transcriber notice can also mean the assigned backend is
-                  unreachable. A clip whose audio cannot be decoded, or that is larger than the 25
-                  MB the transcriber accepts, is counted apart and not retried until its file
-                  changes or the source is resynced. A clip whose file is empty because Messages has
-                  not downloaded it to this Mac reads
+                  Messages as conversational documents, one per chat per day, with voice-clip
+                  transcripts inline
+                  <a href="operating#models">when a transcriber model is assigned</a>. Every photo,
+                  video and PDF becomes an attachment document of its own, as does any other file
+                  whose text can be extracted. It holds the file's extracted text, or, when there is
+                  none (a video, a photo without text, no OCR model assigned), a line saying what
+                  the file is, who sent it and when. A file read while no OCR model was assigned is
+                  read again whenever its day is rendered, so once a model is assigned, the next new
+                  message that day or a resync replaces that line with the file's text. A file that
+                  cannot be read for now, such as one still in iCloud or one the OCR model fails on,
+                  keeps the document an earlier read made and is read again when the file changes or
+                  the source is resynced. Each attachment document links to the message that carried
+                  it and opens Messages there. The files themselves stay on the Mac; the collector
+                  makes a small JPEG thumbnail of each photo, video and PDF on the Mac, with
+                  <code>sips</code> and Quick Look, and the gateway keeps it as that document's
+                  preview. A file still in iCloud gets its thumbnail once it is downloaded, and a
+                  long history's thumbnails arrive a hundred per sync, newest first. What reading a
+                  file found is kept on the Mac, in the same local cache as the voice-clip
+                  transcripts, and reused while the file is unchanged, a resync included, so a photo
+                  is OCR'd once; it is dropped once the message that carried the file is deleted
+                  from Messages. Conversations synced before an update that adds attachment
+                  documents or thumbnails gain them gradually, newest first: each sync that brings
+                  no new message renders up to 25 earlier days that hold photos, videos or PDFs
+                  again, fewer when they hold many files, so new messages are never held back.
+                  Participants feed the people graph. When the Mac's Contacts can be read, a handle
+                  that exactly one contact card matches shows that contact's name beside it in the
+                  title and on each message line, and a renamed contact updates the conversations it
+                  appears in on the next sync. A clip without a transcript says why in its
+                  placeholder and is retried on a schedule; the source's notice on the Sources page
+                  counts the clips still waiting. Transcription failures are retried without
+                  reporting a missing model; an unavailable transcriber notice can also mean the
+                  assigned backend is unreachable. A clip whose audio cannot be decoded, or that is
+                  larger than the 25 MB the transcriber accepts, is counted apart and not retried
+                  until its file changes or the source is resynced. A clip whose file is empty
+                  because Messages has not downloaded it to this Mac reads
                   <code>audio not downloaded on this device</code>
                   and is transcribed once its audio arrives.
                 </td>
@@ -1298,14 +1322,15 @@
                   <span class="pill">Paired extension</span>
                 </td>
                 <td>
-                  The full text of pages you visit, captured by the paired browser extension as one
+                  The full text of pages you visit, captured by the paired browser extension, or by
+                  <a href="setup#safari-iphone">Safari on a paired iPhone or iPad</a>, as one
                   document per page, plus a page-visits analytics table. Each visit records the
-                  paired browser and the Chrome profile name you entered during pairing, so visits
-                  from different profiles stay apart; a page document names the profile that last
-                  changed it. Omnesis never fetches URLs it finds in other sources — only pages you
-                  open in the browser are captured. When another source indexes the same item (a
-                  GitHub issue, say), links prefer that source's document and keep the captured page
-                  attached to it.
+                  paired browser and the Chrome profile name you entered during pairing, or the
+                  phone and <em>Safari</em>, so visits from different profiles stay apart; a page
+                  document names the profile that last changed it. Omnesis never fetches URLs it
+                  finds in other sources — only pages you open in the browser are captured. When
+                  another source indexes the same item (a GitHub issue, say), links prefer that
+                  source's document and keep the captured page attached to it.
                 </td>
               </tr>
             </tbody>
@@ -2115,8 +2140,9 @@
           <strong>Remove</strong> in the portal, or <code>omnesis sources remove &lt;id&gt;</code>,
           removes the whole source for every device that hosts it, including devices that are
           offline; they learn about it when they reconnect. Syncing stops immediately, and a source
-          pushed from a phone or the browser extension stops being accepted. To keep the data
-          instead, pause the source.
+          pushed from a phone or the browser extension stops being accepted. Such a source comes
+          back when a phone or browser that hosted it is paired again, or when it is added again;
+          pairing any other device leaves it removed. To keep the data instead, pause the source.
         </p>
         <p>
           Everything the source ingested — documents, analytics rows, search-index entries, and the
