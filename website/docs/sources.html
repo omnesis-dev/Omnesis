@@ -226,9 +226,15 @@
                   request, the source slows down by a quarter, down to about 25 messages a minute,
                   and speeds up again in steps after ten minutes without a refusal. A rate limit
                   shows the source as rate-limited; it resumes on its own after a wait that doubles
-                  while the limit persists. Unsent drafts are indexed too, up to 500, each as its
-                  own document marked as a draft; a draft that is sent or discarded leaves the index
-                  at the next sync, and the sent email is indexed like any other.
+                  while the limit persists. Unsent drafts are indexed too by default, up to 500,
+                  each as its own document marked as a draft; a draft that is sent or discarded
+                  leaves the index at the next sync, and the sent email is indexed like any other.
+                  To stop indexing an account's drafts, run
+                  <code
+                    >omnesis config set /sources/gmail:you@example.com/params/indexDrafts
+                    false</code
+                  >: the next sync reads no drafts and removes those already indexed, and leaves the
+                  mail alone. Set it back to <code>true</code> to read them again.
                 </td>
               </tr>
               <tr>

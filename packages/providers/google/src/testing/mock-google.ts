@@ -125,6 +125,7 @@ export function createGmailSource(
     extractAttachment?: import("@omnesis/core").AttachmentExtractFn;
     /** Paces the source's requests; unpaced unless a test is about pacing. */
     quota?: QuotaPacer;
+    indexDrafts?: boolean;
   },
 ): GmailSource {
   const accountId = opts?.accountId ?? "test@example.com";
@@ -133,6 +134,7 @@ export function createGmailSource(
     attachmentConfig: opts?.attachmentConfig,
     extractAttachment: opts?.extractAttachment,
     quota: opts?.quota ?? QuotaPacer.unlimited(),
+    indexDrafts: opts?.indexDrafts,
   });
   Object.defineProperty(source, "gmail", {
     value: mockGmail,

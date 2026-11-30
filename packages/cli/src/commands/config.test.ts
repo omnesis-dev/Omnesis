@@ -7,6 +7,7 @@ import {
   buildNestedPatch,
   navigate,
   coerceValue,
+  isSourceParamPath,
   buildVersionConflictHeader,
   inertSourceKnobAt,
 } from "./config.js";
@@ -86,6 +87,15 @@ describe("navigate", () => {
   test("missing path returns undefined", () => {
     expect(navigate(cfg, ["missing"])).toBeUndefined();
     expect(navigate(cfg, ["indexer", "missing"])).toBeUndefined();
+  });
+});
+
+describe("isSourceParamPath", () => {
+  test("matches a source's own setting and nothing else", () => {
+    expect(isSourceParamPath(["sources", "gmail:a", "params", "indexDrafts"])).toBe(true);
+    expect(isSourceParamPath(["sources", "gmail:a", "params"])).toBe(false);
+    expect(isSourceParamPath(["sources", "gmail:a", "paused"])).toBe(false);
+    expect(isSourceParamPath(["search", "x", "params", "y"])).toBe(false);
   });
 });
 

@@ -147,3 +147,35 @@ test("browser Gmail identities preserve explicit mailbox authority and folder al
     browserUrlIdentity(all, spec),
   );
 });
+
+describe("Gmail's Index drafts setting", () => {
+  const gmail = googleProvider.sources.find((source) => source.id === "gmail")!;
+  const schema = gmail.config!;
+
+  test("is on for an account that stores no value", () => {
+    expect(schema.parse({})).toEqual({ ok: true, value: { indexDrafts: true } });
+    expect(schema.parse(undefined)).toEqual({ ok: true, value: { indexDrafts: true } });
+  });
+
+  test("turns off from the text a stored setting holds", () => {
+    expect(schema.parse({ indexDrafts: "false" })).toEqual({
+      ok: true,
+      value: { indexDrafts: false },
+    });
+    expect(schema.parse({ indexDrafts: "true" })).toEqual({
+      ok: true,
+      value: { indexDrafts: true },
+    });
+    expect(schema.parse({ indexDrafts: "sometimes" }).ok).toBe(false);
+  });
+
+  test("is declared but asks nothing when an account is added", () => {
+    expect((schema.fields as Record<string, unknown>).indexDrafts).toMatchObject({
+      kind: "boolean",
+      label: "Index drafts",
+      default: true,
+      advanced: true,
+    });
+    expect(gmail.params ?? []).toEqual([]);
+  });
+});

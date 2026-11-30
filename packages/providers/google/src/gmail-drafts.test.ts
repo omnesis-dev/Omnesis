@@ -445,4 +445,91 @@ describe("Gmail drafts", () => {
     expect(result.deletedExternalIds).toEqual([]);
     expect((result.cursor as GmailSyncCursor).drafts!["r-900"]).toBe("m-900");
   });
+
+  describe("with drafts switched off", () => {
+    /** A mailbox already incremental, with mail in its history and drafts known to the corpus. */
+    function incrementalMailbox() {
+      gmail.users.history.list = vi.fn(() =>
+        Promise.resolve({
+          data: {
+            history: [{ messagesAdded: [{ message: { id: "a", labelIds: ["INBOX"] } }] }],
+            historyId: "h-2",
+          },
+        }),
+      );
+      gmail.users.messages.get = vi.fn((p: { id: string }) =>
+        Promise.resolve({ data: makeGmailMessage(p.id) }),
+      );
+      serveDrafts(gmail, { "r-1": draftMessage("m-1"), "r-2": draftMessage("m-2") });
+      return {
+        phase: "incremental",
+        historyId: "h-1",
+        drafts: { "r-1": "m-1", "r-2": "m-2" },
+      } as GmailSyncCursor;
+    }
+
+    test("a source that names no setting indexes drafts", async () => {
+      const cursor = incrementalMailbox();
+      serveDrafts(gmail, { "r-1": draftMessage("m-1"), "r-3": draftMessage("m-3") });
+      const result = await createGmailSource(gmail).sync(cursor);
+      expect(gmail.users.drafts.list).toHaveBeenCalledTimes(1);
+      expect(result.documents.map((d) => d.externalId)).toEqual(["a", "gmail-draft:r-3"]);
+      expect(result.deletedExternalIds).toEqual(["gmail-draft:r-2"]);
+    });
+
+    test("makes no drafts request, deletes every known draft and clears the map, leaving mail as it was", async () => {
+      const cursor = incrementalMailbox();
+      const on = await createGmailSource(gmail).sync(cursor);
+      vi.mocked(gmail.users.drafts.list).mockClear();
+      vi.mocked(gmail.users.drafts.get).mockClear();
+
+      const result = await createGmailSource(gmail, { indexDrafts: false }).sync(cursor);
+      expect(gmail.users.drafts.list).not.toHaveBeenCalled();
+      expect(gmail.users.drafts.get).not.toHaveBeenCalled();
+      expect(result.deletedExternalIds.sort()).toEqual(["gmail-draft:r-1", "gmail-draft:r-2"]);
+      expect(result.documents.map((d) => d.externalId)).toEqual(["a"]);
+      const next = result.cursor as GmailSyncCursor;
+      expect(next.drafts).toBeUndefined();
+      // The mail cursor is exactly what the same page reaches with drafts on.
+      const { drafts: _off, lastSyncAt: _a, ...mailOff } = next;
+      const { drafts: _on, lastSyncAt: _b, ...mailOn } = on.cursor as GmailSyncCursor;
+      expect(mailOff).toEqual(mailOn);
+      expect(next.phase).toBe("incremental");
+      expect(next.historyId).toBe("h-2");
+
+      // Nothing is left to delete on the next sync.
+      const again = await createGmailSource(gmail, { indexDrafts: false }).sync(next);
+      expect(again.deletedExternalIds).toEqual([]);
+      expect(gmail.users.drafts.list).not.toHaveBeenCalled();
+    });
+
+    test("a bootstrap page makes no drafts request either", async () => {
+      gmail.users.messages.list = vi.fn(() =>
+        Promise.resolve({ data: { messages: [{ id: "a" }] } }),
+      );
+      gmail.users.messages.get = vi.fn(() => Promise.resolve({ data: makeGmailMessage("a") }));
+      serveDrafts(gmail, { "r-1": draftMessage("m-1") });
+      const result = await createGmailSource(gmail, { indexDrafts: false }).sync(null);
+      expect(gmail.users.drafts.list).not.toHaveBeenCalled();
+      expect(result.documents.map((d) => d.externalId)).toEqual(["a"]);
+      expect((result.cursor as GmailSyncCursor).drafts).toBeUndefined();
+    });
+
+    test("switching drafts back on lists them afresh on the next sync", async () => {
+      const cursor = incrementalMailbox();
+      const off = await createGmailSource(gmail, { indexDrafts: false }).sync(cursor);
+      expect(gmail.users.drafts.list).not.toHaveBeenCalled();
+
+      const on = await createGmailSource(gmail).sync(off.cursor);
+      expect(gmail.users.drafts.list).toHaveBeenCalledTimes(1);
+      expect(gmail.users.drafts.get).toHaveBeenCalledTimes(2);
+      expect(on.documents.map((d) => d.externalId).sort()).toEqual([
+        "a",
+        "gmail-draft:r-1",
+        "gmail-draft:r-2",
+      ]);
+      expect(on.deletedExternalIds).toEqual([]);
+      expect((on.cursor as GmailSyncCursor).drafts).toEqual({ "r-1": "m-1", "r-2": "m-2" });
+    });
+  });
 });

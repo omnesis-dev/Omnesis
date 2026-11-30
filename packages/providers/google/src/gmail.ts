@@ -295,6 +295,12 @@ export interface GmailSourceOptions {
   extractAttachment?: AttachmentExtractFn;
   /** Paces this account's Gmail requests. Defaults to the per-user budget. */
   quota?: QuotaPacer;
+  /**
+   * Whether the owner's unsent drafts are indexed. Defaults to true. When
+   * false, no drafts request is made and the drafts already indexed are
+   * deleted on the next sync.
+   */
+  indexDrafts?: boolean;
 }
 
 /**
@@ -439,6 +445,8 @@ export class GmailSource {
    * retry of it can name a change the carried copy predates.
    */
   private readonly carried = new Map<string, Fetched>();
+  /** See {@link GmailSourceOptions.indexDrafts}. */
+  private readonly indexDrafts: boolean;
   constructor(
     auth: OAuth2Client,
     accountId?: string,
@@ -453,6 +461,7 @@ export class GmailSource {
     this.isTranscriptionVocabularyEnabled = opts?.isTranscriptionVocabularyEnabled ?? (() => false);
     this.attachmentConfig = opts?.attachmentConfig ?? resolveAttachmentConfig();
     this.extractAttachment = opts?.extractAttachment;
+    this.indexDrafts = opts?.indexDrafts ?? true;
     if (dataCutoff) {
       this.dataCutoff = new Date(dataCutoff);
       log.info(`Data cutoff: ${dataCutoff}`);
@@ -563,6 +572,11 @@ export class GmailSource {
    * Drafts never cost the mail page they ride on: when reading them fails,
    * rate limit included, the page lands with the drafts as they were known,
    * and the next page that reads drafts tries again.
+   *
+   * With drafts switched off, no drafts request is made: the page deletes the
+   * documents of every draft the map holds and carries an empty map, so
+   * switching them back on starts from a fresh listing. Only the draft map is
+   * touched either way; the mail cursor is the page's own.
    */
   private async attachDrafts(
     state: GmailSyncCursor,
@@ -570,6 +584,13 @@ export class GmailSource {
     bootstrapping: boolean,
   ): Promise<void> {
     const cursor = result.cursor as GmailSyncCursor;
+    if (!this.indexDrafts) {
+      for (const id of Object.keys(state.drafts ?? {})) {
+        result.deletedExternalIds.push(gmailDraftExternalId(id));
+      }
+      result.cursor = { ...cursor, drafts: undefined } satisfies GmailSyncCursor;
+      return;
+    }
     const due = bootstrapping
       ? !state.pageToken
       : cursor.phase === "incremental" && !result.hasMore;
