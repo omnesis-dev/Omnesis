@@ -824,6 +824,13 @@ export class WatchStateStore {
    * by node makes catch-up after downtime deterministic: the same outage
    * produces the same sequence of expiries every run.
    */
+  nextTimerDueAt(watchId: string): number | null {
+    const row = this.db
+      .prepare("SELECT MIN(due_at_ms) AS next FROM timers WHERE watch_id = ?")
+      .get(watchId) as { next: number | null } | undefined;
+    return row?.next ?? null;
+  }
+
   dueTimers(watchId: string, atMs: number): TimerRow[] {
     const rows = this.db
       .prepare(

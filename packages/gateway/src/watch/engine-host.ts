@@ -93,7 +93,7 @@ import type { EncryptedSqliteDatabase } from "../sqlite-encryption.js";
 const log: Logger = createLogger("gateway").child("watch-v2:engine");
 
 /** Journal events handed to one watch in one tick. */
-const DEFAULT_EVENTS_PER_WATCH = 200;
+const DEFAULT_EVENTS_PER_WATCH = 5_000;
 
 /**
  * How far into a watch's parked queue a skip looks for the failing nomination.
@@ -785,15 +785,11 @@ export class WatchEngineHost {
     let attempted = 0;
 
     for (const stored of active) {
-      // Each completed watch has committed its own cursor and effects, so this
-      // is a safe boundary at which to let foreground scheduler work go first.
       if (
         (this.deps.enabled && !this.deps.enabled()) ||
         (attempted > 0 && shouldYield?.() === true)
       ) {
         this.nextWatchId = stored.id;
-        // Keep the scheduler on the active cadence so the continuation is not
-        // delayed by the 30-second idle interval.
         result.idle = false;
         break;
       }
@@ -805,34 +801,17 @@ export class WatchEngineHost {
           result.paused += 1;
           continue;
         }
-        // A watch whose node threw is paused just as durably as one that failed
-        // validation, and the summary line has to say so. The engine contains a
-        // node failure rather than raising it, so nothing here would otherwise
-        // distinguish that pass from an entirely successful one.
         if (evaluated.paused) result.paused += 1;
         result.watches += 1;
         result.events += evaluated.events;
         result.firings += evaluated.firings;
         result.delivered += evaluated.delivered;
         result.suppressed += evaluated.suppressed;
-        // Every pass is measured, not only the busy ones: a p95 taken from
-        // busy passes alone describes the exception rather than the cadence,
-        // and the report presents it as how long evaluating a watch takes.
         this.latencies.push(this.now() - started);
         if (this.latencies.length > LATENCY_WINDOW) this.latencies.shift();
-        // A tick that fired a timer did work even though no event arrived, so
-        // idleness is about what happened rather than about what was read —
-        // otherwise the scheduler backs a purely time-driven watch off to its
-        // idle cadence and calls that quiet.
         if (evaluated.events > 0 || evaluated.firings > 0) result.idle = false;
-        // Liveness is about the engine, not about any one watch: a pass that
-        // read events proves the loop is turning even if nothing matched.
         if (evaluated.events > 0) this.lastEvaluatedAt = this.now();
       } catch (err) {
-        // The message goes to the log, which is local; the note does not. A
-        // note is read on a listing, copied into a report and kept for as long
-        // as the watch exists, and an error from a query engine or a model
-        // backend can quote a value out of the corpus.
         log.warn(
           `watch ${stored.name} paused: evaluation threw — ${err instanceof Error ? err.message : String(err)}`,
         );
@@ -1098,17 +1077,20 @@ export class WatchEngineHost {
       );
     }
 
+    const parsedWatch = watchDslSchema.parse(dsl).watch;
     const from = this.state.cursor(watchId);
     const events = this.deps.journal.read(from, this.eventsPerWatch);
-    const documents = await this.documentsFor(events);
+    const needsIndexedDocs = parsedWatch.nodes.some(
+      (node) => node.type === "source.document_event" && node.recall?.semantic !== undefined,
+    );
+    const documents = needsIndexedDocs
+      ? await this.documentsFor(events)
+      : new PrefetchedJournalDocuments((docId, atSeq) =>
+          this.deps.journal.documentAt(docId, atSeq),
+        );
 
-    // Run even with nothing new to read. A watch whose outstanding work is a
-    // deadline — a recurring digest, a wait that has run out — has no event to
-    // be carried forward by, and a pass that returned here would leave it
-    // waiting for an unrelated document to arrive and drag the clock past it.
-    // A parked nomination waiting on judge budget is in the same position.
     const trace = await new WatchEngine({
-      watch: watchDslSchema.parse(dsl).watch,
+      watch: parsedWatch,
       watchId,
       ontology,
       // The types the validation above already worked out. A `sql` node binding

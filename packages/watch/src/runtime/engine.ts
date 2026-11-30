@@ -361,6 +361,9 @@ export class WatchEngine {
    * embedding.
    */
   private readonly waitingNodes: readonly Extract<WatchNode, { type: "source.document_event" }>[];
+  private readonly docEventNodes: readonly Extract<WatchNode, { type: "source.document_event" }>[];
+  private readonly hasAnalyticsNodes: boolean;
+  private readonly hasLoopNodes: boolean;
   private readonly edges: readonly Edge[];
   private readonly outgoing: ReadonlyMap<string, readonly Edge[]>;
   private readonly store: WatchStateStore;
@@ -445,6 +448,14 @@ export class WatchEngine {
       (node): node is Extract<WatchNode, { type: "source.document_event" }> =>
         node.type === "source.document_event" && waitsForTheIndex(node),
     );
+    this.docEventNodes = options.watch.nodes.filter(
+      (node): node is Extract<WatchNode, { type: "source.document_event" }> =>
+        node.type === "source.document_event" && !waitsForTheIndex(node),
+    );
+    this.hasAnalyticsNodes = options.watch.nodes.some(
+      (node) => node.type === "source.analytics_row",
+    );
+    this.hasLoopNodes = options.watch.nodes.some((node) => node.type === "source.open_loop");
 
     const edges: Edge[] = [];
     for (const node of options.watch.nodes) {
@@ -527,16 +538,21 @@ export class WatchEngine {
       if (!(await this.drainParked())) return this.trace.finish();
 
       const shouldYield = this.options.shouldYield;
+      let nextDueMs = this.store.nextTimerDueAt(this.watchId);
+      let pendingSkipSeq: number | null = null;
+      const flushPendingSkip = async (): Promise<boolean> => {
+        if (pendingSkipSeq === null) return true;
+        const seq = pendingSkipSeq;
+        pendingSkipSeq = null;
+        const flushed = await this.transact(() => {
+          this.store.advanceCursor(this.watchId, seq);
+          return Promise.resolve("continue");
+        });
+        return flushed !== "stop";
+      };
+
       for (const [index, event] of this.options.journal.entries()) {
         if (event.seq <= resumeFrom) {
-          // Already consumed, so it must not be dispatched again — but the
-          // projections a consumed event contributed to are projections of the
-          // whole journal, not of the part this run happened to handle.
-          // Rebuilding them needs every event, or a resumed run sees a corpus
-          // missing everything before the crash and decides differently from
-          // one that never crashed. A defective consumed event pauses the
-          // watch exactly as it would have on the run that first saw it,
-          // rather than throwing out of `run` and crash-looping every restart.
           this.currentSeq = event.seq;
           this.consumed = index + 1;
           if (!(await this.guarded(() => this.replayConsumed(event)))) break;
@@ -544,9 +560,6 @@ export class WatchEngine {
         }
         if (this.paused || !this.store.isActive(this.watchId)) break;
 
-        // Between events, never inside the transaction below: a yield with a
-        // transaction open would hold it across the whole of whatever the host
-        // does next.
         if (shouldYield?.() === true) {
           await new Promise<void>((resolve) => setImmediate(resolve));
         }
@@ -555,47 +568,22 @@ export class WatchEngine {
         this.currentObservedAt = event.observedAt;
         this.consumed = index + 1;
         const atMs = Date.parse(event.occurredAt);
-        // The horizon is read on the clock that only moves forward. `occurredAt`
-        // is the event's *semantic* time and a backfill can carry one years out;
-        // retiring on it would let a single forward-dated document — a save-the-
-        // date, a scheduled send, a wrong header — end a watch that still had
-        // months of question left, permanently and durably.
         const expired = this.hasExpired(Date.parse(event.observedAt));
 
-        // Then the ones due at this exact instant — after every event at that
-        // instant has had its say. A cancel and a deadline that fall together
-        // are simultaneous only in semantic time, and the cancel is an
-        // observation about the world where the deadline is the absence of one,
-        // so the cancel wins.
-        //
-        // The wait is until the instant is exhausted, not merely until this
-        // event is done: sweeping after each event would let any unrelated
-        // message sharing the timestamp fire the deadline before the cancel
-        // behind it was ever dispatched, so whether a watch cancelled or fired
-        // would turn on what else happened to be recorded at the same second.
+        if (this.canFastSkip(event, atMs, expired, nextDueMs)) {
+          this.clock.advanceTo(atMs);
+          pendingSkipSeq = event.seq;
+          continue;
+        }
+
+        if (!(await flushPendingSkip())) break;
+
         const nextAtMs = this.options.journal[index + 1]?.occurredAt;
         const instantExhausted = nextAtMs === undefined || Date.parse(nextAtMs) !== atMs;
 
-        // One event, one unit of work: its effects and its cursor advance
-        // commit together, so a crash leaves the event untouched rather than
-        // half-applied and marked consumed. The timer drains are inside that
-        // unit too — expiring an instance consumes a timer and drops a cell,
-        // and letting those auto-commit outside the transaction would destroy
-        // a deadline the repaired watch still owes.
         const outcome = await this.transact(async () => {
-          // Timers due strictly BEFORE this event fire first: they came due in
-          // the gap, and nothing this event does can un-due them.
-          //
-          // Ahead of the horizon check, because a deadline that came due before
-          // the watch expired is a deadline the watch owed. Retiring first
-          // would make whether it is honoured depend on whether an unrelated
-          // event happened to land in the gap, and would record the watch as
-          // overtaken when it had an answer waiting.
           await this.drainTimers(this.drainThrough(atMs - 1));
 
-          // Past its horizon the watch is not asking a question any more, so
-          // nothing it would have said is worth saying. Retired rather than
-          // deleted, because a ledger a watch vanished from cannot be read.
           if (expired) {
             this.consumed = index;
             this.store.setActive(this.watchId, false);
@@ -610,15 +598,17 @@ export class WatchEngine {
 
           if (!this.paused && instantExhausted) await this.drainTimers(this.drainThrough(atMs));
 
-          // A failure anywhere above — dispatch or either drain — takes the
-          // whole event back, cursor included, so a restart re-reads it rather
-          // than resuming past work that was never done.
           if (this.paused) return "stop";
 
           this.store.advanceCursor(this.watchId, event.seq);
           return "continue";
         });
         if (outcome === "stop") break;
+        nextDueMs = this.store.nextTimerDueAt(this.watchId);
+      }
+
+      if (!this.paused && this.store.isActive(this.watchId)) {
+        await flushPendingSkip();
       }
 
       // Where time has got to. A live host says so outright; for a replay it is
@@ -1322,6 +1312,26 @@ export class WatchEngine {
    * a different question, and a watch that wanted it would have to have been
    * written to wait for it.
    */
+  private canFastSkip(
+    event: JournalEvent,
+    atMs: number,
+    expired: boolean,
+    nextDueMs: number | null,
+  ): boolean {
+    if (expired) return false;
+    if (nextDueMs !== null && this.drainThrough(atMs) >= nextDueMs) return false;
+    if (isKind(event, "doc.indexed")) return this.waitingNodes.length === 0;
+    if (isKind(event, "analytics.row")) {
+      return !this.hasAnalyticsNodes && this.options.analytics.applyRow === undefined;
+    }
+    if (isKind(event, "loop.event")) return !this.hasLoopNodes;
+    if (isKind(event, "doc.event")) {
+      if (!this.options.lookupDocument || this.waitingNodes.length > 0) return false;
+      return !this.docEventNodes.some((node) => this.documentMatches(node, event.payload));
+    }
+    return false;
+  }
+
   private hasExpired(atMs: number): boolean {
     return this.horizonMs !== null && atMs > this.horizonMs;
   }
