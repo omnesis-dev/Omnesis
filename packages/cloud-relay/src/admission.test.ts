@@ -151,3 +151,15 @@ test("counts reset exactly when the clock's minute changes, and not before", asy
   // The windows are fixed minutes, not a sliding one: four attempts were admitted within 2 ms.
   expect(admission.snapshot().loginAttempts).toBe(2);
 });
+
+test("by default the windows follow Date.now as it reads at each attempt", async () => {
+  // Constructed before the clock is replaced, as a relay is before a test moves its time.
+  const admission = new LoginAdmission(8, 60, { maxPerMinute: 1 });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(1_800_000_000_000);
+  const a = from("198.51.100.1");
+  await admission.run(async () => undefined, a);
+  await expect(admission.run(async () => undefined, a)).rejects.toThrow("capacity");
+  vi.setSystemTime(1_800_000_060_000);
+  expect(await admission.run(async () => "next minute", a)).toBe("next minute");
+});

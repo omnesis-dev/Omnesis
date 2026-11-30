@@ -87,7 +87,8 @@ export class LoginAdmission {
     private readonly maxConcurrent = 8,
     private readonly maxPerMinute = 60,
     perClient: { maxConcurrent?: number; maxPerMinute?: number } = {},
-    private readonly now: LoginClock = Date.now,
+    // Read at every call, so a clock replaced after construction still counts.
+    private readonly now: LoginClock = () => Date.now(),
   ) {
     this.maxConcurrentPerClient = perClient.maxConcurrent ?? Math.ceil(maxConcurrent / 2);
     this.maxPerMinutePerClient = perClient.maxPerMinute ?? Math.ceil(maxPerMinute / 3);
