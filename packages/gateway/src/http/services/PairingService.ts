@@ -75,7 +75,7 @@ export interface PairingServiceDeps {
   db: Db;
   writeGate: WriteGate;
   statusCache: Pick<StatusCache, "bump">;
-  sourceService: Pick<SourceService, "clearRemovedForDeviceTypes">;
+  sourceService: Pick<SourceService, "clearRemovedForPairedDevice">;
   wsServer?: Pick<DeviceWsServer, "isConnected" | "disconnectDevice">;
   now?: () => number;
   /** A device joined without anyone approving it, so its owner should hear about it. */
@@ -263,7 +263,7 @@ export class PairingService {
     const writeTypes = result.scopes
       .filter((scope) => scope.startsWith("write:") && scope !== "write:*")
       .map((scope) => scope.slice("write:".length));
-    await this.clearRemovedBestEffort(writeTypes);
+    await this.clearRemovedBestEffort(device.id, writeTypes);
 
     this.deps.statusCache.bump();
     log.info(`Device paired: ${device.name} (${device.kind}) id=${device.id}`);
@@ -378,7 +378,7 @@ export class PairingService {
     if (repairTarget && !paired.replayed) this.deps.wsServer?.disconnectDevice(repairTarget.id);
 
     if (!paired.replayed) {
-      await this.clearRemovedBestEffort([identity.harness]);
+      await this.clearRemovedBestEffort(paired.device.id, [identity.harness]);
       this.deps.statusCache.bump();
       log.info(
         `Agent integration ${reconnected ? "reconnected" : "paired"}: ${paired.device.name} (${identity.harness}) id=${paired.device.id}${claimed ? " by its own credential" : ""}`,
@@ -429,9 +429,12 @@ export class PairingService {
     return { device, tokenId: token.id };
   }
 
-  private async clearRemovedBestEffort(sourceTypes: readonly string[]): Promise<void> {
+  private async clearRemovedBestEffort(
+    deviceId: DeviceId,
+    sourceTypes: readonly string[],
+  ): Promise<void> {
     try {
-      await this.deps.sourceService.clearRemovedForDeviceTypes(sourceTypes);
+      await this.deps.sourceService.clearRemovedForPairedDevice(deviceId, sourceTypes);
     } catch (error) {
       // Pairing credentials are one-time secrets. Once committed, ancillary
       // tombstone cleanup must never turn a successful redemption into an HTTP

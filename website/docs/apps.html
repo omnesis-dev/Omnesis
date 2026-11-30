@@ -411,9 +411,14 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           A phone stays the same device when you pair it again, whichever way: after
           <strong>Unpair</strong> in its Settings, with a fresh code, or with
           <strong>Sign in with cloud account</strong>. Its sources keep their data and their sync
-          position. Sign-in recognises a phone first paired with a code once the app has been opened
-          while paired; until then, signing in adds it as a new device. A phone you revoke from
-          another device waits for your approval when it signs in again.
+          position. Unpairing stops all collection on the phone, but the app remembers which phone
+          sources were on and their choices, such as the Apple Health or Health Connect categories,
+          for that device: when it comes back as the same device, they carry on where they stopped,
+          without setup asking again and without sending photos the gateway already has. Paired with
+          another gateway, or added as a new device, the app starts from its defaults. Sign-in
+          recognises a phone first paired with a code once the app has been opened while paired;
+          until then, signing in adds it as a new device. A phone you revoke from another device
+          waits for your approval when it signs in again.
         </p>
         <p>
           The gateway chooses the address to put in the QR code, and the portal and the CLI show its

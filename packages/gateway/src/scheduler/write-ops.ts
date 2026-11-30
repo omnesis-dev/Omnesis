@@ -446,7 +446,7 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   // work by construction.
   { name: "sources.markSourceCleanupDone", priority: "background" },
   { name: "sources.clearSourceRemoved", priority: "user" },
-  { name: "sources.clearSourceRemovedIfCleanupDone", priority: "user" },
+  { name: "sources.clearRemovedSourcesHostedBy", priority: "user" },
   // Collector boot push of every source type's document-event profile. One
   // small transaction over a table with one row per installed source type.
   { name: "sources.upsertDocumentProfiles", priority: "realtime" },

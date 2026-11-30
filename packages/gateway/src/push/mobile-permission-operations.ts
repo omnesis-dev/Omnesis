@@ -300,7 +300,7 @@ export function removeSourceWithPermissionInvalidation(
       ];
       const deleted = deleteSource(db, id);
       if (deleted) {
-        markSourceRemoved(db, id, { cleanupPending: true });
+        markSourceRemoved(db, id, { cleanupPending: true, hostDeviceIds: memberDeviceIds });
         invalidateMobilePermissionHealth(db, id, now);
       }
       return deleted ? { source, memberDeviceIds } : null;

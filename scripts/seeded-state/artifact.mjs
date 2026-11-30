@@ -328,6 +328,8 @@ const SAFE_TABLES = new Set([
   "refresh_meta",
   "removed_documents",
   "removed_sources",
+  // Which devices hosted each removed source: the tombstone's own detail.
+  "removed_source_hosts",
   "replica_deletion_claims",
   "retired_loops",
   "schema_migrations",
