@@ -14,6 +14,13 @@ import {
   transcriptionPlaceholderNote,
   AUDIO_UNREADABLE,
 } from "@omnesis/core";
+import {
+  bestContactName,
+  buildContactIndex,
+  contactsForJid,
+  usableName,
+  type ContactIndex,
+} from "./contact-identity.js";
 import type {
   DocumentInput,
   ProviderId as ProviderIdType,
@@ -23,38 +30,12 @@ import type {
 } from "@omnesis/types";
 import type { StoredMessage, StoredChat, StoredContact } from "./types.js";
 
-/**
- * Build a reverse index from `<lid>@lid` JID → contact. The primary
- * `contacts` map is keyed by the contact's *primary* JID, which for
- * normal users is the phone JID (`<phone>@s.whatsapp.net`). Messages in
- * groups (and increasingly in 1:1s) arrive with `senderJid = <lid>@lid`,
- * so a direct `contacts.get(senderJid)` misses entries that we *do*
- * already have a real name for under the phone-JID key.
- *
- * Without this, dozens of contacts whose names WhatsApp pushed to us
- * via `contacts.upsert` (Baileys exposes the `lid` field on each
- * contact) render as the opaque `LID xxx…` fallback, and their
- * canonical_name in the gateway's people table reflects that label
- * instead of the real name we already had on disk.
- */
-export function buildContactsByLidJid(
-  contacts: Map<string, StoredContact>,
-): Map<string, StoredContact> {
-  const out = new Map<string, StoredContact>();
-  for (const c of contacts.values()) {
-    if (!c.lid) continue;
-    const lidJid = c.lid.endsWith("@lid") ? c.lid : `${c.lid}@lid`;
-    out.set(lidJid, c);
-  }
-  return out;
-}
-
 /** Source-native identities shared by document people and transcription context. */
 export function whatsappPersonIdentifiers(
   senderJid: string,
   sourceId: SourceIdType,
   lidPhoneMap: Map<string, string>,
-  contactsByLidJid: Map<string, StoredContact>,
+  contactIndex: ContactIndex,
   fromMe = false,
 ): PersonIdentifier[] {
   let phoneValue: string | undefined;
@@ -72,7 +53,7 @@ export function whatsappPersonIdentifiers(
     // lets the gateway people resolver merge LID-only mentions with
     // phone-based people from other sources (iMessage etc).
     if (!phoneValue) {
-      const viaLid = contactsByLidJid.get(senderJid);
+      const viaLid = contactIndex.byLidJid.get(senderJid);
       const phoneJid = viaLid?.jid;
       if (phoneJid?.endsWith("@s.whatsapp.net")) {
         phoneValue = normalizePhone("+" + phoneJid.split("@")[0]) ?? undefined;
@@ -95,11 +76,13 @@ export function whatsappPersonIdentifiers(
 
 /**
  * Resolve a display name for a JID.
- * Prefers: contact name > chat name > push name > JID-aware fallback.
+ * Prefers: a stored contact's name > the message's push name > the 1:1
+ * chat's name > JID-aware fallback.
  *
- * For `@lid` JIDs we additionally consult `contactsByLidJid` because
- * the primary `contacts` map is keyed by phone JID. See
- * `buildContactsByLidJid` for the rationale.
+ * The contact lookup crosses the phone/LID divide through `contactIndex`, so
+ * a name stored under a person's phone JID labels their LID messages and the
+ * other way round. Every name passes `usableName`: a raw JID or a masked
+ * phone number such as `+1∙∙∙∙∙∙∙∙42` is never used as a name.
  *
  * JID-aware fallback distinguishes between real phone JIDs
  * (`<digits>@s.whatsapp.net`) and opaque participant LIDs
@@ -118,31 +101,22 @@ export function resolveDisplayName(
   contacts: Map<string, StoredContact>,
   chat?: StoredChat,
   lidPhoneMap?: Map<string, string>,
-  contactsByLidJid?: Map<string, StoredContact>,
+  contactIndex?: ContactIndex,
 ): string {
   if (fromMe) return "You";
 
-  // Direct contact lookup. The user's saved address-book name wins, then the
-  // contact's self-set pushName, then the business/verified display name (the
-  // only real label a business contact with no saved name carries).
-  const direct = contacts.get(jid);
-  if (direct?.name) return direct.name;
-  if (direct?.pushName) return direct.pushName;
-  if (direct?.verifiedName) return direct.verifiedName;
+  // The user's saved address-book name wins, then the contact's self-set
+  // pushName, then the business/verified display name (the only real label a
+  // business contact with no saved name carries).
+  const index = contactIndex ?? buildContactIndex(contacts, lidPhoneMap);
+  const contactName = bestContactName(contactsForJid(jid, contacts, index));
+  if (contactName) return contactName;
 
-  // Reverse lookup: contact whose `.lid` matches this @lid JID
-  if (jid.endsWith("@lid") && contactsByLidJid) {
-    const viaLid = contactsByLidJid.get(jid);
-    if (viaLid?.name) return viaLid.name;
-    if (viaLid?.pushName) return viaLid.pushName;
-    if (viaLid?.verifiedName) return viaLid.verifiedName;
-  }
+  const pushName = usableName(senderName);
+  if (pushName) return pushName;
 
-  // Use sender's push name from the message
-  if (senderName) return senderName;
-
-  // Use chat name for 1:1 chats
-  if (chat && !chat.isGroup) return chat.name;
+  const chatName = chat && !chat.isGroup ? usableName(chat.name) : undefined;
+  if (chatName) return chatName;
 
   // JID-aware fallback. Phone JIDs render as `+<digits>` (the digits ARE
   // a real phone). LID JIDs are opaque participant identifiers — render
@@ -161,21 +135,6 @@ export function resolveDisplayName(
   // Unknown JID shape — return the raw JID rather than fabricate a
   // pseudo-phone, so it doesn't leak into people-resolution.
   return jid;
-}
-
-/**
- * True if a string looks like a raw JID rather than a human name. WhatsApp
- * sometimes stores the JID itself as `chat.name` for LID-only contacts
- * that were never given a real name — those should not become titles or
- * display names.
- */
-function isJidShaped(s: string): boolean {
-  return (
-    s.endsWith("@lid") ||
-    s.endsWith("@s.whatsapp.net") ||
-    s.endsWith("@g.us") ||
-    s.endsWith("@broadcast")
-  );
 }
 
 /**
@@ -199,19 +158,6 @@ export function whatsappSourceUrl(chatJid: string): string | undefined {
 }
 
 /**
- * Resolve the best display name for the *other party* in a 1:1 chat.
- * Used for both the document title and the structured PersonMention so
- * the gateway people resolver can match the same person across documents
- * via their LID even when only the group chat carries their human name.
- *
- * Priority: contact name → contact push name → chat.name (only if not
- * JID-shaped) → first non-self message's senderName → JID-aware fallback.
- * Chat names are user-set via WhatsApp's "Edit name" and are more
- * authoritative than the sender's self-reported pushName, but we skip
- * them when they're just the raw JID (Baileys' default for LID-only
- * contacts that were never given a real name).
- */
-/**
  * Resolve a fallback display name for a *group* chat when WhatsApp
  * never gave us a real `chat.name` (Baileys stores the JID itself as
  * `name` for groups whose metadata never arrived). Derives a name from
@@ -228,10 +174,11 @@ function resolveGroupFallbackName(
   chat: StoredChat | undefined,
   contacts: Map<string, StoredContact>,
   lidPhoneMap: Map<string, string>,
-  contactsByLidJid: Map<string, StoredContact>,
+  contactIndex: ContactIndex,
   isSelfJid: (jid: string) => boolean,
 ): string {
-  if (chat?.name && !isJidShaped(chat.name)) return chat.name;
+  const chatName = usableName(chat?.name);
+  if (chatName) return chatName;
 
   // Pick one display name per participant JID. Process messages first
   // (their senderName usually beats the JID-aware fallback we'd get
@@ -254,7 +201,7 @@ function resolveGroupFallbackName(
         contacts,
         chat,
         lidPhoneMap,
-        contactsByLidJid,
+        contactIndex,
       ),
     );
   }
@@ -263,7 +210,7 @@ function resolveGroupFallbackName(
       if (isSelfJid(memberJid)) continue;
       remember(
         memberJid,
-        resolveDisplayName(memberJid, false, "", contacts, chat, lidPhoneMap, contactsByLidJid),
+        resolveDisplayName(memberJid, false, "", contacts, chat, lidPhoneMap, contactIndex),
       );
     }
   }
@@ -284,29 +231,38 @@ function resolveGroupFallbackName(
   return rest > 0 ? `${top.join(", ")} +${rest}` : top.join(", ");
 }
 
+/**
+ * Resolve the best display name for the *other party* in a 1:1 chat.
+ * Used for both the document title and the structured PersonMention so
+ * the gateway people resolver can match the same person across documents
+ * via their LID even when only the group chat carries their human name.
+ *
+ * Priority: any stored contact for the person, whether it is filed under
+ * the chat's phone JID or its LID → chat.name → first non-self message's
+ * senderName → JID-aware fallback. Chat names are user-set via WhatsApp's
+ * "Edit name" and are more authoritative than the sender's self-reported
+ * pushName. A raw JID (Baileys' default for chats never given a name) or a
+ * masked phone number (what WhatsApp sends for people whose number it keeps
+ * private) is skipped at every step.
+ */
 function resolveOneToOnePartyName(
   chatJid: string,
   messages: StoredMessage[],
   chat: StoredChat | undefined,
   contacts: Map<string, StoredContact>,
   lidPhoneMap: Map<string, string>,
-  contactsByLidJid: Map<string, StoredContact>,
+  contactIndex: ContactIndex,
 ): string {
-  const direct = contacts.get(chatJid);
-  if (direct?.name) return direct.name;
-  if (direct?.pushName) return direct.pushName;
-  if (direct?.verifiedName) return direct.verifiedName;
-  if (chatJid.endsWith("@lid")) {
-    const viaLid = contactsByLidJid.get(chatJid);
-    if (viaLid?.name) return viaLid.name;
-    if (viaLid?.pushName) return viaLid.pushName;
-    if (viaLid?.verifiedName) return viaLid.verifiedName;
-  }
-  if (chat?.name && !isJidShaped(chat.name)) return chat.name;
+  const contactName = bestContactName(contactsForJid(chatJid, contacts, contactIndex));
+  if (contactName) return contactName;
+  const chatName = usableName(chat?.name);
+  if (chatName) return chatName;
   for (const msg of messages) {
-    if (!msg.fromMe && msg.type !== "system" && msg.senderName) return msg.senderName;
+    if (msg.fromMe || msg.type === "system") continue;
+    const pushName = usableName(msg.senderName);
+    if (pushName) return pushName;
   }
-  return resolveDisplayName(chatJid, false, "", contacts, undefined, lidPhoneMap, contactsByLidJid);
+  return resolveDisplayName(chatJid, false, "", contacts, undefined, lidPhoneMap, contactIndex);
 }
 
 /**
@@ -326,7 +282,7 @@ function renderMessage(
   contacts: Map<string, StoredContact>,
   chat?: StoredChat,
   lidPhoneMap?: Map<string, string>,
-  contactsByLidJid?: Map<string, StoredContact>,
+  contactIndex?: ContactIndex,
 ): string {
   const sender = resolveDisplayName(
     msg.senderJid,
@@ -335,7 +291,7 @@ function renderMessage(
     contacts,
     chat,
     lidPhoneMap,
-    contactsByLidJid,
+    contactIndex,
   );
   const time = formatTime(msg.timestamp);
 
@@ -343,7 +299,7 @@ function renderMessage(
   let quoteLine = "";
   if (msg.quotedText) {
     const quoteSender = msg.quotedSender
-      ? resolveDisplayName(msg.quotedSender, false, "", contacts, chat, undefined, contactsByLidJid)
+      ? resolveDisplayName(msg.quotedSender, false, "", contacts, chat, undefined, contactIndex)
       : "someone";
     quoteLine = `> _${quoteSender}: ${msg.quotedText.split("\n")[0]}_\n`;
   }
@@ -458,11 +414,11 @@ export function normalizeDayChat(
   providerId: ProviderIdType = ProviderId("whatsapp"),
   sourceId: SourceIdType = SourceId("whatsapp-messages"),
   lidPhoneMap: Map<string, string> = new Map(),
-  // Optional pre-built `<lid>@lid → contact` index. The caller builds it once
-  // per sync page (it depends only on `contacts`, which is invariant across the
-  // page) to avoid paying O(totalContacts) per day-chat — important now that
-  // resync / backfill re-render the whole archive in 200-day-chat pages.
-  prebuiltContactsByLidJid?: Map<string, StoredContact>,
+  // Optional pre-built contact index. The caller builds it once per sync page
+  // (it depends only on `contacts` and `lidPhoneMap`, which are invariant
+  // across the page) to avoid paying O(totalContacts) per day-chat — important
+  // now that resync / backfill re-render the whole archive in 200-day-chat pages.
+  prebuiltContactIndex?: ContactIndex,
   transcriptionVocabularyEnabled = false,
 ): DocumentInput {
   // Classify the chat by JID shape — used in several places below
@@ -471,10 +427,10 @@ export function normalizeDayChat(
   const isOneToOneJid =
     !isGroupJid && (chatJid.endsWith("@s.whatsapp.net") || chatJid.endsWith("@lid"));
 
-  // A `<lid>@lid → contact` reverse index, reused by every resolveDisplayName
-  // call below so messages from a contact whose LID we already know render with
-  // their real name instead of the opaque `LID xxx…` label.
-  const contactsByLidJid = prebuiltContactsByLidJid ?? buildContactsByLidJid(contacts);
+  // The contact index, reused by every resolveDisplayName call below so a
+  // person whose name is stored under their phone JID or their LID renders
+  // with that name whichever of the two a chat or message uses.
+  const contactIndex = prebuiltContactIndex ?? buildContactIndex(contacts, lidPhoneMap);
 
   // Pre-compute self detection. Needed both for the roster pass below
   // and for the group title fallback (which excludes self when deriving
@@ -498,7 +454,7 @@ export function normalizeDayChat(
   // groups whose metadata never arrived): top 3 participant names with
   // overflow count.
   const resolvedChatName = isOneToOneJid
-    ? resolveOneToOnePartyName(chatJid, messages, chat, contacts, lidPhoneMap, contactsByLidJid)
+    ? resolveOneToOnePartyName(chatJid, messages, chat, contacts, lidPhoneMap, contactIndex)
     : isGroupJid
       ? resolveGroupFallbackName(
           chatJid,
@@ -506,7 +462,7 @@ export function normalizeDayChat(
           chat,
           contacts,
           lidPhoneMap,
-          contactsByLidJid,
+          contactIndex,
           isSelfJid,
         )
       : undefined;
@@ -520,7 +476,7 @@ export function normalizeDayChat(
     for (const memberJid of chat.participants) {
       const name = isSelfJid(memberJid)
         ? "You"
-        : resolveDisplayName(memberJid, false, "", contacts, chat, lidPhoneMap, contactsByLidJid);
+        : resolveDisplayName(memberJid, false, "", contacts, chat, lidPhoneMap, contactIndex);
       participantSet.add(name);
     }
   }
@@ -533,7 +489,7 @@ export function normalizeDayChat(
       contacts,
       chat,
       lidPhoneMap,
-      contactsByLidJid,
+      contactIndex,
     );
     participantSet.add(name);
   }
@@ -546,14 +502,14 @@ export function normalizeDayChat(
   const lines = [`# ${title}`, ""];
 
   for (const msg of regularMessages) {
-    lines.push(renderMessage(msg, contacts, chat, lidPhoneMap, contactsByLidJid));
+    lines.push(renderMessage(msg, contacts, chat, lidPhoneMap, contactIndex));
   }
 
   // Append reactions as a summary if there are any
   if (reactions.length > 0) {
     lines.push("");
     for (const r of reactions) {
-      lines.push(renderMessage(r, contacts, chat, lidPhoneMap, contactsByLidJid));
+      lines.push(renderMessage(r, contacts, chat, lidPhoneMap, contactIndex));
     }
   }
 
@@ -586,14 +542,14 @@ export function normalizeDayChat(
       contacts,
       chat,
       lidPhoneMap,
-      contactsByLidJid,
+      contactIndex,
     );
 
     const identifiers = whatsappPersonIdentifiers(
       senderJid,
       sourceId,
       lidPhoneMap,
-      contactsByLidJid,
+      contactIndex,
       fromMe,
     );
     const phoneValue = identifiers.find((identity) => identity.kind === "phone")?.value;
