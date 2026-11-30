@@ -562,6 +562,44 @@ describe("a dropped event stream is not a failed flow", () => {
     const printed = errorSpy.mock.calls.map((call: unknown[]) => String(call[0])).join("\n");
     expect(printed).toContain("Quo rejected this API key");
     expect(printed).toContain("Generate a new key in Quo");
+    const logged = logSpy.mock.calls.map((call: unknown[]) => String(call[0])).join("\n");
+    expect(logged).toContain("checking the flow");
+  });
+
+  test("a record completed without an account ends at once instead of polling", async () => {
+    const sse = sseChannel();
+    const record = vi.fn(() => Promise.resolve(recordResponse({ state: "completed" })));
+    route(sse, record);
+    const run = runAuthFlowDetailed({ deviceId: "dev-1" }, "quo-messages", {});
+    await waitFor(() => utilsMocks.gatewayFetch.mock.calls.length >= 1);
+    sse.close();
+    expect(await run).toEqual({ errorMessage: "no account id" });
+    expect(record).toHaveBeenCalledTimes(1);
+  });
+
+  test("a record that does not match its schema ends at once instead of polling", async () => {
+    const sse = sseChannel();
+    const record = vi.fn(() =>
+      Promise.resolve(recordResponse({ state: "completed", resolvedAccountId: 42 })),
+    );
+    route(sse, record);
+    const run = runAuthFlowDetailed({ deviceId: "dev-1" }, "quo-messages", {});
+    await waitFor(() => utilsMocks.gatewayFetch.mock.calls.length >= 1);
+    sse.fail(new TypeError("terminated"));
+    expect(await run).toEqual({ errorMessage: "no account id" });
+    expect(record).toHaveBeenCalledTimes(1);
+  });
+
+  test("a terminal event without an account does not read the record", async () => {
+    const sse = sseChannel();
+    const record = vi.fn(() => Promise.resolve(recordResponse({ state: "completed" })));
+    route(sse, record);
+    const run = runAuthFlowDetailed({ deviceId: "dev-1" }, "quo-messages", {});
+    await waitFor(() => utilsMocks.gatewayFetch.mock.calls.length >= 1);
+    sse.push("auth", { type: "complete", ok: true });
+    sse.close();
+    expect(await run).toEqual({ errorMessage: "no account id" });
+    expect(record).not.toHaveBeenCalled();
   });
 
   test("a flow the gateway no longer knows ends at once instead of polling", async () => {

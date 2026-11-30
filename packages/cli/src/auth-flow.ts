@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createInterface, type Interface } from "node:readline";
+import { z } from "zod";
 import { isAuthErrorCode, type AuthErrorCode } from "@omnesis/core";
 import { CliError, EXIT_USER_ERROR } from "@omnesis/cli-shared";
 import { parseAuthCodeInput } from "./auth-code-input.js";
@@ -345,13 +346,17 @@ async function refuseTypedAnswer(flowId: string, title: string): Promise<never> 
 const RECORD_POLL_DEADLINE_MS = 120_000;
 const RECORD_POLL_INTERVAL_MS = 2_000;
 
-interface FlowRecord {
-  state?: string;
-  resolvedAccountId?: string;
-  resolvedNotices?: Array<{ title: string; detail?: string }>;
-  errorMessage?: string;
-  errorDetail?: Record<string, unknown>;
-}
+/** The fields of `GET /admin/auth-flows/:id` this reads; the rest are ignored. */
+const flowRecordSchema = z.object({
+  state: z.string(),
+  resolvedAccountId: z.string().optional(),
+  resolvedNotices: z
+    .array(z.object({ title: z.string(), detail: z.string().optional() }))
+    .optional(),
+  errorMessage: z.string().optional(),
+  errorDetail: z.record(z.string(), z.unknown()).optional(),
+});
+type FlowRecord = z.infer<typeof flowRecordSchema>;
 
 /**
  * Read how a flow ended from the gateway's record of it, for when its event
@@ -360,8 +365,9 @@ interface FlowRecord {
  * Polls until the record is `completed` or `error`, riding out a gateway that
  * is briefly unreachable or failing, and reports the result the way the live
  * event would have. Gives up quietly at the deadline, or at once when the
- * gateway no longer knows the flow, leaving the caller's own "finished
- * without an account" outcome.
+ * gateway no longer knows the flow, serves a record this cannot read, or
+ * reads it completed without an account (it will not gain one later),
+ * leaving the caller's own "finished without an account" outcome.
  */
 async function settleFromFlowRecord(flowId: string): Promise<
   | {
@@ -383,10 +389,12 @@ async function settleFromFlowRecord(flowId: string): Promise<
     // A flow the gateway no longer knows, or will not show, will not settle.
     if (res && res.status >= 400 && res.status < 500) return undefined;
     if (res?.ok) {
-      record = (await res.json().catch(() => undefined)) as FlowRecord | undefined;
-      if (typeof record?.state !== "string") return undefined;
+      const parsed = flowRecordSchema.safeParse(await res.json().catch(() => undefined));
+      if (!parsed.success) return undefined;
+      record = parsed.data;
     }
-    if (record?.state === "completed" && typeof record.resolvedAccountId === "string") {
+    if (record?.state === "completed") {
+      if (record.resolvedAccountId === undefined) return undefined;
       printNotices({ notices: record.resolvedNotices ?? [] });
       return { accountId: record.resolvedAccountId };
     }
@@ -563,7 +571,11 @@ export async function runAuthFlowDetailed(
     );
   };
 
+  // Whether the stream delivered the flow's terminal event, as opposed to
+  // ending or breaking before it.
+  let terminalEventSeen = false;
   const onTerminal = (): void => {
+    terminalEventSeen = true;
     terminalSeen = true;
     if (promptShown && !codeDelivered && resolvedAccountId) {
       console.log(`${c.dim}Completed in browser.${c.reset}`);
@@ -571,13 +583,11 @@ export async function runAuthFlowDetailed(
     closePrompt();
   };
 
-  let streamLost = false;
   while (true) {
     let chunk: ReadableStreamReadResult<Uint8Array>;
     try {
       chunk = await reader.read();
     } catch {
-      streamLost = true;
       break;
     }
     const { done, value } = chunk;
@@ -674,9 +684,8 @@ export async function runAuthFlowDetailed(
   // stream that broke or ended before its terminal event (a gateway stalled
   // long enough to drop the connection, or restarted) is not a failed flow:
   // the gateway's record of it says how it ended.
-  if (!resolvedAccountId && !errorMessage && !missingCredentials) {
-    if (streamLost)
-      console.log(`${c.dim}Lost the gateway's event stream; checking the flow…${c.reset}`);
+  if (!terminalEventSeen) {
+    console.log(`${c.dim}Lost the gateway's event stream; checking the flow…${c.reset}`);
     const settled = await settleFromFlowRecord(flowId);
     if (settled) {
       resolvedAccountId = settled.accountId;

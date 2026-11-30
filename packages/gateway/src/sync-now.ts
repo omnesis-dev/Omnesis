@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { assertNever } from "@omnesis/core";
+import type { DisplaySyncState } from "./sync-status.js";
+
 /**
  * Targeted, bounded, on-demand sync for the sources whose newest item cannot
  * wait for the next scheduled tick (a verification code, a sign-in link, a
@@ -11,6 +14,15 @@
  * is answered from that run instead of being hit again. A caller's `timeoutMs`
  * bounds only how long that caller waits: the sync it joined keeps running to
  * its own hard cap, so a slow caller never cancels a fast one's result.
+ *
+ * Completion is judged with the same rules as the CLI's
+ * `sources sync --wait` state machine (`packages/cli/src/commands/sync-wait.ts`),
+ * mirrored here because the CLI does not depend on the gateway package: a
+ * terminal state counts only once the run was seen syncing or the gateway
+ * stamped a `lastSyncAt` / `erroredAt` past the one read before the trigger;
+ * `synced`, `auth-expiring` and `stale` are success; `idle` is still settling.
+ * The one deliberate difference: `paused` ends the wait at once, since a
+ * paused source will not run whatever the timestamps say.
  */
 
 export const SYNC_NOW_DEFAULT_TIMEOUT_MS = 20_000;
@@ -20,8 +32,18 @@ export const SYNC_NOW_DEFAULT_COOLDOWN_MS = 5_000;
 export const SYNC_NOW_DEFAULT_POLL_MS = 500;
 export const SYNC_NOW_DEFAULT_FLIGHT_CAP_MS = 90_000;
 
-export type SyncNowOutcome =
-  "synced" | "timeout" | "error" | "needs-auth" | "rate-limited" | "paused" | "dispatch-failed";
+/** How a finished sync ended, as read from the source's display state. */
+export type SyncNowSettledOutcome =
+  | "synced"
+  | "error"
+  | "needs-auth"
+  | "rate-limited"
+  | "permission-degraded"
+  | "background-access-missing"
+  | "unavailable"
+  | "paused";
+
+export type SyncNowOutcome = SyncNowSettledOutcome | "timeout" | "dispatch-failed";
 
 export interface SyncNowSource {
   id: string;
@@ -30,26 +52,33 @@ export interface SyncNowSource {
 }
 
 export interface SyncNowStatus {
-  state: string;
+  state: DisplaySyncState;
   lastSyncAt: string | null;
   erroredAt?: string;
   errorMessage?: string;
 }
 
+/** What the devices hosting a source answered to one sync trigger. */
 export interface SyncNowDispatchResult {
+  /** At least one device accepted the command. */
   ok: boolean;
-  triggered?: number;
-  skipped?: number;
+  /** Syncs the command started. */
+  triggered: number;
+  /** Devices already running a sync of the source, which they kept. */
+  skipped: number;
+  /** Devices on which the source is paused. */
+  disabled: number;
   error?: string;
 }
 
 export interface SyncNowPorts {
   listSources(): readonly SyncNowSource[];
   status(sourceId: string): SyncNowStatus | null;
-  documentCount(sourceId: string): number;
   dispatch(sourceId: string): Promise<SyncNowDispatchResult>;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
+  /** Runs `fn` after `ms` and returns its cancel; a caller's deadline is cleared once it is answered. */
+  schedule?: (ms: number, fn: () => void) => () => void;
 }
 
 export interface SyncNowOptions {
@@ -69,7 +98,6 @@ export interface SyncNowSourceResult {
   outcome: SyncNowOutcome;
   syncedAt: string | null;
   lagMs: number | null;
-  newItems: number;
   coalesced: boolean;
   cooledDown: boolean;
   message?: string;
@@ -79,7 +107,6 @@ export interface SyncNowResult {
   ok: boolean;
   syncedAt: string | null;
   lagMs: number | null;
-  newItems: number;
   coalesced: boolean;
   timedOut: boolean;
   elapsedMs: number;
@@ -114,19 +141,94 @@ export function clampSyncNowTimeout(timeoutMs: number | undefined): number {
   );
 }
 
+/** The gateway timestamps read before a trigger. */
+export interface SyncNowBaseline {
+  lastSyncAt: string | null;
+  erroredAt: string | null;
+}
+
+export type SyncNowVerdict =
+  | { kind: "syncing" }
+  | { kind: "pending" }
+  | { kind: "settled"; outcome: SyncNowSettledOutcome; message?: string };
+
+const STALE_NOTE = "synced, but the source's data feed looks stalled";
+
+/** Whether a valid gateway timestamp is later than its baseline (null means never). */
+function movedPast(next: string | null | undefined, baseline: string | null): boolean {
+  if (!next) return false;
+  const a = Date.parse(next);
+  const b = baseline === null ? -Infinity : Date.parse(baseline);
+  return Number.isFinite(a) && a > b;
+}
+
+/**
+ * Classify one status observation of a source a sync was triggered for.
+ * `seenSyncing` is whether this run has been observed in `syncing`; without
+ * it, a terminal state counts only when the gateway stamped it after
+ * `baseline`, since before that it is the previous run's result.
+ */
+export function classifySyncNowStatus(
+  st: SyncNowStatus,
+  baseline: SyncNowBaseline,
+  seenSyncing: boolean,
+): SyncNowVerdict {
+  const state = st.state;
+  switch (state) {
+    case "syncing":
+      return { kind: "syncing" };
+    case "idle":
+      return { kind: "pending" };
+    case "paused":
+      return { kind: "settled", outcome: "paused", message: "source is paused" };
+    case "synced":
+    case "auth-expiring":
+    case "stale":
+      if (!seenSyncing && !movedPast(st.lastSyncAt, baseline.lastSyncAt)) {
+        return { kind: "pending" };
+      }
+      return state === "stale"
+        ? { kind: "settled", outcome: "synced", message: STALE_NOTE }
+        : { kind: "settled", outcome: "synced" };
+    case "error":
+    case "needs-auth":
+    case "rate-limited":
+    case "permission-degraded":
+    case "background-access-missing":
+    case "unavailable":
+      if (!seenSyncing && !movedPast(st.erroredAt, baseline.erroredAt)) {
+        return { kind: "pending" };
+      }
+      return {
+        kind: "settled",
+        outcome: state,
+        ...(st.errorMessage ? { message: st.errorMessage } : {}),
+      };
+    default:
+      return assertNever(state);
+  }
+}
+
 interface FlightResult {
   outcome: Exclude<SyncNowOutcome, "timeout">;
   syncedAt: string | null;
-  newItems: number;
   finishedAt: number;
+  /** Read from the source's state, so later callers within the cooldown may reuse it. */
+  observed: boolean;
   message?: string;
 }
 
-const ERROR_STATES: ReadonlyMap<string, Exclude<SyncNowOutcome, "timeout">> = new Map([
-  ["error", "error"],
-  ["needs-auth", "needs-auth"],
-  ["rate-limited", "rate-limited"],
-]);
+/** One trigger and the wait for the run it started or joined. */
+interface Round {
+  result: FlightResult;
+  /** The trigger found a sync already running and waited for that run. */
+  joinedRunning: boolean;
+}
+
+function defaultSchedule(ms: number, fn: () => void): () => void {
+  const timer = setTimeout(fn, ms);
+  return () => clearTimeout(timer);
+}
 
 export class SyncNowCoordinator {
   private readonly flights = new Map<string, Promise<FlightResult>>();
@@ -136,6 +238,7 @@ export class SyncNowCoordinator {
   private readonly flightCapMs: number;
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly schedule: (ms: number, fn: () => void) => () => void;
 
   constructor(
     private readonly ports: SyncNowPorts,
@@ -146,79 +249,55 @@ export class SyncNowCoordinator {
     this.flightCapMs = Math.max(1, opts.flightCapMs ?? SYNC_NOW_DEFAULT_FLIGHT_CAP_MS);
     this.now = ports.now ?? Date.now;
     this.sleep = ports.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.schedule = ports.schedule ?? defaultSchedule;
   }
 
-  resolveTargets(req: SyncNowRequest): { ids: string[]; unknown: string[] } {
+  private resolveTargets(
+    req: SyncNowRequest,
+    sources: readonly SyncNowSource[],
+  ): { targets: SyncNowSource[]; unknown: string[] } {
     const hasIds = (req.sourceIds?.length ?? 0) > 0;
     const type = req.sourceType?.trim();
     if (!hasIds && !type) {
       throw new SyncNowBadRequestError("pass sourceIds or sourceType");
     }
-    const sources = this.ports.listSources();
     const byId = new Map(sources.map((s) => [s.id, s]));
-    const ids = new Set<string>();
+    const targets = new Map<string, SyncNowSource>();
     const unknown: string[] = [];
     for (const id of req.sourceIds ?? []) {
-      if (byId.has(id)) ids.add(id);
+      const source = byId.get(id);
+      if (source) targets.set(id, source);
       else unknown.push(id);
     }
     if (type) {
       const matched = sources.filter((s) => s.type === type);
       if (matched.length === 0 && !hasIds) throw new SyncNowUnknownSourceError([type]);
-      for (const s of matched) ids.add(s.id);
+      for (const s of matched) targets.set(s.id, s);
     }
-    if (ids.size === 0) throw new SyncNowUnknownSourceError(unknown);
-    return { ids: [...ids].sort(), unknown };
+    if (targets.size === 0) throw new SyncNowUnknownSourceError(unknown);
+    return {
+      targets: [...targets.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+      unknown,
+    };
   }
 
   async syncNow(req: SyncNowRequest): Promise<SyncNowResult> {
     const startedAt = this.now();
     const timeoutMs = clampSyncNowTimeout(req.timeoutMs);
-    const { ids, unknown } = this.resolveTargets(req);
-    const enabled = new Map(this.ports.listSources().map((s) => [s.id, s.enabled]));
+    const { targets, unknown } = this.resolveTargets(req, this.ports.listSources());
 
-    const deadline = this.sleep(timeoutMs).then(() => "timeout" as const);
-    const sources = await Promise.all(
-      ids.map(async (id): Promise<SyncNowSourceResult> => {
-        if (enabled.get(id) === false) {
-          return {
-            sourceId: id,
-            outcome: "paused",
-            syncedAt: this.ports.status(id)?.lastSyncAt ?? null,
-            lagMs: null,
-            newItems: 0,
-            coalesced: false,
-            cooledDown: false,
-            message: "source is paused",
-          };
-        }
-        const { flight, coalesced, cooledDown } = this.join(id);
-        const raced = await Promise.race([flight, deadline]);
-        if (raced === "timeout") {
-          const syncedAt = this.ports.status(id)?.lastSyncAt ?? null;
-          return {
-            sourceId: id,
-            outcome: "timeout",
-            syncedAt,
-            lagMs: this.lag(syncedAt),
-            newItems: 0,
-            coalesced,
-            cooledDown,
-            message: `still syncing after ${timeoutMs}ms; the sync continues in the background`,
-          };
-        }
-        return {
-          sourceId: id,
-          outcome: raced.outcome,
-          syncedAt: raced.syncedAt,
-          lagMs: this.lag(raced.syncedAt),
-          newItems: raced.newItems,
-          coalesced,
-          cooledDown,
-          ...(raced.message ? { message: raced.message } : {}),
-        };
-      }),
-    );
+    let cancelDeadline = (): void => {};
+    const deadline = new Promise<"timeout">((resolve) => {
+      cancelDeadline = this.schedule(timeoutMs, () => resolve("timeout"));
+    });
+    let sources: SyncNowSourceResult[];
+    try {
+      sources = await Promise.all(
+        targets.map((source) => this.waitFor(source, deadline, timeoutMs)),
+      );
+    } finally {
+      cancelDeadline();
+    }
 
     const synced = sources.filter((s) => s.syncedAt !== null);
     const oldest = synced.length
@@ -228,13 +307,54 @@ export class SyncNowCoordinator {
       ok: sources.every((s) => s.outcome === "synced"),
       syncedAt: oldest?.syncedAt ?? null,
       lagMs: oldest ? this.lag(oldest.syncedAt) : null,
-      newItems: sources.reduce((n, s) => n + s.newItems, 0),
       coalesced: sources.some((s) => s.coalesced),
       timedOut: sources.some((s) => s.outcome === "timeout"),
       elapsedMs: this.now() - startedAt,
-      sourceIds: ids,
+      sourceIds: targets.map((s) => s.id),
       unknown,
       sources,
+    };
+  }
+
+  private async waitFor(
+    source: SyncNowSource,
+    deadline: Promise<"timeout">,
+    timeoutMs: number,
+  ): Promise<SyncNowSourceResult> {
+    const id = source.id;
+    if (!source.enabled) {
+      return {
+        sourceId: id,
+        outcome: "paused",
+        syncedAt: this.ports.status(id)?.lastSyncAt ?? null,
+        lagMs: null,
+        coalesced: false,
+        cooledDown: false,
+        message: "source is paused",
+      };
+    }
+    const { flight, coalesced, cooledDown } = this.join(id);
+    const raced = await Promise.race([flight, deadline]);
+    if (raced === "timeout") {
+      const syncedAt = this.ports.status(id)?.lastSyncAt ?? null;
+      return {
+        sourceId: id,
+        outcome: "timeout",
+        syncedAt,
+        lagMs: this.lag(syncedAt),
+        coalesced,
+        cooledDown,
+        message: `still syncing after ${timeoutMs}ms; the sync continues in the background`,
+      };
+    }
+    return {
+      sourceId: id,
+      outcome: raced.outcome,
+      syncedAt: raced.syncedAt,
+      lagMs: this.lag(raced.syncedAt),
+      coalesced,
+      cooledDown,
+      ...(raced.message ? { message: raced.message } : {}),
     };
   }
 
@@ -262,48 +382,84 @@ export class SyncNowCoordinator {
     return { flight, coalesced: false, cooledDown: false };
   }
 
+  /**
+   * A source that was already syncing when the trigger arrived keeps its
+   * running sync, which may have started before the item the caller is
+   * after. Its success therefore does not answer the caller: once it ends,
+   * the source is triggered once more and that run's result is the answer.
+   * Should the second trigger find a sync running too, that run started
+   * after the first one ended, so after this request, and its result
+   * stands. A run already running that fails is reported as it is: the
+   * source is failing now either way.
+   */
   private async run(id: string): Promise<FlightResult> {
     const startedAt = this.now();
+    const first = await this.round(id, startedAt);
+    const result =
+      first.joinedRunning && first.result.outcome === "synced"
+        ? (await this.round(id, startedAt)).result
+        : first.result;
+    if (result.observed) this.recent.set(id, result);
+    return result;
+  }
+
+  private async round(id: string, startedAt: number): Promise<Round> {
     const before = this.ports.status(id);
-    const docsBefore = this.ports.documentCount(id);
-    const finish = (outcome: FlightResult["outcome"], message?: string): FlightResult => {
-      const syncedAt = this.ports.status(id)?.lastSyncAt ?? null;
-      const result: FlightResult = {
-        outcome,
-        syncedAt,
-        newItems: Math.max(0, this.ports.documentCount(id) - docsBefore),
-        finishedAt: this.now(),
-        ...(message ? { message } : {}),
-      };
-      if (outcome === "synced" || ERROR_STATES.has(outcome)) this.recent.set(id, result);
-      return result;
+    const baseline: SyncNowBaseline = {
+      lastSyncAt: before?.lastSyncAt ?? null,
+      erroredAt: before?.erroredAt ?? null,
     };
+    const finish = (
+      outcome: FlightResult["outcome"],
+      observed: boolean,
+      message?: string,
+    ): FlightResult => ({
+      outcome,
+      syncedAt: this.ports.status(id)?.lastSyncAt ?? null,
+      finishedAt: this.now(),
+      observed,
+      ...(message ? { message } : {}),
+    });
 
     let dispatched: SyncNowDispatchResult;
     try {
       dispatched = await this.ports.dispatch(id);
     } catch (err) {
-      return finish("dispatch-failed", err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      return { result: finish("dispatch-failed", false, message), joinedRunning: false };
     }
-    if (!dispatched.ok) return finish("dispatch-failed", dispatched.error ?? "sync was rejected");
+    if (!dispatched.ok) {
+      const message = dispatched.error ?? "sync was rejected";
+      return { result: finish("dispatch-failed", false, message), joinedRunning: false };
+    }
+    if (dispatched.triggered + dispatched.skipped === 0) {
+      // Nothing started and nothing is running: there is no run to wait for.
+      const result =
+        dispatched.disabled > 0
+          ? finish("paused", false, "source is paused on its device")
+          : finish("dispatch-failed", false, "no device started a sync of the source");
+      return { result, joinedRunning: false };
+    }
 
-    let seenSyncing = false;
+    const joinedRunning = dispatched.skipped > 0;
+    // A run the device confirmed it was already running counts as seen only
+    // when the gateway had heard of it before the trigger; otherwise the
+    // status still shows the previous run's result.
+    let seenSyncing = joinedRunning && before?.state === "syncing";
     while (this.now() - startedAt < this.flightCapMs) {
       const st = this.ports.status(id);
       if (st) {
-        if (st.state === "syncing") seenSyncing = true;
-        else {
-          const advanced = st.lastSyncAt !== (before?.lastSyncAt ?? null);
-          const errored = ERROR_STATES.get(st.state);
-          const freshError =
-            errored !== undefined && (seenSyncing || st.erroredAt !== before?.erroredAt);
-          if (freshError) return finish(errored, st.errorMessage);
-          if (st.state === "paused") return finish("paused", "source is paused");
-          if (advanced || (seenSyncing && !errored)) return finish("synced");
+        const verdict = classifySyncNowStatus(st, baseline, seenSyncing);
+        if (verdict.kind === "syncing") seenSyncing = true;
+        else if (verdict.kind === "settled") {
+          return { result: finish(verdict.outcome, true, verdict.message), joinedRunning };
         }
       }
       await this.sleep(this.pollMs);
     }
-    return finish("error", `no completion observed within ${this.flightCapMs}ms`);
+    return {
+      result: finish("error", false, `no completion observed within ${this.flightCapMs}ms`),
+      joinedRunning,
+    };
   }
 }

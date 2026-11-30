@@ -9,7 +9,6 @@ export interface SyncNowSourceLine {
   outcome: string;
   syncedAt: string | null;
   lagMs: number | null;
-  newItems: number;
   coalesced: boolean;
   cooledDown: boolean;
   message?: string;
@@ -19,7 +18,6 @@ export interface SyncNowResponse {
   ok: boolean;
   syncedAt: string | null;
   lagMs: number | null;
-  newItems: number;
   coalesced: boolean;
   timedOut: boolean;
   elapsedMs: number;
@@ -47,7 +45,6 @@ export function renderSyncNow(res: SyncNowResponse): string[] {
     const mark = ok ? `${c.green}✓${c.reset}` : `${c.red}✗${c.reset}`;
     const tags = [
       s.coalesced ? (s.cooledDown ? "cooldown" : "joined in-flight sync") : "",
-      s.newItems > 0 ? `+${s.newItems} new` : "",
       s.lagMs !== null ? `lag ${s.lagMs}ms` : "",
     ].filter(Boolean);
     const detail = ok ? "" : ` ${s.outcome}${s.message ? `: ${s.message}` : ""}`;
@@ -57,6 +54,18 @@ export function renderSyncNow(res: SyncNowResponse): string[] {
   }
   for (const u of res.unknown) lines.push(`${c.yellow}Unknown source:${c.reset} ${u}`);
   return lines;
+}
+
+/**
+ * The error line for a refused request. The gateway answers 404 with an
+ * error naming the unknown sources; a 404 without one is a gateway that
+ * predates `/admin/sync-now` and has no such route.
+ */
+export function syncNowFailureMessage(status: number, error: string | undefined): string {
+  if (status === 404 && !error) {
+    return `${c.red}This gateway does not support sync-now; update it, or use \`omnesis sources sync <id> --wait\`.${c.reset}`;
+  }
+  return `${c.red}Sync failed: ${error ?? status}${c.reset}`;
 }
 
 export const syncNowCommand = defineCommand({
@@ -99,10 +108,7 @@ export const syncNowCommand = defineCommand({
     });
     if (!res.ok) {
       const body = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new CliError(
-        `${c.red}Sync failed: ${body.error ?? res.status}${c.reset}`,
-        EXIT_USER_ERROR,
-      );
+      throw new CliError(syncNowFailureMessage(res.status, body.error), EXIT_USER_ERROR);
     }
     const body = (await res.json()) as SyncNowResponse;
     if (ctx.args.json === true) console.log(JSON.stringify(body, null, 2));
