@@ -997,17 +997,6 @@ final class AdminCoordinator {
         await deviceSocket?.emitEvent(type: "sync.status", payload: payload)
     }
 
-    /// Send each local source's last published status again. A status sent
-    /// while the socket was down is dropped, and the gateway keeps the one
-    /// before it — so a pass that ended during a reconnect would otherwise
-    /// read as syncing on the gateway, and on this phone once it refreshes
-    /// from there, until that source's next pass.
-    private func republishLocalSyncStatuses() async {
-        for payload in publishedSyncStatuses.replay {
-            await deviceSocket?.emitEvent(type: "sync.status", payload: payload)
-        }
-    }
-
     private func lifecycleFields(
         _ event: CollectorCore.Lifecycle
     )
@@ -1205,6 +1194,20 @@ private func preservingDerivedOverlay(_ incoming: String, existing: SourceSyncSt
     guard incoming == "synced", let prior = existing?.state, derivedOverlayStates.contains(prior)
     else { return incoming }
     return prior
+}
+
+@available(iOS 17.0, *)
+extension AdminCoordinator {
+    /// Send each local source's last published status again. A status sent
+    /// while the socket was down is dropped, and the gateway keeps the one
+    /// before it — so a pass that ended during a reconnect would otherwise
+    /// read as syncing on the gateway, and on this phone once it refreshes
+    /// from there, until that source's next pass.
+    func republishLocalSyncStatuses() async {
+        for payload in publishedSyncStatuses.replay {
+            await deviceSocket?.emitEvent(type: "sync.status", payload: payload)
+        }
+    }
 }
 
 #if DEBUG
