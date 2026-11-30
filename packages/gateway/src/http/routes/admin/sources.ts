@@ -6,6 +6,7 @@ import {
   SourceId,
   tryAccountId,
   tryDeviceId,
+  trySourceId,
   trySourceType,
   type DeviceId,
   type DeviceRecord,
@@ -36,11 +37,13 @@ import {
   sourceMemberConfigBody,
   sourceLegacyRowsBody,
   sourceResyncBody,
+  syncNowBody,
 } from "../../schemas/index.js";
 import { normalizeIcon } from "../../../icon-normalizer.js";
 import { gatewayHostedDescriptors } from "../../../internal-source-descriptors.js";
 import { assertMutableSource, listInternalSources } from "../../../internal-sources.js";
 import { labFeatureEnabled } from "../../../lab/store.js";
+import { SyncNowBadRequestError, SyncNowUnknownSourceError } from "../../../sync-now.js";
 import { log, wsProxy, type AdminRoutesDeps } from "./internals.js";
 import type { Context } from "hono";
 import type { AppEnv, RouteApp } from "../types.js";
@@ -67,6 +70,7 @@ import type { AppEnv, RouteApp } from "../types.js";
  *   DELETE /admin/sources/:id
  *   POST   /admin/sources/:id/sync
  *   POST   /admin/sources/:id/resync
+ *   POST   /admin/sync-now
  *   GET    /admin/sources/:id/legacy-rows
  *   POST   /admin/sources/:id/legacy-rows
  *   GET    /admin/sources/:id/debug
@@ -579,47 +583,39 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
   app.post("/admin/sources/:id/sync", scope.admin(), async (c) => {
     const id = SourceId(c.req.param("id"));
     assertMutableSource(id);
-    if (!wsServer) throw new ServiceUnavailableError("no WS server");
-    // A source every member syncs on its own cursor is triggered on every
-    // member; a shared-cursor source on the device that syncs it.
-    const targets = sourceService.syncTargets(id);
-    if (targets.length > 1) {
-      const online = targets.filter((d) => wsServer.isConnected(d));
-      log.info(`Sync triggered: ${id} → ${online.length}/${targets.length} member device(s)`);
-      const results = await Promise.all(
-        online.map(async (deviceId) => {
-          try {
-            const result = await wsServer.sendCommand(deviceId, "source.sync", { sourceId: id });
-            return { deviceId, ...result };
-          } catch (err) {
-            return { deviceId, ok: false, error: err instanceof Error ? err.message : String(err) };
-          }
-        }),
-      );
-      if (!results.some((r) => r.ok)) {
+    const { fanOut, replies } = await sourceService.dispatchSync(id);
+    if (fanOut) {
+      if (!replies.some((r) => r.ok)) {
         throw new BadGatewayError(
-          results
+          replies
             .map((r) => r.error)
             .filter(Boolean)
             .join("; ") || "no member is online",
         );
       }
-      return c.json({ ok: true, results });
+      return c.json({ ok: true, results: replies });
     }
-    const deviceId = targets[0] ?? deviceForSource(id);
-    if (!deviceId) throw new NotFoundError("source not found");
-    log.info(`Sync triggered: ${id} → device ${deviceId}`);
+    const { deviceId, ...result } = replies[0]!;
+    if (!result.ok) {
+      const message = result.error ?? "collector rejected source sync";
+      log.warn(`Sync dispatch failed for ${id}: ${message}`);
+      throw new BadGatewayError(message);
+    }
+    return c.json({ ok: true, result, deviceId });
+  });
+
+  app.post("/admin/sync-now", scope.admin(), validateJson(syncNowBody), async (c) => {
+    const body = c.req.valid("json");
+    for (const raw of body.sourceIds ?? []) {
+      const id = trySourceId(raw);
+      if (id) assertMutableSource(id);
+    }
     try {
-      const result = await wsServer.sendCommand(deviceId, "source.sync", { sourceId: id });
-      if (!result.ok) {
-        throw new Error(result.error ?? "collector rejected source sync");
-      }
-      return c.json({ ok: true, result, deviceId });
+      return c.json(await sourceService.syncNow(body));
     } catch (err) {
-      log.warn(
-        `Sync dispatch failed for ${id}: ${err instanceof Error ? err.message : String(err)}`,
-      );
-      throw new BadGatewayError(err instanceof Error ? err.message : String(err));
+      if (err instanceof SyncNowUnknownSourceError) throw new NotFoundError(err.message);
+      if (err instanceof SyncNowBadRequestError) throw new BadRequestError(err.message);
+      throw err;
     }
   });
 

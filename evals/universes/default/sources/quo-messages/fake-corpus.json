@@ -1,0 +1,112 @@
+{
+  "organization": { "id": "ORexample01", "name": "Harbor Lane Studio" },
+  "phoneNumbers": [
+    { "id": "PNexample01", "phoneNumber": "+15550100410", "name": "Main line" },
+    { "id": "PNexample02", "phoneNumber": "+15550100420", "name": "Front desk" }
+  ],
+  "contacts": [
+    { "firstName": "Maya", "lastName": "Reeves", "company": null, "phones": ["+15550100431"] },
+    {
+      "firstName": "Jamie",
+      "lastName": "Lopez",
+      "company": "Stellar Tile Co.",
+      "phones": ["+15550100432"]
+    },
+    { "firstName": "David", "lastName": "Lin", "company": null, "phones": ["+15550100433"] }
+  ],
+  "messages": [
+    {
+      "id": "ACexample0001",
+      "direction": "incoming",
+      "from": "+15550100431",
+      "to": ["+15550100410"],
+      "phoneNumberId": "PNexample01",
+      "conversationId": "CNexamplemaya",
+      "text": "Hi, could we move the Thursday walkthrough of the gallery space to 3pm?",
+      "createdAt": "2026-11-18T14:05:00.000Z"
+    },
+    {
+      "id": "ACexample0002",
+      "direction": "outgoing",
+      "from": "+15550100410",
+      "to": ["+15550100431"],
+      "phoneNumberId": "PNexample01",
+      "conversationId": "CNexamplemaya",
+      "text": "3pm Thursday works. I will bring the revised floor plan.",
+      "createdAt": "2026-11-18T14:12:00.000Z"
+    },
+    {
+      "id": "ACexample0003",
+      "direction": "incoming",
+      "from": "+15550100432",
+      "to": ["+15550100420"],
+      "phoneNumberId": "PNexample02",
+      "conversationId": "CNexamplejamie",
+      "text": "The sample tiles arrived. Do you want them at the studio or on site?",
+      "createdAt": "2026-11-19T09:30:00.000Z"
+    },
+    {
+      "id": "ACexample0004",
+      "direction": "outgoing",
+      "from": "+15550100410",
+      "to": ["+15550100431", "+15550100432", "+15550100433"],
+      "phoneNumberId": "PNexample01",
+      "conversationId": "CNexamplesite",
+      "text": "Site visit moved to Friday 10am at 42 Example Street. Parking is behind the bakery.",
+      "createdAt": "2026-11-19T16:00:00.000Z"
+    },
+    {
+      "id": "ACexample0005",
+      "direction": "incoming",
+      "from": "+15550100433",
+      "to": ["+15550100410", "+15550100431", "+15550100432"],
+      "phoneNumberId": "PNexample01",
+      "conversationId": "CNexamplesite",
+      "text": "Friday 10am works for me. I will bring the moisture meter.",
+      "createdAt": "2026-11-19T16:20:00.000Z"
+    },
+    {
+      "id": "ACexample0006",
+      "direction": "incoming",
+      "from": "+15550100434",
+      "to": ["+15550100410"],
+      "phoneNumberId": "PNexample01",
+      "conversationId": "CNexamplewalkin",
+      "text": "Is the studio open on Saturday mornings?",
+      "createdAt": "2026-11-20T11:00:00.000Z"
+    },
+    {
+      "id": "ACexample0007",
+      "direction": "outgoing",
+      "from": "+15550100420",
+      "to": ["+15550100432"],
+      "phoneNumberId": "PNexample02",
+      "conversationId": "CNexamplejamie",
+      "text": "The studio, please. The delivery note is attached.",
+      "createdAt": "2026-11-20T15:40:00.000Z",
+      "media": [{ "url": "https://files.example.com/quo/delivery-note.jpg", "type": "image/jpeg" }]
+    }
+  ],
+  "listedLater": [
+    {
+      "id": "ACexample0008",
+      "direction": "incoming",
+      "from": "+15550100431",
+      "to": ["+15550100410"],
+      "phoneNumberId": "PNexample01",
+      "conversationId": "CNexamplemaya",
+      "text": "Thanks for the floor plan, the reading nook works well.",
+      "createdAt": "2026-11-20T15:35:00.000Z"
+    },
+    {
+      "id": "ACexample0009",
+      "direction": "outgoing",
+      "from": "+15550100410",
+      "to": ["+15550100434"],
+      "phoneNumberId": "PNexample01",
+      "conversationId": "CNexamplewalkin",
+      "text": "Yes, from 9am to noon every Saturday.",
+      "createdAt": "2026-11-20T17:10:00.000Z"
+    }
+  ]
+}

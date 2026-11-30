@@ -720,6 +720,13 @@ export default defineSource({
           so nothing is persisted until authentication succeeds.
         </p>
         <p>
+          A provider whose sources sign in differently, such as one source using an API token and a
+          sibling reading a desktop app's session, declares <code>authType</code>,
+          <code>credentials</code>, <code>authenticate(session)</code> and
+          <code>cleanupCredentials</code> on the source entry. Each one the entry declares replaces
+          the provider's own for that source; the ones it omits come from the provider.
+        </p>
+        <p>
           Validate credentials before saving them, including values a client supplied up front in
           <code>session.supplied</code>. A re-authentication is for <code>session.accountId</code>,
           not an opportunity to connect a different account. Report failure with a typed

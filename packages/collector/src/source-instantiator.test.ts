@@ -153,6 +153,39 @@ describe("warnAboutUnreachableConfiguredSources", () => {
     expect(warning).not.toMatch(/provider package was removed/);
   });
 
+  it("names an experimental entry of a stable provider as experimental, not removed", () => {
+    const create = async () => ({
+      sync: async () => ({ documents: [], cursor: {}, hasMore: false }),
+    });
+    const def = defineProvider({
+      provider: { id: "mixed", name: "Mixed" },
+      authType: "local",
+      sources: [
+        { id: "mixed-stable", name: "Stable", description: "shipped", create },
+        {
+          id: "mixed-lab",
+          name: "Lab",
+          description: "not yet battle-tested",
+          experimental: true,
+          create,
+        },
+      ],
+    });
+    const ctx = makeCtx([def], []);
+
+    warnAboutUnreachableConfiguredSources(ctx, {
+      "mixed-lab:account": { enabled: true },
+      "mixed-stable:account": { enabled: true },
+    });
+
+    const calls = consoleWarnSpy.mock.calls.map((c) => String(c[0]));
+    const lab = calls.find((m) => m.includes("mixed-lab:account"));
+    expect(lab).toMatch(/experimental and currently hidden/);
+    expect(lab).not.toMatch(/provider package was removed/);
+    const stable = calls.find((m) => m.includes("mixed-stable:account"));
+    expect(stable).toMatch(/provider package was removed/);
+  });
+
   it("stays silent for configured sources that DO have a descriptor", () => {
     const def = defineSource({
       id: "obsidian-notes",

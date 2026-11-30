@@ -93,13 +93,15 @@ const PAGE_SIZE = 500;
  */
 const MAX_DUE_TRANSCRIPTION_DAYS_PER_RUN = 25;
 /**
- * Day-chats re-rendered per run because only the contact names of their
- * handles changed. Granting Contacts access, or the first sync after names
- * were introduced, renames every named conversation at once; the newest days
- * go first and the rest follow on later runs, so one run never renders them
- * all. Days whose messages changed are not counted against this.
+ * Day-chats re-rendered per run because only their contact names or their
+ * messages' read, delivery, edit and unsend state changed. Granting Contacts
+ * access renames every named conversation at once, and the first sync of a
+ * cursor whose day signatures carry no message state finds every day's state
+ * new; the newest days go first and the rest follow on later runs, so one run
+ * never renders them all. Days whose messages changed are not counted against
+ * this.
  */
-const MAX_RENAMED_DAYS_PER_RUN = 200;
+const MAX_RESTATED_DAYS_PER_RUN = 200;
 /**
  * Thumbnails offered per sync pass, newest first. A first sync of a long
  * history finds thousands; the rest wait in the preview ledger, due at once,
@@ -127,10 +129,14 @@ export const MAX_MEDIA_BACKFILL_DAYS_PER_PASS = 25;
  */
 export const MAX_MEDIA_BACKFILL_ATTACHMENTS_PER_PASS = 50;
 /**
- * Separates a day signature's message part from its contact-names part. A day
- * with no named handle has no names part, so its signature is what it was
- * before names existed.
+ * A day signature is `content[~state][+names]`: the hash of its messages, the
+ * hash of their read, delivery, edit and unsend state, and the hash of its
+ * handles' contact names. A part with nothing in it is left out, so a day's
+ * content part stays what it was before the other parts existed, and a day
+ * whose content part is unchanged is only restated (see
+ * `MAX_RESTATED_DAYS_PER_RUN`).
  */
+const DAY_SIGNATURE_STATE_SEPARATOR = "~";
 const DAY_SIGNATURE_NAMES_SEPARATOR = "+";
 
 // Messages' "Keep Messages" setting (30 Days / 1 Year / Forever, under
@@ -158,6 +164,12 @@ interface IMessageSchemaColumns {
   replyToGuid: boolean;
   threadOriginatorGuid: boolean;
   groupTitle: boolean;
+  isRead: boolean;
+  isDelivered: boolean;
+  dateRead: boolean;
+  dateEdited: boolean;
+  dateRetracted: boolean;
+  chatGuid: boolean;
 }
 
 interface IMessageDaySnapshot {
@@ -648,7 +660,18 @@ export class AppleIMessageSource {
     if (this.schemaColumns && this.schemaColumnsDb === db) return this.schemaColumns;
     const rows = db.prepare("PRAGMA table_info(message)").all() as { name: string }[];
     const names = new Set(rows.map((r) => r.name));
+    // chat.guid has been in chat.db since the first release, but introspect it
+    // like the rest so a stripped fixture or an odd schema never fails the query.
+    const chatNames = new Set(
+      (db.prepare("PRAGMA table_info(chat)").all() as { name: string }[]).map((r) => r.name),
+    );
     this.schemaColumns = {
+      isRead: names.has("is_read"),
+      isDelivered: names.has("is_delivered"),
+      dateRead: names.has("date_read"),
+      dateEdited: names.has("date_edited"),
+      dateRetracted: names.has("date_retracted"),
+      chatGuid: chatNames.has("guid"),
       cacheHasAttachments: names.has("cache_has_attachments"),
       associatedMessageEmoji: names.has("associated_message_emoji"),
       replyToGuid: names.has("reply_to_guid"),
@@ -696,6 +719,12 @@ export class AppleIMessageSource {
         } as threadOriginatorGuid,
         ${columns.groupTitle ? "m.group_title" : "NULL"} as groupTitle,
         c.ROWID as chatRowId,
+        ${columns.isRead ? "m.is_read" : "NULL"} as isRead,
+        ${columns.isDelivered ? "m.is_delivered" : "NULL"} as isDelivered,
+        ${columns.dateRead ? "m.date_read" : "NULL"} as dateRead,
+        ${columns.dateEdited ? "m.date_edited" : "NULL"} as dateEdited,
+        ${columns.dateRetracted ? "m.date_retracted" : "NULL"} as dateRetracted,
+        ${columns.chatGuid ? "c.guid" : "NULL"} as chatGuid,
         c.chat_identifier as chatIdentifier,
         c.display_name as chatDisplayName,
         c.style as chatStyle,
@@ -803,6 +832,7 @@ export class AppleIMessageSource {
       displayName: row.chatDisplayName,
       isGroup,
       service: row.service ?? "iMessage",
+      chatGuid: row.chatGuid ?? undefined,
       participantHandles,
       handleNames: this.handleNames(participantHandles ?? [row.chatIdentifier]),
     };
@@ -968,6 +998,7 @@ export class AppleIMessageSource {
       threadOriginatorGuid: row.threadOriginatorGuid ?? undefined,
       contactId: row.contactId ?? undefined,
       senderName: row.isFromMe ? undefined : this.names.nameFor(row.contactId),
+      ...messageStateFields(row),
     };
   }
 
@@ -982,6 +1013,7 @@ export class AppleIMessageSource {
     );
     const rowsByGuid = new Map(renderableRows.map((row) => [row.guid, row]));
     const dayParts = new Map<string, string[]>();
+    const dayStateParts = new Map<string, string[]>();
     const dayRows = new Map<string, RawIMessage[]>();
     /** Every handle a day's document names: its chat's, and its senders'. */
     const dayHandles = new Map<string, Set<string>>();
@@ -991,6 +1023,12 @@ export class AppleIMessageSource {
       const key = dayKeyForRow(row);
       const parts = dayParts.get(key) ?? [];
       parts.push(messageSignaturePart(row));
+      const state = messageStateSignaturePart(row);
+      if (state) {
+        const stateParts = dayStateParts.get(key) ?? [];
+        stateParts.push(state);
+        dayStateParts.set(key, stateParts);
+      }
       const roster =
         row.chatHandleCount > 1
           ? this.fetchChatRoster(db, row.chatIdentifier, rosterCache)
@@ -1048,10 +1086,13 @@ export class AppleIMessageSource {
       a.localeCompare(b),
     )) {
       const contentSignature = computeContentHash(parts.sort().join("\n"));
+      const stateParts = dayStateParts.get(key);
+      const state = stateParts ? computeContentHash(stateParts.sort().join("\n")) : undefined;
       const names = this.namesSignature(dayHandles.get(key));
-      daySignatures[key] = names
-        ? `${contentSignature}${DAY_SIGNATURE_NAMES_SEPARATOR}${names}`
-        : contentSignature;
+      daySignatures[key] =
+        contentSignature +
+        (state ? `${DAY_SIGNATURE_STATE_SEPARATOR}${state}` : "") +
+        (names ? `${DAY_SIGNATURE_NAMES_SEPARATOR}${names}` : "");
       externalIds.push(key);
       if (this.attachmentConfig.enabled) {
         const entries = this.collectEligibleAttachmentEntries(dayRows.get(key) ?? [], attMap);
@@ -1079,7 +1120,7 @@ export class AppleIMessageSource {
    * attachment child docs), re-emit the days whose signature changed without
    * a new ROWID, and retry the voice clips that are due.
    *
-   * Days renamed beyond this run's share keep their previous signature, and
+   * Days restated beyond this run's share keep their previous signature, and
    * the snapshot signature is left unset, so the next run compares again and
    * takes the next share.
    *
@@ -1120,7 +1161,7 @@ export class AppleIMessageSource {
         }
         snapshotSignature = undefined;
         log.info(
-          `Contact names changed on ${rebuilt.deferred.length} more day-chats than one run re-renders; they follow on the next syncs`,
+          `Contact names or message state changed on ${rebuilt.deferred.length} more day-chats than one run re-renders; they follow on the next syncs`,
         );
       }
     }
@@ -1216,9 +1257,9 @@ export class AppleIMessageSource {
 
   /**
    * Re-emit the days whose signature changed. A day whose messages are
-   * unchanged and only its contact names differ is renamed: at most
-   * `MAX_RENAMED_DAYS_PER_RUN` of those are rebuilt, newest first, and the
-   * rest come back as `deferred`.
+   * unchanged and only its contact names or message state differ is
+   * restated: at most `MAX_RESTATED_DAYS_PER_RUN` of those are rebuilt,
+   * newest first, and the rest come back as `deferred`.
    */
   private async rebuildChangedDays(
     db: Db,
@@ -1231,22 +1272,22 @@ export class AppleIMessageSource {
     if (!previous && !rebuildAllWhenPreviousMissing) return { documents: [], deferred: [] };
     this.forgetVanishedDays(previous, current);
     const changed: string[] = [];
-    const renamed: string[] = [];
+    const restated: string[] = [];
     for (const [key, signature] of Object.entries(current)) {
       if (alreadyEmitted.has(key)) continue;
       const before = previous?.[key];
       if (before === signature) continue;
       if (before !== undefined && daySignatureContent(before) === daySignatureContent(signature)) {
-        renamed.push(key);
+        restated.push(key);
       } else {
         changed.push(key);
       }
     }
-    renamed.sort(compareDayKeysNewestFirst);
-    const deferred = renamed.slice(MAX_RENAMED_DAYS_PER_RUN);
+    restated.sort(compareDayKeysNewestFirst);
+    const deferred = restated.slice(MAX_RESTATED_DAYS_PER_RUN);
 
     const documents: DocumentInput[] = [];
-    for (const key of [...changed, ...renamed.slice(0, MAX_RENAMED_DAYS_PER_RUN)]) {
+    for (const key of [...changed, ...restated.slice(0, MAX_RESTATED_DAYS_PER_RUN)]) {
       const parsed = parseDayExternalId(key);
       if (!parsed) continue;
       documents.push(
@@ -2077,6 +2118,29 @@ function dayKeyForRow(row: RawIMessage): string {
   return `${row.chatIdentifier}:${formatDateKey(imessageDateToDate(row.date))}`;
 }
 
+/** A chat.db date column: nanoseconds since 2001, 0 or null when unset. */
+function optionalMessageDate(value: number | null | undefined): Date | undefined {
+  return value ? imessageDateToDate(value) : undefined;
+}
+
+/**
+ * Read, delivery, edit and unsend state from the newer chat.db columns. Each
+ * key is left out when the column is absent or null, so older schemas produce
+ * the same parsed message they always did.
+ */
+function messageStateFields(row: RawIMessage): Partial<ParsedIMessage> {
+  const dateRead = optionalMessageDate(row.dateRead);
+  const dateEdited = optionalMessageDate(row.dateEdited);
+  const dateRetracted = optionalMessageDate(row.dateRetracted);
+  return {
+    ...(row.isRead != null ? { isRead: !!row.isRead } : {}),
+    ...(row.isDelivered != null ? { isDelivered: !!row.isDelivered } : {}),
+    ...(dateRead ? { dateRead } : {}),
+    ...(dateEdited ? { dateEdited } : {}),
+    ...(dateRetracted ? { dateRetracted } : {}),
+  };
+}
+
 function messageSignaturePart(row: RawIMessage): string {
   const attributed =
     row.attributedBody && row.attributedBody.byteLength > 0
@@ -2100,6 +2164,27 @@ function messageSignaturePart(row: RawIMessage): string {
     row.chatHandleCount,
     row.contactId ?? "",
   ].join("\u0000");
+}
+
+/**
+ * A message's read, delivery, edit and unsend state and its chat's guid, or
+ * nothing when the database has none of them. They change a row without
+ * touching its text, the day document's metadata carries them, and they sign
+ * a day's state part rather than its content part (see
+ * `DAY_SIGNATURE_STATE_SEPARATOR`), so a change to them alone is a bounded
+ * restatement.
+ */
+function messageStateSignaturePart(row: RawIMessage): string | undefined {
+  const fields = [
+    row.isRead,
+    row.isDelivered,
+    row.dateRead,
+    row.dateEdited,
+    row.dateRetracted,
+    row.chatGuid,
+  ];
+  if (fields.every((field) => field == null)) return undefined;
+  return ["state", row.rowId, ...fields.map((field) => field ?? "")].join("\u0000");
 }
 
 function tapbackSignaturePart(row: RawIMessage): string {
@@ -2131,10 +2216,12 @@ function attachmentSignaturePart(att: RawIMessageAttachment): string {
   ].join("\u0000");
 }
 
-/** The message part of a day signature, without its contact-names part. */
+/** The content part of a day signature, without its state and names parts. */
 function daySignatureContent(signature: string): string {
-  const separator = signature.indexOf(DAY_SIGNATURE_NAMES_SEPARATOR);
-  return separator === -1 ? signature : signature.slice(0, separator);
+  const ends = [DAY_SIGNATURE_STATE_SEPARATOR, DAY_SIGNATURE_NAMES_SEPARATOR]
+    .map((separator) => signature.indexOf(separator))
+    .filter((index) => index !== -1);
+  return ends.length === 0 ? signature : signature.slice(0, Math.min(...ends));
 }
 
 function parseDayExternalId(externalId: string): { chatIdentifier: string; date: string } | null {

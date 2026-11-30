@@ -3746,7 +3746,10 @@
     },
     {
       "value": "Example Lane",
-      "paths": ["evals/universes/sacha-bellamy/_build/scenario-homes.mjs"],
+      "paths": [
+        "evals/universes/sacha-bellamy/_build/scenario-homes.mjs",
+        "evals/universes/sacha-bellamy/sources/whatsapp-messages/messages.json"
+      ],
       "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
     },
     {
@@ -4096,7 +4099,10 @@
     },
     {
       "value": "Sample Terrace",
-      "paths": ["evals/universes/sacha-bellamy/_build/scenario-homes.mjs"],
+      "paths": [
+        "evals/universes/sacha-bellamy/_build/scenario-homes.mjs",
+        "evals/universes/sacha-bellamy/sources/whatsapp-messages/messages.json"
+      ],
       "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
     },
     {
@@ -4144,7 +4150,11 @@
     },
     {
       "value": "The Lantern Room",
-      "paths": ["evals/universes/sacha-bellamy/_build/scenario-gifts.mjs"],
+      "paths": [
+        "evals/universes/sacha-bellamy/_build/scenario-gifts.mjs",
+        "evals/universes/sacha-bellamy/_build/finance-health.mjs",
+        "evals/universes/sacha-bellamy/sources/lunchflow-accounts/transactions.json"
+      ],
       "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
     },
     {
@@ -4167,7 +4177,9 @@
       "paths": [
         "evals/universes/sacha-bellamy/_build/scenario-commitments.mjs",
         "evals/universes/sacha-bellamy/_build/scenario-gifts.mjs",
-        "evals/universes/sacha-bellamy/_build/shared.mjs"
+        "evals/universes/sacha-bellamy/_build/shared.mjs",
+        "evals/universes/sacha-bellamy/_build/finance-health.mjs",
+        "evals/universes/sacha-bellamy/sources/lunchflow-accounts/transactions.json"
       ],
       "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
     },
@@ -12990,7 +13002,10 @@
     },
     {
       "value": "Rate Limit Exceeded",
-      "paths": ["packages/providers/google/src/broker.test.ts"],
+      "paths": [
+        "packages/providers/google/src/broker.test.ts",
+        "packages/providers/google/src/drive.test.ts"
+      ],
       "reason": "Google API error message text."
     },
     {
@@ -13289,6 +13304,134 @@
       "value": "Riverside Book Club",
       "paths": ["packages/providers/whatsapp/src/normalizer.test.ts"],
       "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Maya   Reeves",
+      "paths": ["packages/providers/quo/src/contact-names.test.ts"],
+      "reason": "Invented contact name with extra spaces, testing that Quo contact names are cleaned; fictional, never personal corpus data."
+    },
+    {
+      "value": "Example Workshop",
+      "paths": [
+        "evals/universes/default/sources/slack/messages.json",
+        "evals/universes/e2e-minimal/sources/slack/messages.json",
+        "packages/providers/slack/src/bridge.test.ts",
+        "packages/providers/slack/src/provider.test.ts",
+        "packages/providers/slack/src/session.test.ts",
+        "packages/providers/slack/src/normalizer.test.ts"
+      ],
+      "reason": "Invented Slack fixture name for the Slack source and its synthetic universes; fictional, never personal corpus data."
+    },
+    {
+      "value": "John Smith",
+      "paths": [
+        "evals/universes/default/sources/slack/messages.json",
+        "evals/universes/e2e-minimal/sources/slack/messages.json"
+      ],
+      "reason": "Invented Slack fixture name for the Slack source and its synthetic universes; fictional, never personal corpus data."
+    },
+    {
+      "value": "River Example",
+      "paths": [
+        "evals/universes/default/sources/slack/messages.json",
+        "evals/universes/e2e-minimal/sources/slack/messages.json",
+        "packages/providers/slack/src/normalizer.test.ts"
+      ],
+      "reason": "Invented Slack fixture name for the Slack source and its synthetic universes; fictional, never personal corpus data."
+    },
+    {
+      "value": "Sam Example",
+      "paths": ["packages/providers/slack/src/source.test.ts"],
+      "reason": "Invented Slack fixture name for the Slack source tests; fictional, never personal corpus data."
+    },
+    {
+      "value": "Harbor Lane Studio",
+      "paths": [
+        "evals/universes/default/sources/quo-messages/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/quo-messages/fake-corpus.json",
+        "packages/providers-synth/quo/src/index.test.ts"
+      ],
+      "reason": "Invented Quo workspace fixture for the Quo synthetic twin, its universes and its end-to-end test; fictional, never personal corpus data."
+    },
+    {
+      "value": "Stellar Tile Co",
+      "paths": [
+        "evals/universes/default/sources/quo-messages/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/quo-messages/fake-corpus.json"
+      ],
+      "reason": "Invented Quo workspace fixture for the Quo synthetic twin, its universes and its end-to-end test; fictional, never personal corpus data."
+    },
+    {
+      "value": "Example Street",
+      "paths": [
+        "evals/universes/default/sources/quo-messages/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/quo-messages/fake-corpus.json"
+      ],
+      "reason": "Invented Quo workspace fixture for the Quo synthetic twin, its universes and its end-to-end test; fictional, never personal corpus data."
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": [
+        "packages/providers-synth/quo/src/index.test.ts",
+        "packages/collector/src/e2e/quo-sync.e2e.test.ts"
+      ],
+      "reason": "Invented Quo workspace fixture for the Quo synthetic twin, its universes and its end-to-end test; fictional, never personal corpus data."
+    },
+    {
+      "value": "David Lin",
+      "paths": [
+        "packages/providers-synth/quo/src/index.test.ts",
+        "packages/collector/src/e2e/quo-sync.e2e.test.ts"
+      ],
+      "reason": "Invented Quo workspace fixture for the Quo synthetic twin, its universes and its end-to-end test; fictional, never personal corpus data."
+    },
+    {
+      "value": "Jamie Lopez",
+      "paths": ["packages/collector/src/e2e/quo-sync.e2e.test.ts"],
+      "reason": "Invented Quo workspace fixture for the Quo synthetic twin, its universes and its end-to-end test; fictional, never personal corpus data."
+    },
+    {
+      "value": "John Smith",
+      "paths": ["packages/collector/src/e2e/quo-sync.e2e.test.ts"],
+      "reason": "Invented Quo workspace fixture for the Quo synthetic twin, its universes and its end-to-end test; fictional, never personal corpus data."
+    },
+    {
+      "value": "Bad Request",
+      "paths": ["packages/providers/quo/src/client.test.ts"],
+      "reason": "reviewed: invented Quo fixture (made-up workspace name; Quo settings and HTTP status labels, not people)"
+    },
+    {
+      "value": "Workspace Settings",
+      "paths": ["packages/providers/quo/src/source.test.ts"],
+      "reason": "reviewed: invented Quo fixture (made-up workspace name; Quo settings and HTTP status labels, not people)"
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": [
+        "packages/providers/quo/src/contact-names.test.ts",
+        "packages/providers/quo/src/normalizer.test.ts",
+        "packages/providers/quo/src/source.test.ts"
+      ],
+      "reason": "Invented Quo contact fixture from the CLAUDE.md example set; no corpus provenance."
+    },
+    {
+      "value": "Jamie Lopez",
+      "paths": [
+        "packages/providers/quo/src/contact-names.test.ts",
+        "packages/providers/quo/src/normalizer.test.ts",
+        "packages/providers/quo/src/source.test.ts"
+      ],
+      "reason": "Invented Quo contact fixture from the CLAUDE.md example set; no corpus provenance."
+    },
+    {
+      "value": "David Lin",
+      "paths": ["packages/providers/quo/src/contact-names.test.ts"],
+      "reason": "Invented Quo contact fixture from the CLAUDE.md example set; no corpus provenance."
+    },
+    {
+      "value": "Stellar Sound",
+      "paths": ["packages/providers/quo/src/contact-names.test.ts"],
+      "reason": "Invented Quo contact fixture from the CLAUDE.md example set; no corpus provenance."
     }
   ],
   "secretFixtures": [
@@ -13342,6 +13485,11 @@
       "path": "packages/cloud-relay/src/gateway-binding.test.ts",
       "kind": "private-key",
       "reason": "Synthetic PEM delimiters with invented non-key placeholder text verify rejection of mixed certificate and private-key input; contains no private key."
+    },
+    {
+      "path": "packages/providers/slack/src/provider.test.ts",
+      "kind": "slack-token",
+      "reason": "Invented Slack user token used to verify official-token credential handling; never a live credential."
     }
   ]
 }

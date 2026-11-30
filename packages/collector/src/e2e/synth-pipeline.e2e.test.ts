@@ -145,6 +145,12 @@ describe("Synthetic providers — full pipeline", () => {
       "screen-time",
       "browser-history",
       "notion-databases",
+      // Slack groups API-shaped fixture arrays into one daily conversation.
+      "slack",
+      "slack-session",
+      // Quo's one workspace fixture also lists its numbers and contacts, and
+      // texts it lists only once a test releases them.
+      "quo-messages",
       "strava-activities",
       // Finance structured sources emit documents only for transactions;
       // their accounts/balances/holdings fixture files feed DuckDB rows.
