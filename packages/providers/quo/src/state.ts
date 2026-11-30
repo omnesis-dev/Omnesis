@@ -25,6 +25,10 @@ const boundarySchema = z.object({
 });
 export type Boundary = z.infer<typeof boundarySchema>;
 
+/** Messages emitted within the overlap below a watermark, so a re-read skips them. */
+const recentSchema = z.array(z.object({ id: z.string().min(1), at: instant }));
+export type Recent = z.infer<typeof recentSchema>;
+
 const cursorSchema = z.object({
   v: z.literal(2),
   /**
@@ -33,6 +37,12 @@ const cursorSchema = z.object({
    * Absent until the first walk completes.
    */
   watermark: boundarySchema.optional(),
+  /**
+   * Every message emitted whose `createdAt` lies within the re-read overlap
+   * below the watermark. Quo can list a message after newer ones; the next
+   * walk re-reads the overlap and emits only ids not named here.
+   */
+  recent: recentSchema.optional(),
   /**
    * A newest-first read in progress over everything newer than the watermark
    * (or, on the first sync, newer than `floor`).
@@ -45,6 +55,8 @@ const cursorSchema = z.object({
       top: boundarySchema.optional(),
       /** The oldest message this walk emitted; the next request reads below it. */
       below: boundarySchema.optional(),
+      /** Messages this walk emitted within the overlap below its `top`. */
+      recent: recentSchema.optional(),
     })
     .optional(),
 });
@@ -74,6 +86,6 @@ export const quoMessagesStateSpec: SourceStateSpec<QuoCursor> = {
    * bounded re-read whose upserts land on the same message ids.
    */
   onUnreadable: "rebootstrap",
-  // Two instants and the ids sharing each one's millisecond.
+  // Two instants, the ids sharing each one's millisecond, and the overlap's ids.
   maxBytes: 1_000_000,
 };

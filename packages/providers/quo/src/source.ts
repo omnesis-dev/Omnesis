@@ -11,13 +11,20 @@ import type { DocumentInput, ProviderId, SourceId } from "@omnesis/types";
 import type { QuoClient } from "./client.js";
 import type { QuoLine } from "./normalizer.js";
 import type { QuoMessage } from "./schemas.js";
-import type { Boundary, QuoCursor } from "./state.js";
+import type { Boundary, QuoCursor, Recent } from "./state.js";
 
 const DAY_MS = 86_400_000;
 /** Documents one sync call aims to return before handing the page to the gateway. */
 const TARGET_DOCUMENTS_PER_CALL = 200;
 /** Requests one sync call may spend, so a call always returns. */
 const MAX_REQUESTS_PER_CALL = 20;
+/**
+ * How far below the watermark each walk re-reads. Quo can make a message
+ * listable after newer ones (a delivery that settles late), and a read
+ * strictly above the watermark would skip it for good. Ids already emitted in
+ * the overlap are remembered in the cursor, so a re-read emits only those.
+ */
+export const OVERLAP_MS = 10 * 60_000;
 /** How long the organization's number list is reused before it is read again. */
 const LINES_TTL_MS = 10 * 60_000;
 
@@ -42,7 +49,8 @@ export interface QuoMessagesSourceOptions {
  * Quo lists messages newest first, filtered by an exclusive `createdAt`
  * range. A sync is therefore a *walk*: a newest-first read of everything
  * newer than the watermark (or, the first time, newer than the history
- * floor). A walk that does not fit one call persists the oldest instant it
+ * floor, less an overlap re-read for messages Quo lists late). A walk that
+ * does not fit one call persists the oldest instant it
  * reached and resumes strictly below it on the next call; Quo's own page
  * cursor is only followed within one call, as its documentation asks. When a
  * walk reaches the bottom of its range, the newest message it saw becomes the
@@ -90,8 +98,12 @@ export class QuoMessagesSource {
     const watermark = cursor?.watermark;
     const walk = cursor?.walk ?? (watermark ? {} : { floor: this.floor() });
     const floorMs = walk.floor ? Date.parse(walk.floor) : undefined;
-    const lowerMs = watermark ? Date.parse(watermark.at) : floorMs;
-    const lowerIds = new Set(watermark?.ids ?? []);
+    const watermarkMs = watermark ? Date.parse(watermark.at) : undefined;
+    const lowerMs = watermarkMs !== undefined ? watermarkMs - OVERLAP_MS : floorMs;
+    const emitted = new Set([
+      ...(watermark?.ids ?? []),
+      ...(cursor?.recent ?? []).map((r) => r.id),
+    ]);
     const belowIds = new Set(walk.below?.ids ?? []);
     const belowMs = walk.below ? Date.parse(walk.below.at) : undefined;
 
@@ -101,6 +113,7 @@ export class QuoMessagesSource {
     const freshIds = new Set<string>();
     let top = walk.top;
     let below = walk.below;
+    const recent: Recent = [...(walk.recent ?? [])];
     let after: string | undefined;
     const seenPageCursors = new Set<string>();
     let exhausted = false;
@@ -119,12 +132,9 @@ export class QuoMessagesSource {
       malformed += page.malformed;
       for (const message of page.messages) {
         const ms = Date.parse(message.createdAt);
-        // Covered by the watermark, or emitted earlier in this walk.
-        if (
-          lowerMs !== undefined &&
-          (ms < lowerMs || (ms === lowerMs && watermark && lowerIds.has(message.id)))
-        )
-          continue;
+        // Below the overlap, or already emitted at or below the watermark.
+        if (lowerMs !== undefined && ms < lowerMs) continue;
+        if (watermarkMs !== undefined && ms <= watermarkMs && emitted.has(message.id)) continue;
         if (belowMs !== undefined && (ms > belowMs || (ms === belowMs && belowIds.has(message.id))))
           continue;
         if (freshIds.has(message.id)) continue;
@@ -132,6 +142,7 @@ export class QuoMessagesSource {
         fresh.push(message);
         top = extend(top, ms, message.id, (a, b) => a > b);
         below = extend(below, ms, message.id, (a, b) => a < b);
+        recent.push({ id: message.id, at: iso(ms) });
       }
       if (!page.nextCursor) {
         exhausted = true;
@@ -187,15 +198,25 @@ export class QuoMessagesSource {
     if (!exhausted) {
       return syncPage(
         documents,
-        { v: 2, watermark, walk: { ...walk, top, below } },
+        {
+          v: 2,
+          watermark,
+          ...(cursor?.recent ? { recent: cursor.recent } : {}),
+          walk: { ...walk, top, below, recent: within(recent, top) },
+        },
         { hasMore: true },
       );
     }
     const next = advance(watermark, top) ?? (walk.floor ? { at: walk.floor, ids: [] } : undefined);
+    const kept = within([...(cursor?.recent ?? []), ...recent], next);
     if (documents.length > 0) {
       log.info(`Quo sync caught up: ${documents.length} new message(s); watermark ${next?.at}`);
     }
-    return syncPage(documents, { v: 2, watermark: next }, { hasMore: false });
+    return syncPage(
+      documents,
+      { v: 2, watermark: next, ...(kept.length ? { recent: kept } : {}) },
+      { hasMore: false },
+    );
   }
 
   /** The first walk's inclusive lower bound: the history window, or the data cutoff if later. */
@@ -221,6 +242,18 @@ export class QuoMessagesSource {
 
 function iso(ms: number): string {
   return new Date(ms).toISOString();
+}
+
+/** The entries within the overlap below `top`, once each, in their first order. */
+function within(recent: Recent, top: Boundary | undefined): Recent {
+  if (!top) return [];
+  const from = Date.parse(top.at) - OVERLAP_MS;
+  const seen = new Set<string>();
+  return recent.filter((r) => {
+    if (Date.parse(r.at) < from || seen.has(r.id)) return false;
+    seen.add(r.id);
+    return true;
+  });
 }
 
 /** Move a boundary to `ms` if it is further in `beyond`'s direction, or add the id at a tie. */

@@ -152,15 +152,52 @@ describe("incremental", () => {
     expect(third.documents[0]!.metadata.extra?.direction).toBe("outgoing");
   });
 
-  test("asks Quo only for messages from the watermark's millisecond on", async () => {
+  test("asks Quo only for messages from the overlap below the watermark on", async () => {
     const { fake, source } = setup();
     fake.add({ direction: "incoming", ...at("2026-10-02T08:00:00.000Z") });
     const first = await drain(source, null);
     fake.requests.length = 0;
     await drain(source, first.cursor);
     expect(fake.requests.filter((r) => r.startsWith("/messages"))).toEqual([
-      "/messages?limit=50&createdAt[gt]=2026-10-02T07:59:59.999Z",
+      "/messages?limit=50&createdAt[gt]=2026-10-02T07:49:59.999Z",
     ]);
+  });
+
+  test("a message Quo lists late, below the watermark, is read once by the overlap", async () => {
+    const { fake, source } = setup();
+    fake.add({ direction: "incoming", ...at("2026-10-02T07:55:00.000Z") });
+    fake.add({ direction: "outgoing", ...at("2026-10-02T08:00:00.000Z") });
+    const first = await drain(source, null);
+    expect(first.ids.sort()).toEqual(["ACmsg0001", "ACmsg0002"]);
+
+    // Created before the watermark, listable only now; and one outside the overlap.
+    fake.add({ direction: "incoming", text: "Settled late", ...at("2026-10-02T07:58:00.000Z") });
+    fake.add({ direction: "incoming", text: "Too late", ...at("2026-10-02T07:45:00.000Z") });
+    const second = await drain(source, first.cursor);
+    expect(second.ids).toEqual(["ACmsg0003"]);
+    expect(second.cursor.watermark?.at).toBe("2026-10-02T08:00:00.000Z");
+
+    const third = await drain(source, second.cursor);
+    expect(third.documents).toEqual([]);
+  });
+
+  test("the overlap's remembered ids follow the watermark across a multi-call walk", async () => {
+    const { fake, source } = setup({ target: 2, pageLimit: 2 });
+    fake.add({ direction: "incoming", ...at("2026-10-02T07:40:00.000Z") });
+    const first = await drain(source, null);
+    for (const minute of ["51", "53", "55", "57", "59"])
+      fake.add({ direction: "incoming", ...at(`2026-10-02T07:${minute}:00.000Z`) });
+    const walk = await drain(source, first.cursor);
+    expect(walk.pages.length).toBeGreaterThan(1);
+    expect(new Set(walk.ids).size).toBe(5);
+    expect(walk.cursor.recent?.map((r) => r.id).sort()).toEqual([
+      "ACmsg0002",
+      "ACmsg0003",
+      "ACmsg0004",
+      "ACmsg0005",
+      "ACmsg0006",
+    ]);
+    expect((await drain(source, walk.cursor)).documents).toEqual([]);
   });
 
   test("a gap larger than one call resumes below where the call stopped, then advances", async () => {

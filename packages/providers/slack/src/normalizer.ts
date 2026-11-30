@@ -11,6 +11,16 @@ export const MAX_CONTENT_CHARS = 200_000;
 export function slackLid(workspace: string, user: string): string {
   return `slack:${workspace}-${user}`;
 }
+const MENTION = /<@([A-Z0-9]+)>/g;
+/** Every user id a day's rendering names: authors, mentions and a DM's other person. */
+export function referencedUsers(conversation: Conversation, messages: Message[]): string[] {
+  const ids = new Set<string>(conversation.is_im && conversation.user ? [conversation.user] : []);
+  for (const m of messages) {
+    if (m.user) ids.add(m.user);
+    for (const match of m.text.matchAll(MENTION)) ids.add(match[1]);
+  }
+  return [...ids];
+}
 export function normalizeDay(
   conversation: Conversation,
   day: string,
@@ -21,18 +31,20 @@ export function normalizeDay(
 ): DocumentInput | null {
   if (!messages.length) return null;
   const byId = new Map(users.map((u) => [u.id, u]));
-  const name = (id: string): string =>
+  const known = (id: string): string | undefined =>
     cleanPersonName(byId.get(id)?.profile?.display_name) ??
     cleanPersonName(byId.get(id)?.profile?.real_name) ??
-    cleanPersonName(byId.get(id)?.name) ??
-    "Slack participant";
+    cleanPersonName(byId.get(id)?.name);
+  // Rendered text needs a label; a person mention leaves an unknown name out instead.
+  const name = (id: string): string => known(id) ?? "Slack participant";
   const people: PersonMention[] = [];
   const added = new Set<string>();
   const add = (id: string, role: "participant" | "mentioned"): void => {
     if (added.has(id) || byId.get(id)?.is_bot) return;
     added.add(id);
+    const label = known(id);
     people.push({
-      name: name(id),
+      ...(label ? { name: label } : {}),
       role,
       lids: [slackLid(identity.team_id, id)],
       ...(byId.get(id)?.profile?.email
@@ -43,13 +55,13 @@ export function normalizeDay(
   };
   for (const m of messages) if (m.user) add(m.user, "participant");
   for (const m of messages)
-    for (const match of m.text.matchAll(/<@([A-Z0-9]+)>/g)) add(match[1], "mentioned");
+    for (const match of m.text.matchAll(MENTION)) add(match[1], "mentioned");
   const sorted = [...messages].sort((a, b) => a.ts.localeCompare(b.ts));
   // Replies follow their root, even when they were posted on a later UTC day.
   const roots = sorted.filter((m) => !m.thread_ts || m.thread_ts === m.ts);
   const lines: string[] = [];
   const render = (m: Message): string =>
-    `**${new Date(tsMs(m.ts)).toISOString()}** ${m.user ? name(m.user) : "Slack"}: ${m.text.replace(/<@([A-Z0-9]+)>/g, (_, id: string) => "@" + name(id))}${(m.files ?? []).map((f) => ` [File: ${f.name ?? "file"}${f.permalink ? " — " + f.permalink : ""}]`).join("")}${m.edited ? " _(edited)_" : ""}`;
+    `**${new Date(tsMs(m.ts)).toISOString()}** ${m.user ? name(m.user) : "Slack"}: ${m.text.replace(MENTION, (_, id: string) => "@" + name(id))}${(m.files ?? []).map((f) => ` [File: ${f.name ?? "file"}${f.permalink ? " — " + f.permalink : ""}]`).join("")}${m.edited ? " _(edited)_" : ""}`;
   for (const root of roots) {
     lines.push(render(root));
     for (const reply of sorted.filter((m) => m.thread_ts === root.ts && m.ts !== root.ts))
@@ -65,7 +77,11 @@ export function normalizeDay(
   }
   const selfMessages = sorted.filter(fromSelf);
   const lastMessage = sorted[sorted.length - 1];
-  const title = `${identity.team} · ${conversation.name ?? conversation.user ?? conversation.id} — ${day}`;
+  // A DM has no name of its own: it is named after the other person, by id only when unknown.
+  const conversationLabel =
+    conversation.name ??
+    (conversation.user ? (known(conversation.user) ?? conversation.user) : conversation.id);
+  const title = `${identity.team} · ${conversationLabel} — ${day}`;
   const fullContent = `# ${title}\n\n${lines.join("\n\n")}`;
   const notice = "\n\n_Conversation preview truncated; full messages remain in analytics._";
   const content =
@@ -86,11 +102,11 @@ export function normalizeDay(
       extra: {
         workspaceName: identity.team,
         connectionMode: ids.session ? "session" : "official",
-        conversationName: conversation.name ?? conversation.id,
+        conversationName: conversationLabel,
         conversationKind: conversationKind(conversation),
         messageCount: messages.length,
         isGroup: !conversation.is_im,
-        participants: people.filter((p) => p.role === "participant").map((p) => p.name),
+        participants: people.flatMap((p) => (p.role === "participant" && p.name ? [p.name] : [])),
         date: day,
         direction: selfMessages.length === 0 ? "received" : "sent",
         selfMessageCount: selfMessages.length,

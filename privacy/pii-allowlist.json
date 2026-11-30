@@ -13211,7 +13211,8 @@
         "evals/universes/e2e-minimal/sources/slack/messages.json",
         "packages/providers/slack/src/bridge.test.ts",
         "packages/providers/slack/src/provider.test.ts",
-        "packages/providers/slack/src/session.test.ts"
+        "packages/providers/slack/src/session.test.ts",
+        "packages/providers/slack/src/normalizer.test.ts"
       ],
       "reason": "Invented Slack fixture name for the Slack source and its synthetic universes; fictional, never personal corpus data."
     },
@@ -13227,9 +13228,15 @@
       "value": "River Example",
       "paths": [
         "evals/universes/default/sources/slack/messages.json",
-        "evals/universes/e2e-minimal/sources/slack/messages.json"
+        "evals/universes/e2e-minimal/sources/slack/messages.json",
+        "packages/providers/slack/src/normalizer.test.ts"
       ],
       "reason": "Invented Slack fixture name for the Slack source and its synthetic universes; fictional, never personal corpus data."
+    },
+    {
+      "value": "Sam Example",
+      "paths": ["packages/providers/slack/src/source.test.ts"],
+      "reason": "Invented Slack fixture name for the Slack source tests; fictional, never personal corpus data."
     },
     {
       "value": "Bad Request",

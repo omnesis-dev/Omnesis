@@ -154,4 +154,36 @@ describe("daily Slack normalizer", () => {
     )!.metadata.extra!;
     expect(extra).toMatchObject({ threadTs: [parent], unansweredThreadTs: [] });
   });
+
+  it("names a DM after the other person, and by id only when they are unknown", () => {
+    const dm = { id: "DEXAMPLE", is_im: true, user: "UOTHER0" };
+    const messages = [{ ts: "1779184800.000000", user: "UOTHER0", text: "Hi" }];
+    const named = normalizeDay(
+      dm,
+      "2026-05-19",
+      messages,
+      [{ id: "UOTHER0", name: "river", profile: { display_name: "River Example" } }],
+      IDENTITY,
+      ids,
+    )!;
+    expect(named.title).toBe("Example Workshop · River Example — 2026-05-19");
+    expect(named.metadata.extra).toMatchObject({ conversationName: "River Example" });
+    const unknown = normalizeDay(dm, "2026-05-19", messages, [], IDENTITY, ids)!;
+    expect(unknown.title).toBe("Example Workshop · UOTHER0 — 2026-05-19");
+    expect(unknown.metadata.extra).toMatchObject({ conversationName: "UOTHER0" });
+  });
+
+  it("leaves the name out of an unknown person's mention", () => {
+    const doc = normalizeDay(
+      CHANNEL,
+      "2026-05-19",
+      [{ ts: "1779184800.000000", user: "UOTHER0", text: "Hi <@UNKNOWN>" }],
+      [],
+      IDENTITY,
+      ids,
+    )!;
+    expect(doc.metadata.people).toHaveLength(2);
+    for (const person of doc.metadata.people!) expect(person).not.toHaveProperty("name");
+    expect(doc.metadata.extra).toMatchObject({ participants: [] });
+  });
 });

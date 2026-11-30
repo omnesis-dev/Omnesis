@@ -128,7 +128,10 @@ describe("QuoClient", () => {
       minSpacingMs: 0,
       fetchImpl: () => Promise.reject(new Error("getaddrinfo ENOTFOUND api.quo.com")),
     });
-    expect((await failure(c.listMessages({}))).kind).toBe("network");
+    const err = await failure(c.listMessages({}));
+    expect(err.kind).toBe("network");
+    expect(err.message).not.toContain("ENOTFOUND");
+    expect(err.cause).toBeUndefined();
   });
 
   test("a body that is not JSON is refused at the boundary", async () => {

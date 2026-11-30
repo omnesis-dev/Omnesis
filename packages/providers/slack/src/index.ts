@@ -16,6 +16,7 @@ import {
   loadSession,
   loadSessionManifest,
   authFailure,
+  officialCredentialState,
 } from "./provider.js";
 import { SlackSource } from "./source.js";
 import { slackStateSpec } from "./state.js";
@@ -111,11 +112,14 @@ function entry(
         syncStructured: (cursor, opts) =>
           source.syncStructured(slackStateSpec.decode(cursor), opts),
         dispose: () => Promise.resolve(source.dispose()),
+        // Session mode borrows a signed-in app's session, which only a sync can check.
         credentialState: () =>
-          Promise.resolve({
-            status: "unknown" as const,
-            because: "Credentials are checked at sync, not with a network admission probe",
-          }),
+          session
+            ? Promise.resolve({
+                status: "unknown" as const,
+                because: "Session sign-in is checked at sync, not with a network admission probe",
+              })
+            : officialCredentialState(ctx.accountId, ctx.configDir),
       };
     },
   };

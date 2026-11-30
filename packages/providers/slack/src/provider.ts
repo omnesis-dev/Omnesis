@@ -10,14 +10,21 @@ import {
   writeProviderAccountCredentials,
   listProviderAccountIds,
   clearProviderAccountCredentials,
+  hasProviderAccountCredentials,
+  readProviderAccountCredentials,
 } from "@omnesis/core";
-import { AuthFailure, credentialsChallenge } from "@omnesis/source-sdk";
+import { AuthFailure, credentialsChallenge, readConnectionState } from "@omnesis/source-sdk";
 import { SyncError } from "@omnesis/types";
 import { SlackClient } from "./client.js";
 import { slackCredentialsSpec } from "./credentials-spec.js";
 import { bridge, credentialsFromBundle } from "./session.js";
 import { accountKey, workspaceUrl, idSchema } from "./types.js";
-import type { AuthResult, AuthSession, SourceLifecycleContext } from "@omnesis/source-sdk";
+import type {
+  AuthResult,
+  AuthSession,
+  ConnectionState,
+  SourceLifecycleContext,
+} from "@omnesis/source-sdk";
 import type { Credential, Identity } from "./types.js";
 import type { SessionConfig } from "./session.js";
 
@@ -95,6 +102,23 @@ export async function loadOfficial(key: string, configDir: string): Promise<Cred
   if (accountKey(identity) !== key)
     throw new AuthFailure("identity-mismatch", "Stored Slack account identity differs");
   return { token: fields.token, identity };
+}
+/**
+ * Offline, from the stored token: a Slack user token does not expire on its
+ * own, so a readable token for this account means connected. A network probe
+ * could only add false negatives (an outage or a rate limit would read as
+ * signed out), and a revoked token surfaces as an `auth` failure at sync.
+ */
+export function officialCredentialState(key: string, configDir: string): Promise<ConnectionState> {
+  return readConnectionState(async () => {
+    if (!hasProviderAccountCredentials("slack", key, configDir))
+      return { status: "never-connected" };
+    const fields = await readProviderAccountCredentials("slack", key, configDir);
+    if (!fields?.token || !fields.identity) throw new Error("Unreadable Slack credential");
+    if (accountKey(identitySchema.parse(JSON.parse(fields.identity))) !== key)
+      throw new Error("Stored Slack account identity differs");
+    return { status: "connected" };
+  });
 }
 export function discoverOfficial(ctx?: SourceLifecycleContext) {
   return Promise.resolve(listProviderAccountIds("slack", ctx?.configDir));

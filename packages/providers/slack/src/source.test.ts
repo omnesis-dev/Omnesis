@@ -3,7 +3,7 @@
 
 import { describe, it, expect } from "vitest";
 import { SourceId, ProviderId } from "@omnesis/types";
-import { SlackSource } from "./source.js";
+import { SlackSource, USERS_TTL_MS } from "./source.js";
 import { CHANNEL, CREDENTIAL, FakeSlack, IDENTITY, MemoryAnalytics } from "./fake-slack.js";
 import { DAY, slackTs } from "./types.js";
 import type { SlackCursor } from "./state.js";
@@ -64,6 +64,49 @@ async function cycle(h: ReturnType<typeof harness>, prior: SlackCursor | null = 
 }
 const msg = (ms: number, text = "Example message") => ({ ts: slackTs(ms), user: "UOTHER0", text });
 describe("Slack sync", () => {
+  it("reuses the people listing across cycles and refreshes it once for someone new", async () => {
+    const h = harness();
+    const listings = () => h.server.calls.filter((c) => c.method === "users.list").length;
+    // Two people per fake page: the listing costs one call per two people.
+    const pages = () => Math.ceil(h.server.users.length / 2);
+    h.server.messages = [msg(NOW - DAY, "From someone known")];
+    const first = await cycle(h);
+    expect(listings()).toBe(pages());
+    h.advance(15 * 60_000);
+    let cursor = (await cycle(h, first.cursor)).cursor;
+    expect(listings()).toBe(pages());
+    // Someone joins and writes: the listing is read again and names them.
+    h.server.users = [
+      ...h.server.users,
+      { id: "UNEW000", name: "sam", profile: { display_name: "Sam Example" } },
+    ];
+    h.server.messages.push({ ts: slackTs(NOW + 20 * 60_000), user: "UNEW000", text: "Hello" });
+    h.advance(15 * 60_000);
+    const before = listings();
+    const fresh = await cycle(h, cursor);
+    cursor = fresh.cursor;
+    expect(listings() - before).toBe(pages());
+    expect(fresh.docs.at(-1)?.content).toContain("Sam Example");
+    // Someone the listing never contains (an external guest) costs one refresh, not one per cycle.
+    h.server.messages.push({
+      ts: slackTs(NOW + 35 * 60_000),
+      user: "UGUEST0",
+      text: "Hi from outside",
+    });
+    h.advance(15 * 60_000);
+    const beforeGuest = listings();
+    cursor = (await cycle(h, cursor)).cursor;
+    expect(listings() - beforeGuest).toBe(pages());
+    h.server.messages.push({ ts: slackTs(NOW + 50 * 60_000), user: "UGUEST0", text: "Again" });
+    h.advance(15 * 60_000);
+    const afterGuest = listings();
+    cursor = (await cycle(h, cursor)).cursor;
+    expect(listings()).toBe(afterGuest);
+    // Once the listing expires it is read again at the start of a cycle.
+    h.advance(USERS_TTL_MS);
+    await cycle(h, cursor);
+    expect(listings()).toBeGreaterThan(afterGuest);
+  });
   it("bootstraps 180 whole UTC days, resumes mid-import with a new instance and pins every boundary", async () => {
     const h = harness();
     const firstDay = midnight(NOW - 180 * DAY);

@@ -5,7 +5,7 @@ import { createLogger, computeContentHash } from "@omnesis/core";
 import { syncPage } from "@omnesis/source-sdk";
 import { SyncError } from "@omnesis/types";
 import { SlackClient, AUTH_REMEDIATION } from "./client.js";
-import { normalizeDay } from "./normalizer.js";
+import { normalizeDay, referencedUsers } from "./normalizer.js";
 import { readPositions } from "./read-positions.js";
 import { schemasFor } from "./schemas.js";
 import {
@@ -40,6 +40,13 @@ const storedMessage = (row: Record<string, unknown>): Message =>
 const STRIKES = 3;
 const QUERY_ROW_LIMIT = 10_000;
 const STRIKE_KINDS: ReadonlySet<SyncErrorKind> = new Set(["transient", "network", "unknown"]);
+/**
+ * How long the workspace's people listing is reused. users.list is Tier 2 and
+ * pages 200 people at a time, so re-reading it every cycle would spend the
+ * method's budget on a list that rarely changes; someone it does not know
+ * yet triggers an earlier refresh.
+ */
+export const USERS_TTL_MS = DAY;
 type Pending = NonNullable<SlackCursor["pending"]>;
 export interface SlackSourceOptions {
   accountId: string;
@@ -56,7 +63,13 @@ export class SlackSource {
   get analyticsSchemas() {
     return schemasFor(this.options.session);
   }
-  private runtime?: { client: SlackClient; identity: Identity; users?: SlackUser[] };
+  private runtime?: { client: SlackClient; identity: Identity };
+  /**
+   * The people listing, kept across cycles for this process's lifetime. `absent`
+   * holds ids the latest listing did not contain (external or deactivated
+   * people), so they do not trigger another refresh before the listing expires.
+   */
+  private people?: { at: number; users: SlackUser[]; ids: Set<string>; absent: Set<string> };
   private strike?: { key: string; count: number };
   private workspace?: string;
   constructor(private readonly options: SlackSourceOptions) {}
@@ -130,6 +143,25 @@ export class SlackSource {
         `Conversation failed ${STRIKES} times in a row; skipped this cycle and its prior history was preserved`,
       );
     }
+  }
+  /**
+   * Read the people listing. A refresh for `unseen` ids keeps the listing's
+   * age and its known absences, so absent ids are remembered until the
+   * listing expires; an expiry refresh starts both afresh.
+   */
+  private async refreshPeople(
+    client: SlackClient,
+    now: number,
+    signal?: AbortSignal,
+    unseen?: string[],
+  ): Promise<void> {
+    const users = await listUsers(client, signal);
+    const ids = new Set(users.map((u) => u.id));
+    const prior = unseen && this.people;
+    const absent = new Set(
+      [...(prior ? prior.absent : []), ...(unseen ?? [])].filter((id) => !ids.has(id)),
+    );
+    this.people = { at: prior ? prior.at : now, users, ids, absent };
   }
   private async query(query: string): Promise<Record<string, unknown>[] | null> {
     if (!this.options.host.analytics)
@@ -216,8 +248,8 @@ export class SlackSource {
     }
     const runtime = this.runtime;
     const { client, identity } = runtime;
-    if (!cur.pending || !runtime.users) runtime.users = await listUsers(client, signal);
-    const users = runtime.users;
+    if (!this.people || now - this.people.at >= USERS_TTL_MS)
+      await this.refreshPeople(client, now, signal);
     const owner = o.accountId;
     const ownerWhere = `source_account_id=${sql(owner)}`;
     if (!cur.pending) {
@@ -407,7 +439,12 @@ export class SlackSource {
     }
     // Roots aged 7–14 days also need reply checks between daily deep reads.
     // They are scheduled below as complete day reads, avoiding partial rollups.
-    const document = normalizeDay(c, day, messages, users, identity, {
+    const people = this.people!;
+    const unseen = referencedUsers(c, messages).filter(
+      (id) => !people.ids.has(id) && !people.absent.has(id),
+    );
+    if (unseen.length) await this.refreshPeople(client, now, signal, unseen);
+    const document = normalizeDay(c, day, messages, this.people!.users, identity, {
       providerId: o.providerId,
       sourceId: o.sourceId,
       session: o.session,

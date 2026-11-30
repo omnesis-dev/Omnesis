@@ -197,9 +197,8 @@ export class QuoClient {
         });
       } catch (err) {
         if (signal?.aborted) throw err;
-        throw new SyncError("network", `Could not reach Quo: ${(err as Error).message}`, {
-          cause: err,
-        });
+        // The transport error is not attached: it can carry request headers.
+        throw new SyncError("network", "Could not reach Quo; retrying on the next sync.");
       }
 
       if (res.ok) {

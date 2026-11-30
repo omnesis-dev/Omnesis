@@ -3,7 +3,7 @@
 
 /** Fictional Slack server behind the HTTP transport seam, including real URL/body parsing. */
 import type { SourceAnalyticsAccess, TableWrite } from "@omnesis/source-sdk";
-import type { Conversation, Credential, Message } from "./types.js";
+import type { Conversation, Credential, Message, SlackUser } from "./types.js";
 export const IDENTITY = {
   team_id: "TEXAMPLE",
   user_id: "USELF00",
@@ -15,6 +15,18 @@ export const CHANNEL: Conversation = { id: "CEXAMPLE", name: "workshop", is_memb
 export class FakeSlack {
   conversations: Conversation[] = [CHANNEL];
   messages: Message[] = [];
+  users: SlackUser[] = [
+    {
+      id: "USELF00",
+      name: "self",
+      profile: { display_name: "Alex Example", email: "alex@example.com" },
+    },
+    {
+      id: "UOTHER0",
+      name: "river",
+      profile: { display_name: "River Example", email: "river@example.com" },
+    },
+  ];
   calls: Array<{
     method: string;
     params: URLSearchParams;
@@ -57,19 +69,7 @@ export class FakeSlack {
     };
     if (method === "auth.test")
       Object.assign(data, this.authError ? { ok: false, error: "invalid_auth" } : IDENTITY);
-    if (method === "users.list")
-      data.members = page([
-        {
-          id: "USELF00",
-          name: "self",
-          profile: { display_name: "Alex Example", email: "alex@example.com" },
-        },
-        {
-          id: "UOTHER0",
-          name: "river",
-          profile: { display_name: "River Example", email: "river@example.com" },
-        },
-      ]);
+    if (method === "users.list") data.members = page(this.users);
     if (method === "usergroups.list") {
       if (this.restrictedUser) return Response.json({ ok: false, error: "user_is_restricted" });
       data.usergroups = [{ id: "SEXAMPLE", users: ["USELF00"] }];

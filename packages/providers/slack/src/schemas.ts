@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Caleb Sima
 
+import { CONVERSATION_KINDS } from "./types.js";
 import type { AnalyticsTableSchema, ColumnDefinition, ColumnType } from "@omnesis/source-sdk";
 const col = (
   name: string,
@@ -51,7 +52,7 @@ export const daysSchema: AnalyticsTableSchema = {
     owner,
     channel,
     col("day", "VARCHAR", "UTC document day"),
-    col("hash", "VARCHAR", "Last rendered content hash"),
+    { ...col("hash", "VARCHAR", "Last rendered content hash"), volatile: true },
   ],
   primaryKey: ["source_account_id", "conversation_id", "day"],
 };
@@ -64,10 +65,13 @@ export const positionsSchema: AnalyticsTableSchema = {
     owner,
     channel,
     col("workspace_id", "VARCHAR", "Workspace ID"),
-    col("kind", "VARCHAR", "dm, group-dm, channel or private-channel"),
+    {
+      ...col("kind", "VARCHAR", "dm, group-dm, channel or private-channel"),
+      allowedValues: [...CONVERSATION_KINDS],
+    },
     col("last_read", "VARCHAR", "Read-through Slack timestamp"),
     col("thread_reads", "JSON", "Object mapping root timestamp to read-through timestamp"),
-    col("observed_at", "TIMESTAMPTZ", "When Slack provided this marker"),
+    { ...col("observed_at", "TIMESTAMPTZ", "When Slack provided this marker"), volatile: true },
   ],
   primaryKey: ["source_account_id", "conversation_id"],
 };

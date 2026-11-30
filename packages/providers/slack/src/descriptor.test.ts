@@ -3,10 +3,11 @@
 
 import { describe, it, expect } from "vitest";
 import { SourceId, ProviderId } from "@omnesis/types";
-import { resolveSourceState } from "@omnesis/source-sdk";
+import { resolveSourceState, validateAnalyticsSchemaColumnTypes } from "@omnesis/source-sdk";
 import { CHANNEL, IDENTITY } from "./fake-slack.js";
 import { normalizeDay } from "./normalizer.js";
 import { slackStateSpec } from "./state.js";
+import { conversationKind } from "./types.js";
 import provider from "./index.js";
 describe("Slack descriptor contract", () => {
   it("loads two isolated connection modes with only session mode experimental", () => {
@@ -27,6 +28,25 @@ describe("Slack descriptor contract", () => {
     expect(provider.sources[0].analyticsSchemas?.map((s) => s.tableName)).not.toEqual(
       provider.sources[1].analyticsSchemas?.map((s) => s.tableName),
     );
+  });
+  it("marks bookkeeping columns volatile and closes the conversation-kind vocabulary", () => {
+    for (const source of provider.sources) {
+      const schemas = source.analyticsSchemas!;
+      expect(() => validateAnalyticsSchemaColumnTypes(schemas, source.id)).not.toThrow();
+      const column = (table: string, name: string) =>
+        schemas.find((s) => s.tableName.endsWith(table))!.columns.find((c) => c.name === name)!;
+      expect(column("_days", "hash").volatile).toBe(true);
+      expect(column("_read_positions", "observed_at").volatile).toBe(true);
+      const kinds = column("_read_positions", "kind").allowedValues;
+      for (const conversation of [
+        { id: "DEXAMPLE", is_im: true },
+        { id: "GEXAMPLE", is_mpim: true },
+        { id: "CEXAMPLE" },
+        { id: "CPRIVATE", is_private: true },
+      ])
+        expect(kinds).toContain(conversationKind(conversation));
+      expect(kinds).toHaveLength(4);
+    }
   });
   it("declares the exact metadata fields, count semantics and people roles emitted", () => {
     const doc = normalizeDay(
