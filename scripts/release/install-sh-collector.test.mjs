@@ -67,9 +67,10 @@ if [ "$1" = pair ] && [ "$2" = --help ]; then
   [ -n "$OMNESIS_TEST_PAIR_NO_CODE_FILE" ] || echo "  --code-file  Read the code from a file"
   exit 0
 fi
-# Likewise \`gateway access-token set --help\`, absent from a release before it.
-if [ "$1" = gateway ] && [ "$2" = access-token ] && [ "$4" = --help ]; then
-  [ -n "$OMNESIS_TEST_NO_ACCESS_TOKEN" ] || echo "  --secret-file  A file holding the client secret"
+# Likewise \`gateway --help\`, which lists no access-token in a release before it.
+if [ "$1" = gateway ] && [ "$2" = --help ]; then
+  echo "  serve  Start the gateway daemon"
+  [ -n "$OMNESIS_TEST_NO_ACCESS_TOKEN" ] || echo "  access-token  The Cloudflare Access service token"
   exit 0
 fi
 printf '%s\\n' "$*" >> "$OMNESIS_TEST_CALLS"
