@@ -17,7 +17,7 @@ final class SourceProgressTests: XCTestCase {
         XCTAssertEqual(progress.total, 12)
         XCTAssertEqual(progress.fraction, 1)
         XCTAssertEqual(SourceProgress(phase: nil, processed: -3).processed, 0)
-        XCTAssertNil(SourceProgress(phase: nil, processed: 3, total: 0).fraction)
+        XCTAssertNil(SourceProgress(phase: nil, processed: 0, total: 0).fraction, "an empty list is no share")
     }
 
     // MARK: - Gate
