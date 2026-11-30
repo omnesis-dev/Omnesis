@@ -668,9 +668,9 @@
           gateway before the chunk's audio is deleted. When a recording's document is written, the
           voices are grouped into Speaker&nbsp;1, Speaker&nbsp;2 and so on, and the voice data used
           to compare them is deleted: nothing recognises a voice from one recording to the next,
-          except your own when you turn that on (below). Speakers are attributed per sentence, so
-          this needs a transcriber that reports timings (local Whisper, or an HTTP transcriber that
-          answers <code>verbose_json</code>).
+          except the voices you enrol (below). Speakers are attributed per sentence, so this needs a
+          transcriber that reports timings (local Whisper, or an HTTP transcriber that answers
+          <code>verbose_json</code>).
         </p>
         <p>
           To have your own voice recognised, also set <code>inference.recordings.selfVoice</code> to
@@ -682,11 +682,26 @@
           marked <em>recognised by your voice</em>; clearing or changing that speaker stops the
           recording from recognising you again. Recordings made on another microphone than the clip
           may not be recognised; enrol again from the same page with a clip from that microphone,
-          which replaces the first. Nobody else's voice is kept. The summary is tied to the voice
-          model, so a different model asks you to enrol again, and setting
-          <code>selfVoice</code> back to <code>"off"</code> deletes it, as does
-          <strong>Delete my voice</strong>. A clip still being read at that moment is not kept, and
-          of two clips sent together the one sent last is kept.
+          which replaces the first. The summary is tied to the voice model, so a different model
+          asks you to enrol again, and setting <code>selfVoice</code> back to
+          <code>"off"</code> deletes it, as does <strong>Delete my voice</strong>. A clip still
+          being read at that moment is not kept, and of two clips sent together the one sent last is
+          kept.
+        </p>
+        <p>
+          To have other people recognised too, such as the family you record most, set
+          <code>inference.recordings.knownVoices</code> to <code>"match"</code>. The portal's
+          <strong>Recordings</strong> page then shows <strong>Other voices</strong>: choose
+          <strong>Add a voice</strong>, link it to a person in Omnesis or type a name, and have that
+          person read the same passage aloud, alone, for at least 20 seconds. The gateway keeps one
+          summary of each voice, never the audio. In each recording written after that, a speaker
+          who sounds like one of them is named as that person and marked
+          <em>recognised by voice</em>; your voice and theirs are compared together, so one voice
+          names one speaker at most. Naming that speaker as someone else stops the recording from
+          recognising that voice again. <strong>Enrol again</strong> replaces a voice's clip, and
+          <strong>Delete</strong> removes it; setting <code>knownVoices</code> back to
+          <code>"off"</code> deletes them all. Recordings already written keep the names they were
+          given. No voice is kept that was not enrolled.
         </p>
         <p>
           In the app, open a recording under <strong>Recent recordings</strong> to see each speaker

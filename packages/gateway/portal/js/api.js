@@ -1944,6 +1944,31 @@ export function enrollSelfVoice(audio, filename = "voice") {
 export const deleteSelfVoice = () => request("DELETE", "/recordings/self-voice");
 
 /**
+ * The voices of other people the owner enrolled:
+ * `{ setting, ready, minSpeechMs, voices }`, each voice
+ * `{ id, personId, name, enrolledAt, speechMs, current }`.
+ */
+export const getKnownVoices = () => request("GET", "/recordings/voices", { cache: "no-store" });
+
+/**
+ * Enrol someone's voice from a clip of them reading aloud, as `who` —
+ * `{ personId }` or `{ name }`; with `voiceId`, enrol that voice again.
+ * Answers the voice.
+ */
+export function enrollKnownVoice(audio, filename, who, voiceId) {
+  const form = new FormData();
+  form.set("audio", audio, filename || "voice");
+  if (who.personId) form.set("personId", who.personId);
+  else form.set("name", who.name);
+  if (voiceId) form.set("voiceId", voiceId);
+  return request("POST", "/recordings/voices", { form });
+}
+
+/** Delete one enrolled voice of someone else. */
+export const deleteKnownVoice = (id) =>
+  request("DELETE", `/recordings/voices/${encodeURIComponent(id)}`);
+
+/**
  * Give conversation `n` of a split all-day recording the owner's title; null
  * goes back to the time-based one. Answers the recording's summary.
  */

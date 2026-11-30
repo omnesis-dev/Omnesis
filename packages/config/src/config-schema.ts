@@ -3807,7 +3807,9 @@ const dictationSettings = z
 // for the portal to play; 0, the default, deletes it at once.
 // `selfVoice: "match"` recognises the owner's enrolled voice among each
 // recording's speakers and maps that speaker as the owner; `off`, the
-// default, also deletes the enrolled voice.
+// default, also deletes the enrolled voice. `knownVoices: "match"` does the
+// same for other people the owner enrols, each from a clip they read aloud
+// and linked to a person or a name; `off`, the default, deletes them all.
 // `conversationGapSeconds` splits an all-day session into conversations at
 // silences that long, each written as soon as it ends; 0 never splits.
 const recordingsSettings = z
@@ -3821,7 +3823,13 @@ const recordingsSettings = z
     selfVoice: z
       .enum(["off", "match"])
       .describe(
-        "Recognise your own voice in recorded conversations (experimental). With `match` and speakers told apart, you record a short clip of yourself reading aloud in the portal; the gateway keeps one voice summary of it and names the speaker who sounds like you as you in each recording. Nobody else's voice is kept. Default `off`, which also deletes the kept summary.",
+        "Recognise your own voice in recorded conversations (experimental). With `match` and speakers told apart, you record a short clip of yourself reading aloud in the portal; the gateway keeps one voice summary of it and names the speaker who sounds like you as you in each recording. Default `off`, which also deletes the kept summary.",
+      )
+      .optional(),
+    knownVoices: z
+      .enum(["off", "match"])
+      .describe(
+        "Recognise the voices of other people you enrol, such as your family, in recorded conversations (experimental). With `match` and speakers told apart, each person reads a short passage aloud in the portal and is linked to a person in Omnesis or a name; the gateway keeps one voice summary per person and names the speaker who sounds like them in each recording. No other voice is kept. Default `off`, which also deletes every kept summary.",
       )
       .optional(),
     keepAudioDays: z

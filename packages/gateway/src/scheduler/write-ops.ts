@@ -668,6 +668,9 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   // The owner's enrolled voice: one row, one vector.
   { name: "recordings.setVoiceProfile", priority: "user" },
   { name: "recordings.deleteVoiceProfile", priority: "user" },
+  // Other people's enrolled voices: a household's few rows, one vector each.
+  { name: "recordings.setKnownVoice", priority: "user" },
+  { name: "recordings.deleteKnownVoices", priority: "user" },
   { name: "recordings.setTitle", priority: "user" },
   { name: "recordings.dismissSuggestion", priority: "user" },
   { name: "recordings.addParticipant", priority: "user" },

@@ -36,6 +36,16 @@
  * as recognised so the owner can undo it. Undone once, nothing in that session
  * is recognised again. Turning the setting off deletes the enrolled voice.
  *
+ * With `inference.recordings.knownVoices` set to `match`, the owner can also
+ * enrol other people — family members, say — each from a clip that person
+ * reads aloud, linked to a person in Omnesis or to a name. The owner's voice
+ * and theirs are matched against a grouping's new speakers together
+ * (`matchVoices`), so a voice names one speaker at most and a speaker gets one
+ * voice at most. A recognised speaker is mapped to that person or name and
+ * marked as recognised; mapping it to anyone else undoes it, and that voice
+ * names nobody in that session again. Turning the setting off deletes every
+ * such voice.
+ *
  * An all-day (`ambient`) session is split into conversations at long
  * silences (`conversationGapMs`, see `conversations.ts`). Each conversation
  * is written as soon as it closes, with its own voices grouped and their
@@ -89,6 +99,7 @@ import {
   type RecordingSession,
   type RecordingSpeakerMapping,
   type NewRecordingParticipant,
+  type RecordingVoiceMatch,
   type RecordingVoiceProfile,
 } from "./storage.js";
 import {
@@ -96,13 +107,25 @@ import {
   type CalendarEventCandidate,
   type RecordingSuggestion,
 } from "./suggestions.js";
-import { matchSelf, meanVoice } from "./voices/voices.js";
+import { matchVoices } from "./voices/voices.js";
+import { MIN_ENROLMENT_SPEECH_MS, readEnrolmentClip, type VoiceSetting } from "./enrolment.js";
+import {
+  KnownVoices,
+  type EnrollKnownVoiceOutcome,
+  type KnownVoiceIdentity,
+  type KnownVoicesStatus,
+} from "./known-voices.js";
 import type {
   ConversationPart,
   ParticipantIdentity,
   SpeakerIdentity,
 } from "../sources/omnesis-recordings/index.js";
-import type { SeparatedVoices, VoiceSeparator, VoiceWindow } from "./voices/voices.js";
+import type {
+  SeparatedVoices,
+  VoiceSeparator,
+  VoiceWindow,
+  EnrolledVoice,
+} from "./voices/voices.js";
 import type {
   TranscriberReadiness,
   TranscribeOptions,
@@ -154,6 +177,8 @@ export interface RecordingServiceDeps {
     | "setRecordingSpeaker"
     | "setRecordingVoiceProfile"
     | "deleteRecordingVoiceProfile"
+    | "setRecordingKnownVoice"
+    | "deleteRecordingKnownVoices"
     | "closeRecordingConversations"
     | "setRecordingConversationTitle"
     | "markRecordingConversationProjected"
@@ -198,6 +223,11 @@ export interface RecordingServiceDeps {
    */
   selfVoice?: () => SelfVoiceSetting;
   /**
+   * Whether other people's enrolled voices are recognised among a session's
+   * speakers; `off` (the default) also deletes them. Read on every pass.
+   */
+  knownVoices?: () => SelfVoiceSetting;
+  /**
    * Silence after which an all-day session's conversation is closed and
    * written while the session goes on; 0 (the default) never splits. Read on
    * every pass.
@@ -225,14 +255,18 @@ export interface RecordingSpeakerView extends SpeakerIdentity {
   samples: string[];
   /** The gateway mapped this speaker as the owner by their enrolled voice. */
   selfMatched: boolean;
+  /** The gateway mapped this speaker by someone else's enrolled voice. */
+  voiceMatched: boolean;
 }
 
-export type SelfVoiceSetting = "off" | "match";
+export type SelfVoiceSetting = VoiceSetting;
 
-/** The least speech an enrolment clip must hold. */
-export const MIN_ENROLMENT_SPEECH_MS = 20_000;
-/** The share of a clip's speech its main voice must hold to be enrolled. */
-const ENROLMENT_MAIN_VOICE_SHARE = 0.8;
+export { MIN_ENROLMENT_SPEECH_MS };
+export type {
+  EnrollKnownVoiceOutcome,
+  KnownVoiceIdentity,
+  KnownVoicesStatus,
+} from "./known-voices.js";
 
 /** What the owner sees of their enrolled voice. */
 export interface SelfVoiceStatus {
@@ -393,10 +427,19 @@ export class RecordingTranscriptionService {
   private selfVoiceStored = 0;
   /** The tail of the self-voice writes, which run one at a time. */
   private selfVoiceQueue: Promise<unknown> = Promise.resolve();
+  /** The voices of others the owner enrolled. */
+  private readonly knownVoices: KnownVoices;
 
   constructor(deps: RecordingServiceDeps) {
     this.deps = deps;
     this.now = deps.now ?? (() => new Date());
+    this.knownVoices = new KnownVoices({
+      writeGate: deps.writeGate,
+      readDb: deps.readDb,
+      voices: () => deps.voices?.() ?? null,
+      setting: () => deps.knownVoices?.() ?? "off",
+      now: this.now,
+    });
   }
 
   /** Open a session. Idempotent per id: a retried start changes nothing. */
@@ -568,10 +611,12 @@ export class RecordingTranscriptionService {
   speakers(id: string): RecordingSpeakerView[] | null {
     if (!getRecordingSession(this.deps.readDb, id)) return null;
     const identities = this.speakerIdentities(id);
+    const rows = listRecordingSpeakers(this.deps.readDb, id);
     const matched = new Set(
-      listRecordingSpeakers(this.deps.readDb, id)
-        .filter((s) => s.isSelf && s.selfMatch === "matched")
-        .map((s) => s.speaker),
+      rows.filter((s) => s.isSelf && s.selfMatch === "matched").map((s) => s.speaker),
+    );
+    const recognised = new Set(
+      rows.filter((s) => s.voiceMatch === "matched").map((s) => s.speaker),
     );
     const conversations = listRecordingConversations(this.deps.readDb, id);
     const talk = new Map<number, number>();
@@ -604,6 +649,7 @@ export class RecordingTranscriptionService {
       talkMs: talk.get(s.speaker) ?? 0,
       samples: samples.get(s.speaker) ?? [],
       selfMatched: matched.has(s.speaker),
+      voiceMatched: recognised.has(s.speaker),
     }));
   }
 
@@ -641,33 +687,12 @@ export class RecordingTranscriptionService {
       revocations: this.selfVoiceRevocations,
       enrolment: ++this.selfVoiceEnrolments,
     };
-    let separated: SeparatedVoices;
-    try {
-      separated = await separator.separate(audio, mimeType);
-    } catch (err) {
-      log.warn(`Voice enrolment not read: ${err instanceof Error ? err.message : String(err)}`);
-      return { kind: "unreadable" };
-    }
-    const durations = separated.windows.map((w) => w.endMs - w.startMs);
-    const total = durations.reduce((sum, d) => sum + d, 0);
-    if (total < MIN_ENROLMENT_SPEECH_MS) return { kind: "too-short", speechMs: total };
-    let labels: number[];
-    try {
-      labels = await separator.group(separated.vectors, durations);
-    } catch (err) {
-      log.warn(`Voice enrolment not grouped: ${err instanceof Error ? err.message : String(err)}`);
-      return { kind: "unavailable" };
-    }
-    // The clip's main voice; a stray window of someone else, or of noise, is left out.
-    const talk = new Map<number, number>();
-    labels.forEach((l, i) => talk.set(l, (talk.get(l) ?? 0) + durations[i]!));
-    const [main, mainMs] = [...talk].reduce((a, b) => (b[1] > a[1] ? b : a));
-    if (mainMs < total * ENROLMENT_MAIN_VOICE_SHARE) return { kind: "several-voices" };
-    if (mainMs < MIN_ENROLMENT_SPEECH_MS) return { kind: "too-short", speechMs: mainMs };
+    const clip = await readEnrolmentClip(separator, audio, mimeType);
+    if (clip.kind !== "voice") return clip;
     return this.storeSelfVoice(admitted, {
       model: separator.model,
-      vector: meanVoice(separated.vectors.filter((_, i) => labels[i] === main)),
-      speechMs: mainMs,
+      vector: clip.vector,
+      speechMs: clip.speechMs,
     });
   }
 
@@ -741,16 +766,48 @@ export class RecordingTranscriptionService {
     return this.deps.selfVoice?.() === "match" ? "match" : "off";
   }
 
+  /** The voices of others the owner enrolled, and whether they can be used. */
+  knownVoicesStatus(): KnownVoicesStatus {
+    return this.knownVoices.status();
+  }
+
+  /**
+   * Enrol someone else's voice from a clip of them reading aloud, as `who`: a
+   * new voice, or the voice `voiceId` enrolled again.
+   */
+  enrollKnownVoice(
+    audio: Uint8Array,
+    mimeType: string,
+    who: KnownVoiceIdentity,
+    voiceId?: string,
+  ): Promise<EnrollKnownVoiceOutcome> {
+    return this.knownVoices.enroll(audio, mimeType, who, voiceId);
+  }
+
+  /** Delete one enrolled voice of someone else; false when there was no such voice. */
+  deleteKnownVoice(id: string): Promise<boolean> {
+    return this.knownVoices.delete(id);
+  }
+
+  /**
+   * The operator changed `inference.recordings.knownVoices` to `setting`; see
+   * `selfVoiceSettingChanged` for why each change is reported as it takes effect.
+   */
+  knownVoicesSettingChanged(setting: SelfVoiceSetting): Promise<void> {
+    return this.knownVoices.settingChanged(setting);
+  }
+
+  private personExists(personId: string): boolean {
+    return getPersonNames(this.deps.readDb, [personId]).has(personId);
+  }
+
   /** Say who one speaker of a session is; its document is written again. */
   async setSpeaker(
     id: string,
     speaker: number,
     mapping: RecordingSpeakerMapping,
   ): Promise<SetSpeakerOutcome> {
-    if (
-      mapping.kind === "person" &&
-      !getPersonNames(this.deps.readDb, [mapping.personId]).has(mapping.personId)
-    ) {
+    if (mapping.kind === "person" && !this.personExists(mapping.personId)) {
       return "no-such-person";
     }
     const set = await this.deps.writeGate.setRecordingSpeaker(id, speaker, mapping);
@@ -954,6 +1011,7 @@ export class RecordingTranscriptionService {
     if (this.selfVoiceSetting() === "off" && getRecordingVoiceProfile(this.deps.readDb)) {
       await this.deleteSelfVoice();
     }
+    await this.knownVoices.sweep();
     await this.finishAbandoned();
     await this.purgeExpiredAudio();
     for (;;) {
@@ -1253,33 +1311,45 @@ export class RecordingTranscriptionService {
           : { ...w, speaker: base + label + 1 };
       }),
     }));
-    const self =
-      labels && separator ? this.recogniseSelf(sessionId, separator, vectors, labels) : null;
+    const matches =
+      labels && separator ? this.recogniseVoices(sessionId, separator, vectors, labels) : [];
     await this.deps.writeGate.assignRecordingVoices(
       sessionId,
       chunks,
-      self === null ? [] : [base + self + 1],
+      matches.map((m) => ({ ...m, speaker: base + m.speaker + 1 })),
     );
   }
 
-  /** The label of this grouping that is the owner by their enrolled voice, if any. */
-  private recogniseSelf(
+  /**
+   * The labels of this grouping recognised by an enrolled voice: the owner's,
+   * and the voices of others, matched together so each names one label at
+   * most. `speaker` here is the grouping's 0-based label. A voice of another
+   * model, one the owner undid in this session, or one linked to a person no
+   * longer in Omnesis is left out.
+   */
+  private recogniseVoices(
     sessionId: string,
     separator: VoiceSeparator,
     vectors: readonly Float32Array[],
     labels: readonly number[],
-  ): number | null {
-    if (this.selfVoiceSetting() !== "match") return null;
-    const profile = getRecordingVoiceProfile(this.deps.readDb);
-    if (!profile || profile.model !== separator.model) return null;
-    if (hasRejectedSelfMatch(this.deps.readDb, sessionId)) return null;
-    const match = matchSelf(vectors, labels, profile.vector);
-    if (match) {
-      log.info(
-        `Recording ${sessionId}: recognised the owner's voice (similarity ${match.similarity.toFixed(2)})`,
-      );
+  ): RecordingVoiceMatch[] {
+    type Key = { self: true } | { voiceId: string };
+    const profiles: EnrolledVoice<Key>[] = [];
+    if (this.selfVoiceSetting() === "match" && !hasRejectedSelfMatch(this.deps.readDb, sessionId)) {
+      const profile = getRecordingVoiceProfile(this.deps.readDb);
+      if (profile && profile.model === separator.model) {
+        profiles.push({ key: { self: true }, vector: profile.vector });
+      }
     }
-    return match?.label ?? null;
+    profiles.push(...this.knownVoices.profiles(sessionId, separator));
+    return matchVoices(vectors, labels, profiles).map(({ key, label, similarity }) => {
+      log.info(
+        `Recording ${sessionId}: recognised ${"self" in key ? "the owner's voice" : "a known voice"} (similarity ${similarity.toFixed(2)})`,
+      );
+      return "self" in key
+        ? { speaker: label, self: true }
+        : { speaker: label, voiceId: key.voiceId };
+    });
   }
 
   /** The session's speakers, with the names of the people they are mapped to. */
