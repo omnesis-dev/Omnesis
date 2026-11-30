@@ -328,3 +328,67 @@ describe("migration 224 replayed over a pre-224 install", () => {
     }
   });
 });
+
+describe("migrations 223 and 224 replayed over their own work", () => {
+  let dir: string;
+  let dbPath: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "omnesis-mig-223-224-"));
+    dbPath = join(dir, `omnesis-${randomUUID()}.db`);
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  // A database another build already took through both steps under other
+  // numbers is rewound to before them and replays them: every binding, grant,
+  // denial and default comes back as it was, and no audit row is added.
+  it("leaves every binding, grant, denial and default as it was", () => {
+    const db = createDatabase(dbPath);
+    const level = createAccessLevel(db, {
+      name: "Fictional reader",
+      rules: [{ capability: "direct", sources: { mode: "all", sourceIds: [] } }],
+      actorTokenId: "portal-token",
+    });
+    if (!level.ok) throw new Error(level.error);
+    const connectionId = authorizeInteractiveAccess(db, {
+      selection: {
+        kind: "new-connection",
+        name: "Fictional agent host",
+        level: { kind: "existing", levelId: level.value.id, expectedLevelRevision: 1 },
+      },
+      resource: "https://omnesis.example.org/mcp",
+      scope: defaultAuthorizationScope(),
+    }).principalId;
+    const bound = setHostIdentityBinding(db, {
+      connectionId,
+      issuer: "https://agents.example.com",
+      audience: "https://omnesis.example.org/mcp",
+      actorTokenId: "portal-token",
+    });
+    if (!bound.ok) throw new Error(bound.error);
+    const plant = db.prepare(
+      `INSERT INTO access_host_agent_grants (id, principal_id, person, agent, level_id, created_at)
+       VALUES (?, ?, 'maya@example.com', ?, ?, 1)`,
+    );
+    plant.run("grant-reader", connectionId, "instance:agent-a", level.value.id);
+    plant.run("grant-denied", connectionId, "instance:agent-b", null);
+    plant.run("grant-default", connectionId, "*", level.value.id);
+    const snapshot = (target: typeof db) => ({
+      bindings: target.prepare("SELECT * FROM access_host_identity_bindings").all(),
+      grants: target.prepare("SELECT * FROM access_host_agent_grants ORDER BY id").all(),
+      audit: target.prepare("SELECT COUNT(*) AS n FROM access_audit_events").get(),
+    });
+    const before = snapshot(db);
+    db.exec("DELETE FROM schema_migrations WHERE version > 222; PRAGMA user_version = 222");
+    db.close();
+
+    const replayed = createDatabase(dbPath);
+    try {
+      expect(replayed.pragma("user_version", { simple: true })).toBe(LATEST_SCHEMA_VERSION);
+      expect(levelRequired(replayed)).toBe(0);
+      expect(snapshot(replayed)).toEqual(before);
+    } finally {
+      replayed.close();
+    }
+  });
+});

@@ -372,7 +372,7 @@ export function HostAgents({
   return html`<section class="access-host-agents-panel" aria-labelledby="access-host-title">
     <header class="access-host-header">
       <h3 id="access-host-title">Agent hosts</h3>
-      <p>Each agent of a host gets the level given to it for the person it acts for, or no access. Other agents get that person’s default, never more than the connection’s own level. Bind another connection from its menu, with Agent host….</p>
+      <p>Each agent of a host gets the level given to it for the person it acts for, or no access. Other agents get that person’s default, never more than the connection’s own level. To bind another connection, choose Agent host… in its menu.</p>
     </header>
     ${notice && html`<p class="access-notice" role="status">${notice}</p>`}
     ${error && html`<p class="access-error" role="alert">${error}</p>`}
