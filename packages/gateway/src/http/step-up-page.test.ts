@@ -68,8 +68,9 @@ beforeEach(() => {
 });
 
 /** A gateway with step-up and one guarded route, where the credential a request carries is
- * named by its `x-test-device` header (the phone's by default). */
-function app() {
+ * named by its `x-test-device` header (the phone's by default). `wallClock` leaves the clock to the
+ * gateway's default instead of the test's. */
+function app({ wallClock = false }: { wallClock?: boolean } = {}) {
   const router = strictRoute(new Hono<AppEnv>());
   router.onError((e, c) => {
     if (e instanceof HttpError) return errorResponse(c, e);
@@ -85,7 +86,7 @@ function app() {
     enrollment: () => linked?.enrollment,
     enrollmentMethod: () => undefined,
     deviceName: (deviceId) => (deviceId === PHONE ? "Fictional iPhone" : undefined),
-    now: () => clock,
+    ...(wallClock ? {} : { now: () => clock }),
   });
   router.post("/admin/tokens", scope.admin(), requireStepUp(), async (c) => {
     handled(await c.req.json());
@@ -301,6 +302,45 @@ test("while no step-up can start, an app is told why: a security lock, or no ori
   const noOrigin = await router.request("/admin/step-up/page", post(TARGET));
   expect(noOrigin.status).toBe(403);
   expect(await noOrigin.json()).toMatchObject({ code: "STEP_UP_UNAVAILABLE" });
+});
+
+test("an account unlinked while the page is open refuses the assertion, and nothing becomes collectable", async () => {
+  const router = app();
+  const opened = await open(router);
+  const options = await router.request(
+    "/devices/step-up/options",
+    publicPost({ ceremony: opened.ceremony }),
+  );
+  const { challenge } = (await options.json()) as { challenge: string };
+  const account = linked;
+  linked = undefined;
+  const refused = await router.request(
+    "/devices/step-up",
+    publicPost({ ceremony: opened.ceremony, proof: proof(challenge) }),
+  );
+  expect(refused.status).toBe(403);
+  expect(await refused.json()).toMatchObject({ code: "STEP_UP_REFUSED" });
+  linked = account;
+  expect((await collect(router, opened.ceremony)).status).toBe(409);
+});
+
+test("with no clock of its own, a gateway keeps a ceremony for five minutes of wall-clock time", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: 1_700_000_000_000 });
+  try {
+    const router = app({ wallClock: true });
+    const opened = await open(router);
+    expect(opened.expiresAt).toBe(Date.now() + STEP_UP_PAGE_TTL_MS);
+    const page = () =>
+      router.request(`/devices/step-up/${opened.ceremony}`, {
+        headers: { "x-test-device": "none" },
+      });
+    vi.setSystemTime(opened.expiresAt - 1);
+    expect((await page()).status).toBe(200);
+    vi.setSystemTime(opened.expiresAt);
+    expect((await page()).status).toBe(404);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("a gateway with no linked account opens no ceremony and its page finds none", async () => {
