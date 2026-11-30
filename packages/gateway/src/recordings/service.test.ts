@@ -1381,7 +1381,7 @@ describe("RecordingTranscriptionService recognising the owner's voice", () => {
   });
 
   test("enrols the owner from a read-aloud clip, keeping one mean vector and no audio", async () => {
-    const outcome = await service.enrollSelfVoice(clip("owner", 24), "audio/webm");
+    const outcome = await service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
     expect(outcome).toEqual({
       kind: "enrolled",
       status: {
@@ -1389,9 +1389,18 @@ describe("RecordingTranscriptionService recognising the owner's voice", () => {
         ready: true,
         minSpeechMs: MIN_ENROLMENT_SPEECH_MS,
         profile: { enrolledAt: now.toISOString(), speechMs: 24_000, current: true },
+        profiles: [
+          {
+            deviceId: null,
+            deviceName: null,
+            enrolledAt: now.toISOString(),
+            speechMs: 24_000,
+            current: true,
+          },
+        ],
       },
     });
-    const profile = getRecordingVoiceProfile(db)!;
+    const profile = getRecordingVoiceProfile(db, null)!;
     expect(profile.model).toBe("replay");
     expect(Math.hypot(...profile.vector)).toBeCloseTo(1, 6);
     // Nothing of the clip is stored as a recording.
@@ -1399,11 +1408,11 @@ describe("RecordingTranscriptionService recognising the owner's voice", () => {
   });
 
   test("refuses a clip it cannot enrol, and enrols nothing while it cannot", async () => {
-    expect(await service.enrollSelfVoice(clip("owner", 12), "audio/webm")).toEqual({
+    expect(await service.enrollSelfVoice(clip("owner", 12), "audio/webm", null)).toEqual({
       kind: "too-short",
       speechMs: 12_000,
     });
-    expect(await service.enrollSelfVoice(new Uint8Array([1, 2]), "audio/webm")).toEqual({
+    expect(await service.enrollSelfVoice(new Uint8Array([1, 2]), "audio/webm", null)).toEqual({
       kind: "too-short",
       speechMs: 0,
     });
@@ -1411,11 +1420,12 @@ describe("RecordingTranscriptionService recognising the owner's voice", () => {
       await service.enrollSelfVoice(
         clip("owner", 16, { voice: "maya", seconds: 16 }),
         "audio/webm",
+        null,
       ),
     ).toEqual({ kind: "several-voices" });
 
     separator = null;
-    expect(await service.enrollSelfVoice(clip("owner", 24), "audio/webm")).toEqual({
+    expect(await service.enrollSelfVoice(clip("owner", 24), "audio/webm", null)).toEqual({
       kind: "unavailable",
     });
     separator = {
@@ -1425,7 +1435,7 @@ describe("RecordingTranscriptionService recognising the owner's voice", () => {
       group: () => Promise.reject(new Error("unused")),
       dispose: async () => {},
     };
-    expect(await service.enrollSelfVoice(clip("owner", 24), "audio/webm")).toEqual({
+    expect(await service.enrollSelfVoice(clip("owner", 24), "audio/webm", null)).toEqual({
       kind: "unreadable",
     });
     const replay = new ReplayVoiceSeparator();
@@ -1436,19 +1446,22 @@ describe("RecordingTranscriptionService recognising the owner's voice", () => {
       group: () => Promise.reject(new Error("worker died")),
       dispose: async () => {},
     };
-    expect(await service.enrollSelfVoice(clip("owner", 24), "audio/webm")).toEqual({
+    expect(await service.enrollSelfVoice(clip("owner", 24), "audio/webm", null)).toEqual({
       kind: "unavailable",
     });
     selfVoice = "off";
     separator = new ReplayVoiceSeparator();
-    expect(await service.enrollSelfVoice(clip("owner", 24), "audio/webm")).toEqual({ kind: "off" });
-    expect(getRecordingVoiceProfile(db)).toBeNull();
+    expect(await service.enrollSelfVoice(clip("owner", 24), "audio/webm", null)).toEqual({
+      kind: "off",
+    });
+    expect(getRecordingVoiceProfile(db, null)).toBeNull();
   });
 
   test("a stray voice in the clip is left out of the enrolled voice", async () => {
     const outcome = await service.enrollSelfVoice(
       clip("owner", 40, { voice: "maya", seconds: 8 }),
       "audio/webm",
+      null,
     );
     expect(outcome).toMatchObject({ kind: "enrolled", status: { profile: { speechMs: 40_000 } } });
     // Enrolled from the owner alone: Maya is never taken for the owner.
@@ -1460,7 +1473,7 @@ describe("RecordingTranscriptionService recognising the owner's voice", () => {
   });
 
   test("names the owner in a new recording with no tap, marked as recognised", async () => {
-    await service.enrollSelfVoice(clip("owner", 24), "audio/webm");
+    await service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
     const id = await recorded();
 
     expect(service.speakers(id)!.map((s) => [s.speaker, s.isSelf, s.selfMatched])).toEqual([
@@ -1479,7 +1492,7 @@ describe("RecordingTranscriptionService recognising the owner's voice", () => {
   });
 
   test("a recording without the owner's voice names nobody", async () => {
-    await service.enrollSelfVoice(clip("owner", 24), "audio/webm");
+    await service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
     const id = await recorded([
       { startMs: 0, endMs: 3_000, text: "Shall we look at the budget?", voice: "maya" },
       { startMs: 4_000, endMs: 7_000, text: "Yes, travel first.", voice: "guest" },
@@ -1504,7 +1517,7 @@ describe("RecordingTranscriptionService recognising the owner's voice", () => {
   }
 
   test("a late chunk's owner is recognised, unless the owner undid it in that session", async () => {
-    await service.enrollSelfVoice(clip("owner", 24), "audio/webm");
+    await service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
     const kept = await withLateChunk(false);
     // The late voice cannot be compared with deleted vectors, but it is the owner's.
     expect(service.speakers(kept)!.map((s) => [s.speaker, s.isSelf])).toEqual([
@@ -1524,7 +1537,7 @@ describe("RecordingTranscriptionService recognising the owner's voice", () => {
 
   test("in an all-day session the owner is recognised in each conversation, as it closes", async () => {
     gapMs = 90_000;
-    await service.enrollSelfVoice(clip("owner", 24), "audio/webm");
+    await service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
     const id = await start(undefined, undefined, "ambient");
     await service.addChunk(spoken(id, 0, conversation));
     for (const seq of [1, 2]) {
@@ -1558,26 +1571,26 @@ describe("RecordingTranscriptionService recognising the owner's voice", () => {
   });
 
   test("a voice enrolled with another model is not used, and says so", async () => {
-    await service.enrollSelfVoice(clip("owner", 24), "audio/webm");
+    await service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
     const other = new ReplayVoiceSeparator();
     Object.defineProperty(other, "model", { value: "replay-v2" });
     separator = other;
-    expect(service.selfVoiceStatus().profile).toMatchObject({ current: false });
+    expect(service.selfVoiceStatus(null).profile).toMatchObject({ current: false });
     const id = await recorded();
     expect(service.speakers(id)!.some((s) => s.isSelf)).toBe(false);
   });
 
   test("with the setting off nobody is recognised and the enrolled voice is deleted", async () => {
-    await service.enrollSelfVoice(clip("owner", 24), "audio/webm");
+    await service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
     selfVoice = "off";
     const id = await recorded();
     expect(service.speakers(id)!.some((s) => s.isSelf)).toBe(false);
-    expect(getRecordingVoiceProfile(db)).toBeNull();
-    expect(service.selfVoiceStatus()).toMatchObject({ setting: "off", profile: null });
+    expect(getRecordingVoiceProfile(db, null)).toBeNull();
+    expect(service.selfVoiceStatus(null)).toMatchObject({ setting: "off", profile: null });
   });
 
   test("the owner can delete the enrolled voice", async () => {
-    await service.enrollSelfVoice(clip("owner", 24), "audio/webm");
+    await service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
     expect(await service.deleteSelfVoice()).toBe(true);
     expect(await service.deleteSelfVoice()).toBe(false);
     const id = await recorded();
@@ -1609,51 +1622,51 @@ describe("RecordingTranscriptionService recognising the owner's voice", () => {
   }
 
   test("an enrolment under way when the owner deletes the voice stores nothing", async () => {
-    await service.enrollSelfVoice(clip("owner", 24), "audio/webm");
+    await service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
     const clips = deferredSeparator();
-    const again = service.enrollSelfVoice(clip("owner", 32), "audio/webm");
+    const again = service.enrollSelfVoice(clip("owner", 32), "audio/webm", null);
     await clips.started(1);
 
     expect(await service.deleteSelfVoice()).toBe(true);
-    expect(getRecordingVoiceProfile(db)).toBeNull();
+    expect(getRecordingVoiceProfile(db, null)).toBeNull();
     clips.read(0);
     expect(await again).toEqual({ kind: "superseded" });
-    expect(getRecordingVoiceProfile(db)).toBeNull();
+    expect(getRecordingVoiceProfile(db, null)).toBeNull();
 
     // Enrolling again after the deletion works.
-    const next = service.enrollSelfVoice(clip("owner", 24), "audio/webm");
+    const next = service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
     await clips.started(2);
     clips.read(1);
     expect(await next).toMatchObject({ kind: "enrolled" });
-    expect(getRecordingVoiceProfile(db)).toMatchObject({ speechMs: 24_000 });
+    expect(getRecordingVoiceProfile(db, null)).toMatchObject({ speechMs: 24_000 });
   });
 
   test("a deletion asked for while the voice is being stored lands after it", async () => {
     let store!: () => void;
     voiceWrite = { until: new Promise((resolve) => (store = resolve)), reached: false };
-    const enrolment = service.enrollSelfVoice(clip("owner", 24), "audio/webm");
+    const enrolment = service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
     // Past its last check, at the writer.
     await vi.waitFor(() => expect(voiceWrite!.reached).toBe(true));
     const deletion = service.deleteSelfVoice();
     store();
     expect(await enrolment).toMatchObject({ kind: "enrolled" });
     expect(await deletion).toBe(true);
-    expect(getRecordingVoiceProfile(db)).toBeNull();
+    expect(getRecordingVoiceProfile(db, null)).toBeNull();
   });
 
   test("switching recognition off refuses an enrolment under way, even once on again", async () => {
     const clips = deferredSeparator();
-    const whileOff = service.enrollSelfVoice(clip("owner", 24), "audio/webm");
+    const whileOff = service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
     await clips.started(1);
     selfVoice = "off";
     await service.selfVoiceSettingChanged(selfVoice);
     clips.read(0);
     expect(await whileOff).toEqual({ kind: "off" });
-    expect(getRecordingVoiceProfile(db)).toBeNull();
+    expect(getRecordingVoiceProfile(db, null)).toBeNull();
 
     selfVoice = "match";
     await service.selfVoiceSettingChanged(selfVoice);
-    const offAndOn = service.enrollSelfVoice(clip("owner", 24), "audio/webm");
+    const offAndOn = service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
     await clips.started(2);
     selfVoice = "off";
     await service.selfVoiceSettingChanged(selfVoice);
@@ -1661,40 +1674,162 @@ describe("RecordingTranscriptionService recognising the owner's voice", () => {
     await service.selfVoiceSettingChanged(selfVoice);
     clips.read(1);
     expect(await offAndOn).toEqual({ kind: "superseded" });
-    expect(getRecordingVoiceProfile(db)).toBeNull();
+    expect(getRecordingVoiceProfile(db, null)).toBeNull();
 
     // Off with no change heard yet: the write reads the setting itself.
-    const unheard = service.enrollSelfVoice(clip("owner", 24), "audio/webm");
+    const unheard = service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
     await clips.started(3);
     selfVoice = "off";
     clips.read(2);
     expect(await unheard).toEqual({ kind: "off" });
-    expect(getRecordingVoiceProfile(db)).toBeNull();
+    expect(getRecordingVoiceProfile(db, null)).toBeNull();
   });
 
   test("of two enrolments under way, the one started later is the voice kept", async () => {
     const clips = deferredSeparator();
     // The later one is read first: the earlier, finishing after it, stores nothing.
-    const older = service.enrollSelfVoice(clip("owner", 24), "audio/webm");
+    const older = service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
     await clips.started(1);
-    const newer = service.enrollSelfVoice(clip("owner", 32), "audio/webm");
+    const newer = service.enrollSelfVoice(clip("owner", 32), "audio/webm", null);
     await clips.started(2);
     clips.read(1);
     expect(await newer).toMatchObject({ kind: "enrolled" });
     clips.read(0);
     expect(await older).toEqual({ kind: "superseded" });
-    expect(getRecordingVoiceProfile(db)).toMatchObject({ speechMs: 32_000 });
+    expect(getRecordingVoiceProfile(db, null)).toMatchObject({ speechMs: 32_000 });
 
     // Read in the order they started, the later one replaces the earlier.
-    const first = service.enrollSelfVoice(clip("owner", 40), "audio/webm");
+    const first = service.enrollSelfVoice(clip("owner", 40), "audio/webm", null);
     await clips.started(3);
-    const last = service.enrollSelfVoice(clip("owner", 24), "audio/webm");
+    const last = service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
     await clips.started(4);
     clips.read(2);
     expect(await first).toMatchObject({ kind: "enrolled" });
     clips.read(3);
     expect(await last).toMatchObject({ kind: "enrolled" });
-    expect(getRecordingVoiceProfile(db)).toMatchObject({ speechMs: 24_000 });
+    expect(getRecordingVoiceProfile(db, null)).toMatchObject({ speechMs: 24_000 });
+  });
+
+  /** A recording made on `deviceId`, finished and grouped. */
+  async function recordedOn(deviceId: string, lines: Line[] = conversation): Promise<string> {
+    const id = randomUUID();
+    await service.startSession({
+      id,
+      deviceId,
+      startedAt: START,
+      language: "en",
+      allowVocabulary: false,
+    });
+    await service.addChunk(spoken(id, 0, lines));
+    await service.finish(id, 1, at(60_000));
+    await service.idle();
+    return id;
+  }
+
+  test("keeps one voice per device, each replaced only by an enrolment on that device", async () => {
+    await service.enrollSelfVoice(clip("owner", 24), "audio/webm", "phone-1");
+    now = new Date(at(11 * 60_000));
+    await service.enrollSelfVoice(clip("owner", 32), "audio/webm", null);
+    now = new Date(at(12 * 60_000));
+    await service.enrollSelfVoice(clip("owner", 40), "audio/webm", "phone-1");
+
+    expect(getRecordingVoiceProfile(db, "phone-1")).toMatchObject({ speechMs: 40_000 });
+    expect(getRecordingVoiceProfile(db, null)).toMatchObject({ speechMs: 32_000 });
+    const status = service.selfVoiceStatus("phone-1");
+    expect(status.profile).toMatchObject({ speechMs: 40_000 });
+    expect(status.profiles.map((p) => [p.deviceId, p.speechMs])).toEqual([
+      [null, 32_000],
+      ["phone-1", 40_000],
+    ]);
+    // A device with nothing enrolled sees every voice, and none as its own.
+    expect(service.selfVoiceStatus("watch-2")).toMatchObject({ profile: null });
+  });
+
+  test("a recording is compared with the voice enrolled on its own device first", async () => {
+    // The voice enrolled with no device is somebody else's: the phone's own wins.
+    await service.enrollSelfVoice(clip("maya", 24), "audio/webm", null);
+    await service.enrollSelfVoice(clip("owner", 24), "audio/webm", "phone-1");
+
+    const onPhone = await recordedOn("phone-1");
+    expect(service.speakers(onPhone)!.map((s) => [s.speaker, s.isSelf])).toEqual([
+      [1, false],
+      [2, true],
+    ]);
+  });
+
+  test("a device with no voice of its own is compared with every other enrolled voice, naming at most one speaker as the owner", async () => {
+    await service.enrollSelfVoice(clip("owner", 24), "audio/webm", "phone-1");
+
+    const onWatch = await recordedOn("watch-2");
+    expect(service.speakers(onWatch)!.map((s) => [s.speaker, s.isSelf, s.selfMatched])).toEqual([
+      [1, false, false],
+      [2, true, true],
+    ]);
+    // Several enrolled device profiles for the owner still name at most one speaker.
+    await service.enrollSelfVoice(clip("maya", 24), "audio/webm", null);
+    const twoProfiles = await recordedOn("watch-2");
+    expect(service.speakers(twoProfiles)!.filter((s) => s.isSelf)).toHaveLength(1);
+    // Nobody alike among them: nobody is named.
+    const strangers = await recordedOn("watch-2", [
+      { startMs: 0, endMs: 3_000, text: "Shall we look at the budget?", voice: "jamie" },
+      { startMs: 4_000, endMs: 7_000, text: "Yes, travel first.", voice: "guest" },
+    ]);
+    expect(service.speakers(strangers)!.every((s) => !s.isSelf)).toBe(true);
+  });
+
+  test("a device's own voice from another model gives way to the other enrolled voices", async () => {
+    const old = new ReplayVoiceSeparator();
+    Object.defineProperty(old, "model", { value: "replay-v0" });
+    separator = old;
+    await service.enrollSelfVoice(clip("maya", 24), "audio/webm", "phone-1");
+    separator = new ReplayVoiceSeparator();
+    await service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
+
+    const onPhone = await recordedOn("phone-1");
+    expect(service.speakers(onPhone)!.map((s) => [s.speaker, s.isSelf])).toEqual([
+      [1, false],
+      [2, true],
+    ]);
+  });
+
+  test("deleting one device's voice keeps the others, and refuses only that device's enrolments", async () => {
+    await service.enrollSelfVoice(clip("owner", 24), "audio/webm", "phone-1");
+    await service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
+    const clips = deferredSeparator();
+    const onPhone = service.enrollSelfVoice(clip("owner", 32), "audio/webm", "phone-1");
+    const onPortal = service.enrollSelfVoice(clip("owner", 40), "audio/webm", null);
+    await clips.started(2);
+
+    expect(await service.deleteSelfVoice({ deviceId: "phone-1" })).toBe(true);
+    expect(await service.deleteSelfVoice({ deviceId: "phone-1" })).toBe(false);
+    clips.read(0);
+    clips.read(1);
+    expect(await onPhone).toEqual({ kind: "superseded" });
+    expect(await onPortal).toMatchObject({ kind: "enrolled" });
+    expect(getRecordingVoiceProfile(db, "phone-1")).toBeNull();
+    expect(getRecordingVoiceProfile(db, null)).toMatchObject({ speechMs: 40_000 });
+  });
+
+  test("enrolments under way on two devices are both kept, whichever is read first", async () => {
+    const clips = deferredSeparator();
+    const onPhone = service.enrollSelfVoice(clip("owner", 24), "audio/webm", "phone-1");
+    await clips.started(1);
+    const onPortal = service.enrollSelfVoice(clip("owner", 32), "audio/webm", null);
+    await clips.started(2);
+    clips.read(1);
+    expect(await onPortal).toMatchObject({ kind: "enrolled" });
+    clips.read(0);
+    expect(await onPhone).toMatchObject({ kind: "enrolled" });
+    expect(getRecordingVoiceProfile(db, "phone-1")).toMatchObject({ speechMs: 24_000 });
+    expect(getRecordingVoiceProfile(db, null)).toMatchObject({ speechMs: 32_000 });
+  });
+
+  test("switching recognition off deletes the voice of every device", async () => {
+    await service.enrollSelfVoice(clip("owner", 24), "audio/webm", "phone-1");
+    await service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
+    selfVoice = "off";
+    await service.selfVoiceSettingChanged(selfVoice);
+    expect(service.selfVoiceStatus("phone-1")).toMatchObject({ profile: null, profiles: [] });
   });
 });
 
@@ -1798,7 +1933,7 @@ describe("RecordingTranscriptionService recognising other people's voices", () =
 
   test("names the owner and each enrolled person in a new recording, with no tap", async () => {
     selfVoice = "match";
-    await service.enrollSelfVoice(clip("owner", 24), "audio/webm");
+    await service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
     const maya = person("Maya");
     await enrol("sister", { personId: maya });
     await enrol("cousin", { name: "grandma" });

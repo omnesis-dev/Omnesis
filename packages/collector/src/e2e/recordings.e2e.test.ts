@@ -346,6 +346,8 @@ describe("recorded conversation speakers in experimental mode (E2E)", () => {
     expect(await enrolled.json()).toMatchObject({
       setting: "match",
       profile: { speechMs: 32_000, current: true },
+      // One voice, kept for whichever device sent the clip.
+      profiles: [expect.objectContaining({ speechMs: 32_000 })],
     });
 
     const id = randomUUID();
@@ -401,8 +403,10 @@ describe("recorded conversation speakers in experimental mode (E2E)", () => {
       (await harness.gatewayFetch("/recordings/self-voice", { method: "DELETE" })).status,
     ).toBe(204);
     expect(
-      (await harness.gatewayJson<{ profile: unknown }>("/recordings/self-voice")).profile,
-    ).toBeNull();
+      await harness.gatewayJson<{ profile: unknown; profiles: unknown[] }>(
+        "/recordings/self-voice",
+      ),
+    ).toMatchObject({ profile: null, profiles: [] });
   }, 90_000);
 
   test("other people's enrolled voices are named in a later recording and link it to them", async () => {

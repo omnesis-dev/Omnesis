@@ -350,15 +350,18 @@ function ClipCapture({ prompt, busy, onClip, onError, onCancel }) {
 }
 
 /**
- * Enrol, re-enrol or delete the owner's voice. Shown only while the operator
- * lets the gateway recognise it; hidden where the status cannot be read.
+ * Enrol, re-enrol or delete the owner's voice, and list the voices enrolled on
+ * the owner's devices — one per device, since a microphone changes how a voice
+ * sounds. Shown only while the operator lets the gateway recognise it; hidden
+ * where the status cannot be read.
  */
 export function SelfVoicePanel() {
   const [status, setStatus] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [enrolling, setEnrolling] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  // The voice about to be deleted: `{ deviceId }`, null for the one enrolled here.
+  const [confirmDelete, setConfirmDelete] = useState(undefined);
 
   useEffect(() => {
     let live = true;
@@ -390,20 +393,26 @@ export function SelfVoicePanel() {
   }
 
   async function remove() {
+    const deviceId = confirmDelete?.deviceId ?? null;
     setBusy(true);
     setError(null);
     try {
-      await deleteSelfVoice();
-      setStatus({ ...status, profile: null });
+      await deleteSelfVoice(deviceId ?? undefined);
+      setStatus({
+        ...status,
+        ...(deviceId === null ? { profile: null } : {}),
+        profiles: (status.profiles ?? []).filter((p) => p.deviceId !== deviceId),
+      });
     } catch (err) {
       setError(errorText(err));
     } finally {
       setBusy(false);
-      setConfirmDelete(false);
+      setConfirmDelete(undefined);
     }
   }
 
   const { profile } = status;
+  const onDevices = (status.profiles ?? []).filter((p) => p.deviceId !== null);
   const minSeconds = Math.round((status.minSpeechMs ?? 20_000) / 1000);
   const showEnrolment = enrolling || !profile;
 
@@ -420,7 +429,7 @@ export function SelfVoicePanel() {
     ${profile
       ? html`<p class="recording-self-voice-state">
           ${profile.current
-            ? html`Enrolled ${formatPrivacyDate(Date.parse(profile.enrolledAt))} from
+            ? html`Enrolled here ${formatPrivacyDate(Date.parse(profile.enrolledAt))} from
                 ${" "}${formatRecordedTime(profile.speechMs)} of speech. The speaker who sounds like
                 you is named as you in each new recording.`
             : html`<strong>Enrol again:</strong> your voice was enrolled with another voice model,
@@ -444,14 +453,51 @@ export function SelfVoicePanel() {
           <button type="button" class="btn-tiny" disabled=${busy} onClick=${() => setEnrolling(true)}>
             Enrol again
           </button>
-          <button type="button" class="btn-tiny" disabled=${busy} onClick=${() => setConfirmDelete(true)}>
+          <button
+            type="button"
+            class="btn-tiny"
+            disabled=${busy}
+            onClick=${() => setConfirmDelete({ deviceId: null })}
+          >
             Delete my voice
           </button>
         </div>`
       : null}
+    ${onDevices.length > 0
+      ? html`<div class="recording-self-voice-devices">
+          <p>
+            Enrolled on your devices. A recording is compared with the voice enrolled on the device
+            that made it, or else with the closest one enrolled elsewhere.
+          </p>
+          <ul>
+            ${onDevices.map(
+              (p) => html`<li key=${p.deviceId}>
+                <span class="recording-self-voice-device">${p.deviceName ?? "A removed device"}</span>
+                <span class="recording-speaker-talk">
+                  ${p.current
+                    ? html`${formatPrivacyDate(Date.parse(p.enrolledAt))} ·
+                        ${" "}${formatRecordedTime(p.speechMs)} of speech`
+                    : p.deviceName
+                      ? "Enrolled with another voice model: enrol again on that device"
+                      : "Enrolled with another voice model"}
+                </span>
+                <button
+                  type="button"
+                  class="btn-tiny"
+                  disabled=${busy}
+                  aria-label=${`Delete the voice enrolled on ${p.deviceName ?? "a removed device"}`}
+                  onClick=${() => setConfirmDelete({ deviceId: p.deviceId })}
+                >
+                  Delete
+                </button>
+              </li>`,
+            )}
+          </ul>
+        </div>`
+      : null}
     ${error ? html`<div class="privacy-banner error" role="alert">${error}</div>` : null}
     <${ConfirmModal}
-      open=${confirmDelete}
+      open=${confirmDelete !== undefined}
       title="Delete your voice?"
       body="Recordings already made keep their speakers. New recordings will not recognise you until you enrol again."
       confirmLabel=${busy ? "Deleting…" : "Delete"}
@@ -459,7 +505,7 @@ export function SelfVoicePanel() {
       confirmDisabled=${busy}
       cancelDisabled=${busy}
       onConfirm=${remove}
-      onCancel=${() => setConfirmDelete(false)}
+      onCancel=${() => setConfirmDelete(undefined)}
     />
   </section>`;
 }

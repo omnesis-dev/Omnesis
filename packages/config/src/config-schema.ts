@@ -3959,7 +3959,7 @@ const recordingsSettings = z
     selfVoice: z
       .enum(["off", "match"])
       .describe(
-        "Recognise your own voice in recorded conversations (experimental). With `match` and speakers told apart, you record a short clip of yourself reading aloud in the portal; the gateway keeps one voice summary of it and names the speaker who sounds like you as you in each recording. Default `off`, which also deletes the kept summary.",
+        "Recognise your own voice in recorded conversations (experimental). With `match` and speakers told apart, you record a short clip of yourself reading aloud in the portal or in an app that records; the gateway keeps one voice summary per device and names the speaker who sounds like you as you in each recording, compared with the summary from the recording's device or, without one, the closest other. Default `off`, which also deletes every kept summary.",
       )
       .optional(),
     knownVoices: z

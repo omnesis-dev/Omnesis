@@ -574,6 +574,7 @@ import {
   type RecordingSpeakerMapping,
   type RecordingVoiceMatch,
   type RecordingVoiceProfile,
+  type RecordingVoiceProfileScope,
   addRecordingParticipant,
   removeRecordingParticipant,
   type NewRecordingParticipant,
@@ -2177,7 +2178,8 @@ export const writerHandlers = {
   ) => assignRecordingVoices(db, sessionId, chunks, matches),
   "recordings.setVoiceProfile": (db: Db, profile: RecordingVoiceProfile) =>
     setRecordingVoiceProfile(db, profile),
-  "recordings.deleteVoiceProfile": (db: Db): boolean => deleteRecordingVoiceProfile(db),
+  "recordings.deleteVoiceProfile": (db: Db, scope: RecordingVoiceProfileScope): boolean =>
+    deleteRecordingVoiceProfile(db, scope),
   "recordings.setKnownVoice": (db: Db, voice: RecordingKnownVoice) =>
     setRecordingKnownVoice(db, voice),
   "recordings.deleteKnownVoices": (db: Db, id?: string): number =>

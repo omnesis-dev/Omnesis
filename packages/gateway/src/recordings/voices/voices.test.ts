@@ -171,6 +171,25 @@ describe("matchVoices", () => {
     ]);
   });
 
+  test("several profiles sharing an identity name at most one speaker", () => {
+    // Two device profiles for the owner: speaker 0 matches the phone best, so
+    // the portal profile — even though closer to speaker 1 than sister is —
+    // cannot claim speaker 1, leaving it to sister.
+    const onPhone = { key: "owner:phone", identity: "owner", vector: voice(5, 0.01) };
+    const onPortal = { key: "owner:portal", identity: "owner", vector: voice(5, 0.65) };
+    const relative = { key: "sister", vector: voice(5, 1.4) };
+    const matches = matchVoices(
+      [voice(5, 0.0), voice(5, 0.7)],
+      [0, 1],
+      [onPhone, onPortal, relative],
+      0.5,
+    );
+    expect(matches.map((m) => [m.key, m.label])).toEqual([
+      ["owner:phone", 0],
+      ["sister", 1],
+    ]);
+  });
+
   test("names nobody below the threshold, without profiles, or for a profile of another size", () => {
     expect(matchVoices([voice(9, 0.1)], [0], [owner, sister])).toEqual([]);
     expect(matchVoices([voice(3, 0.1)], [0], [])).toEqual([]);
