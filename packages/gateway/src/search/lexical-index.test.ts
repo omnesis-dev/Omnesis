@@ -20,7 +20,7 @@ import { bm25Search, type LexicalRanker } from "./bm25.js";
 import { lexicalVersion } from "./lexical-versions.js";
 
 const VERSION_0 = lexicalVersion(0)!;
-import { LexicalIndex } from "./lexical-index.js";
+import { LexicalIndex, type LexicalIndexAlert } from "./lexical-index.js";
 import { closeTempDb } from "./test-utils.js";
 
 let db: Db;
@@ -361,6 +361,81 @@ describe("LexicalIndex", () => {
     upsertChunks(db, [chunk({ id: "c2", documentId: "d2", content: "one two three four" })]);
     expect(index.rank(db, "budget", 10)).toBeNull();
     expect(index.rank(db, "budget", 10)).toBeNull();
+  });
+
+  test("raises one alert as its delta passes the rebuild threshold, and one when it gives up", () => {
+    upsertChunks(db, [chunk({ id: "c1", documentId: "d1", content: "budget review" })]);
+    const alerts: LexicalIndexAlert[] = [];
+    const built = LexicalIndex.build(db).data;
+    const index = new LexicalIndex(built, {
+      maxDeltaPostings: 8,
+      rebuildAtDeltaFraction: 0.5,
+      onAlert: (a) => alerts.push(a),
+    });
+    upsertChunks(db, [chunk({ id: "c2", documentId: "d2", content: "zephyr quokka" })]);
+    expect(index.rank(db, "zephyr", 10)!.map((r) => r.rowid)).toEqual([2]);
+    expect(alerts).toEqual([]);
+
+    // Five more postings: past half the cap, still under it — the ranker serves and asks.
+    upsertChunks(db, [
+      chunk({ id: "c3", documentId: "d3", content: "marathon training invoice studio northstar" }),
+    ]);
+    expect(index.rank(db, "marathon", 10)!.map((r) => r.rowid)).toEqual([3]);
+    expect(index.rank(db, "zephyr", 10)!.map((r) => r.rowid)).toEqual([2]);
+    expect(alerts).toEqual([
+      {
+        reason: "delta-filling",
+        changeSeq: built.changeSeq,
+        appliedSeq: expect.any(Number),
+        livePostings: 7,
+        maxDeltaPostings: 8,
+        deltaChunks: 2,
+      },
+    ]);
+
+    upsertChunks(db, [chunk({ id: "c4", documentId: "d4", content: "café résumé" })]);
+    expect(index.rank(db, "budget", 10)).toBeNull();
+    expect(index.rank(db, "budget", 10)).toBeNull();
+    expect(index.follow(db, 25)).toBe(false);
+    expect(alerts.map((a) => a.reason)).toEqual(["delta-filling", "delta-full"]);
+    expect(alerts[1]).toMatchObject({ livePostings: 9, maxDeltaPostings: 8, deltaChunks: 3 });
+  });
+
+  test("raises one alert when the change log was pruned past it, naming both positions", () => {
+    upsertChunks(db, [chunk({ id: "c1", documentId: "d1", content: "budget review" })]);
+    const alerts: LexicalIndexAlert[] = [];
+    const built = LexicalIndex.build(db).data;
+    const index = new LexicalIndex(built, { onAlert: (a) => alerts.push(a) });
+    upsertChunks(db, [
+      chunk({ id: "c2", documentId: "d2", content: "zephyr quokka" }),
+      chunk({ id: "c3", documentId: "d3", content: "marathon training" }),
+    ]);
+    const kept = db
+      .prepare<[], { seq: number }>("SELECT max(seq) AS seq FROM chunks_fts_changes")
+      .get()!.seq;
+    db.prepare("DELETE FROM chunks_fts_changes WHERE seq < ?").run(kept);
+    expect(index.rank(db, "budget", 10)).toBeNull();
+    expect(index.rank(db, "budget", 10)).toBeNull();
+    expect(alerts).toEqual([
+      {
+        reason: "log-pruned",
+        changeSeq: built.changeSeq,
+        appliedSeq: built.changeSeq,
+        oldestSeq: kept,
+      },
+    ]);
+  });
+
+  test("an alert listener that throws never fails the query that tripped it", () => {
+    upsertChunks(db, [chunk({ id: "c1", documentId: "d1", content: "budget review" })]);
+    const index = new LexicalIndex(LexicalIndex.build(db).data, {
+      maxDeltaPostings: 4,
+      onAlert: () => {
+        throw new Error("listener broke");
+      },
+    });
+    upsertChunks(db, [chunk({ id: "c2", documentId: "d2", content: "zephyr quokka marathon" })]);
+    expect(index.rank(db, "zephyr", 10)!.map((r) => r.rowid)).toEqual([2]);
   });
 
   test("a chunk rewritten over and over holds only its latest text and never fills the delta", () => {

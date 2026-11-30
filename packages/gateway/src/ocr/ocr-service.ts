@@ -28,7 +28,7 @@
  * capability+lifecycle infra.
  */
 
-import { createLogger, assertNever } from "@omnesis/core";
+import { createLogger, assertNever, confidentialSignature } from "@omnesis/core";
 import { DEFAULT_OCR_REQUEST_TIMEOUT_SECONDS } from "@omnesis/config";
 import { loadOcrFromResolved, type LoadOcrDeps } from "./loader.js";
 import {
@@ -70,7 +70,7 @@ function signatureOf(resolved: ResolvedAssignment): string {
     case "replay":
       return `replay:${resolved.fixture ?? ""}`;
     case "http":
-      return `http:${resolved.backendKey}:${resolved.model}:${resolved.available}`;
+      return `http:${resolved.backendKey}:${resolved.model}:${resolved.available}:${confidentialSignature(resolved.confidential)}`;
     case "anthropic":
       return `anthropic:${resolved.catalogId}:${resolved.available}`;
     case "codex":

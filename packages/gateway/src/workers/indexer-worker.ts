@@ -622,6 +622,7 @@ async function buildRawEmbedder(
       encoding: init.embedderEncoding,
       apiKey: init.httpEmbedderApiKey,
       allowRemoteInference: init.httpEmbedderAllowRemoteInference,
+      confidential: init.httpEmbedderConfidential,
     });
   }
   return new LlamaCppEmbedder(init.modelPath, {

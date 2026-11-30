@@ -121,10 +121,11 @@ struct DecisionModelSheet: View {
                             .scaledFont(size: 15, weight: .semibold)
                             .foregroundStyle(Theme.textPrimary)
                         Text(display.modelName)
-                            .scaledFont(size: 13)
                             .foregroundStyle(Theme.textSecondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
+                            .confidentialShield(display.confidential)
+                            .scaledFont(size: 13)
                     }
                     Spacer(minLength: 0)
                 }

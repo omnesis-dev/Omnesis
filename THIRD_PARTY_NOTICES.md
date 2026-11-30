@@ -476,6 +476,19 @@ dictionaries `opencc-js` ships are built from `opencc-data` and licensed under
 Apache-2.0; the package carries that notice in its `THIRD_PARTY_LICENSES.md`
 and the license text in `LICENSES/Apache-2.0.txt`.
 
+Confidential inference through Tinfoil adds the Tinfoil SDK `tinfoil` and its
+verifier `@tinfoilsh/verifier` (both Apache-2.0, authored by Tinfoil), which
+check an enclave's attestation and encrypt requests to it. Their dependencies
+are the encrypted HTTP body protocol `ehbp`, `hpke` and `@panva/hpke-noble`
+(MIT), the `@noble/*` cryptography libraries (`ciphers`, `curves`, `hashes`,
+`post-quantum`, MIT), the Sigstore and TUF verifiers
+`@freedomofpress/sigstore-browser` and `@freedomofpress/tuf-browser` (MIT) with
+`@freedomofpress/crypto-browser` (Apache-2.0), and, because the SDK also offers
+OpenAI and AI SDK clients, `openai`, `@ai-sdk/openai-compatible`,
+`@ai-sdk/provider`, `@ai-sdk/provider-utils` and `@workflow/serde` (Apache-2.0)
+with `@standard-schema/spec`, `eventsource-parser` and `@types/ws` (MIT) and
+`json-schema` (AFL-2.1 OR BSD-3-Clause).
+
 Notes on the non-normalized rows: the two `Apache 2.0` entries (`usearch`,
 `qrcode-terminal`) are Apache-2.0; the three bare `BSD` entries (`duck`,
 `parse-cache-control`, `url-template`) declare only "BSD" without a variant. The

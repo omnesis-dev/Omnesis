@@ -803,3 +803,45 @@ test("forwards caller cancellation to the Anthropic SDK without serializing it",
     key.mockRestore();
   }
 });
+
+test("asks an Anthropic verifier not to think in the form its catalog entry reports", async () => {
+  const key = vi.spyOn(credentials, "resolveAnthropicApiKey").mockReturnValue("fictional-key");
+  const create = vi.spyOn(Anthropic.Messages.prototype, "create").mockImplementation(
+    () =>
+      Promise.resolve({
+        content: [{ type: "text", text: "Yes" }],
+        usage: { input_tokens: 3, output_tokens: 1 },
+      }) as unknown as ReturnType<Anthropic.Messages["create"]>,
+  );
+  try {
+    const capability = await loadEntailmentFromResolved(
+      {
+        role: "entailment-verifier",
+        kind: "anthropic",
+        catalogId: "fictional-judge",
+        apiModelId: "fictional-judge",
+        available: true,
+        allowRemoteInference: true,
+        catalogEntry: {
+          kind: "anthropic-api",
+          id: "fictional-judge",
+          apiModelId: "fictional-judge",
+          name: "Fictional judge",
+          roles: ["agent"],
+          author: "Anthropic",
+          license: "commercial",
+          description: "Invented entry for a test.",
+          thinkingTypes: { adaptive: true, betweenTools: true, disabled: false, enabled: false },
+        },
+      },
+      { configDir: "/unused", getPromptStyle: () => "judge" },
+    );
+    // The verdict's parsing is covered elsewhere; this test reads the request.
+    await capability!.verify(INPUT).catch(() => undefined);
+    expect(create).toHaveBeenCalled();
+    expect(create.mock.calls[0]![0]).toMatchObject({ thinking: { type: "between_tools" } });
+  } finally {
+    create.mockRestore();
+    key.mockRestore();
+  }
+});

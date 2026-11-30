@@ -14531,6 +14531,69 @@ div.source-activity-popover-link:hover {
   padding: 1px 7px;
   border-radius: 999px;
 }
+/* The shield after a name served by a confidential backend, and its explanation. */
+.confidential-shield {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: -0.125em;
+  margin-left: 0.3em;
+  font-size: 0.95em;
+  color: var(--success);
+  cursor: help;
+  flex: none;
+}
+.confidential-shield:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.confidential-shield::after {
+  content: attr(data-tip);
+  display: none;
+  position: absolute;
+  z-index: 20;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(280px, 80vw);
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: normal;
+  text-align: left;
+  text-transform: none;
+  white-space: normal;
+  pointer-events: none;
+}
+.confidential-shield:hover::after,
+.confidential-shield:focus-visible::after { display: block; }
+
+/* A confidential backend's enclave verification and its proof. */
+.confidential-evidence { margin-top: 8px; }
+.confidential-evidence-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.confidential-pill {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  background: var(--bg-tertiary);
+}
+.confidential-pill[data-state="verified"] { color: var(--success); background: rgba(63, 185, 80, 0.12); }
+.confidential-pill[data-state="failed"] { color: var(--danger); background: rgba(248, 81, 73, 0.12); }
+.confidential-evidence-body { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.confidential-evidence-body .detail-sub { margin: 0 0 8px; }
+.confidential-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0 0 8px; font-size: 12px; }
+.confidential-facts dt { color: var(--text-secondary); }
+.confidential-facts dd { margin: 0; overflow-wrap: anywhere; }
+.confidential-steps { list-style: none; margin: 0 0 8px; padding: 0; font-size: 12px; }
+.confidential-steps li { display: flex; gap: 6px; align-items: baseline; }
+.confidential-steps li[data-status="success"] .confidential-step-mark { color: var(--success); }
+.confidential-steps li[data-status="failed"] .confidential-step-mark { color: var(--danger); }
+.confidential-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 /* A backend row's inline key change. */
 .backend-key-form { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .backend-key-form .field-input { flex: 1 1 240px; max-width: 360px; padding: 5px 8px; font-size: 12.5px; }

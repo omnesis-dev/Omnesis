@@ -26,6 +26,7 @@ import {
   createLogger,
   assertNever,
   ownedProcessCleanupReceipt,
+  confidentialSignature,
 } from "@omnesis/core";
 import { AudioDecodeError } from "./audio-decode.js";
 import { loadTranscriberFromResolved, type LoadTranscriberDeps } from "./loader.js";
@@ -106,7 +107,7 @@ function signatureOf(resolved: ResolvedAssignment, apiKey: string | undefined): 
         .update(apiKey ?? "")
         .digest("hex")
         .slice(0, 8);
-      return `http:${resolved.backendKey}:${resolved.url}:${resolved.apiPathPrefix ?? ""}:${resolved.model}:${resolved.available}:${resolved.allowRemoteInference}:${keyPrint}`;
+      return `http:${resolved.backendKey}:${resolved.url}:${resolved.apiPathPrefix ?? ""}:${resolved.model}:${resolved.available}:${resolved.allowRemoteInference}:${keyPrint}:${confidentialSignature(resolved.confidential)}`;
     }
     case "anthropic":
       return `anthropic:${resolved.catalogId}:${resolved.available}`;

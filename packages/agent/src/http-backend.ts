@@ -13,6 +13,7 @@ import {
   type AgentProviderFailureDetail,
   type RateLimitPatience,
   type ToolResult,
+  type ConfidentialInferenceConfig,
 } from "@omnesis/core";
 
 import { invokeToolHandle } from "./invoke-tool.js";
@@ -178,9 +179,27 @@ function reasoningDetails(raw: unknown): unknown[] | undefined {
     : undefined;
 }
 
+/**
+ * A failure the provider reported inside an open response stream. Only its
+ * identifier fields are kept: providers can echo the prompt into the message.
+ */
+class StreamReportedError extends Error {
+  constructor(error: NonNullable<OpenAIStreamChunk["error"]>) {
+    const ids = [
+      sanitizeProviderFailureField(error.code === undefined ? undefined : String(error.code)),
+      sanitizeProviderFailureField(error.type),
+    ].filter(Boolean);
+    super(ids.length > 0 ? ids.join(" · ") : "no identifier");
+    this.name = "StreamReportedError";
+  }
+}
+
 interface OpenAIStreamChunk {
-  choices: OpenAIStreamChoice[];
+  /** Absent on a frame that is not a completion chunk, such as an `error` event. */
+  choices?: OpenAIStreamChoice[];
   usage?: OpenAIUsage;
+  /** A failure the server reports inside an open stream. */
+  error?: { message?: string; code?: number | string; type?: string };
 }
 
 /** Non-streamed `/chat/completions` body (used by the non-streaming fallback). */
@@ -257,6 +276,8 @@ export interface HttpChatBackendOptions {
   timeoutMs?: number;
   apiKey?: string;
   allowRemoteInference?: boolean;
+  /** Set when the backend is confidential: requests go only to its verified enclave, sealed. */
+  confidential?: ConfidentialInferenceConfig;
   modelLimits?: ModelTokenLimits;
   modelControls?: ModelControls;
   modelBehavior?: ModelBehaviorValues;
@@ -273,6 +294,7 @@ export class HttpChatBackend implements ChatBackend {
   private readonly extendedOutputTimeoutMs: number;
   private readonly apiKey?: string;
   private readonly allowRemoteInference: boolean;
+  private readonly confidential?: ConfidentialInferenceConfig;
   private readonly modelLimits: ModelTokenLimits;
   private readonly modelControls?: ModelControls;
   private readonly modelBehavior?: ModelBehaviorValues;
@@ -324,6 +346,7 @@ export class HttpChatBackend implements ChatBackend {
     this.timeoutMs = opts.timeoutMs ?? ORDINARY_HTTP_TIMEOUT_MS;
     this.apiKey = opts.apiKey;
     this.allowRemoteInference = opts.allowRemoteInference === true;
+    this.confidential = opts.confidential;
     this.modelLimits = opts.modelLimits ?? {};
     this.modelControls = opts.modelControls;
     this.modelBehavior = opts.modelBehavior;
@@ -534,6 +557,13 @@ export class HttpChatBackend implements ChatBackend {
               });
             }
 
+            // A server can report a failure inside an open stream, as an
+            // `error` event in place of a chunk; anything else without
+            // choices (a status or keep-alive frame) carries nothing to use.
+            if (!Array.isArray(chunk.choices)) {
+              if (chunk.error) throw new StreamReportedError(chunk.error);
+              continue;
+            }
             const choice = chunk.choices[0];
             if (!choice) continue;
 
@@ -635,6 +665,13 @@ export class HttpChatBackend implements ChatBackend {
           }
         } catch (err) {
           streamError = err instanceof Error ? err : new Error(String(err));
+          // Never the error text: it can carry bytes of the model's answer,
+          // which is corpus-derived. A provider's report gives identifiers only.
+          log.warn(
+            streamError instanceof StreamReportedError
+              ? `Response stream from ${this.model} failed: the provider reported an error (${streamError.message})`
+              : `Response stream from ${this.model} failed (${streamError.name})`,
+          );
         }
         totalUsage.inputTokens += Math.max(0, iterationUsage.prompt - iterationUsage.cachedInput);
         totalUsage.cacheReadTokens += iterationUsage.cachedInput;
@@ -1410,7 +1447,7 @@ export class HttpChatBackend implements ChatBackend {
         body: JSON.stringify(body),
         signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
       },
-      { allowRemoteInference: this.allowRemoteInference },
+      { allowRemoteInference: this.allowRemoteInference, confidential: this.confidential },
     );
   }
 }

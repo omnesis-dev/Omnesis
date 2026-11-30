@@ -23,6 +23,8 @@ import { HTTPException } from "hono/http-exception";
 import type { Context } from "hono";
 
 export const REQUEST_BODY_INCOMPLETE = "REQUEST_BODY_INCOMPLETE";
+export const REQUEST_BODY_INCOMPLETE_MESSAGE =
+  "The request body ended before it was complete; send it again";
 
 const MALFORMED_JSON_MESSAGE = "Malformed JSON in request body";
 
@@ -64,7 +66,7 @@ export function isIncompleteRequestBody(c: Context, err: unknown): boolean {
 export function incompleteRequestBodyResponse(c: Context): Response {
   return c.json(
     {
-      error: "The request body ended before it was complete; send it again",
+      error: REQUEST_BODY_INCOMPLETE_MESSAGE,
       code: REQUEST_BODY_INCOMPLETE,
     },
     408,

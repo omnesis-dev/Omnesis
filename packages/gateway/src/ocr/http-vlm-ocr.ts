@@ -16,7 +16,7 @@
  */
 
 import { createLogger, fetchWithInferenceUrlPolicy, retryRateLimitedRequest } from "@omnesis/core";
-import type { OcrCapability, OcrResult } from "@omnesis/core";
+import type { ConfidentialInferenceConfig, OcrCapability, OcrResult } from "@omnesis/core";
 
 const log = createLogger("gateway:ocr:http");
 
@@ -44,6 +44,8 @@ export interface HttpVlmOcrOptions {
   fetchFn?: FetchFn;
   /** Permit non-loopback HTTP inference. Defaults off. */
   allowRemoteInference?: boolean;
+  /** Set when the backend is confidential: requests go only to its verified enclave, sealed. */
+  confidential?: ConfidentialInferenceConfig;
   /** Per-request timeout. Vision generation on a big page can be slow. */
   timeoutMs?: number;
 }
@@ -97,6 +99,7 @@ export class HttpVlmOcr implements OcrCapability {
   private readonly apiKey?: string;
   private readonly fetchFn: FetchFn;
   private readonly allowRemoteInference: boolean;
+  private readonly confidential?: ConfidentialInferenceConfig;
   private readonly timeoutMs: number;
 
   constructor(opts: HttpVlmOcrOptions) {
@@ -107,6 +110,7 @@ export class HttpVlmOcr implements OcrCapability {
     this.apiKey = opts.apiKey;
     this.fetchFn = opts.fetchFn ?? fetch;
     this.allowRemoteInference = opts.allowRemoteInference === true;
+    this.confidential = opts.confidential;
     this.timeoutMs = opts.timeoutMs ?? 120_000;
   }
 
@@ -140,7 +144,11 @@ export class HttpVlmOcr implements OcrCapability {
         fetchWithInferenceUrlPolicy(
           this.endpoint,
           { method: "POST", headers, body, signal: deadline },
-          { allowRemoteInference: this.allowRemoteInference, fetchFn: this.fetchFn },
+          {
+            allowRemoteInference: this.allowRemoteInference,
+            fetchFn: this.fetchFn,
+            confidential: this.confidential,
+          },
         ),
       {
         signal: deadline,

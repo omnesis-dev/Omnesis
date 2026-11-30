@@ -24,6 +24,7 @@ import { DecisionTransport, type DecisionTransportOptions } from "./transport.js
 import type {
   DecisionAnswer,
   DecisionCapability,
+  DecisionInputFormat,
   DecisionQuestion,
   DecisionRequest,
   DecisionResult,
@@ -32,6 +33,8 @@ import type {
 
 export interface OpenAIDecisionsOptions extends DecisionTransportOptions {
   model: string;
+  /** How a structured item is sent (see {@link DecisionInputFormat}); `json` when unset. */
+  inputFormat?: DecisionInputFormat;
 }
 
 export class OpenAIDecisionsDecision implements DecisionCapability {
@@ -47,7 +50,7 @@ export class OpenAIDecisionsDecision implements DecisionCapability {
     request: DecisionRequest,
     callOpts?: { signal?: AbortSignal },
   ): Promise<DecisionResult> {
-    const body = toOpenAIDecisionsRequest(this.opts.model, request);
+    const body = toOpenAIDecisionsRequest(this.opts.model, request, this.opts.inputFormat);
     const reply = await this.transport.post(this.opts.url, body, callOpts?.signal);
     return fromOpenAIDecisionsResponse(reply, request, this.transport.label, this.opts.model);
   }
@@ -60,8 +63,9 @@ function text(value: DecisionText | null | undefined): string {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
-function stateAsInput(state: unknown): unknown {
+function stateAsInput(state: unknown, inputFormat: DecisionInputFormat): unknown {
   if (typeof state === "string") return state;
+  if (inputFormat === "text") return JSON.stringify(state);
   const isObject = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v);
   if (isObject(state) || (Array.isArray(state) && state.every(isObject))) {
     return [{ role: "user", content: [{ type: "input_json", data: state }] }];
@@ -107,10 +111,11 @@ function toQuestion(name: string, q: DecisionQuestion): Record<string, unknown> 
 export function toOpenAIDecisionsRequest(
   model: string,
   request: DecisionRequest,
+  inputFormat: DecisionInputFormat = "json",
 ): Record<string, unknown> {
   return {
     model,
-    input: stateAsInput(request.state),
+    input: stateAsInput(request.state, inputFormat),
     questions: Object.entries(request.questions).map(([id, q]) => toQuestion(id, q)),
   };
 }
