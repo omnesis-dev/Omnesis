@@ -65,13 +65,7 @@ function b64url(value: unknown): string {
   return Buffer.from(JSON.stringify(value)).toString("base64url");
 }
 
-const READ_ONLY = new Set([
-  "read_status",
-  "list_inboxes",
-  "list_inbox",
-  "read_chat",
-  "read_connection",
-]);
+const READ_ONLY = new Set(["read_status", "list_inboxes", "list_inbox", "read_chat"]);
 
 export class FakeKondo {
   tabConnected = true;

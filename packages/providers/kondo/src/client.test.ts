@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from "vitest";
 import { SyncError } from "@omnesis/types";
-import { KondoClient, parseToolResult, TAB_REMEDIATION } from "./client.js";
+import { KondoClient, parseToolResult, READ_ONLY_TOOLS, TAB_REMEDIATION } from "./client.js";
 import { MemoryTokens } from "./credentials.js";
 import { FakeKondo, ISSUER, MAYA, msg } from "./testing/fake-kondo.js";
 
@@ -143,12 +143,14 @@ describe("KondoClient", () => {
       "list_connections",
       "list_invites",
       "list_chats",
+      "read_connection",
     ]) {
       await expect(client.callTool(name as never, {})).rejects.toThrow(/only read-only tools/);
     }
     await expect(client.callTool("list_inbox", { linkedin: true })).rejects.toThrow(/LinkedIn/);
     expect(fake.calls).toEqual([]);
     expect(fake.forbidden).toEqual([]);
+    expect(READ_ONLY_TOOLS).toEqual(["read_status", "list_inboxes", "list_inbox", "read_chat"]);
   });
 
   test("skips malformed inbox rows and chats instead of failing the page", async () => {

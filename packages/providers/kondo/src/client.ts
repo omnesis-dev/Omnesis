@@ -32,13 +32,12 @@ export const KONDO_RESOURCE = "https://relay.trykondo.com";
 
 const PROTOCOL_VERSION = "2025-06-18";
 
-export const READ_ONLY_TOOLS = [
-  "read_status",
-  "list_inboxes",
-  "list_inbox",
-  "read_chat",
-  "read_connection",
-] as const;
+/**
+ * The only tools the client will call: the read-only ones the source needs.
+ * Anything else — including other read-only tools — is refused, so a new use
+ * of Kondo is a deliberate change to this list.
+ */
+export const READ_ONLY_TOOLS = ["read_status", "list_inboxes", "list_inbox", "read_chat"] as const;
 export type ReadOnlyTool = (typeof READ_ONLY_TOOLS)[number];
 
 const MORE_RESULTS = /more results may be available/i;
