@@ -39,6 +39,11 @@ public protocol PhotoLibraryReading: Sendable {
     /// eventual discovery outside this smart album (see `PhotosSource`).
     func fetchRecentlyAdded(limit: Int) async -> [PhotoAssetRef]
 
+    /// How many assets a whole-library walk goes through — the same set
+    /// `fetchPage` pages over across its phases. A count, not a fetch: the
+    /// total a sync shows while it walks the library.
+    func assetCount() async -> Int
+
     /// Every asset's stable external id currently in the library — the
     /// whole-library snapshot for the periodic reconcile-deletion pass.
     func fetchCompleteSnapshot() async -> PhotoLibrarySnapshot

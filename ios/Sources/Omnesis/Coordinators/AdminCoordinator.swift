@@ -67,6 +67,10 @@ final class AdminCoordinator {
     private(set) var sourceAccentColorById: [String: String] = [:]
     /// Device represented by lifecycle events emitted by this app instance.
     private(set) var localDeviceId: String?
+    /// The last sync status this phone published for each of its sources,
+    /// sent again whenever the socket connects (see `LocalSyncStatusLedger`).
+    @ObservationIgnored
+    private var publishedSyncStatuses = LocalSyncStatusLedger()
     /// Per-source-type unit name ("gmail" → "emails", "strava" →
     /// "activities") declared by the provider package via
     /// `SourceDescriptor.unitName`. Populated from
@@ -416,6 +420,7 @@ final class AdminCoordinator {
         wsState = .disconnected
         didInitialConnect = false
         localDeviceId = nil
+        publishedSyncStatuses = LocalSyncStatusLedger()
     }
 
     /// Wipe the cached sources / sync-status / device-name maps. Called
@@ -816,6 +821,7 @@ final class AdminCoordinator {
         case .connected:
             wsConnected = true
             Task { await onConnected() }
+            Task { await republishLocalSyncStatuses() }
             // Refetch the source-meta catalogue (icons, labels, brand colors)
             // and the source list on every *re*connect. After a gateway
             // restart the device socket reconnects but the cached icon maps go
@@ -941,7 +947,8 @@ final class AdminCoordinator {
     /// + local-cache concerns. AppStore drives both via its
     /// `onLifecycleEvent` wiring.
     func forwardLifecycle(_ event: CollectorCore.Lifecycle) async {
-        let (sourceId, state, startedAtMs, completedAtMs, errorMessage, processed) = lifecycleFields(event)
+        let (sourceId, state, startedAtMs, completedAtMs, errorMessage) = lifecycleFields(event)
+        let progress = syncStatusProgress(of: event)
 
         let payload: [String: JSONValue] = {
             var p: [String: JSONValue] = [
@@ -957,8 +964,8 @@ final class AdminCoordinator {
             if let errorMessage {
                 p["errorMessage"] = .string(errorMessage)
             }
-            if let progress = syncStatusProgressPayload(for: event, processed: processed) {
-                p["progress"] = .object(progress)
+            if let progressPayload = syncStatusProgressPayload(for: event, progress: progress) {
+                p["progress"] = .object(progressPayload)
             }
             return p
         }()
@@ -976,9 +983,9 @@ final class AdminCoordinator {
             completedAt: completedAtMs,
             lastUpdated: now,
             errorMessage: errorMessage,
-            progress: processed.map {
+            progress: progress.map {
                 SyncStatusBroadcast.BroadcastProgress(
-                    phase: nil, total: nil, processed: $0, percentComplete: nil, message: nil
+                    phase: $0.phase, total: $0.total, processed: $0.processed, percentComplete: nil, message: nil
                 )
             },
             consentExpiresAt: nil,
@@ -986,29 +993,41 @@ final class AdminCoordinator {
         )
         applySyncStatusBroadcast(broadcast, sourceId: sourceId)
 
+        publishedSyncStatuses.record(payload, sourceId: sourceId)
         await deviceSocket?.emitEvent(type: "sync.status", payload: payload)
+    }
+
+    /// Send each local source's last published status again. A status sent
+    /// while the socket was down is dropped, and the gateway keeps the one
+    /// before it — so a pass that ended during a reconnect would otherwise
+    /// read as syncing on the gateway, and on this phone once it refreshes
+    /// from there, until that source's next pass.
+    private func republishLocalSyncStatuses() async {
+        for payload in publishedSyncStatuses.replay {
+            await deviceSocket?.emitEvent(type: "sync.status", payload: payload)
+        }
     }
 
     private func lifecycleFields(
         _ event: CollectorCore.Lifecycle
     )
-        -> (sourceId: String, state: String, startedAt: Int64?, completedAt: Int64?, errorMessage: String?, processed: Int?) {
+        -> (sourceId: String, state: String, startedAt: Int64?, completedAt: Int64?, errorMessage: String?) {
         switch event {
         case .started(let sourceId, _, let startedAt):
-            (sourceId, "syncing", Int64(startedAt.timeIntervalSince1970 * 1000), nil, nil, nil)
-        case .progress(let sourceId, _, let records):
-            (sourceId, "syncing", nil, nil, nil, records)
-        case .completed(let sourceId, _, let records, let completedAt, _):
-            (sourceId, "completed", nil, Int64(completedAt.timeIntervalSince1970 * 1000), nil, records)
+            (sourceId, "syncing", Int64(startedAt.timeIntervalSince1970 * 1000), nil, nil)
+        case .progress(let sourceId, _, _):
+            (sourceId, "syncing", nil, nil, nil)
+        case .completed(let sourceId, _, _, let completedAt, _):
+            (sourceId, "completed", nil, Int64(completedAt.timeIntervalSince1970 * 1000), nil)
         case .error(let sourceId, _, let message):
-            (sourceId, "error", nil, nil, message, nil)
+            (sourceId, "error", nil, nil, message)
         case .idle(let sourceId, _):
-            (sourceId, "idle", nil, nil, nil, nil)
+            (sourceId, "idle", nil, nil, nil)
         case .sourceRejected(let sourceId, _):
             // Not a sync status — the AppStore intercepts `.sourceRejected`
             // before `forwardLifecycle`, so this never reaches the gateway. The
             // case exists only to keep the switch exhaustive.
-            (sourceId, "idle", nil, nil, nil, nil)
+            (sourceId, "idle", nil, nil, nil)
         }
     }
 

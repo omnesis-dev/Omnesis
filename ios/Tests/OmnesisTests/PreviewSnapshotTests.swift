@@ -11433,3 +11433,78 @@ private struct VoiceScrollExpansionButton: UIViewRepresentable {
         }
     }
 }
+
+// MARK: - Sync progress
+
+extension PreviewSnapshotTests {
+    /// The shared progress line in each state a running sync can be in.
+    func testSyncProgressLineStates() {
+        let view = VStack(alignment: .leading, spacing: 18) {
+            SyncProgressLine(progress: PreviewMocks.syncProgressDeterminate)
+            SyncProgressLine(progress: PreviewMocks.syncProgressIndeterminate)
+            SyncProgressLine(progress: PreviewMocks.syncProgressStarting)
+            SyncProgressLine(progress: PreviewMocks.syncProgressFinishedPhase)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.bgPrimary)
+        snapshot(view, name: "280-sync-progress-line-states", size: CGSize(width: 393, height: 260))
+    }
+
+    /// Settings with this phone's sources mid-sync: Photos walking a library
+    /// it mostly sent already (a bar and "N of M"), Activity Segments with a
+    /// running count only, Apple Health done.
+    func testSettingsLocalSourcesProgress() {
+        let store = AppStore.preview(
+            statusesBySource: [
+                "apple-health:local": PreviewMocks.syncStatusLocalHealth,
+                "photos:local": PreviewMocks.syncStatusLocalPhotosWalking,
+                "activity-segments:local": PreviewMocks.syncStatusLocalActivityCounting,
+            ],
+            pairedDeviceId: "dev_iphone",
+            statusSnapshot: PreviewMocks.statusSnapshot,
+            indexStats: PreviewMocks.indexStats,
+            activitySegmentsEnabled: true,
+            photosEnabled: true,
+            photosAccess: .full
+        )
+        snapshot(
+            SettingsView(initialDestination: .root, previewData: true).environment(store),
+            name: "281-settings-local-sources-progress",
+            size: CGSize(width: 393, height: 2600)
+        )
+    }
+
+    /// The phone-setup outcome while Photos walks the library.
+    func testPhoneSetupOutcomeLibraryWalk() {
+        let host = PhoneSetupPreviewHost()
+        host.photosEnabled = true
+        host.statuses[PhotosSetupStep.sourceId] = PhoneSetupLiveStatus(PreviewMocks.syncStatusLocalPhotosWalking)
+        let coordinator = PhoneSetupPreview.coordinator(
+            host: host,
+            screen: .step(index: 0),
+            selection: [PhotosSetupStep.sourceId],
+            outcomes: [PhotosSetupStep.sourceId: .on]
+        )
+        phoneSetupSnapshot(coordinator, name: "282-phone-setup-outcome-library-walk")
+    }
+
+    /// The sources list and a phone source's detail while it walks its list.
+    func testSourcesPhoneSourceProgress() {
+        let store = AppStore.preview(
+            sources: [PreviewMocks.sourceGmail, PreviewMocks.sourceLocalPhotos],
+            statusesBySource: [
+                PreviewMocks.sourceGmail.id: PreviewMocks.syncStatusSyncing,
+                PreviewMocks.sourceLocalPhotos.id: PreviewMocks.syncStatusLocalPhotosWalking,
+            ],
+            deviceNames: PreviewMocks.deviceNames,
+            statusSnapshot: PreviewMocks.statusSnapshot,
+            indexStats: PreviewMocks.indexStats
+        )
+        snapshot(SourcesView(menuOpen: .constant(false)).environment(store), name: "283-sources-phone-source-progress")
+        snapshot(
+            NavigationStack { SourceDetailView(sourceId: PreviewMocks.sourceLocalPhotos.id) }.environment(store),
+            name: "284-source-detail-phone-source-progress"
+        )
+    }
+}

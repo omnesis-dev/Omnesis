@@ -54,7 +54,16 @@ public struct CoreLocationVisitsSource: OmnesisSource {
         self.now = now
     }
 
+    /// What a pass shows while it names the visits it found.
+    public static let progressPhase = "Naming visited places"
+
     public func sync(cursor: SyncCursor?) async throws -> SyncResult {
+        try await sync(cursor: cursor, progress: .ignored)
+    }
+
+    /// Reports the buffered visits gone through — named, or left for a later
+    /// sync when no name could be found — of those found new.
+    public func sync(cursor: SyncCursor?, progress: SourceProgressReporter) async throws -> SyncResult {
         let typed = CoreLocationVisitsCursor.decode(from: cursor)
         let now = now()
         let calendar = Calendar.current
@@ -65,7 +74,8 @@ public struct CoreLocationVisitsSource: OmnesisSource {
         var resolved: [ResolvedVisit] = []
         var emittedArrivals: [String] = []
         resolved.reserveCapacity(fresh.count)
-        for visit in fresh {
+        for (index, visit) in fresh.enumerated() {
+            await progress.report(phase: Self.progressPhase, processed: index, total: fresh.count)
             guard let departure = visit.departure else { continue }
             // A coordinate that can't be named (offline / throttled) is left
             // unrecorded so a later sync retries it — nothing is indexed as a
@@ -84,6 +94,10 @@ public struct CoreLocationVisitsSource: OmnesisSource {
                 )
             )
             emittedArrivals.append(VisitTime.iso.string(from: visit.arrival))
+        }
+
+        if !fresh.isEmpty {
+            await progress.report(phase: Self.progressPhase, processed: fresh.count, total: fresh.count)
         }
 
         let records = resolved.map { VisitSchema.record(from: $0, accountId: Self.accountId) }

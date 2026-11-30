@@ -772,12 +772,16 @@ struct SettingsView: View {
                         .foregroundStyle(.primary)
                     SourceNoticeIcons(notices: status?.displayNotices ?? [], deviceName: "This iPhone")
                 }
-                TimelineView(.periodic(from: .now, by: 30)) { _ in
-                    if let detail = syncStatusDetail(status) {
-                        Text(detail)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
+                if let progress = status?.runningProgress {
+                    SyncProgressLine(progress: progress, unitName: status?.unitName)
+                } else {
+                    TimelineView(.periodic(from: .now, by: 30)) { _ in
+                        if let detail = syncStatusDetail(status) {
+                            Text(detail)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
                     }
                 }
             }
@@ -796,12 +800,10 @@ struct SettingsView: View {
         }
     }
 
-    /// Progress or the last-sync time. What is wrong is behind the notice
-    /// icon beside the headline, never in this line.
+    /// The last-sync time while no sync is running. What is wrong is behind
+    /// the notice icon beside the headline, never in this line.
     private func syncStatusDetail(_ status: SourceSyncStatus?) -> String? {
-        if status?.state == "syncing", let processed = status?.progress?.processed {
-            return "\(processed.formatted()) processed"
-        }
+        guard status?.state != "syncing" else { return nil }
         if let last = formatTimeAgo(status?.lastSyncAt) { return "Last synced \(last)" }
         return nil
     }
