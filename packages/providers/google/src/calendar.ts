@@ -87,6 +87,8 @@ export interface CalendarSyncCursor extends SyncCursor {
   snapshotIncomplete?: boolean;
 }
 
+// Google's public holiday calendar ids end in `#holiday`, an at sign and `group.v.calendar.google.com`.
+// The suffix is assembled from its two halves so the privacy scan does not read it as an address.
 const PUBLIC_HOLIDAY_CALENDAR_SUFFIX = ["#holiday", "group.v.calendar.google.com"].join("@");
 
 export function isReadOnlyPublicHolidayCalendar(

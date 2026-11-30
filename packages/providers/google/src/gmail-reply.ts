@@ -69,8 +69,8 @@ function headerAddresses(header: string): string[] {
 /**
  * Lossless structured headers, flat on `metadata.extra`: `fromAddress`,
  * `toAddresses`, `ccAddresses`, `bccAddresses` (parsed addresses, always
- * arrays), `replyTo`, `xChiefOperationId` (each absent when the header is
- * missing) and `gmailLabels` (Gmail's raw label ids).
+ * arrays), `replyTo` (absent when the header is missing) and `gmailLabels`
+ * (Gmail's raw label ids).
  */
 export function gmailHeaderFields(headers: {
   from: string;
@@ -78,12 +78,10 @@ export function gmailHeaderFields(headers: {
   cc: string;
   bcc: string;
   replyTo: string;
-  xChiefOperationId: string;
   labelIds: readonly string[];
 }): Record<string, string | string[]> {
   const fromAddress = headerAddresses(headers.from)[0];
   const replyTo = headers.replyTo.trim();
-  const operationId = headers.xChiefOperationId.trim();
   return {
     ...(fromAddress ? { fromAddress } : {}),
     toAddresses: headerAddresses(headers.to),
@@ -91,6 +89,5 @@ export function gmailHeaderFields(headers: {
     bccAddresses: headerAddresses(headers.bcc),
     ...(replyTo ? { replyTo } : {}),
     gmailLabels: [...headers.labelIds],
-    ...(operationId ? { xChiefOperationId: operationId } : {}),
   };
 }

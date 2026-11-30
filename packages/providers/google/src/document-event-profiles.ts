@@ -168,12 +168,6 @@ export const gmailDocumentEventProfile: DocumentEventProfile = {
         "The raw Gmail label ids on the message (INBOX, UNREAD, Label_123), unresolved, unlike tags which carry label names.",
     },
     {
-      path: "extra.xChiefOperationId",
-      type: "string",
-      description:
-        "The X-Chief-Operation-Id header a connector stamps on mail it sends or drafts, used to reconcile a send or draft receipt exactly. Absent on all other mail.",
-    },
-    {
       path: "bulkMail",
       type: "boolean",
       description:

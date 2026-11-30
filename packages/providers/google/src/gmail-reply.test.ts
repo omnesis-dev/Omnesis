@@ -63,7 +63,7 @@ describe("gmailTriage", () => {
 });
 
 describe("gmailHeaderFields", () => {
-  const none = { from: "", to: "", cc: "", bcc: "", replyTo: "", xChiefOperationId: "" };
+  const none = { from: "", to: "", cc: "", bcc: "", replyTo: "" };
 
   test("keeps from, to, cc and bcc apart as bare addresses", () => {
     expect(
@@ -84,15 +84,13 @@ describe("gmailHeaderFields", () => {
     });
   });
 
-  test("carries reply-to and the operation id when present, trimmed", () => {
+  test("carries reply-to when present, trimmed", () => {
     const fields = gmailHeaderFields({
       ...none,
       replyTo: " alice+r@example.com ",
-      xChiefOperationId: " op-42 ",
       labelIds: [],
     });
     expect(fields.replyTo).toBe("alice+r@example.com");
-    expect(fields.xChiefOperationId).toBe("op-42");
   });
 
   test("omits absent scalars and returns empty arrays for absent recipients", () => {

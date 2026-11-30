@@ -107,8 +107,8 @@ export const CALENDAR_MAX_RESULTS = 250;
 
 export const DRIVE_MAX_CONTENT_SIZE = 10 * 1024 * 1024;
 
-// `parents` and `driveId` are raw ids; resolving them to a folder path
-// (folder-cache resolver, three-bucket semantics) is still not done.
+// `parents` and `driveId` are carried as raw Drive ids; nothing resolves them
+// to a folder path.
 export const DRIVE_FILE_FIELDS =
   "id,name,mimeType,createdTime,modifiedTime,size,webViewLink,owners,shared,trashed,permissions(emailAddress,displayName,role,type),parents,driveId,headRevisionId,version,ownedByMe,starred,capabilities(canEdit),lastModifyingUser(me)";
 

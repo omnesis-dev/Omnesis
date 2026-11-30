@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { createHash } from "node:crypto";
 import { google, type people_v1 } from "googleapis";
 
 type OAuth2Client = InstanceType<typeof google.auth.OAuth2>;
@@ -27,6 +28,14 @@ const STARRED_CONTACT_GROUP = "contactGroups/starred";
 export interface ContactsSyncCursor extends SyncCursor {
   syncToken?: string;
   pageToken?: string;
+  /**
+   * The field set `syncToken` and `pageToken` were issued for, as
+   * {@link PERSON_FIELDS_SIGNATURE}. Google requires every call that uses a
+   * token to repeat the parameters of the call that issued it, so tokens
+   * issued for another field set, or recorded without one, are dropped and
+   * the walk starts again.
+   */
+  personFieldsSignature?: string;
   /** Documents ingested so far in the current cycle; resets between cycles. */
   processedThisCycle?: number;
 }
@@ -37,8 +46,17 @@ export function isContactsSyncCursor(v: unknown): v is ContactsSyncCursor {
   if (c.syncToken !== undefined && typeof c.syncToken !== "string") return false;
   if (c.pageToken !== undefined && typeof c.pageToken !== "string") return false;
   if (c.processedThisCycle !== undefined && typeof c.processedThisCycle !== "number") return false;
+  if (c.personFieldsSignature !== undefined && typeof c.personFieldsSignature !== "string") {
+    return false;
+  }
   return true;
 }
+
+/** A short, stable signature of the `personFields` every Contacts request asks for. */
+export const PERSON_FIELDS_SIGNATURE = createHash("sha256")
+  .update(CONTACTS_PERSON_FIELDS)
+  .digest("hex")
+  .slice(0, 12);
 
 const validateContactsSyncCursor = makeCursorValidator(isContactsSyncCursor);
 
@@ -109,7 +127,14 @@ export class GoogleContactsSource {
   }
 
   async sync(cursor: SyncCursor | null): Promise<SyncResult> {
-    const state = validateContactsSyncCursor(cursor) ?? {};
+    let state = validateContactsSyncCursor(cursor) ?? {};
+    if (
+      (state.syncToken || state.pageToken) &&
+      state.personFieldsSignature !== PERSON_FIELDS_SIGNATURE
+    ) {
+      log.info("Contacts sync token was issued for other fields, starting a fresh sync");
+      state = {};
+    }
 
     // One typed boundary for every phase. The mapper returns an existing
     // `SyncError` unchanged, so paths that already classify themselves are
@@ -193,6 +218,7 @@ export class GoogleContactsSource {
         syncToken,
         pageToken: nextPageToken,
         processedThisCycle: hasMore ? processedThisCycle : undefined,
+        personFieldsSignature: PERSON_FIELDS_SIGNATURE,
       } satisfies ContactsSyncCursor,
       hasMore,
       progress: {
@@ -255,6 +281,7 @@ export class GoogleContactsSource {
           syncToken: newSyncToken,
           pageToken: nextPageToken,
           processedThisCycle: hasMore ? processedThisCycle : undefined,
+          personFieldsSignature: PERSON_FIELDS_SIGNATURE,
         } satisfies ContactsSyncCursor,
         hasMore,
         progress: {

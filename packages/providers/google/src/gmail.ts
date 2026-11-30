@@ -378,9 +378,12 @@ const GMAIL_SYNC_BUDGET_MS = 20 * 60 * 1000;
 
 /**
  * What fetching one message came to: its documents and when it reached the
- * mailbox, or that Gmail no longer has it.
+ * mailbox, or that Gmail no longer has it. `superseded` marks a message whose
+ * own document must not exist because another document represents it: its id
+ * is deleted with the page.
  */
-type Fetched = { documents: DocumentInput[]; receivedAt?: number } | { gone: true };
+type Fetched =
+  { documents: DocumentInput[]; receivedAt?: number; superseded?: true } | { gone: true };
 
 /**
  * Gmail source.
@@ -556,6 +559,10 @@ export class GmailSource {
    * Bring the drafts up to date on the sync's result. Drafts are read on the
    * first page of a bootstrap, so they show before a long walk ends, and on
    * the last page of every incremental sync; other pages carry the map along.
+   *
+   * Drafts never cost the mail page they ride on: when reading them fails,
+   * rate limit included, the page lands with the drafts as they were known,
+   * and the next page that reads drafts tries again.
    */
   private async attachDrafts(
     state: GmailSyncCursor,
@@ -568,10 +575,17 @@ export class GmailSource {
       : cursor.phase === "incremental" && !result.hasMore;
     let drafts = state.drafts;
     if (due) {
-      const synced = await this.syncDrafts(state.drafts ?? {});
-      result.documents.push(...synced.documents);
-      result.deletedExternalIds.push(...synced.deletedExternalIds);
-      drafts = synced.drafts;
+      try {
+        const synced = await this.syncDrafts(state.drafts ?? {});
+        result.documents.push(...synced.documents);
+        result.deletedExternalIds.push(...synced.deletedExternalIds);
+        drafts = synced.drafts;
+      } catch (error: unknown) {
+        const reason = mapGoogleApiError(error).message;
+        log.warn(
+          `Gmail drafts not synced for ${this.accountLabel}, keeping known drafts: ${reason}`,
+        );
+      }
     }
     result.cursor = {
       ...cursor,
@@ -582,7 +596,9 @@ export class GmailSource {
   /**
    * List the active drafts (up to {@link GMAIL_MAX_DRAFTS}), read the new and
    * edited ones, and delete the documents of those no longer listed. A mailbox
-   * that refuses drafts (403/404) keeps what it had and loses nothing else.
+   * that refuses drafts (403/404) keeps what it had and loses nothing else, and
+   * a draft that cannot be read keeps what was indexed of it. Any other failure
+   * to list, and a rate limit anywhere, throws.
    */
   private async syncDrafts(known: Record<string, string>): Promise<{
     documents: DocumentInput[];
@@ -627,8 +643,9 @@ export class GmailSource {
         try {
           return await this.fetchDraft(id);
         } catch (error: unknown) {
-          if (isRateLimit(error) || !isDraftAccessDenied(error)) throw error;
-          log.warn(`Gmail draft ${id} unavailable for ${this.accountLabel}: skipping it`);
+          if (isRateLimit(error)) throw error;
+          const reason = isDraftAccessDenied(error) ? "unavailable" : "unreadable";
+          log.warn(`Gmail draft ${id} ${reason} for ${this.accountLabel}: skipping it`);
           return "denied" as const;
         }
       },
@@ -722,7 +739,6 @@ export class GmailSource {
               cc,
               bcc,
               replyTo: getHeader("Reply-To"),
-              xChiefOperationId: getHeader("X-Chief-Operation-Id"),
               labelIds: labels,
             }),
             ...gmailReplyFields({
@@ -798,7 +814,12 @@ export class GmailSource {
     ids: readonly string[],
     carry: boolean,
     afterFloor?: Date,
-  ): Promise<{ documents: DocumentInput[]; gone: string[]; oldestReceivedAt?: number }> {
+  ): Promise<{
+    documents: DocumentInput[];
+    gone: string[];
+    superseded: string[];
+    oldestReceivedAt?: number;
+  }> {
     const attempt = this.attempt;
     const listed = new Set(ids);
     for (const id of this.carried.keys()) if (!carry || !listed.has(id)) this.carried.delete(id);
@@ -815,12 +836,14 @@ export class GmailSource {
     );
     const documents: DocumentInput[] = [];
     const gone: string[] = [];
+    const superseded: string[] = [];
     let oldestReceivedAt: number | undefined;
     fetched.forEach((result, i) => {
       if ("gone" in result) {
         gone.push(ids[i]!);
         return;
       }
+      if (result.superseded) superseded.push(ids[i]!);
       documents.push(...result.documents);
       if (
         result.receivedAt !== undefined &&
@@ -830,7 +853,12 @@ export class GmailSource {
         oldestReceivedAt = result.receivedAt;
       }
     });
-    return { documents, gone, ...(oldestReceivedAt === undefined ? {} : { oldestReceivedAt }) };
+    return {
+      documents,
+      gone,
+      superseded,
+      ...(oldestReceivedAt === undefined ? {} : { oldestReceivedAt }),
+    };
   }
 
   private async bootstrapSync(state: GmailSyncCursor): Promise<SyncResult> {
@@ -903,7 +931,11 @@ export class GmailSource {
     const messageIds = (res.data.messages ?? [])
       .map((m) => m.id)
       .filter((id): id is string => typeof id === "string");
-    const { documents, oldestReceivedAt } = await this.fetchAll(messageIds, true, afterFloor);
+    const { documents, superseded, oldestReceivedAt } = await this.fetchAll(
+      messageIds,
+      true,
+      afterFloor,
+    );
     const oldestListedAt = earlierIso(
       restarted && !listBefore ? undefined : priorOldest,
       oldestReceivedAt,
@@ -986,7 +1018,7 @@ export class GmailSource {
 
     return {
       documents: filteredDocuments,
-      deletedExternalIds: [],
+      deletedExternalIds: superseded,
       cursor: {
         historyId,
         pageToken: hasMore ? (res.data.nextPageToken ?? undefined) : undefined,
@@ -1146,7 +1178,7 @@ export class GmailSource {
 
     const fetched = await this.fetchAll([...addedIds], false);
     // A message Gmail no longer has was deleted after its history event.
-    deletedExternalIds.push(...fetched.gone);
+    deletedExternalIds.push(...fetched.gone, ...fetched.superseded);
     const documents = fetched.documents;
 
     // Only advance historyId when we've drained every page. Otherwise keep
@@ -1271,7 +1303,9 @@ export class GmailSource {
     }
     // An unsent draft is indexed as `gmail-draft:<draftId>` by the draft sync;
     // indexing its message too would leave a duplicate that outlives the draft.
-    if (labels.includes("DRAFT")) return { documents: [], ...received };
+    // A document already held under the message's id is deleted with the page;
+    // deleting an id that was never indexed changes nothing.
+    if (labels.includes("DRAFT")) return { documents: [], superseded: true, ...received };
 
     const payload = msg.payload;
     await this.fetchDeferredBodyText(msg.id, payload);
@@ -1362,7 +1396,6 @@ export class GmailSource {
             cc,
             bcc,
             replyTo: getHeader("Reply-To"),
-            xChiefOperationId: getHeader("X-Chief-Operation-Id"),
             labelIds: labels,
           }),
           ...gmailReplyFields({

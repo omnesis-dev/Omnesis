@@ -12,6 +12,12 @@ import type { PersonMention } from "@omnesis/types";
  * integration tests with real credentials.
  */
 
+/** A cursor whose tokens were issued for the field set the source asks for today. */
+async function currentCursor(tokens: { syncToken?: string; pageToken?: string }) {
+  const { PERSON_FIELDS_SIGNATURE } = await import("./contacts.js");
+  return { ...tokens, personFieldsSignature: PERSON_FIELDS_SIGNATURE };
+}
+
 // Test the normalization by creating the source and checking its properties
 describe("GoogleContactsSource", () => {
   test("source id includes account", async () => {
@@ -290,7 +296,7 @@ describe("GoogleContactsSource", () => {
       configurable: true,
     });
 
-    const result = await source.sync({ syncToken: "stale-token" } as any);
+    const result = await source.sync(await currentCursor({ syncToken: "stale-token" }));
 
     expect(calls).toHaveLength(2);
     expect(calls[0].syncToken).toBe("stale-token");
@@ -326,7 +332,7 @@ describe("GoogleContactsSource", () => {
       configurable: true,
     });
 
-    const result = await source.sync({ syncToken: "stale-token" } as any);
+    const result = await source.sync(await currentCursor({ syncToken: "stale-token" }));
     expect((result.cursor as any).syncToken).toBe("sync-token-fresh");
   });
 
@@ -349,7 +355,9 @@ describe("GoogleContactsSource", () => {
       configurable: true,
     });
 
-    await expect(source.sync({ syncToken: "any-token" } as any)).rejects.toThrow(/personFields/);
+    await expect(source.sync(await currentCursor({ syncToken: "any-token" }))).rejects.toThrow(
+      /personFields/,
+    );
     expect(listMock).toHaveBeenCalledTimes(1);
   });
 
@@ -400,7 +408,7 @@ describe("GoogleContactsSource", () => {
       configurable: true,
     });
 
-    const result = await source.sync({ syncToken: "stale-token" } as any);
+    const result = await source.sync(await currentCursor({ syncToken: "stale-token" }));
 
     expect(calls).toHaveLength(2);
     expect(calls[1].syncToken).toBeUndefined();
@@ -438,12 +446,90 @@ describe("GoogleContactsSource", () => {
       configurable: true,
     });
 
-    const result = await source.sync({ pageToken: "stale-page" } as any);
+    const result = await source.sync(await currentCursor({ pageToken: "stale-page" }));
 
     expect(calls).toHaveLength(2);
     expect(calls[0].pageToken).toBe("stale-page");
     expect(calls[1].pageToken).toBeUndefined();
     expect((result.cursor as any).syncToken).toBe("sync-token-fresh");
+  });
+
+  // Google requires a sync-token call to repeat the parameters of the call
+  // that issued the token, `personFields` included. A token recorded without
+  // the field set it was issued for, or for a different one, is dropped.
+  function recordingPeople(calls: any[]) {
+    return {
+      people: {
+        connections: {
+          list: vi.fn((params: any) => {
+            calls.push(params);
+            return Promise.resolve({
+              data: { connections: [], nextSyncToken: "sync-token-fresh" },
+            });
+          }),
+        },
+      },
+    };
+  }
+
+  test("a cursor recorded without a field-set signature bootstraps instead of using its token", async () => {
+    const { GoogleContactsSource, PERSON_FIELDS_SIGNATURE } = await import("./contacts.js");
+    const source = new GoogleContactsSource({} as any, "u@example.com");
+    const calls: any[] = [];
+    Object.defineProperty(source, "people", {
+      value: recordingPeople(calls),
+      writable: true,
+      configurable: true,
+    });
+
+    const result = await source.sync({ syncToken: "old-token", pageToken: "old-page" });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].syncToken).toBeUndefined();
+    expect(calls[0].pageToken).toBeUndefined();
+    expect(calls[0].requestSyncToken).toBe(true);
+    expect(result.progress?.phase).toBe("bootstrap");
+    expect(result.cursor).toMatchObject({
+      syncToken: "sync-token-fresh",
+      personFieldsSignature: PERSON_FIELDS_SIGNATURE,
+    });
+  });
+
+  test("a cursor signed for another field set bootstraps instead of using its token", async () => {
+    const { GoogleContactsSource } = await import("./contacts.js");
+    const source = new GoogleContactsSource({} as any, "u@example.com");
+    const calls: any[] = [];
+    Object.defineProperty(source, "people", {
+      value: recordingPeople(calls),
+      writable: true,
+      configurable: true,
+    });
+
+    await source.sync({ syncToken: "old-token", personFieldsSignature: "000000000000" });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].syncToken).toBeUndefined();
+  });
+
+  test("a cursor signed for the current field set uses its token and keeps the signature", async () => {
+    const { GoogleContactsSource, PERSON_FIELDS_SIGNATURE } = await import("./contacts.js");
+    const source = new GoogleContactsSource({} as any, "u@example.com");
+    const calls: any[] = [];
+    Object.defineProperty(source, "people", {
+      value: recordingPeople(calls),
+      writable: true,
+      configurable: true,
+    });
+
+    const result = await source.sync(await currentCursor({ syncToken: "current-token" }));
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].syncToken).toBe("current-token");
+    expect(result.progress?.phase).toBe("incremental");
+    expect(result.cursor).toMatchObject({
+      syncToken: "sync-token-fresh",
+      personFieldsSignature: PERSON_FIELDS_SIGNATURE,
+    });
   });
 });
 
