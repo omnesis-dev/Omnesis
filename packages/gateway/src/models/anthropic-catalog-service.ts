@@ -8,6 +8,7 @@ import {
   createLogger,
   type AnthropicCatalogEntry,
   type AnthropicEffortLevel,
+  type AnthropicThinkingTypes,
   type BackendStatus,
   type CatalogEntry,
 } from "@omnesis/core";
@@ -58,6 +59,25 @@ function effortLevelsOf(
   if (!effort) return undefined;
   if (!effort.supported) return [];
   return EFFORT_LEVELS.filter((level) => effort[level]?.supported === true);
+}
+
+/**
+ * The thinking types a record reports, or nothing when it does not say whether
+ * the model accepts `disabled`: a one-shot call then follows the model's
+ * refusals rather than reading an unreported type as refused.
+ */
+function thinkingTypesOf(
+  types: NonNullable<AnthropicModelRecord["capabilities"]>["thinking"]["types"],
+): { thinkingTypes?: AnthropicThinkingTypes } {
+  if (types.disabled == null) return {};
+  return {
+    thinkingTypes: {
+      adaptive: types.adaptive.supported,
+      betweenTools: types.between_tools?.supported === true,
+      disabled: types.disabled.supported,
+      enabled: types.enabled?.supported === true,
+    },
+  };
 }
 
 export interface AnthropicModelsClient {
@@ -401,12 +421,7 @@ export function mapAnthropicModels(
         ? {}
         : {
             adaptiveThinking: record.capabilities.thinking.types.adaptive.supported,
-            thinkingTypes: {
-              adaptive: record.capabilities.thinking.types.adaptive.supported,
-              betweenTools: record.capabilities.thinking.types.between_tools?.supported === true,
-              disabled: record.capabilities.thinking.types.disabled?.supported === true,
-              enabled: record.capabilities.thinking.types.enabled?.supported === true,
-            },
+            ...thinkingTypesOf(record.capabilities.thinking.types),
             ...(effortLevelsOf(record.capabilities.effort) === undefined
               ? {}
               : { effortLevels: effortLevelsOf(record.capabilities.effort) }),
