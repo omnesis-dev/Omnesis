@@ -135,7 +135,7 @@ populations. No installation-level dashboard or cross-month tracking is built.
 
 ## Disable or re-enable
 
-Use **Settings → Config → Installation telemetry**, or run:
+Use the `telemetry.enabled` setting in **Settings → Config**, or run:
 
 ```sh
 omnesis config set /telemetry/enabled false
