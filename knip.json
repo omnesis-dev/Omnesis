@@ -177,6 +177,9 @@
         "src/chrome/popup.ts",
         "src/chrome/notes.ts",
         "src/chrome/content.ts",
+        "src/safari/background-entry.ts",
+        "src/safari/content.ts",
+        "src/safari/popup.ts",
         "src/**/*.test.ts"
       ]
     },
@@ -189,6 +192,8 @@
     ".claude/**",
     "integrations/**",
     "extension/scripts/test-manifest.d.mts",
+    "extension/scripts/build-safari.d.mts",
+    "ios/Sources/OmnesisSafariExtension/Resources/**",
     "scripts/lib/check-process.d.mts"
   ],
   "rules": {

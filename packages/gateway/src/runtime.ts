@@ -25,6 +25,7 @@ import {
   makeEvent,
   createLogger,
   experimentalEnabled,
+  GATEWAY_PREVIEW_STORE_FILE,
   loadManifest,
   primeSecretFileKeyCache,
   resolveWorkerEntry,
@@ -33,6 +34,9 @@ import {
 import { type OmnesisConfig } from "@omnesis/config";
 import { Ontology } from "@omnesis/watch";
 import { setActivityMarker } from "@omnesis/agent";
+import { DocumentPreviewStore } from "./previews/store.js";
+import { cascadeDeletedDocuments } from "./document-deletion-cascade.js";
+import { scheduleOrphanPreviewSweep } from "./previews/orphan-sweep.js";
 import { cloudPairingIdentitySource } from "./http/services/CloudPairingConfiguration.js";
 import { dotEnvKeysAtBoot } from "./load-env.js";
 import {
@@ -99,7 +103,6 @@ import { createAbsenceSweepTask } from "./absence/task.js";
 import { createOwnershipRepairTask } from "./analytics/ownership-repair-task.js";
 import { createTemporalProjectionRelinker } from "./analytics/projection-relink.js";
 import { workerCoordinatedIndexWriteGate } from "./indexer/index-write-gate.js";
-import { cascadeCognitiveStateThroughGate } from "./brain/cognitive-state-cascade.js";
 import { resolveRelaySettings } from "./push/relay-settings.js";
 import { generateSelfSigned, tlsExtraHostNames } from "./tls.js";
 import { readHostNetwork } from "./host-network.js";
@@ -469,6 +472,19 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   });
   const storagePosture = storageEncryptionPosture(storageEncryption.enabled);
   log[storagePosture.level](storagePosture.message);
+
+  // The document preview store. A store that will not open (a newer build's
+  // schema, a damaged file) leaves the gateway running without previews rather
+  // than refusing to start: nothing else depends on it.
+  const previewDbPath = join(configDir, GATEWAY_PREVIEW_STORE_FILE);
+  let previewStore: DocumentPreviewStore | undefined;
+  try {
+    previewStore = DocumentPreviewStore.open(previewDbPath, storageEncryption.previewDbKey);
+  } catch (err) {
+    log.error(
+      `The preview store could not be opened; previews are off: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 
   // Indexer cycle / reconcile / reindex-missing cadences are resolved
   // further down against the loaded config (env > config > default) —
@@ -1332,6 +1348,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     // function here keeps the backup service independent of boot ordering.
     watchDbPath: watchJournalPath(configDir),
     watchDbKeyHex: storageEncryption.watchDbKeyHex,
+    ...(previewStore ? { previewDbPath, previewDbKeyHex: storageEncryption.previewDbKeyHex } : {}),
     analyticsDbPath,
     analyticsBackup: (dest) => analyticsDb.backupTo(dest),
     minFreeDiskBytes: () => resolveRuntimeSettings(configStore.get()).minFreeDiskMb * 1024 * 1024,
@@ -1347,6 +1364,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     exportsDir,
     gatewayDbPath: DB_PATH,
     gatewayDbKeyHex: storageEncryption.mainDbKeyHex,
+    ...(previewStore ? { previewDbPath, previewDbKeyHex: storageEncryption.previewDbKeyHex } : {}),
     analyticsExport: (destDir) => analyticsDb.exportTablesToCsv(destDir),
   });
 
@@ -2785,6 +2803,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       indexDbPath,
       analyticsDbPath,
       watchDbPath: journal.path,
+      ...(previewStore ? { previewDbPath } : {}),
       transcriptsDir: cognitionTranscriptsDir(configDir),
       conversationsDir,
       modelsDir: MODELS_DIR,
@@ -2861,6 +2880,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // The MCP address for agents on this computer, opened once the portal serves (below).
   let localMcp = new LocalMcpListener(null, { state: "starting" });
   const app = createServer(db, DB_PATH, {
+    previewStore,
     localMcp: () => localMcp.state(),
     portalSignals,
     onDoctorCleanupOwner: (owner) => {
@@ -3998,7 +4018,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       ),
       analyticsDb,
       cascadeCognitionFor: (documentIds) =>
-        cascadeCognitiveStateThroughGate(db, writeGate, documentIds),
+        cascadeDeletedDocuments(db, writeGate, previewStore, documentIds),
       getMinObservations: () =>
         resolveRuntimeSettings(configStore.get()).snapshotAbsenceMinObservations,
       getMinAgeMs: () => resolveRuntimeSettings(configStore.get()).snapshotAbsenceMinAgeMs,
@@ -4008,6 +4028,15 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     scheduler,
   );
   const absenceSweepHandle = scheduleAfterRepairs(absenceSweepBundle.task);
+
+  // The backstop behind every delete path's preview cascade: previews whose
+  // document is gone, left by a crash between the two deletes.
+  const stopOrphanPreviewSweep = previewStore
+    ? scheduleOrphanPreviewSweep(db, previewStore, {
+        firstDelayMs: 5 * 60 * 1000,
+        intervalMs: 6 * 60 * 60 * 1000,
+      })
+    : undefined;
   void absenceSweepHandle;
   configStore.onChange((_before, _after, changedPaths) => {
     if (changedPaths.some((path) => path.startsWith("/gateway/snapshotAbsence"))) {
@@ -4503,6 +4532,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       watchV2?.stop();
     } catch (err) {
       log.error(`watchV2.stop threw: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    try {
+      stopOrphanPreviewSweep?.();
+      previewStore?.close();
+    } catch (err) {
+      log.error(`previewStore.close threw: ${err instanceof Error ? err.message : String(err)}`);
     }
     try {
       indexDb.close();

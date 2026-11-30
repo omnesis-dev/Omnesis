@@ -488,6 +488,7 @@ describe("health endpoint", () => {
         sourceContract: SOURCE_CONTRACT_WIRE_RANGE,
         taskConversations: { min: 1, max: 1 },
         taskNoteCapture: { min: 1, max: 1 },
+        phoneWebCapture: { min: 1, max: 1 },
         deviceKeyBinding: { min: 1, max: 1 },
       });
 
@@ -507,6 +508,7 @@ describe("health endpoint", () => {
         sourceContract: SOURCE_CONTRACT_WIRE_RANGE,
         taskConversations: { min: 1, max: 1 },
         taskNoteCapture: { min: 1, max: 1 },
+        phoneWebCapture: { min: 1, max: 1 },
         deviceKeyBinding: { min: 1, max: 1 },
         browserNotes: { min: 1, max: 1 },
         browserFind: { min: 1, max: 2 },
@@ -9682,6 +9684,7 @@ describe("GET /status", () => {
     expect(body.capabilities).toEqual({
       taskConversations: { min: 1, max: 1 },
       taskNoteCapture: { min: 1, max: 1 },
+      phoneWebCapture: { min: 1, max: 1 },
       deviceKeyBinding: { min: 1, max: 1 },
     });
   });

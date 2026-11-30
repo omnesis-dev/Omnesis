@@ -498,11 +498,23 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
 
         <h2 id="one-design-two-platforms">Finding your way around</h2>
         <p>
+          On iPhone, the chips under the search box limit a search to one or more sources: each adds
+          or removes a <code>source:</code> filter in the query, as described in
+          <a href="search#query-syntax">Query syntax</a>.
+        </p>
+        <p>
           Search results can show other documents with matching text, storage locations and
           connections to related documents. Tap a linked title to open that document. These facts
           are available when the gateway supports graph context and has it enabled; search still
           works with older gateways or when graph context is disabled. Matching text does not
-          establish that files have identical bytes, and a bounded trail can be incomplete.
+          establish that files have identical bytes, and a bounded trail can be incomplete. On
+          iPhone, a document with a preview shows it: a thumbnail in search results and recent
+          lists, and at the top of the document, where a tap shows it full size. Previews are the
+          screenshots browsers save of captured pages and the thumbnails a Mac makes of iMessage
+          photos, videos and PDFs. A document with attachments, such as a day of iMessage
+          conversation, lists them in a row of tiles under its details, each showing the file's
+          thumbnail when it has one and an icon for its type otherwise; a tap opens the file where
+          it lives, or its document in the app.
         </p>
         <p>
           Both apps open on <a href="agent">the agent</a> chat. The menu reaches Search, Tasks,
@@ -510,6 +522,20 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           and a new conversation at its foot. Swipe right (on the iPhone Tasks screen, from the left
           edge), or use the menu button, and the screen you are on slides aside to uncover it; tap
           the strip still showing to come back. There is no tab bar.
+        </p>
+        <p>
+          On a wide screen (an iPad, or a foldable iPhone opened out) the app shows the menu as a
+          sidebar beside the screen you are on; the sidebar button, or Control-Command-S on a
+          keyboard, hides or shows it. On those screens the app also turns to landscape, the agent
+          shows its Timeline beside the conversation when there is room, and Tell Omnesis keeps the
+          microphone and its buttons away from the middle of the screen, where a foldable bends. At
+          the largest text sizes the sidebar is wider, and where it would leave the screen too
+          narrow the menu stays a drawer. Folded, or on a phone, the menu slides out as above and
+          the app stays upright.
+        </p>
+        <p>
+          Text in the iPhone and iPad app follows the text size set in the system's Display &amp;
+          Brightness or Accessibility settings, up to the largest accessibility sizes.
         </p>
         <p>
           In a completed agent answer, tap the copy icon beside a value or after the last line of a
@@ -616,6 +642,11 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
             </tbody>
           </table>
         </div>
+        <p>
+          The iPhone and iPad app also contains a Safari extension that saves the pages you read in
+          Safari to the Web Pages source. It is off until you allow it in Safari's settings; see
+          <a href="setup#safari-iphone">Safari on iPhone and iPad</a>.
+        </p>
         <p>
           On iOS, Limited Photos access indexes only the items selected in the system picker. A
           Limited or Denied library view is never treated as proof that previously indexed photos

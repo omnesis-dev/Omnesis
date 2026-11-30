@@ -196,6 +196,8 @@ struct SettingsView: View {
                     .listRowBackground(Color.clear)
                 }
 
+                SafariCaptureSettingsSection(pairing: store.pairing)
+
                 aboutSection
 
                 if let err = store.lastError {
@@ -464,7 +466,7 @@ struct SettingsView: View {
     /// the fallback the banner would show a raw `<type>:<account>` id.
     private func pushHealthLabel(for sourceId: String) -> String {
         if let label = store.sourceLabel(forSourceId: sourceId) { return label }
-        return humanName(for: sourceTypeOf(sourceId))
+        return store.sourceDisplayName(forType: sourceTypeOf(sourceId))
     }
 
     /// Sits above everything else because it reports data that is *not*
@@ -533,10 +535,10 @@ struct SettingsView: View {
                         .foregroundStyle(Theme.success)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Enable Apple Health")
-                            .font(.system(size: 16, weight: .semibold))
+                            .scaledFont(size: 16, weight: .semibold)
                             .foregroundStyle(Theme.textPrimary)
                         Text("Sync your iPhone's Health data to Omnesis.")
-                            .font(.system(size: 12))
+                            .scaledFont(size: 12)
                             .foregroundStyle(Theme.textSecondary)
                             .multilineTextAlignment(.leading)
                     }
@@ -576,7 +578,7 @@ struct SettingsView: View {
                 .font(.system(size: 9))
                 .foregroundStyle(Theme.success)
             Text(label)
-                .font(.system(size: 10, weight: .medium))
+                .scaledFont(size: 10, weight: .medium)
                 .foregroundStyle(Theme.textSecondary)
         }
         .padding(.horizontal, 7)
@@ -651,10 +653,10 @@ struct SettingsView: View {
                     .foregroundStyle(Theme.accent)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Enable Photos")
-                        .font(.system(size: 16, weight: .semibold))
+                        .scaledFont(size: 16, weight: .semibold)
                         .foregroundStyle(Theme.textPrimary)
                     Text("OCR your photo library on-device for private search. No image ever leaves your phone.")
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.leading)
                 }

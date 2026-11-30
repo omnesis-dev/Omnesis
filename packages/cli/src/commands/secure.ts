@@ -60,6 +60,8 @@ import { join } from "node:path";
 import { defineCommand } from "citty";
 import {
   liveGatewayHolder,
+  BACKUP_STORE_NAMES,
+  STORE_COMPANION_SUFFIXES,
   DEFAULT_CONFIG_DIR,
   SECRET_STORE_BACKENDS,
   GATEWAY_STORE_FILE,
@@ -174,16 +176,18 @@ function sqliteLooksPlaintext(path: string): boolean | null {
   }
 }
 
-/** Offline pre-migration snapshot: copy the database files (with their WAL/SHM
- * companions) into a restore-compatible backup directory. Only safe while the
+/** Offline pre-migration snapshot: copy every store (with its companion files)
+ * into a restore-compatible backup directory. Only safe while the
  * gateway is stopped — the caller guarantees that. */
 function offlineBackup(configDir: string, now: Date): string {
   const stamp = now.toISOString().replace(/[:.]/g, "-").slice(0, 19);
   const dir = join(configDir, "backups", `${stamp}-pre-secure`);
   mkdirSync(dir, { recursive: true });
   const files: Array<{ name: string; bytes: number }> = [];
-  for (const base of ["omnesis.db", "index.db", "analytics.db"]) {
-    for (const name of [base, `${base}-wal`, `${base}-shm`]) {
+  // Every store a restore replaces: a store missing here would be deleted by
+  // restoring this backup.
+  for (const base of BACKUP_STORE_NAMES) {
+    for (const name of [base, ...STORE_COMPANION_SUFFIXES.map((suffix) => `${base}${suffix}`)]) {
       const src = join(configDir, name);
       if (!existsSync(src)) continue;
       copyFileSync(src, join(dir, name));

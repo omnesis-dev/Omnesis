@@ -94,14 +94,14 @@ struct SourceResyncSheet: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(option.title)
-                        .font(.system(size: 15, weight: .medium))
+                        .scaledFont(size: 15, weight: .medium)
                         .foregroundStyle(Theme.textPrimary)
                     Text(option.body)
-                        .font(.system(size: 13))
+                        .scaledFont(size: 13)
                         .foregroundStyle(Theme.textSecondary)
                     if let note = option.note {
                         Text(note)
-                            .font(.system(size: 13))
+                            .scaledFont(size: 13)
                             .foregroundStyle(Theme.warning)
                     }
                 }
@@ -121,7 +121,7 @@ struct SourceResyncSheet: View {
         HStack(spacing: Theme.Spacing.lg) {
             Spacer()
             Button(SourceResyncCopy.cancel) { dismiss() }
-                .font(.system(size: 15, weight: .medium))
+                .scaledFont(size: 15, weight: .medium)
                 .foregroundStyle(Theme.accent)
                 .frame(minHeight: Theme.tapTarget)
             Button {
@@ -131,7 +131,7 @@ struct SourceResyncSheet: View {
                 // The label takes the page background's colour, as Android's
                 // filled buttons do: white on the light theme, navy on the dark.
                 Text(SourceResyncCopy.confirm(mode))
-                    .font(.system(size: 15, weight: .medium))
+                    .scaledFont(size: 15, weight: .medium)
                     .foregroundStyle(Theme.bgPrimary)
                     .padding(.horizontal, Theme.Spacing.xl)
                     .frame(minHeight: 40)

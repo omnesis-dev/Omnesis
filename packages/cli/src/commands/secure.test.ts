@@ -14,6 +14,8 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
+  BACKUP_STORE_NAMES,
+  GATEWAY_ANALYTICS_STORE_FILE,
   inspectInstallRootKey,
   inspectStorageKey,
   readSecretTextFile,
@@ -101,6 +103,31 @@ describe("runSecure — offline flow (gateway stopped)", () => {
     expect(existsSync(join(configDir, "keyring", "secure-wizard.json"))).toBe(true);
     const restart = summary.steps.find((s) => s.id === "restart");
     expect(restart?.status).toBe("action-required");
+  });
+
+  test("the snapshot carries every store a restore replaces, with its companions", async () => {
+    const configDir = tmp();
+    for (const store of BACKUP_STORE_NAMES) {
+      if (store === GATEWAY_ANALYTICS_STORE_FILE) {
+        writeFileSync(join(configDir, store), "invented analytics bytes");
+        writeFileSync(join(configDir, `${store}.wal`), "invented analytics log");
+      } else {
+        makeSqliteDb(join(configDir, store), ["alpha"]);
+      }
+    }
+
+    const summary = await runSecure(makeDeps(configDir), { dryRun: false, skipBackup: false });
+
+    const backupDir = summary.backupDir ?? "";
+    const manifest = JSON.parse(readFileSync(join(backupDir, "backup-manifest.json"), "utf8")) as {
+      files: Array<{ name: string }>;
+    };
+    const names = manifest.files.map((f) => f.name);
+    for (const store of BACKUP_STORE_NAMES) {
+      expect(names).toContain(store);
+      expect(existsSync(join(backupDir, store))).toBe(true);
+    }
+    expect(names).toContain(`${GATEWAY_ANALYTICS_STORE_FILE}.wal`);
   });
 
   test("--dry-run changes nothing", async () => {

@@ -10,6 +10,9 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     /// Starting a chat about a task (`POST /tasks/:id/conversation`).
     public let taskConversations: GatewayCapabilityRange?
     public let taskNoteCapture: GatewayCapabilityRange?
+    /// A phone capturing web pages with a web-only token of its own, which
+    /// the gateway keeps to that one scope (the Safari extension).
+    public let phoneWebCapture: GatewayCapabilityRange?
     /// Putting this install's device key on its own device row (`POST /devices/key/bind`).
     public let deviceKeyBinding: GatewayCapabilityRange?
 
@@ -19,15 +22,17 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     public init(
         taskConversations: GatewayCapabilityRange? = nil,
         taskNoteCapture: GatewayCapabilityRange? = nil,
+        phoneWebCapture: GatewayCapabilityRange? = nil,
         deviceKeyBinding: GatewayCapabilityRange? = nil
     ) {
         self.taskConversations = taskConversations
         self.taskNoteCapture = taskNoteCapture
+        self.phoneWebCapture = phoneWebCapture
         self.deviceKeyBinding = deviceKeyBinding
     }
 
     private enum CodingKeys: String, CodingKey {
-        case taskConversations, taskNoteCapture, deviceKeyBinding
+        case taskConversations, taskNoteCapture, phoneWebCapture, deviceKeyBinding
     }
 
     public init(from decoder: Decoder) throws {
@@ -35,7 +40,13 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         // Decoded per entry, so one malformed entry withholds only its own feature.
         taskNoteCapture = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .taskNoteCapture)
         taskConversations = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .taskConversations)
+        phoneWebCapture = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .phoneWebCapture)
         deviceKeyBinding = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .deviceKeyBinding)
+    }
+
+    /// Whether the Safari extension may be given its web-only token here.
+    public var supportsPhoneWebCapture: Bool {
+        phoneWebCapture?.contains(1) ?? false
     }
 
     public var supportsTaskNoteCapture: Bool {
