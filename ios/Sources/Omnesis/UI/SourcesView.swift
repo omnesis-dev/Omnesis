@@ -413,10 +413,13 @@ private struct SourceRowView: View {
                     noticeSections: noticeSections
                 )
 
-                if status?.state == "syncing",
-                   let prog = status?.progress,
-                   let pct = progressPercent(prog: prog) {
-                    progressBar(pct: pct, message: prog.message ?? progressLabel(prog: prog))
+                if let progress = status?.runningProgress {
+                    SyncProgressLine(
+                        progress: progress,
+                        unitName: status?.unitName,
+                        fontSize: 10,
+                        color: Theme.textMuted
+                    )
                 }
 
                 if let activity, let title = activityTitle(activity) {
@@ -542,54 +545,6 @@ private struct SourceRowView: View {
         case "disabled": "disabled"
         default: state
         }
-    }
-
-    private func progressBar(pct: Double, message: String?) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(Theme.bgTertiary)
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(Theme.accent)
-                        .frame(width: geo.size.width * (pct / 100.0))
-                }
-            }
-            .frame(height: 4)
-            if let message {
-                Text(message)
-                    .scaledFont(size: 10)
-                    .foregroundStyle(Theme.textMuted)
-                    .lineLimit(1)
-            }
-        }
-    }
-
-    private func progressLabel(prog: SourceSyncStatus.Progress) -> String? {
-        if let total = prog.total, let done = prog.processed {
-            return "\(done) / \(total)"
-        }
-        if let done = prog.processed {
-            return "\(done) processed"
-        }
-        return nil
-    }
-
-    /// Mirrors the portal: render the bar whenever we have either a server
-    /// percentage or enough info to derive one (processed + total). Falls
-    /// back to 0 when only `processed` is known so the bar still appears
-    /// during early bootstrap before `total` is known.
-    private func progressPercent(prog: SourceSyncStatus.Progress) -> Double? {
-        if let pct = prog.percentComplete {
-            return min(100, max(0, pct))
-        }
-        if let total = prog.total, total > 0, let done = prog.processed {
-            return min(100, max(0, Double(done) / Double(total) * 100))
-        }
-        if prog.processed != nil {
-            return 0
-        }
-        return nil
     }
 
     private func activityTitle(_ a: StatusSnapshot.LatestActivity) -> String? {
@@ -736,22 +691,13 @@ struct SourceDetailView: View {
                     if let unit = status.unitName {
                         keyValueRow("Unit", value: unit)
                     }
-                    if status.state == "syncing", let prog = status.progress {
-                        if let total = prog.total, let done = prog.processed {
-                            keyValueRow("Progress", value: "\(done) / \(total)")
-                        } else if let done = prog.processed {
-                            keyValueRow("Progress", value: "\(done) processed")
-                        }
-                        if let pct = detailProgressPercent(prog: prog) {
-                            ProgressView(value: pct / 100.0)
-                                .tint(Theme.accent)
-                        }
-                        if let msg = prog.message {
-                            Text(msg)
-                                .scaledFont(size: 11)
-                                .foregroundStyle(Theme.textMuted)
-                                .lineLimit(1)
-                        }
+                    if let progress = status.runningProgress {
+                        SyncProgressLine(
+                            progress: progress,
+                            unitName: status.unitName,
+                            fontSize: 11,
+                            color: Theme.textMuted
+                        )
                     }
                 }
                 if let pct = store.indexStats?.bySource?[source.id]?.percentIndexed {
@@ -931,22 +877,6 @@ struct SourceDetailView: View {
                 .multilineTextAlignment(.trailing)
                 .lineLimit(2)
         }
-    }
-
-    /// Same logic as `SourceRowView.progressPercent` — kept here too so
-    /// the detail view can render the bar even when `total` isn't known
-    /// yet (early bootstrap), matching the portal's behaviour.
-    private func detailProgressPercent(prog: SourceSyncStatus.Progress) -> Double? {
-        if let pct = prog.percentComplete {
-            return min(100, max(0, pct))
-        }
-        if let total = prog.total, total > 0, let done = prog.processed {
-            return min(100, max(0, Double(done) / Double(total) * 100))
-        }
-        if prog.processed != nil {
-            return 0
-        }
-        return nil
     }
 
     private func stateLabel(state: String) -> String {

@@ -68,6 +68,10 @@ public struct AppleHealthSource: OmnesisSource {
     }
 
     public func sync(cursor: SyncCursor?) async throws -> SyncResult {
+        try await sync(cursor: cursor, progress: .ignored)
+    }
+
+    public func sync(cursor: SyncCursor?, progress: SourceProgressReporter) async throws -> SyncResult {
         var typed = AppleHealthCursor.decode(from: cursor)
 
         // Protected-data gate. HealthKit samples are file-protection-class
@@ -115,6 +119,7 @@ public struct AppleHealthSource: OmnesisSource {
             // the top, a race is possible (user locks mid-query). Catch the
             // specific HK "protected data inaccessible" error and bail out
             // gracefully — same semantics as the gate above.
+            await reportProgress(typed, tier: read.tier, to: progress)
             let page: HealthAnchoredPage
             do {
                 page = try await reader.anchoredPage(
@@ -132,6 +137,7 @@ public struct AppleHealthSource: OmnesisSource {
             // not the samples, that say whether the lane has more.
             let pageWasFull = page.samples.count + page.deletedIds.count >= pageLimit
             typed.complete(read, anchor: page.anchor, hasMore: pageWasFull)
+            await reportProgress(typed, tier: read.tier, to: progress)
 
             if page.samples.isEmpty, page.deletedIds.isEmpty {
                 emptyReads += 1
@@ -144,6 +150,26 @@ public struct AppleHealthSource: OmnesisSource {
             }
             return await result(for: page, entry: entry, sampleType: sampleType, cursor: typed)
         }
+    }
+
+    /// What a pass shows while it reads each recency tier, newest first (see
+    /// `HealthRecency`).
+    public static func progressPhase(forTier tier: Int) -> String {
+        switch tier {
+        case 0: "Reading today's health data"
+        case 1: "Reading this week's health data"
+        case 2: "Reading this month's health data"
+        default: "Reading health history"
+        }
+    }
+
+    /// The tier's progress as data types caught up of those enabled: a type
+    /// leaves the tier's queue once a read finds nothing more for it. A
+    /// history tier the previous pass left half-read resumes at its count.
+    private func reportProgress(_ cursor: AppleHealthCursor, tier: Int, to progress: SourceProgressReporter) async {
+        let total = Set(catalog.map(\.identifier)).count
+        let waiting = cursor.pending.indices.contains(tier) ? Set(cursor.pending[tier]).count : 0
+        await progress.report(phase: Self.progressPhase(forTier: tier), processed: total - waiting, total: total)
     }
 
     /// Lane reads that find nothing, folded into one call before it returns
