@@ -322,6 +322,88 @@ describe("SearchPipeline candidate-gen gate", () => {
     });
   });
 
+  test("a worker failure after the caller gave up rejects with the signal's reason, not a main-thread run", async () => {
+    const controller = new AbortController();
+    const reason = new Error("caller gone");
+    pipeline.setSearchPool(
+      fakePool({
+        isReady: true,
+        inflightCount: 0,
+        maxInflightBeforeFallback: 2,
+        candidateGen: () => {
+          // The caller gives up, then the worker running the call dies.
+          controller.abort(reason);
+          return Promise.reject(new Error("worker crashed"));
+        },
+      }),
+    );
+    await expect(
+      pipeline.search({ text: "budget" }, undefined, { signal: controller.signal }),
+    ).rejects.toBe(reason);
+    expect(pipeline.getSearchWorkerFallbacks()).toEqual({
+      saturated: 0,
+      error: 0,
+      unconfigured: 0,
+    });
+  });
+
+  test("a search given up on while its time is read on a worker stops before candidate generation", async () => {
+    const controller = new AbortController();
+    const reason = new Error("caller gone");
+    let candidateGenCalls = 0;
+    let readings = 0;
+    pipeline.setSearchPool(
+      fakePool({
+        isReady: true,
+        inflightCount: 0,
+        maxInflightBeforeFallback: 2,
+        candidateGen: (req) => {
+          candidateGenCalls += 1;
+          return Promise.resolve(runCandidateGen({ indexDb: db }, req));
+        },
+        temporalIntent: (_text, _options, signal) => {
+          readings += 1;
+          expect(signal).toBe(controller.signal);
+          controller.abort(reason);
+          return Promise.reject(signal!.reason);
+        },
+      }),
+    );
+    await expect(
+      pipeline.search(
+        {
+          text: "budget last week",
+          timeZone: "Europe/London",
+          temporal: { referenceTime: "2026-03-18T12:00:00Z" },
+        },
+        undefined,
+        { signal: controller.signal },
+      ),
+    ).rejects.toBe(reason);
+    // The reading was not repeated on the main thread, and no lane ran.
+    expect(readings).toBe(1);
+    expect(candidateGenCalls).toBe(0);
+  });
+
+  test("a saturated pool's inline run carries the caller's signal to its stage boundaries", async () => {
+    pipeline.setSearchPool(
+      fakePool({
+        isReady: true,
+        inflightCount: 2,
+        maxInflightBeforeFallback: 2,
+        candidateGen: async () => {
+          throw new Error("must not be called while saturated");
+        },
+      }),
+    );
+    const controller = new AbortController();
+    const res = await pipeline.search({ text: "budget" }, undefined, {
+      signal: controller.signal,
+    });
+    expect(res.results.length).toBeGreaterThan(0);
+    expect(pipeline.getSearchWorkerFallbacks().saturated).toBe(1);
+  });
+
   test("a search whose signal has already fired does not start", async () => {
     let calls = 0;
     pipeline.setSearchPool(

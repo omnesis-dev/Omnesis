@@ -692,6 +692,156 @@ describe("LexicalIndexService — a ranker that wants a rebuild", () => {
   });
 });
 
+describe("LexicalIndexService — a ranker's request beside a version switch", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  test("spaces a requested rebuild five minutes after the last build by default", async () => {
+    const { build, started } = scriptedBuilds([fakeData(10, 1), fakeData(10, 2)]);
+    const svc = new LexicalIndexService({
+      build,
+      switchVersion: async () => true,
+      activeVersion: () => null,
+      countChanges: () => 0,
+      publish: () => {},
+      checkIntervalMs: 60 * 60 * 1000,
+    });
+    svc.start();
+    await vi.advanceTimersByTimeAsync(0);
+    svc.report(deltaFull(1), "search worker 0");
+    await vi.advanceTimersByTimeAsync(5 * 60_000 - 1_000);
+    expect(started).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(started).toHaveLength(2);
+    await svc.stop();
+  });
+
+  test("a request during a switch is settled by the index the switch publishes", async () => {
+    let releaseSwitch!: () => void;
+    const switchGate = new Promise<void>((resolve) => (releaseSwitch = resolve));
+    const { build, sources } = scriptedBuilds([fakeData(10, 1, 0), fakeData(10, 5, 1)]);
+    const published: number[] = [];
+    const svc = new LexicalIndexService({
+      build,
+      switchVersion: async () => {
+        await switchGate;
+        return true;
+      },
+      activeVersion: () => 0,
+      countChanges: () => 0,
+      publish: (d) => published.push(d.changeSeq),
+      checkIntervalMs: 60 * 60 * 1000,
+      minRebuildGapMs: 0,
+    });
+    svc.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const switching = svc.prepareSwitch(1);
+    await vi.advanceTimersByTimeAsync(0);
+    svc.report(deltaFull(1), "search worker 0");
+    await vi.advanceTimersByTimeAsync(60_000);
+    // Held while the switch runs.
+    expect(sources).toEqual(["active", "building"]);
+    releaseSwitch();
+    await switching;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(published).toEqual([1, 5]);
+    // The switch replaced the reported index: no further build.
+    expect(sources).toEqual(["active", "building"]);
+    await svc.stop();
+  });
+
+  test("a request during a switch that publishes nothing is taken up once the switch ends", async () => {
+    let releaseSwitch!: () => void;
+    const switchGate = new Promise<void>((resolve) => (releaseSwitch = resolve));
+    const { build, sources } = scriptedBuilds([
+      fakeData(10, 1, 0),
+      fakeData(10, 5, 1),
+      fakeData(10, 6, 0),
+    ]);
+    const published: number[] = [];
+    const svc = new LexicalIndexService({
+      build,
+      switchVersion: async () => {
+        await switchGate;
+        return false;
+      },
+      activeVersion: () => 0,
+      countChanges: () => 0,
+      publish: (d) => published.push(d.changeSeq),
+      checkIntervalMs: 60 * 60 * 1000,
+      minRebuildGapMs: 0,
+    });
+    svc.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const switching = svc.prepareSwitch(1);
+    await vi.advanceTimersByTimeAsync(0);
+    svc.report(deltaFull(1), "search worker 0");
+    releaseSwitch();
+    await switching;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sources).toEqual(["active", "building", "active"]);
+    expect(published).toEqual([1, 6]);
+    await svc.stop();
+  });
+
+  test("a report before any index is published is only logged", async () => {
+    const { build, started } = scriptedBuilds([new Error("out of memory")]);
+    const svc = new LexicalIndexService({
+      build,
+      switchVersion: async () => true,
+      activeVersion: () => null,
+      countChanges: () => 0,
+      publish: () => {},
+      checkIntervalMs: 60 * 60 * 1000,
+      minRebuildGapMs: 0,
+    });
+    svc.start();
+    await vi.advanceTimersByTimeAsync(0);
+    svc.report(deltaFull(1), "main thread");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(started).toHaveLength(1);
+    await svc.stop();
+  });
+
+  test("a report after stop is ignored", async () => {
+    const { build, started } = scriptedBuilds([fakeData(10, 1)]);
+    const svc = new LexicalIndexService({
+      build,
+      switchVersion: async () => true,
+      activeVersion: () => null,
+      countChanges: () => 0,
+      publish: () => {},
+      checkIntervalMs: 60 * 60 * 1000,
+      minRebuildGapMs: 0,
+    });
+    svc.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await svc.stop();
+    svc.report(deltaFull(1), "main thread");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(started).toHaveLength(1);
+  });
+
+  test("stop cancels a rebuild scheduled after the spacing", async () => {
+    const { build, started } = scriptedBuilds([fakeData(10, 1), fakeData(10, 2)]);
+    const svc = new LexicalIndexService({
+      build,
+      switchVersion: async () => true,
+      activeVersion: () => null,
+      countChanges: () => 0,
+      publish: () => {},
+      checkIntervalMs: 60 * 60 * 1000,
+      minRebuildGapMs: 60_000,
+    });
+    svc.start();
+    await vi.advanceTimersByTimeAsync(0);
+    svc.report(deltaFull(1), "main thread");
+    await svc.stop();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(started).toHaveLength(1);
+  });
+});
+
 describe("LexicalIndexService — rebuilding while queries are served", () => {
   let db: Database.Database;
 
