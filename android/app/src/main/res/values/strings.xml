@@ -14,6 +14,8 @@
     <string name="shortcut_tell_brain_long">Tell Omnesis something</string>
     <string name="shortcut_ask_omnesis_short">Ask Omnesis</string>
     <string name="shortcut_ask_omnesis_long">Ask Omnesis a question</string>
+    <!-- The tooltip and screen-reader text of the shield after a confidential backend or model name. -->
+    <string name="confidential_inference_explanation">Confidential inference: requests are encrypted to a hardware enclave that the gateway verifies before sending anything, so the provider can\'t read your data.</string>
 
     <!-- Custom App Action query patterns are matched after the app invocation phrase. -->
     <string-array name="assistant_ask_query_patterns">

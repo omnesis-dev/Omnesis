@@ -579,10 +579,10 @@ private struct CapabilityCard: View {
                 ProviderIcon(providerId: display.providerId, size: 14)
                     .foregroundStyle(Theme.textPrimary)
                 Text(modelLabel(display))
-                    .font(.system(size: 13))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .confidentialShield(display.confidential, font: .system(size: 13))
             }
         } else {
             Text("Not configured")
@@ -871,10 +871,10 @@ struct ModelPickerSheet: View {
                     BackendBrandIcon(key: pair.entry.providerId, size: 18)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(pair.entry.modelName.isEmpty ? pair.entry.assignment : pair.entry.modelName)
-                            .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1)
                             .truncationMode(.middle)
+                            .confidentialShield(pair.entry.isConfidential, font: .system(size: 14, weight: .medium))
                         if !pair.entry.providerLabel.isEmpty {
                             Text(pair.entry.providerLabel)
                                 .font(.system(size: 11))
@@ -910,10 +910,10 @@ struct ModelPickerSheet: View {
                 .foregroundStyle(Theme.textPrimary)
                 .frame(height: 24)
                 Text(backend.title)
-                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .confidentialShield(backend.confidential, font: .system(size: 14, weight: .semibold))
                 Text(backendSubtitle(backend))
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.textMuted)
@@ -1187,10 +1187,10 @@ struct ModelPickerSheet: View {
                     .foregroundStyle(Theme.textPrimary)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(option.label)
-                        .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .confidentialShield(option.confidential, font: .system(size: 14, weight: .medium))
                     Text(option.detail)
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.textMuted)

@@ -684,16 +684,13 @@ private fun CodexStatusBadge(status: CodexBackendStatus) {
 @Composable
 private fun BackendSummary(row: ModelManagement.BackendRow, titleStyle: TextStyle) {
     val c = OmTheme.colors
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    NameWithConfidentialShield(
+        text = row.key,
+        style = titleStyle,
+        color = c.textPrimary,
+        confidential = row.status.isConfidential,
+        spacing = 6.dp,
     ) {
-        MiddleEllipsisText(
-            text = row.key,
-            style = titleStyle,
-            color = c.textPrimary,
-            modifier = Modifier.weight(1f, fill = false),
-        )
         if (!row.decisionOnly || row.status.status == "unreachable") StatusBadge(row.status.status)
     }
     row.displayUrl?.let {
@@ -1465,7 +1462,9 @@ private fun AddBackendPresetGrid(
         // 2-col grid built from rows so it nests inside the sheet's column
         // without a nested-scroll conflict (a LazyVerticalGrid would).
         val cards = presets.map { preset ->
-            PresetCardSpec(preset.id, preset.name, ModelManagement.servesLabel(preset)) { onSelectPreset(preset) }
+            PresetCardSpec(preset.id, preset.name, ModelManagement.servesLabel(preset), preset.isConfidential) {
+                onSelectPreset(preset)
+            }
         } +
             listOfNotNull(
                 codex?.let {
@@ -1473,11 +1472,11 @@ private fun AddBackendPresetGrid(
                         "codex",
                         "Codex",
                         if (it.configured) "Manage OpenAI login" else "Log in with OpenAI",
-                        onSelectCodex,
+                        onClick = onSelectCodex,
                     )
                 },
             ) +
-            PresetCardSpec("http", "Custom", "Any OpenAI-compatible server", onSelectCustom)
+            PresetCardSpec("http", "Custom", "Any OpenAI-compatible server", onClick = onSelectCustom)
         cards.chunked(2).forEach { rowCards ->
             // Cards in a row share the taller one's height, so a two-line subtitle keeps them even.
             Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
@@ -1496,6 +1495,7 @@ private data class PresetCardSpec(
     val providerId: String,
     val title: String,
     val subtitle: String,
+    val confidential: Boolean = false,
     val onClick: () -> Unit,
 )
 
@@ -1512,12 +1512,11 @@ private fun PresetCard(spec: PresetCardSpec, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         ProviderIcon(providerId = spec.providerId, size = 24.dp)
-        Text(
-            spec.title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
+        NameWithConfidentialShield(
+            text = spec.title,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
             color = c.textPrimary,
-            maxLines = 1,
+            confidential = spec.confidential,
         )
         Text(spec.subtitle, style = MaterialTheme.typography.labelSmall, color = c.textMuted, maxLines = 2)
     }

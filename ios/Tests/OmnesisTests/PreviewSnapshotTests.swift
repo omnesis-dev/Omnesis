@@ -8253,6 +8253,97 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(view.environment(AppStore.preview()), name: "112c-add-backend-preset-grid")
     }
 
+    // MARK: - Confidential inference shield
+
+    /// The add-backend grid with the confidential Tinfoil preset: its name
+    /// carries the green shield, the ordinary presets carry none.
+    func testConfidentialAddBackendPresetGrid() {
+        let view = AddBackendSheet(presets: ConfidentialPreviewData.presets)
+        snapshot(view.environment(AppStore.preview()), name: "112i-confidential-add-backend-preset-grid")
+    }
+
+    /// The capability list with the agent on a confidential backend: the
+    /// shield follows "Tinfoil · deepseek-v4-1-flash" on the Agent card only.
+    func testConfidentialModelsCapabilityList() {
+        let view = NavigationStack {
+            ModelsContent(overview: ConfidentialPreviewData.overview())
+                .background(Theme.bgPrimary.ignoresSafeArea())
+                .navigationTitle("Models")
+                .navigationBarTitleDisplayMode(.inline)
+        }
+        snapshot(view.environment(AppStore.preview()), name: "111v-confidential-models-capability-list")
+    }
+
+    /// The Backends list: the confidential Tinfoil row beside ordinary ones.
+    func testConfidentialBackendsList() {
+        let view = NavigationStack {
+            BackendsContent(backends: ConfidentialPreviewData.backendRows(), presets: ConfidentialPreviewData.presets)
+                .background(Theme.bgPrimary.ignoresSafeArea())
+                .navigationTitle("Backends")
+                .navigationBarTitleDisplayMode(.inline)
+        }
+        snapshot(view.environment(AppStore.preview()), name: "112j-confidential-backends-list")
+    }
+
+    /// The picker's first pane: a confidential recent model and the
+    /// confidential Tinfoil tile in the backend grid.
+    func testConfidentialModelPickerRecentAndGrid() throws {
+        let view = try ModelPickerSheet(
+            cap: XCTUnwrap(ModelsPreviewData.capabilities.first { $0.role == "agent" }),
+            overview: ConfidentialPreviewData.overview(),
+            currentlyConfigured: true,
+            previewSelectedBackend: nil,
+            previewRecent: ConfidentialPreviewData.recentEntries()
+        )
+        snapshot(view.environment(AppStore.preview()), name: "111w-confidential-model-picker-recent-and-grid")
+    }
+
+    /// The picker's model list for the confidential backend.
+    func testConfidentialModelPickerModelList() throws {
+        let view = try ModelPickerSheet(
+            cap: XCTUnwrap(ModelsPreviewData.capabilities.first { $0.role == "agent" }),
+            overview: ConfidentialPreviewData.overview(),
+            currentlyConfigured: true,
+            previewSelectedBackend: "tinfoil"
+        )
+        snapshot(view.environment(AppStore.preview()), name: "111x-confidential-model-picker-model-list")
+    }
+
+    /// The Decision model's provider list with Tinfoil among the providers to add.
+    func testConfidentialDecisionProviderList() {
+        let view = NavigationStack { DecisionProviderList(overview: ConfidentialPreviewData.overview()) }
+        snapshot(view.environment(AppStore.preview()), name: "112k-confidential-decision-provider-list")
+    }
+
+    /// The shield at several text sizes, including a Dynamic Type style, and
+    /// the explanation bubble's content.
+    func testConfidentialShieldSizesAndExplanation() {
+        let view = VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            Text("Tinfoil")
+                .foregroundStyle(Theme.textPrimary)
+                .confidentialShield(true, font: .system(size: 15, weight: .semibold))
+            Text("Tinfoil · deepseek-v4-1-flash")
+                .foregroundStyle(Theme.textSecondary)
+                .confidentialShield(true, font: .system(size: 13))
+            Text("A confidential model with a name long enough that it must truncate before the shield")
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .confidentialShield(true, font: .system(size: 13))
+            Text("Dynamic Type title")
+                .foregroundStyle(Theme.textPrimary)
+                .confidentialShield(true, font: .title)
+            ConfidentialShieldExplanation()
+                .background(Theme.bgSecondary)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
+            Spacer(minLength: 0)
+        }
+        .padding(Theme.Spacing.lg)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.bgPrimary)
+        snapshot(view, name: "112l-confidential-shield-sizes", size: CGSize(width: 393, height: 420))
+    }
+
     func testBackendsServingChatAndDecisionModels() {
         // One list: each row says whether it serves chat models, decision
         // models or both; a decision-only row has no Test button.
