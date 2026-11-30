@@ -156,6 +156,15 @@ describe("writeGateFromScheduler", () => {
     }
   });
 
+  test("the near-dup stale-algo pass is dispatched with its preempt token", () => {
+    // Retiring an algo after a bump deletes a chunk from each of four
+    // tables. Dispatched without the token, the pass holds the writer for
+    // all of them with no seam for a write waiting behind it.
+    const name = "nearDup.algoSweepStep";
+    expect(Object.keys(writerYieldableHandlers), `${name} lost its preempt seam`).toContain(name);
+    expect(Object.keys(writerHandlers), `${name} is registered twice`).not.toContain(name);
+  });
+
   test("the knowledge cascade is dispatched yieldably", () => {
     // It runs on every install, Brain or not, against a backlog of one job per
     // ingested source write; its slices must give way to a waiting write.

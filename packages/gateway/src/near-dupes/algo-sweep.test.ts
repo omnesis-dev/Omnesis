@@ -8,9 +8,11 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { runSchemaSetup } from "../data/schema.js";
 import { runMigrations } from "../data/migrations.js";
+import { PreemptBuffer, PreemptToken } from "../scheduler/preempt.js";
+import { writerYieldableHandlers } from "../scheduler/writer-handlers.js";
 import { DEFAULT_NEAR_DUP_CONFIG, type ResolvedNearDupConfig } from "./config.js";
 import { setActiveAlgoVersion } from "./meta.js";
-import { algoSweepStep } from "./NearDupWriterOps.js";
+import { algoSweepStep, STALE_ALGO_DELETE_SQL } from "./NearDupWriterOps.js";
 import type { Db } from "../data/types.js";
 
 /**
@@ -554,5 +556,186 @@ describe("algoSweepStep parity", () => {
         },
       }
     `);
+  });
+});
+
+/**
+ * The pass runs once per sweep tick for as long as the gateway is up, and
+ * almost every time there is nothing to retire. Proving that has to cost a
+ * seek per table: a delete whose filter no index serves reads the whole
+ * table first, holding the writer — and every write queued behind it — for
+ * as long as the table is large.
+ */
+describe("algoSweepStep seeks an index for every table", () => {
+  const plan = (sql: string): string[] =>
+    db
+      .prepare<unknown[], { detail: string }>(`EXPLAIN QUERY PLAN ${sql}`)
+      .all(ACTIVE, 5_000)
+      .map((row) => row.detail);
+
+  test("each delete searches by algo_version and never scans", () => {
+    expect(STALE_ALGO_DELETE_SQL.map((d) => d.table).sort()).toEqual([...TABLES].sort());
+    for (const { table, below, above } of STALE_ALGO_DELETE_SQL) {
+      for (const [side, sql] of [
+        ["<", below],
+        [">", above],
+      ] as const) {
+        const detail = plan(sql);
+        expect(
+          detail.filter((line) => line.startsWith("SCAN")),
+          `${table} ${side}: ${detail.join(" | ")}`,
+        ).toEqual([]);
+        // `<expr>` is the edges' `+algo_version` expression index.
+        expect(
+          detail.some(
+            (line) =>
+              line.startsWith(`SEARCH ${table}`) &&
+              (line.includes(`algo_version${side}?`) || line.includes(`<expr>${side}?`)),
+          ),
+          `${table} ${side}: ${detail.join(" | ")}`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  test("the edges' sweep index is invisible to the per-document lookups", () => {
+    // An ordinary index on `algo_version` would win these plans over the two
+    // document-id seeks and read every edge of the active version, with
+    // statistics or without. The sweep's index is on `+algo_version`, which
+    // none of them mention.
+    const lookups = [
+      `SELECT doc_a, doc_b FROM near_dup_edges WHERE algo_version = ? AND (doc_a = ? OR doc_b = ?)`,
+      `DELETE FROM near_dup_edges WHERE algo_version = ? AND (doc_a = ? OR doc_b = ?)`,
+      `SELECT CASE WHEN doc_a = ? THEN doc_b ELSE doc_a END AS other_id, jaccard
+         FROM near_dup_edges WHERE algo_version = ? AND (doc_a = ? OR doc_b = ?)
+        ORDER BY jaccard DESC LIMIT ?`,
+    ];
+    seed({ near_dup_edges: { [ACTIVE]: 300 } });
+    for (const analyzed of [false, true]) {
+      if (analyzed) db.exec("ANALYZE");
+      for (const sql of lookups) {
+        const args = Array.from({ length: (sql.match(/\?/g) ?? []).length }, () => ACTIVE);
+        const detail = db
+          .prepare<unknown[], { detail: string }>(`EXPLAIN QUERY PLAN ${sql}`)
+          .all(...args)
+          .map((row) => row.detail);
+        expect(detail.join(" | "), sql).toContain("MULTI-INDEX OR");
+        expect(detail.join(" | "), sql).not.toContain("idx_near_dup_edges_stale_algo");
+      }
+    }
+  });
+
+  test("the pass issues those deletes and no others", () => {
+    seed({
+      near_dup_signatures: { [BELOW]: 2, [ABOVE]: 2 },
+      near_dup_lsh_buckets: { [BELOW]: 2, [ABOVE]: 2 },
+      near_dup_edges: { [BELOW]: 2, [ABOVE]: 2 },
+      near_dup_df: { [BELOW]: 2, [ABOVE]: 2 },
+    });
+    const issued = new Set<string>();
+    const prepare = db.prepare.bind(db);
+    const spy = ((sql: string) => {
+      issued.add(sql);
+      return prepare(sql);
+    }) as Db["prepare"];
+    (db as { prepare: Db["prepare"] }).prepare = spy;
+    try {
+      algoSweepStep(db, config(5_000));
+    } finally {
+      (db as { prepare: Db["prepare"] }).prepare = prepare;
+    }
+    const pinned = STALE_ALGO_DELETE_SQL.flatMap((d) => [d.below, d.above]);
+    expect([...issued].sort()).toEqual([...pinned].sort());
+  });
+});
+
+describe("algoSweepStep under preemption", () => {
+  function requestedToken(): PreemptToken {
+    const buffer = new PreemptBuffer();
+    buffer.requestYield();
+    return new PreemptToken(buffer.share());
+  }
+
+  const everyTable = {
+    near_dup_signatures: { [BELOW]: 10, [ABOVE]: 10, [ACTIVE]: 2 },
+    near_dup_lsh_buckets: { [BELOW]: 10, [ABOVE]: 10, [ACTIVE]: 2 },
+    near_dup_edges: { [BELOW]: 10, [ABOVE]: 10, [ACTIVE]: 2 },
+    near_dup_df: { [BELOW]: 10, [ABOVE]: 10, [ACTIVE]: 2 },
+  };
+
+  test("a requested yield stops the pass after one delete, and never reports done", () => {
+    seed(everyTable);
+    const result = algoSweepStep(db, config(5_000), { token: requestedToken() });
+    // One statement ran: the first table's rows below the active version.
+    expect(result).toEqual({ cleared: 10, done: false });
+    expect(staleLeft()).toEqual({
+      near_dup_signatures: 10,
+      near_dup_lsh_buckets: 20,
+      near_dup_edges: 20,
+      near_dup_df: 20,
+    });
+  });
+
+  test("a requested yield does not stop the pass on a range with nothing in it", () => {
+    // Every delete before the df rows above the active version finds
+    // nothing. Stopping after any of them would make no progress, and a
+    // writer busy enough to request a yield on every call would never let
+    // the pass reach the rows.
+    seed({ near_dup_df: { [ABOVE]: 5 } });
+    expect(algoSweepStep(db, config(5_000), { token: requestedToken() })).toEqual({
+      cleared: 5,
+      done: false,
+    });
+    expect(staleLeft().near_dup_df).toBe(0);
+  });
+
+  test("preempted calls repeated until done retire every stale row and nothing else", () => {
+    seed(everyTable);
+    let calls = 0;
+    for (;;) {
+      calls += 1;
+      if (algoSweepStep(db, config(5_000), { token: requestedToken() }).done) break;
+      expect(calls).toBeLessThan(50);
+    }
+    expect(rowsLeft()).toEqual({
+      near_dup_signatures: { [ACTIVE]: 2 },
+      near_dup_lsh_buckets: { [ACTIVE]: 2 },
+      near_dup_edges: { [ACTIVE]: 2 },
+      near_dup_df: { [ACTIVE]: 2 },
+    });
+  });
+
+  test("the writer dispatches it with the preempt token", () => {
+    seed(everyTable);
+    const handler = writerYieldableHandlers["nearDup.algoSweepStep"];
+    expect(handler(db, requestedToken(), config(5_000))).toEqual({ cleared: 10, done: false });
+  });
+});
+
+describe("algoSweepStep across a restart", () => {
+  test("a sweep interrupted by closing the store finishes from what is on disk", () => {
+    seed({
+      near_dup_signatures: { [BELOW]: 120, [ABOVE]: 80, [ACTIVE]: 30 },
+      near_dup_lsh_buckets: { [BELOW]: 90, [ACTIVE]: 30 },
+      near_dup_edges: { [ABOVE]: 150, [ACTIVE]: 30 },
+      near_dup_df: { [BELOW]: 60, [ABOVE]: 60, [ACTIVE]: 30 },
+    });
+    let cleared = 0;
+    for (let i = 0; i < 2; i += 1) cleared += algoSweepStep(db, config(50)).cleared;
+    db.close();
+    db = open();
+
+    for (let i = 0; i < 50; i += 1) {
+      const step = algoSweepStep(db, config(50));
+      cleared += step.cleared;
+      if (step.done) break;
+    }
+    expect(cleared).toBe(120 + 80 + 90 + 150 + 60 + 60);
+    expect(rowsLeft()).toEqual({
+      near_dup_signatures: { [ACTIVE]: 30 },
+      near_dup_lsh_buckets: { [ACTIVE]: 30 },
+      near_dup_edges: { [ACTIVE]: 30 },
+      near_dup_df: { [ACTIVE]: 30 },
+    });
   });
 });

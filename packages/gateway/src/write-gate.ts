@@ -2488,8 +2488,9 @@ export interface WriteGate extends KnowledgeWriteGate {
    */
   nearDupAlgoSweepStep(config: ResolvedNearDupConfig): Promise<{ cleared: number; done: boolean }>;
   /**
-   * Reclaim one chunk of a superseded DF generation. Cheap where
-   * `nearDupAlgoSweepStep` is not, so the periodic task repeats this one.
+   * Reclaim one chunk of a superseded DF generation. Owed after every
+   * rebuild rather than only after a bump, so the periodic task repeats
+   * this one.
    */
   nearDupGenerationSweepStep(
     config: ResolvedNearDupConfig,

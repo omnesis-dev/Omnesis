@@ -705,14 +705,13 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   // hot path.
   { name: "nearDup.bumpAlgo", priority: "background", latencyBudgetMs: HEAVY_BUDGET_MS },
   // One pass over the four near-dup tables clearing rows for non-active
-  // algo versions. Bounded by `algoSweepChunkSize` per table per call, and
-  // skipped for `near_dup_df` when a primary-key seek shows no such rows —
-  // proving their absence any other way reads the whole table.
+  // algo versions. Bounded by `algoSweepChunkSize` per table per call; each
+  // delete seeks an index on the version, so a pass with nothing to clear
+  // reads no table, and the preempt token is checked between deletes.
   { name: "nearDup.algoSweepStep", priority: "background", latencyBudgetMs: HEAVY_BUDGET_MS },
   // One chunk of a superseded DF generation. A range on the primary key's
-  // own prefix, so unlike the stale-algo pass above it costs no table read
-  // — which is what lets the tick repeat it enough to keep up with
-  // rebuilds.
+  // own prefix, so it costs no table read — which is what lets the tick
+  // repeat it enough to keep up with rebuilds.
   {
     name: "nearDup.generationSweepStep",
     priority: "background",
