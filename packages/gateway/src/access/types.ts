@@ -197,6 +197,26 @@ export interface HostIdentityOverview {
   >;
 }
 
+/**
+ * Whether a level given to a host agent, or to a person's other agents,
+ * allows anything the connection's own level does not. That part never
+ * reaches a call, which gets only what both allow. Null where it cannot
+ * apply: a denial, or a connection whose access has expired.
+ */
+export interface HostLevelReach {
+  beyondConnection: boolean | null;
+}
+
+/** {@link HostIdentityOverview} as the portal lists it, with each level's reach. */
+export interface HostIdentityListing {
+  bindings: Array<
+    Omit<HostIdentityOverview["bindings"][number], "agents" | "defaults"> & {
+      agents: Array<HostAgentGrant & HostLevelReach>;
+      defaults: Array<HostAgentDefault & HostLevelReach>;
+    }
+  >;
+}
+
 /** A revoked agent grant, and whether the agent now gets its person's default. */
 export interface HostAgentRevocation {
   onDefault: boolean;

@@ -42,6 +42,7 @@ const MAX_ISSUERS = 32;
 const MAX_PERSON_LENGTH = 320;
 const MAX_TASK_LENGTH = 200;
 const MAX_JTI_LENGTH = 200;
+const MAX_JWKS_BYTES = 256 * 1_024;
 const GRANT_AGENT_PATTERN = /^instance:[a-z][a-z0-9-]{1,40}$/u;
 const PERSON_EMAIL_PATTERN = /^[a-z0-9.!#$%&'+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/u;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "[::1]", "localhost"]);
@@ -153,6 +154,73 @@ export function normalizeHostAgentGrantName(value: string): string | null {
 /** Whether a normalized person is an email address, the only person a default is set for. */
 export function isHostPersonEmail(person: string): boolean {
   return PERSON_EMAIL_PATTERN.test(person);
+}
+
+/** What fetching an agent host's published signing keys found. */
+export type HostKeysProbe =
+  | { ok: true; issuer: string; keys: number }
+  | {
+      ok: false;
+      issuer: string | null;
+      reason: "invalid-issuer" | "unreachable" | "not-found" | "not-a-key-set" | "no-signing-keys";
+    };
+
+/**
+ * Fetch the keys an issuer publishes, once and uncached, and count those an
+ * assertion could be signed with: P-256 keys with a `kid`, for signing, with
+ * no algorithm other than ES256. Lets the owner see that a binding's issuer
+ * answers before any call depends on it. It reads only the URL the verifier
+ * itself would read, follows no redirect and gives up as the verifier does.
+ */
+export async function probeHostKeys(
+  value: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<HostKeysProbe> {
+  const issuer = normalizeHostIssuer(value);
+  if (!issuer) return { ok: false, issuer: null, reason: "invalid-issuer" };
+  let body: string;
+  try {
+    const response = await fetchImpl(`${issuer}${HOST_IDENTITY_JWKS_PATH}`, {
+      redirect: "error",
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(JWKS_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      return {
+        ok: false,
+        issuer,
+        reason: response.status === 404 ? "not-found" : "unreachable",
+      };
+    }
+    body = await response.text();
+  } catch {
+    return { ok: false, issuer, reason: "unreachable" };
+  }
+  if (body.length > MAX_JWKS_BYTES) return { ok: false, issuer, reason: "not-a-key-set" };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return { ok: false, issuer, reason: "not-a-key-set" };
+  }
+  const keys = (parsed as { keys?: unknown } | null)?.keys;
+  if (!Array.isArray(keys)) return { ok: false, issuer, reason: "not-a-key-set" };
+  const usable = keys.filter((key: unknown) => {
+    const jwk = key as Record<string, unknown> | null;
+    return (
+      jwk !== null &&
+      typeof jwk === "object" &&
+      jwk.kty === "EC" &&
+      jwk.crv === "P-256" &&
+      typeof jwk.kid === "string" &&
+      jwk.kid.length > 0 &&
+      (jwk.alg === undefined || jwk.alg === "ES256") &&
+      (jwk.use === undefined || jwk.use === "sig")
+    );
+  }).length;
+  return usable > 0
+    ? { ok: true, issuer, keys: usable }
+    : { ok: false, issuer, reason: "no-signing-keys" };
 }
 
 export class HostIdentityVerifier {

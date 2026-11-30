@@ -2,13 +2,14 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { generateKeyPairSync } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import {
   HostIdentityVerifier,
   normalizeHostAudience,
   normalizeHostIssuer,
   normalizeHostPerson,
+  probeHostKeys,
   type HostIdentityRefusal,
 } from "./host-identity.js";
 import { FictionalAgentHost } from "./host-identity-test-host.js";
@@ -353,5 +354,88 @@ describe("host identity configuration", () => {
     expect(normalizeHostAudience(AUDIENCE)).toBe(AUDIENCE);
     expect(normalizeHostAudience("https://omnesis.example.org/mcp?k=1")).toBeNull();
     expect(normalizeHostAudience("http://omnesis.example.org/mcp")).toBeNull();
+  });
+});
+
+describe("probing an agent host's published keys", () => {
+  const ISSUER_ORIGIN = "https://agents.example.org";
+  const P256 = { kty: "EC", crv: "P-256", x: "x", y: "y" };
+
+  function serving(status: number, body: string) {
+    const requests: Array<{ url: string; init: RequestInit | undefined }> = [];
+    const fetchImpl = ((url: string, init?: RequestInit) => {
+      requests.push({ url, init });
+      return Promise.resolve(new Response(body, { status }));
+    }) as unknown as typeof fetch;
+    return { fetchImpl, requests };
+  }
+
+  test("counts the keys an assertion could be signed with, at the verifier's own URL", async () => {
+    const { fetchImpl, requests } = serving(
+      200,
+      JSON.stringify({
+        keys: [
+          { ...P256, kid: "one", alg: "ES256", use: "sig" },
+          { ...P256, kid: "two" },
+          { ...P256, kid: "" },
+          { ...P256, kid: "rsa-alg", alg: "RS256" },
+          { ...P256, kid: "for-encryption", use: "enc" },
+          { kty: "RSA", kid: "rsa", n: "n", e: "AQAB" },
+          { kty: "EC", crv: "P-384", kid: "p384" },
+          null,
+        ],
+      }),
+    );
+    expect(await probeHostKeys(`${ISSUER_ORIGIN}/`, fetchImpl)).toEqual({
+      ok: true,
+      issuer: ISSUER_ORIGIN,
+      keys: 2,
+    });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.url).toBe(`${ISSUER_ORIGIN}/.well-known/jwks.json`);
+    expect(requests[0]!.init?.redirect).toBe("error");
+  });
+
+  test("names what is wrong, and fetches nothing for an issuer it would never trust", async () => {
+    const never = serving(200, "{}");
+    for (const issuer of [
+      "http://agents.example.org",
+      "https://agents.example.org/path",
+      "not a url",
+    ]) {
+      expect(await probeHostKeys(issuer, never.fetchImpl)).toEqual({
+        ok: false,
+        issuer: null,
+        reason: "invalid-issuer",
+      });
+    }
+    expect(never.requests).toEqual([]);
+    const cases: Array<[number, string, string]> = [
+      [404, "", "not-found"],
+      [500, "", "unreachable"],
+      [200, "<html>", "not-a-key-set"],
+      [200, JSON.stringify({ keys: "none" }), "not-a-key-set"],
+      [200, "x".repeat(300 * 1_024), "not-a-key-set"],
+      [200, JSON.stringify({ keys: [{ kty: "RSA", kid: "rsa" }] }), "no-signing-keys"],
+    ];
+    for (const [status, body, reason] of cases) {
+      expect(await probeHostKeys(ISSUER_ORIGIN, serving(status, body).fetchImpl)).toEqual({
+        ok: false,
+        issuer: ISSUER_ORIGIN,
+        reason,
+      });
+    }
+    const failing = (() => Promise.reject(new Error("refused"))) as unknown as typeof fetch;
+    expect(await probeHostKeys(ISSUER_ORIGIN, failing)).toEqual({
+      ok: false,
+      issuer: ISSUER_ORIGIN,
+      reason: "unreachable",
+    });
+  });
+
+  test("accepts a loopback host over plain HTTP", async () => {
+    const { fetchImpl, requests } = serving(200, JSON.stringify({ keys: [{ ...P256, kid: "k" }] }));
+    expect(await probeHostKeys("http://127.0.0.1:18900", fetchImpl)).toMatchObject({ ok: true });
+    expect(requests[0]!.url).toBe("http://127.0.0.1:18900/.well-known/jwks.json");
   });
 });

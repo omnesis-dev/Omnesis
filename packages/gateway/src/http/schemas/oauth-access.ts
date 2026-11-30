@@ -255,6 +255,10 @@ export const accessHostIdentityBody = z
   })
   .strict();
 
+export const accessHostIdentityCheckBody = z
+  .object({ issuer: z.string().min(1).max(2_048) })
+  .strict();
+
 export const accessHostAgentDefaultBody = z
   .object({
     person: z.string().min(1).max(320),

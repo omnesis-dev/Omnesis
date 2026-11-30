@@ -13,7 +13,10 @@ import { authorizeInteractiveAccess } from "../../access/test-utils.js";
 import { runSchemaSetup } from "../../data/schema.js";
 import { directWriteGate } from "../../write-gate.js";
 import { errorResponse, HttpError } from "../errors.js";
+import { mountStepUp } from "../step-up.js";
 import { mountOAuthAccessRoutes } from "./oauth-access.js";
+import type { GatewayEnrollment } from "@omnesis/cloud-relay";
+import type { HostIdentityListing } from "../../access/types.js";
 import type { Db } from "../../data/types.js";
 import type { AppEnv } from "./types.js";
 
@@ -113,7 +116,11 @@ describe("binding a connection to an agent host", () => {
       });
     }
     const listed = await app.request(`${ORIGIN}/admin/access/host-identity`, { headers: PORTAL });
-    expect(await listed.json()).toEqual({ bindings: [] });
+    // The listing names the same audiences, so a portal can offer them.
+    expect(await listed.json()).toEqual({
+      bindings: [],
+      audiences: [RESOURCE, "https://omnesis-alias.example.org/mcp"],
+    });
   });
 
   test("is an access decision made from a portal session, not with a bearer token", async () => {
@@ -356,5 +363,249 @@ describe("agent grants and the default together", () => {
       status: 200,
       body: { cleared: true },
     });
+  });
+});
+
+describe("passkey step-up on host access", () => {
+  const PERSON = "maya@example.com";
+  const RELAYED = { "x-omnesis-cloud-relay": "1" };
+  let readerLevel: string;
+  let guarded: Hono<AppEnv>;
+
+  /** The same routes behind a gateway whose owner confirmed a passkey, reached through the relay. */
+  function guardedApp(): Hono<AppEnv> {
+    const router = new Hono<AppEnv>();
+    router.onError((error, c) => {
+      if (error instanceof HttpError) return errorResponse(c, error);
+      throw error;
+    });
+    router.use("*", async (c, next) => {
+      c.set("auth", {
+        authMethod: "portal-session",
+        deviceId: null,
+        credentialDeviceId: null,
+        tokenId: TokenId("00000000-0000-4000-8000-000000000001"),
+        scopes: [Scope("admin")],
+        csrfToken: CSRF,
+      });
+      await next();
+    });
+    mountStepUp(router, {
+      enrollment: () =>
+        ({
+          stepUpRequired: () => true,
+          gatewayPasskey: () => ({ rpId: "relay.example.test", origin: "https://g.example.test" }),
+        }) as unknown as GatewayEnrollment,
+      enrollmentMethod: () => undefined,
+    });
+    mountOAuthAccessRoutes(router, new AccessService(db, directWriteGate(db)), {
+      publicAddress: fixedPublicAddress(ORIGIN),
+      probeHostKeys: (issuer) => Promise.resolve({ ok: true, issuer, keys: 1 }),
+    });
+    return router;
+  }
+
+  async function send(method: string, path: string, body?: unknown) {
+    const response = await guarded.request(`${ORIGIN}${path}`, {
+      method,
+      headers: {
+        ...RELAYED,
+        "X-Omnesis-CSRF": CSRF,
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+  }
+
+  beforeEach(async () => {
+    const created = createAccessLevel(db, {
+      name: "Reader",
+      rules: [{ capability: "direct", sources: { mode: "all", sourceIds: [] } }],
+      actorTokenId: "portal-token",
+    });
+    if (!created.ok) throw new Error(created.error);
+    readerLevel = created.value.id;
+    guarded = guardedApp();
+    // Bound, with one agent given a level and a default set, from the gateway itself.
+    await bind(RESOURCE);
+  });
+
+  test("everything that lets an agent read more asks, and changes nothing without it", async () => {
+    const agents = `/admin/access/connections/${connectionId}/host-agents`;
+    const granted = createGrant(readerLevel);
+    for (const [method, path, body] of [
+      [
+        "PUT",
+        `/admin/access/connections/${connectionId}/host-identity`,
+        { issuer: "https://other-agents.example.org", audience: RESOURCE },
+      ],
+      ["POST", agents, { person: PERSON, agent: "instance:agent-b", levelId: readerLevel }],
+      ["PUT", agents, { person: PERSON, agent: "instance:agent-b", levelId: readerLevel }],
+      [
+        "PUT",
+        `/admin/access/connections/${connectionId}/host-agent-default`,
+        { person: PERSON, levelId: readerLevel },
+      ],
+      ["DELETE", `/admin/access/host-agents/${await granted}?fallback=default`, undefined],
+    ] as const) {
+      const res = await send(method, path, body);
+      expect(res, `${method} ${path}`).toMatchObject({
+        status: 428,
+        body: { code: "STEP_UP_REQUIRED" },
+      });
+    }
+    const listed = access().hostIdentity().bindings[0]!;
+    expect(listed.issuer).toBe(ISSUER);
+    expect(listed.agents.map((agent) => agent.agent)).toEqual(["instance:agent-a"]);
+    expect(listed.defaults).toEqual([]);
+  });
+
+  test("denying, clearing, revoking onto nothing, unbinding and checking a host never ask", async () => {
+    const agents = `/admin/access/connections/${connectionId}/host-agents`;
+    const grantId = await createGrant(readerLevel);
+    expect(
+      (await send("POST", agents, { person: PERSON, agent: "instance:agent-b", levelId: null }))
+        .status,
+    ).toBe(201);
+    expect(
+      (await send("PUT", agents, { person: PERSON, agent: "instance:agent-b", levelId: null }))
+        .status,
+    ).toBe(200);
+    expect(
+      (
+        await send(
+          "DELETE",
+          `/admin/access/connections/${connectionId}/host-agent-default?person=${encodeURIComponent(PERSON)}`,
+        )
+      ).status,
+    ).toBe(404);
+    expect((await send("DELETE", `/admin/access/host-agents/${grantId}`)).status).toBe(200);
+    expect(
+      await send("POST", "/admin/access/host-identity/check", { issuer: ISSUER }),
+    ).toMatchObject({ status: 200, body: { ok: true, keys: 1 } });
+    expect(
+      (await send("DELETE", `/admin/access/connections/${connectionId}/host-identity`)).status,
+    ).toBe(200);
+    expect(access().hostIdentity().bindings).toEqual([]);
+  });
+
+  function access() {
+    return new AccessService(db, directWriteGate(db));
+  }
+
+  async function createGrant(levelId: string): Promise<string> {
+    const created = await access().grantHostAgent({
+      connectionId,
+      person: PERSON,
+      agent: "instance:agent-a",
+      levelId,
+      actorTokenId: "portal-token",
+    });
+    if (!created.ok) throw new Error(created.error);
+    return created.value.id;
+  }
+});
+
+describe("checking an agent host's keys", () => {
+  test("is a portal action, and reports what the probe found", async () => {
+    const probes: string[] = [];
+    const router = new Hono<AppEnv>();
+    router.onError((error, c) => {
+      if (error instanceof HttpError) return errorResponse(c, error);
+      throw error;
+    });
+    router.use("*", async (c, next) => {
+      if (c.req.header("X-Test-Portal") === "yes") {
+        c.set("auth", {
+          authMethod: "portal-session",
+          deviceId: null,
+          credentialDeviceId: null,
+          tokenId: TokenId("00000000-0000-4000-8000-000000000001"),
+          scopes: [Scope("admin")],
+          csrfToken: CSRF,
+        });
+      } else {
+        c.set("auth", {
+          authMethod: "bearer",
+          deviceId: DeviceId("00000000-0000-4000-8000-000000000003"),
+          tokenId: TokenId("00000000-0000-4000-8000-000000000002"),
+          scopes: [Scope("admin")],
+        });
+      }
+      await next();
+    });
+    mountOAuthAccessRoutes(router, new AccessService(db, directWriteGate(db)), {
+      publicAddress: fixedPublicAddress(ORIGIN),
+      probeHostKeys: (issuer) => {
+        probes.push(issuer);
+        return Promise.resolve({ ok: false, issuer, reason: "not-found" });
+      },
+    });
+    const check = (headers: Record<string, string>, body: unknown) =>
+      router.request(`${ORIGIN}/admin/access/host-identity/check`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify(body),
+      });
+    const found = await check(PORTAL, { issuer: ISSUER });
+    expect(await found.json()).toEqual({ ok: false, issuer: ISSUER, reason: "not-found" });
+    expect((await check({}, { issuer: ISSUER })).status).toBe(403);
+    expect((await check(PORTAL, { issuer: ISSUER, extra: 1 })).status).toBe(400);
+    expect(probes).toEqual([ISSUER]);
+  });
+});
+
+describe("the reach of an agent's level", () => {
+  test("says when a level allows more than the connection's own level", async () => {
+    // The connection's level allows Direct only; a level adding Notes reaches
+    // beyond it, a Direct level does not, and a denial has no reach.
+    const wider = createAccessLevel(db, {
+      name: "Direct and notes",
+      rules: [
+        { capability: "direct", sources: { mode: "all", sourceIds: [] } },
+        { capability: "notes", sources: { mode: "all", sourceIds: [] } },
+      ],
+      actorTokenId: "portal-token",
+    });
+    const same = createAccessLevel(db, {
+      name: "Direct only",
+      rules: [{ capability: "direct", sources: { mode: "all", sourceIds: [] } }],
+      actorTokenId: "portal-token",
+    });
+    if (!wider.ok || !same.ok) throw new Error("level");
+    await bind(RESOURCE);
+    const access = new AccessService(db, directWriteGate(db));
+    for (const [agent, levelId] of [
+      ["instance:wide", wider.value.id],
+      ["instance:narrow", same.value.id],
+      ["instance:denied", null],
+    ] as const) {
+      const created = await access.grantHostAgent({
+        connectionId,
+        person: "maya@example.com",
+        agent,
+        levelId,
+        actorTokenId: "portal-token",
+      });
+      if (!created.ok) throw new Error(created.error);
+    }
+    await access.setHostAgentDefault({
+      connectionId,
+      person: "maya@example.com",
+      levelId: wider.value.id,
+      actorTokenId: "portal-token",
+    });
+    const listed = await app.request(`${ORIGIN}/admin/access/host-identity`, { headers: PORTAL });
+    const binding = ((await listed.json()) as { bindings: HostIdentityListing["bindings"] })
+      .bindings[0]!;
+    expect(
+      Object.fromEntries(binding.agents.map((agent) => [agent.agent, agent.beyondConnection])),
+    ).toEqual({ "instance:denied": null, "instance:narrow": false, "instance:wide": true });
+    expect(binding.defaults.map((entry) => entry.beyondConnection)).toEqual([true]);
+    // Once the connection's access expires there is no level to compare with.
+    db.prepare("UPDATE access_grants SET expires_at = 1 WHERE principal_id = ?").run(connectionId);
+    const expired = access.hostIdentity().bindings[0]!;
+    expect(expired.agents.every((agent) => agent.beyondConnection === null)).toBe(true);
   });
 });

@@ -23,7 +23,10 @@ import {
   upsertOAuthMetadataClient,
 } from "./store.js";
 import { registeredRedirectMatches } from "./redirect-uri.js";
+import { exceedsCeiling } from "./host-call-authority.js";
 import { getLiveLevelRow } from "./store-level-summaries.js";
+import { getConnectionGrant } from "./store-levels.js";
+import { getGrantCapabilities, getLevelCapabilities } from "./store-rules.js";
 import { levelHasUsableAnswer } from "./store-level-writes.js";
 import type { Db } from "../data/types.js";
 import type { WriteGate } from "../write-gate.js";
@@ -49,6 +52,7 @@ import type {
   HostAgentGrantCreateInput,
   HostAgentGrantRevokeInput,
   HostIdentityBindingInput,
+  HostIdentityListing,
   HostIdentityUnbindInput,
 } from "./types.js";
 
@@ -217,9 +221,34 @@ export class AccessService {
     return this.writer.renameAccessPrincipal(input);
   }
 
-  /** Every connection bound to an agent host, with its live host agent grants. */
-  hostIdentity() {
-    return listHostIdentity(this.reader);
+  /**
+   * Every connection bound to an agent host, with its live host agent grants,
+   * each person's default, and whether each of their levels allows more than
+   * the connection's own level.
+   */
+  hostIdentity(now = Date.now()): HostIdentityListing {
+    const overview = listHostIdentity(this.reader, now);
+    return {
+      bindings: overview.bindings.map((binding) => {
+        const grant = getConnectionGrant(this.reader, binding.connectionId, now);
+        const ceiling = grant ? getGrantCapabilities(this.reader, grant.id) : null;
+        const reach = (levelId: string | null): boolean | null =>
+          ceiling && levelId
+            ? exceedsCeiling(getLevelCapabilities(this.reader, levelId), ceiling)
+            : null;
+        return {
+          ...binding,
+          agents: binding.agents.map((agent) => ({
+            ...agent,
+            beyondConnection: reach(agent.levelId),
+          })),
+          defaults: binding.defaults.map((entry) => ({
+            ...entry,
+            beyondConnection: reach(entry.levelId),
+          })),
+        };
+      }),
+    };
   }
 
   bindHostIdentity(input: HostIdentityBindingInput) {

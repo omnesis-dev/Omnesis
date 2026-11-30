@@ -143,6 +143,29 @@ export function intersectCapabilities(
   return result;
 }
 
+/**
+ * Whether `level` allows anything `ceiling` does not: a capability, a source
+ * or an Answer release the two do not share. A call gets only what both
+ * allow, so that part of the level never reaches one.
+ */
+export function exceedsCeiling(
+  level: readonly AccessGrantCapability[],
+  ceiling: readonly AccessGrantCapability[],
+): boolean {
+  return (
+    canonicalCapabilities(intersectCapabilities([ceiling, level])) !==
+    canonicalCapabilities(intersectCapabilities([level]))
+  );
+}
+
+function canonicalCapabilities(capabilities: readonly AccessGrantCapability[]): string {
+  return JSON.stringify(
+    [...capabilities]
+      .map((capability) => ({ ...capability, sourceIds: [...capability.sourceIds].sort() }))
+      .sort((left, right) => left.capability.localeCompare(right.capability)),
+  );
+}
+
 function intersectSources(left: SourceRule, right: SourceRule): SourceRule {
   if (left.sourceMode === "all") return normalized(right.sourceMode, right.sourceIds);
   if (right.sourceMode === "all") return normalized(left.sourceMode, left.sourceIds);
