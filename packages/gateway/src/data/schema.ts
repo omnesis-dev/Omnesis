@@ -1087,6 +1087,14 @@ function runSchemaSetupInTxn(db: Db): void {
   db.exec(
     "CREATE INDEX IF NOT EXISTS idx_near_dup_edges_b ON near_dup_edges(doc_b, algo_version, jaccard DESC)",
   );
+  // Serves only the near-dup sweep's search for edges of a version other than
+  // the active one (`STALE_ALGO_DELETE_SQL`), which filters on the same
+  // `+algo_version` expression. An index on the bare column would also match
+  // `algo_version = ? AND (doc_a = ? OR doc_b = ?)`, and SQLite would pick it
+  // over the two indexes above, reading every edge instead of one document's.
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_near_dup_edges_stale_algo ON near_dup_edges(+algo_version)",
+  );
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS near_dup_df (

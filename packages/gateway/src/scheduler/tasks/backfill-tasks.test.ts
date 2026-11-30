@@ -899,15 +899,15 @@ describe("link backfill — the writer receives resolved links", () => {
  * The near-duplicate sweep tick's shape.
  *
  * The tick reclaims two things at different rates. A stale ALGO is left by
- * a bump: rare, and the pass that finds it is guarded so that proving there
- * is none costs a primary-key seek. A superseded GENERATION is owed after
- * every rebuild, and its chunks are primary-key range deletes, so the tick
- * repeats those and only those.
+ * a bump: rare, so one pass per tick is enough, and proving there is none
+ * costs a few index seeks. A superseded GENERATION is owed after every
+ * rebuild, and its chunks are primary-key range deletes, so the tick repeats
+ * those and only those.
  *
  * The bound on the repetition matters as much as the repetition: each chunk
  * is a writer op on the background lane, which the indexer shares.
  */
-describe("near-dup sweep tick — the expensive pass runs once", () => {
+describe("near-dup sweep tick — the stale-algo pass runs once", () => {
   function makeSweepOpts(opts: { algoCleared: number; genChunks: number; stepsPerTick: number }) {
     const calls: string[] = [];
     let genRemaining = opts.genChunks;
@@ -944,7 +944,7 @@ describe("near-dup sweep tick — the expensive pass runs once", () => {
     const task = nearDupAlgoSweepTask(opts);
     await task.run(task.initialArgs, ctx);
 
-    // One expensive pass, then the cheap one up to its bound.
+    // One stale-algo pass, then generation chunks up to their bound.
     expect(calls.filter((c) => c === "algo")).toHaveLength(1);
     expect(calls.filter((c) => c === "generation")).toHaveLength(4);
     expect(calls[0]).toBe("algo");
