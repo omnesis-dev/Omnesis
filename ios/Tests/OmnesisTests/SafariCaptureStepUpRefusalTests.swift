@@ -129,7 +129,8 @@ final class SafariCaptureStepUpRefusalTests: XCTestCase {
         let (sync, _) = sync([(428, stepUpDetail)], capabilities: .webCapture, confirm: neverShown)
         await sync.configure(pairing: pairing())?.value
         XCTAssertEqual(sync.block, .stepUp(.required))
-        await XCTAssertEqual(sync.confirmWithPasskey(), .failed, "nothing to confirm on that gateway")
+        let outcome = await sync.confirmWithPasskey()
+        XCTAssertEqual(outcome, .failed, "nothing to confirm on that gateway")
     }
 
     func testConfirmingRunsTheStepUpAndStoresTheCredential() async throws {
@@ -179,7 +180,8 @@ final class SafariCaptureStepUpRefusalTests: XCTestCase {
             confirm: { _, _ in throw GatewayStepUpError.cancelled }
         )
         await sync.configure(pairing: pairing())?.value
-        await XCTAssertEqual(sync.confirmWithPasskey(), .cancelled)
+        let outcome = await sync.confirmWithPasskey()
+        XCTAssertEqual(outcome, .cancelled)
         XCTAssertEqual(sync.block, .confirmWithPasskey)
         XCTAssertNil(try SafariCaptureCredentials.stored(keychain: store))
     }
@@ -191,7 +193,8 @@ final class SafariCaptureStepUpRefusalTests: XCTestCase {
             confirm: neverShown
         )
         await sync.configure(pairing: pairing())?.value
-        await XCTAssertEqual(sync.confirmWithPasskey(), .unavailable)
+        let outcome = await sync.confirmWithPasskey()
+        XCTAssertEqual(outcome, .unavailable)
         XCTAssertEqual(sync.block, .stepUp(.unavailable))
     }
 

@@ -8,9 +8,9 @@ import XCTest
 /// again, once, with the id the app collected with its own credential.
 final class GatewayStepUpTests: XCTestCase {
     private let ceremony = String(repeating: "c", count: 43)
-    private let hash = String(repeating: "0", count: 64)
+    private let bodyHash = String(repeating: "0", count: 64)
     private var refused: String {
-        let detail = #"{"method":"POST","path":"/admin/tokens","bodySha256":"\#(hash)","options":"/admin/step-up/options"}"#
+        let detail = #"{"method":"POST","path":"/admin/tokens","bodySha256":"\#(bodyHash)","options":"/admin/step-up/options"}"#
         return #"{"code":"STEP_UP_REQUIRED","error":"x","detail":\#(detail)}"#
     }
 
@@ -77,7 +77,7 @@ final class GatewayStepUpTests: XCTestCase {
         }
         // The ceremony names exactly the refused request, as the gateway named it.
         let target = try JSONDecoder().decode(GatewayStepUp.Target.self, from: XCTUnwrap(http.requests[1].httpBody))
-        XCTAssertEqual(target, GatewayStepUp.Target(method: "POST", path: "/admin/tokens", bodySha256: hash))
+        XCTAssertEqual(target, GatewayStepUp.Target(method: "POST", path: "/admin/tokens", bodySha256: bodyHash))
         let result = try JSONSerialization.jsonObject(with: XCTUnwrap(http.requests[2].httpBody)) as? [String: String]
         XCTAssertEqual(result, ["ceremony": ceremony])
         XCTAssertEqual(shown.pages, ["https://g-1.relay.example.test/portal/step-up#\(ceremony)"])
@@ -107,14 +107,14 @@ final class GatewayStepUpTests: XCTestCase {
     func testClosingThePageStopsThereWithNothingCollected() async {
         let http = SafariScriptedHTTP([(428, refused), (200, opened)])
         let stepUp = GatewayStepUp(request: http.perform) { _, _ in throw GatewayStepUpError.cancelled }
-        await XCTAssertThrowsStepUp(try stepUp.send(original), .cancelled)
+        await assertStepUpError(.cancelled) { try await stepUp.send(original) }
         XCTAssertEqual(http.requests.count, 2)
     }
 
     func testAPageThatReturnedForAnotherCeremonyIsNotTrusted() async throws {
         let other = try XCTUnwrap(URL(string: "omnesis-step-up://done?ceremony=\(String(repeating: "d", count: 43))"))
         let http = SafariScriptedHTTP([(428, refused), (200, opened)])
-        await XCTAssertThrowsStepUp(try stepUp(http, returning: other).send(original), .unexpectedResponse)
+        await assertStepUpError(.unexpectedResponse) { try await stepUp(http, returning: other).send(original) }
         XCTAssertEqual(http.requests.count, 2, "nothing is collected for it")
     }
 
@@ -122,14 +122,14 @@ final class GatewayStepUpTests: XCTestCase {
         let insecure = #"{"ceremony":"\#(ceremony)","page":"http://g-1.relay.example.test/portal/step-up","expiresAt":1}"#
         let http = SafariScriptedHTTP([(428, refused), (200, insecure)])
         let shown = Shown()
-        await XCTAssertThrowsStepUp(try stepUp(http, shown: shown).send(original), .unexpectedResponse)
+        await assertStepUpError(.unexpectedResponse) { try await stepUp(http, shown: shown).send(original) }
         XCTAssertTrue(shown.pages.isEmpty)
     }
 
     func testAConfirmationTheGatewayDoesNotHoldIsReportedAsNotConfirmed() async {
         for (code, body) in [(409, #"{"code":"STEP_UP_PENDING"}"#), (404, #"{"code":"STEP_UP_EXPIRED"}"#)] {
             let http = SafariScriptedHTTP([(428, refused), (200, opened), (code, body)])
-            await XCTAssertThrowsStepUp(try stepUp(http).send(original), .notConfirmed)
+            await assertStepUpError(.notConfirmed) { try await stepUp(http).send(original) }
         }
     }
 
@@ -137,7 +137,7 @@ final class GatewayStepUpTests: XCTestCase {
         let lock = #"{"code":"STEP_UP_UNAVAILABLE","error":"x","detail":{"reason":"security-lock"}}"#
         let http = SafariScriptedHTTP([(428, refused), (403, lock)])
         let shown = Shown()
-        await XCTAssertThrowsStepUp(try stepUp(http, shown: shown).send(original), .unavailable)
+        await assertStepUpError(.unavailable) { try await stepUp(http, shown: shown).send(original) }
         XCTAssertTrue(shown.pages.isEmpty)
     }
 
@@ -154,14 +154,14 @@ final class GatewayStepUpTests: XCTestCase {
     }
 }
 
-private func XCTAssertThrowsStepUp(
-    _ expression: @autoclosure () async throws -> (Data, URLResponse),
+private func assertStepUpError(
     _ expected: GatewayStepUpError,
     file: StaticString = #filePath,
-    line: UInt = #line
+    line: UInt = #line,
+    _ body: () async throws -> (Data, URLResponse)
 ) async {
     do {
-        _ = try await expression()
+        _ = try await body()
         XCTFail("expected \(expected)", file: file, line: line)
     } catch {
         XCTAssertEqual(error as? GatewayStepUpError, expected, file: file, line: line)
