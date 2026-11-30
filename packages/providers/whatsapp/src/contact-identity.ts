@@ -32,26 +32,37 @@ function isJidShaped(s: string): boolean {
 const MASK_CHARACTER = /[∙•·*]/;
 /** A phone number written with digits, separators and mask characters only. */
 const PHONE_SHAPED = /^\+?[\d\s().\-∙•·*]+$/;
+/**
+ * Invisible direction marks. WhatsApp wraps a phone number it stores as a
+ * contact name in them (`U+202A … U+202C`) so it reads left to right.
+ */
+const DIRECTION_MARKS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+/** Fewest digits an unmasked value needs to count as a phone number, so "007" stays a name. */
+const MIN_PHONE_DIGITS = 6;
 
 /**
- * True if a string is a phone number with hidden digits, such as
- * `+1∙∙∙∙∙∙∙∙42`. WhatsApp hands these over as a chat or contact name for
- * people whose number it keeps private. They name nobody: two different
- * people can share one, and the full number is in the JID anyway.
+ * True if a string is only a phone number, with or without hidden digits:
+ * `+1∙∙∙∙∙∙∙∙42`, `+1 415 555 0142`, or either wrapped in direction marks.
+ * WhatsApp hands these over as a chat or contact name for people whose number
+ * it keeps private, and stores a contact saved without a name under its
+ * number. They name nobody: the full number is in the JID anyway, and a
+ * masked one can belong to several people.
  */
-export function isMaskedPhone(s: string): boolean {
-  const t = s.trim();
-  return MASK_CHARACTER.test(t) && /\d/.test(t) && PHONE_SHAPED.test(t);
+export function isPhoneNumberOnly(s: string): boolean {
+  const t = s.replace(DIRECTION_MARKS, "").trim();
+  if (!PHONE_SHAPED.test(t)) return false;
+  const digits = t.replace(/\D/g, "").length;
+  return MASK_CHARACTER.test(t) ? digits > 0 : digits >= MIN_PHONE_DIGITS;
 }
 
 /**
  * The name itself when it can stand for a person, or `undefined` when it is
- * empty, a raw JID or a masked phone number.
+ * empty, a raw JID or only a phone number.
  */
 export function usableName(s: string | undefined | null): string | undefined {
   if (!s) return undefined;
-  const t = s.trim();
-  if (!t || isJidShaped(t) || isMaskedPhone(t)) return undefined;
+  const t = s.replace(DIRECTION_MARKS, "").trim();
+  if (!t || isJidShaped(t) || isPhoneNumberOnly(t)) return undefined;
   return s;
 }
 

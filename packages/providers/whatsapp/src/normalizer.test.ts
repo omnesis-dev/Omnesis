@@ -1937,6 +1937,22 @@ describe("one-to-one titles never use a masked phone number", () => {
     expect(otherParty(doc)).toMatchObject({ name: "Maya Reeves", phones: ["+14155550142"] });
   });
 
+  test("a saved name that is only the phone number loses to the person's own name", () => {
+    const doc = normalizeDayChat(
+      PHONE_JID,
+      DATE,
+      [incoming({ senderName: "Maya Reeves" })],
+      { jid: PHONE_JID, name: PHONE_JID, isGroup: false },
+      contactsOf(
+        { jid: LID_JID, name: "\u202a+14155550142\u202c", phoneNumber: PHONE_JID },
+        { jid: PHONE_JID, name: "", pushName: "Maya Reeves" },
+      ),
+    );
+    expect(doc.title).toBe(`Maya Reeves — ${DATE}`);
+    expect(doc.content).toContain("Maya Reeves: Hello");
+    expect(doc.content).not.toContain("\u202a");
+  });
+
   test("a real chat name still wins over the sender's push name", () => {
     const doc = normalizeDayChat(
       PHONE_JID,

@@ -8,7 +8,7 @@ import {
   buildContactIndex,
   contactIdentityJids,
   contactsForJid,
-  isMaskedPhone,
+  isPhoneNumberOnly,
   usableName,
 } from "./contact-identity.js";
 import type { StoredContact } from "./types.js";
@@ -21,7 +21,7 @@ function contacts(...list: StoredContact[]): Map<string, StoredContact> {
   return new Map(list.map((c) => [c.jid, c]));
 }
 
-describe("isMaskedPhone", () => {
+describe("isPhoneNumberOnly", () => {
   it.each([
     "+1∙∙∙∙∙∙∙∙42",
     "+1 ∙∙∙ ∙∙∙ ∙∙42",
@@ -29,42 +29,44 @@ describe("isMaskedPhone", () => {
     "+33·······89",
     "+1********42",
     " +1∙∙∙∙∙∙∙∙42 ",
+    "+14155550142",
+    "+1 (415) 555-0142",
+    "\u202a+14155550142\u202c",
+    "\u202a+1 415-555-0142\u202c",
   ])("recognizes %j", (s) => {
-    expect(isMaskedPhone(s)).toBe(true);
+    expect(isPhoneNumberOnly(s)).toBe(true);
   });
 
-  it.each([
-    "+14155550142",
-    "+1 (555) 010-0142",
-    "Maya Reeves",
-    "Studio Northstar ∙ 42",
-    "∙∙∙",
-    "",
-    "Jamie 2",
-  ])("does not treat %j as masked", (s) => {
-    expect(isMaskedPhone(s)).toBe(false);
-  });
+  it.each(["Maya Reeves", "Studio Northstar ∙ 42", "∙∙∙", "", "Jamie 2", "007", "42"])(
+    "does not treat %j as a phone number",
+    (s) => {
+      expect(isPhoneNumberOnly(s)).toBe(false);
+    },
+  );
 });
 
 describe("usableName", () => {
-  it("rejects empty, raw JID and masked phone values", () => {
+  it("rejects empty, raw JID and phone-number-only values", () => {
     for (const s of [
       undefined,
       null,
       "",
       "   ",
+      "\u202a\u202c",
       PHONE_JID,
       LID_JID,
       "123-456@g.us",
       "+1∙∙∙∙∙∙∙∙42",
+      "+14155550142",
+      "\u202a+14155550142\u202c",
     ]) {
       expect(usableName(s)).toBeUndefined();
     }
   });
 
-  it("keeps real names, including an unmasked phone number, unchanged", () => {
+  it("keeps real names unchanged", () => {
     expect(usableName("Maya Reeves")).toBe("Maya Reeves");
-    expect(usableName("+14155550142")).toBe("+14155550142");
+    expect(usableName("Agent 007")).toBe("Agent 007");
   });
 });
 
@@ -86,6 +88,12 @@ describe("bestContactName", () => {
     const masked: StoredContact = { jid: PHONE_JID, name: "+1∙∙∙∙∙∙∙∙42", pushName: LID_JID };
     expect(bestContactName([masked])).toBeUndefined();
     expect(bestContactName([masked, { jid: LID_JID, name: "", pushName: "Maya" }])).toBe("Maya");
+  });
+
+  it("lets a real push name beat a saved name that is only the phone number", () => {
+    const numberOnly: StoredContact = { jid: LID_JID, name: "\u202a+14155550142\u202c" };
+    const pushed: StoredContact = { jid: PHONE_JID, name: "", pushName: "Maya Reeves" };
+    expect(bestContactName([numberOnly, pushed])).toBe("Maya Reeves");
   });
 });
 
