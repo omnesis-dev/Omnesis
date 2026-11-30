@@ -67,6 +67,11 @@ if [ "$1" = pair ] && [ "$2" = --help ]; then
   [ -n "$OMNESIS_TEST_PAIR_NO_CODE_FILE" ] || echo "  --code-file  Read the code from a file"
   exit 0
 fi
+# Likewise \`gateway access-token set --help\`, absent from a release before it.
+if [ "$1" = gateway ] && [ "$2" = access-token ] && [ "$4" = --help ]; then
+  [ -n "$OMNESIS_TEST_NO_ACCESS_TOKEN" ] || echo "  --secret-file  A file holding the client secret"
+  exit 0
+fi
 printf '%s\\n' "$*" >> "$OMNESIS_TEST_CALLS"
 case "$1" in
   --version) echo "0.10.0" ;;
@@ -725,6 +730,27 @@ describe("install.sh --collector: a gateway behind Cloudflare Access", () => {
       `pair --code-file <file> --gateway-url ${GATEWAY_URL} ` +
         `--save ${join(run.configDir, "collector-token")} --name ${PAIR_NAME}`,
     );
+  });
+
+  test("a CLI release without `gateway access-token` stops the install before pairing", () => {
+    const secret = secretFile("old-cli");
+    const run = runInstaller(
+      "access-old-cli",
+      [
+        ...CODED,
+        "--gateway-url",
+        ACCESS_URL,
+        "--access-client-id",
+        ACCESS_ID,
+        "--access-client-secret-file",
+        secret,
+      ],
+      { OMNESIS_TEST_NO_ACCESS_TOKEN: "1" },
+    );
+    expect(run.status).toBe(1);
+    expect(run.output).toContain("cannot save a Cloudflare Access service token");
+    expect(run.calls.some((call) => call.startsWith("gateway access-token"))).toBe(false);
+    expect(run.calls.some((call) => call.startsWith("pair "))).toBe(false);
   });
 
   test("a token the CLI refuses to save stops the install before pairing", () => {

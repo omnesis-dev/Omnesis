@@ -5251,6 +5251,10 @@ validate_access_flags() {
 # there is one.
 collector_save_access_token() {
   [ -n "$ACCESS_CLIENT_ID" ] || return 0
+  # The CLI installed is the latest release, which may predate the command;
+  # without it there is no way to send the token, so stop before pairing.
+  "$OMNESIS_BIN" gateway access-token set --help 2>/dev/null | grep -q -- '--secret-file' || \
+    fail "The Omnesis release installed here cannot save a Cloudflare Access service token; nothing was paired. Install a release that has \`omnesis gateway access-token\`, or run the collector without --access-client-id."
   info "Saving the Cloudflare Access service token $ACCESS_CLIENT_ID..."
   "$OMNESIS_BIN" gateway access-token set --gateway-url "$PAIR_GATEWAY_URL" \
     --id "$ACCESS_CLIENT_ID" --secret-file "$ACCESS_CLIENT_SECRET_FILE" </dev/null || \
