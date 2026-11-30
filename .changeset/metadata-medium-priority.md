@@ -1,5 +1,5 @@
 ---
-"omnesis": minor
+"omnesis": patch
 ---
 
 Structured metadata for Google Contacts, Google Drive, GitHub (threads and commits) and Notion.

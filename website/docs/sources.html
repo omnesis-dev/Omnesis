@@ -226,7 +226,9 @@
                   request, the source slows down by a quarter, down to about 25 messages a minute,
                   and speeds up again in steps after ten minutes without a refusal. A rate limit
                   shows the source as rate-limited; it resumes on its own after a wait that doubles
-                  while the limit persists.
+                  while the limit persists. Unsent drafts are indexed too, up to 500, each as its
+                  own document marked as a draft; a draft that is sent or discarded leaves the index
+                  at the next sync, and the sent email is indexed like any other.
                 </td>
               </tr>
               <tr>
@@ -2236,8 +2238,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   <code>--type &lt;type&gt;</code> refreshes just those sources and returns within
                   <code>--timeout</code> seconds (default 20, at most 60). Concurrent requests for
                   one source share a single sync, and a source that just finished one is not synced
-                  again for a few seconds. The answer lists each source's sync time, lag and new
-                  items.
+                  again for a few seconds. The answer lists each source's outcome, sync time and
+                  lag.
                 </td>
               </tr>
               <tr>
