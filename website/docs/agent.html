@@ -566,8 +566,12 @@
           was loaded, or if Claude Code runs a hook, a background task or any tool Omnesis did not
           call. A call to an Omnesis tool by its bare name, without the <code>mcp__omnesis__</code>
           prefix the session offers it under, cannot run: Claude Code answers it with an error and
-          the model can retry with the offered name, and after three such calls the turn fails. Each
-          turn replays the conversation from Omnesis' own transcript store.
+          the model can retry with the offered name, and after three such calls the turn fails.
+          Omnesis hands Claude Code at most 45,000 characters of each tool result, so the CLI never
+          sets a result aside in a file the session cannot read: a batch over that keeps its leading
+          entries and marks the rest as not returned, naming the entries to call again, and any
+          other oversized result is cut with a note saying how to narrow the call. Each turn replays
+          the conversation from Omnesis' own transcript store.
         </p>
         <p>
           Managed policy settings that an administrator installs for Claude Code on the gateway host

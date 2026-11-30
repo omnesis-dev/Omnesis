@@ -33,7 +33,10 @@
  *   OMNESIS_FAKE_CLAUDE_BARE_RESULT "ok" answers each bare call with a result
  *                                  that is not an error, "repeat" answers it twice,
  *                                  "reuse-id" gives the offered call that follows
- *                                  the first bare call's id
+ *                                  the first bare call's id, "no-id" sends each
+ *                                  bare call without an id, "after-call" makes
+ *                                  one more bare call under the offered call's id
+ *                                  once that call has run
  *   OMNESIS_FAKE_CLAUDE_TOOL_PROGRESS "own" reports progress on the `tool`
  *                                  scenario's call, "heartbeat" sends the
  *                                  CLI's 30-second heartbeat for it (its id
@@ -475,6 +478,9 @@ async function runTurn() {
       arguments: JSON.parse(env.OMNESIS_FAKE_CLAUDE_TOOL_ARGS ?? "{}"),
       _meta: { "claudecode/toolUseId": toolUseId },
     });
+    if (scenario === "bare-tool" && env.OMNESIS_FAKE_CLAUDE_BARE_RESULT === "after-call") {
+      bareCall(first.name, toolUseId);
+    }
     const text = called.result?.content?.[0]?.text ?? "";
     const answer = `Tool said: ${text}${called.result?.isError ? " (error)" : ""}`;
     newerCliStatus();
@@ -528,10 +534,10 @@ async function runTurn() {
  * answer: the error it gives any tool the session does not offer.
  */
 function bareCall(name, id) {
-  const block = { type: "tool_use", id, name, input: {} };
+  const mode = env.OMNESIS_FAKE_CLAUDE_BARE_RESULT;
+  const block = { type: "tool_use", ...(mode === "no-id" ? {} : { id }), name, input: {} };
   streamEvent({ type: "content_block_start", index: 0, content_block: block });
   assistant([{ ...block, input: { query: "x" } }]);
-  const mode = env.OMNESIS_FAKE_CLAUDE_BARE_RESULT;
   for (let i = 0; i < (mode === "repeat" ? 2 : 1); i++) {
     send({
       type: "user",

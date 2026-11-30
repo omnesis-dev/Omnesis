@@ -790,6 +790,39 @@ describe("Claude Code runtime against a scripted CLI", () => {
       expect(calls).toEqual([]);
     });
 
+    it("fails closed on a bare call that carries no id", async () => {
+      const { events, calls } = await bareTurn({ OMNESIS_FAKE_CLAUDE_BARE_RESULT: "no-id" });
+      expect(end(events)).toMatchObject({
+        stopReason: "error",
+        failure: { code: "claude_code_native_tool_unavailable" },
+      });
+      expect(end(events).failure?.message).toMatch(/without a call id/);
+      expect(calls).toEqual([]);
+    });
+
+    it("fails closed on a bare call under the id of an Omnesis call that already ran", async () => {
+      const { events, calls } = await bareTurn({
+        OMNESIS_FAKE_CLAUDE_BARE_CALLS: "0",
+        OMNESIS_FAKE_CLAUDE_BARE_RESULT: "after-call",
+      });
+      expect(end(events)).toMatchObject({
+        stopReason: "error",
+        failure: { code: "claude_code_native_tool_unavailable" },
+      });
+      expect(end(events).failure?.message).toMatch(/reused the id of an Omnesis tool call/);
+      expect(calls).toEqual([{ query: "budget" }]);
+    });
+
+    it("keeps the bare-name note off a turn without tools", async () => {
+      const { runtime, records } = setup({});
+      await collect(new ClaudeCodeBackend({ model: "sonnet", runtime }).runTurn(input()));
+      const [run] = records();
+      const init = run.received.find((frame) => frame.type === "control_request") as {
+        request: { systemPrompt: string[] };
+      };
+      expect(init.request.systemPrompt).toEqual(["You are the Omnesis agent."]);
+    });
+
     it("tells the model the prefixed names its tools are served under", async () => {
       const { runtime, records } = setup({
         OMNESIS_FAKE_CLAUDE_SCENARIO: "tool",
@@ -1323,6 +1356,29 @@ describe("Claude Code tool results within the CLI's output limits", () => {
         `only the first ${kept} of 16 queries came back`,
       );
     }
+  });
+
+  it("budgets 45,000 characters, under both of the CLI's limits", () => {
+    expect(CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS).toBe(45_000);
+    expect(CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS).toBeLessThan(CLAUDE_CODE_TOOL_RESULT_FILE_CHARS);
+  });
+
+  it("hands over a result of exactly the budget unchanged", async () => {
+    const base = { kind: "error", code: "synthetic", message: "" } as const;
+    const outcome = {
+      ...base,
+      message: "x".repeat(CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS - JSON.stringify(base).length),
+    } as ToolResult;
+    expect(JSON.stringify(outcome)).toHaveLength(CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS);
+
+    const { delivered, recorded } = await deliver(outcome);
+    expect(delivered).toBe(JSON.stringify(outcome));
+    expect(recorded).toEqual(outcome);
+  });
+
+  it("marks only a call that failed as a whole as an error", async () => {
+    const failed = { kind: "error", code: "synthetic", message: "index unavailable" } as ToolResult;
+    expect((await deliver(failed)).isError).toBe(true);
   });
 
   it("cuts an oversized result that is not a batch, with a truncation note", async () => {
