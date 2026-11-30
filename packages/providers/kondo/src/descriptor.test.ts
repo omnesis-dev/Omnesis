@@ -143,7 +143,7 @@ describe("Kondo descriptor contract", () => {
 
   test("the created source measures its history window from the host's clock", async () => {
     const fake = new FakeKondo();
-    // Twenty months before the real clock this suite runs on, two days before the host's.
+    // Two days before the host's clock, and far outside a 30-day window on the real one.
     fake.addChat({
       threadKey: "t-host-clock",
       participants: [OWNER, MAYA],
