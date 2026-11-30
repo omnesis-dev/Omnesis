@@ -1859,24 +1859,22 @@ export class SourceService {
   }
 
   /**
-   * Clear removal tombstones for every source TYPE a device can host. Called
-   * on (re-)pairing: a push source (browser) survives "Remove" with its token
-   * intact, so re-pairing the device is the user's explicit "resume" — it must
-   * lift the tombstone so the next push re-registers the source. Matches by
-   * source type (the tombstone is keyed by full id; a device advertises types),
-   * so it covers `browser`, `apple-health:local`, `health-connect:local`, etc.
+   * Lift the removal tombstones a device that just paired is entitled to lift:
+   * those of sources it hosted when the owner removed them, of a type its new
+   * credential may write. A push source (browser, phone health) survives
+   * "Remove" with its token intact, so pairing that device again is the
+   * user's explicit "resume" and its next push re-registers the source. A
+   * source another device hosted stays removed, whatever its type: pairing a
+   * phone never brings back a sibling phone's or a collector's removed source.
    */
-  async clearRemovedForDeviceTypes(hostableTypes: readonly string[]): Promise<void> {
-    if (hostableTypes.length === 0) return;
-    const { db, writeGate: w } = this.deps;
-    const types = new Set(hostableTypes);
-    for (const removedId of listRemovedSources(db)) {
-      if (
-        types.has(parseSourceId(removedId).sourceType) &&
-        (await w.clearSourceRemovedIfCleanupDone(removedId))
-      ) {
-        log.info(`Removal tombstone cleared on pairing: ${removedId}`);
-      }
+  async clearRemovedForPairedDevice(
+    deviceId: DeviceId,
+    writableTypes: readonly string[],
+  ): Promise<void> {
+    if (writableTypes.length === 0) return;
+    const cleared = await this.deps.writeGate.clearRemovedSourcesHostedBy(deviceId, writableTypes);
+    for (const id of cleared) {
+      log.info(`Removal tombstone cleared on pairing of its host ${deviceId}: ${id}`);
     }
   }
 

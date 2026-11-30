@@ -39,6 +39,8 @@ import {
   addSourceMember,
   createSource,
   getSource,
+  isSourceRemoved,
+  listPendingSourceRemovals,
   listSourceMembers,
   markSourceRemoved,
 } from "./data/repositories/SourceRepository.js";
@@ -3217,37 +3219,59 @@ describe("device management endpoints", () => {
       expect(sourceRow("browser")).toBeDefined();
     });
 
-    test("re-pairing clears the tombstone so pushes flow again", async () => {
-      const { token } = mintToken([writeScope(SourceType("browser"))], "browser");
-      await pushBrowser(token, "r-1");
-      await req("/admin/sources/browser", { method: "DELETE" });
-
-      // Sanity: still removed.
-      const rejected = await pushBrowser(token, "r-2");
-      expect((await rejected.json()) as { rejected?: unknown }).toHaveProperty("rejected");
-
-      // Re-pair a browser device (the extension keeps its old token, but a
-      // fresh pair is the user's explicit "resume"). The granted write:browser
-      // scope is what clears the `browser` tombstone.
+    async function pairBrowser(name: string, installId: string): Promise<string> {
       const pair = await req("/admin/devices/pair", {
         method: "POST",
-        body: JSON.stringify({ name: "chrome-2", kind: "browser", scopes: ["write:browser"] }),
+        body: JSON.stringify({ name, kind: "browser", scopes: ["write:browser"] }),
       });
       const { pairingCode } = (await pair.json()) as { pairingCode: string };
       const exchange = await app.request("/devices/pair", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pairingCode, capabilities: { platform: "web" } }),
+        body: JSON.stringify({ pairingCode, capabilities: { platform: "web", installId } }),
       });
       expect(exchange.status).toBe(200);
-      const fresh = (await exchange.json()) as { token: string };
+      return ((await exchange.json()) as { token: string }).token;
+    }
+
+    test("re-pairing the browser that hosted it clears the tombstone so pushes flow again", async () => {
+      const token = await pairBrowser("chrome-resume", "fictional-install-resume");
+      await pushBrowser(token, "r-1");
+      await req("/admin/sources/browser", { method: "DELETE" });
+      await vi.waitFor(() => expect(listPendingSourceRemovals(db)).toEqual([]));
+
+      // Sanity: still removed.
+      const rejected = await pushBrowser(token, "r-2");
+      expect((await rejected.json()) as { rejected?: unknown }).toHaveProperty("rejected");
+
+      // Pairing the same browser again (it keeps its install, so it lands on
+      // its own device row) is the user's explicit "resume" of the source it
+      // hosted.
+      const fresh = await pairBrowser("chrome-resume", "fictional-install-resume");
 
       // The new token's push is accepted and re-registers the source.
-      const resumed = await pushBrowser(fresh.token, "r-3");
+      const resumed = await pushBrowser(fresh, "r-3");
       expect(resumed.status).toBe(200);
       expect((await resumed.json()) as { rejected?: unknown }).not.toHaveProperty("rejected");
       expect(sourceRow("browser")).toBeDefined();
       expect(docRow("r-3")).toBeDefined();
+    });
+
+    test("pairing a browser that never hosted the removed source leaves it removed", async () => {
+      const token = await pairBrowser("chrome-original", "fictional-install-original");
+      await pushBrowser(token, "o-1");
+      await req("/admin/sources/browser", { method: "DELETE" });
+      await vi.waitFor(() => expect(listPendingSourceRemovals(db)).toEqual([]));
+
+      const other = await pairBrowser("chrome-other", "fictional-install-other");
+
+      expect(isSourceRemoved(db, SourceId("browser"))).toBe(true);
+      const refused = await pushBrowser(other, "o-2");
+      expect(((await refused.json()) as { rejected?: unknown }).rejected).toEqual([
+        { sourceId: "browser", reason: "removed" },
+      ]);
+      expect(sourceRow("browser")).toBeUndefined();
+      expect(docRow("o-2")).toBeUndefined();
     });
 
     test("a write:* token (the collector) cannot bypass removal", async () => {
