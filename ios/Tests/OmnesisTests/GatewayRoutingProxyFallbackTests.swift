@@ -37,8 +37,9 @@ extension GatewayRoutingProxyTests {
         )
         defer { proxy.close() }
         let configuration = URLSessionConfiguration.ephemeral
-        // No resource deadline: URLSession's runs on the wall clock. The default request timeout still fails a
-        // connection that stops making progress.
+        // No resource deadline: URLSession's starts with the task and runs on the wall clock, so a stalled runner
+        // can spend it before the proxy has even accepted the connection. The default request timeout still fails
+        // a connection that stops making progress.
         proxy.configure(configuration)
         let pin = PinnedSession(
             fingerprintHex: peer.info.fingerprint,
