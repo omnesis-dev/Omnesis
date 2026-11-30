@@ -130,3 +130,24 @@ test("per-client limits default below the global ones and must be positive integ
     expect(() => new LoginAdmission(1, 1, { maxPerMinute: cap })).toThrow("positive");
   }
 });
+
+test("counts reset exactly when the clock's minute changes, and not before", async () => {
+  // The first millisecond of a minute.
+  let now = 1_800_000_000_000;
+  const admission = new LoginAdmission(8, 60, { maxPerMinute: 2 }, () => now);
+  const a = from("198.51.100.1");
+  await admission.run(async () => undefined, a);
+  // The last millisecond of the same minute: still one window.
+  now += 59_999;
+  await admission.run(async () => undefined, a);
+  await expect(admission.run(async () => undefined, a)).rejects.toThrow("capacity");
+  expect(admission.snapshot().loginAttempts).toBe(2);
+  // One millisecond later a new window begins, for the client and globally.
+  now += 1;
+  expect(admission.snapshot().loginAttempts).toBe(0);
+  await admission.run(async () => undefined, a);
+  await admission.run(async () => undefined, a);
+  await expect(admission.run(async () => undefined, a)).rejects.toThrow("capacity");
+  // The windows are fixed minutes, not a sliding one: four attempts were admitted within 2 ms.
+  expect(admission.snapshot().loginAttempts).toBe(2);
+});

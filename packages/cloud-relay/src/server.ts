@@ -24,6 +24,7 @@ import {
   DEFAULT_GATEWAY_LOGIN_LIMITS,
   LoginAdmission,
   withLoginDefaults,
+  type LoginClock,
   type LoginLimits,
 } from "./admission.js";
 import { acceptProxyProtocol, type ProxyProtocolPeers } from "./proxy-protocol.js";
@@ -65,6 +66,8 @@ export interface CloudRelayOptions {
   loginLimits?: LoginLimits;
   /** Gateway key sign-ins and DNS challenges; unset values take DEFAULT_GATEWAY_LOGIN_LIMITS. */
   gatewayLoginLimits?: Partial<LoginLimits>;
+  /** The clock every sign-in admission's per-minute windows read; `Date.now` unless a test pins it. */
+  loginClock?: LoginClock;
   tls?: { key: string; cert: string };
   relayDomain?: string;
   publicDataPort?: number;
@@ -114,10 +117,11 @@ export function createCloudRelay(options: CloudRelayOptions): {
     throw new Error("Account sign-in requires the relay HTTPS control origin");
   const metrics = options.metrics ?? new CloudRelayMetrics();
   const cdn = options.cdn;
-  const loginAdmission = LoginAdmission.fromLimits(options.loginLimits);
-  const ownerAdmission = LoginAdmission.fromLimits(options.loginLimits);
+  const loginAdmission = LoginAdmission.fromLimits(options.loginLimits, options.loginClock);
+  const ownerAdmission = LoginAdmission.fromLimits(options.loginLimits, options.loginClock);
   const gatewayAdmission = LoginAdmission.fromLimits(
     withLoginDefaults(options.gatewayLoginLimits, DEFAULT_GATEWAY_LOGIN_LIMITS),
+    options.loginClock,
   );
   const googleBrowser = options.googleBrowser
     ? createGoogleBrowserRoutes(

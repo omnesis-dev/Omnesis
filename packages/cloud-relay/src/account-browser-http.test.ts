@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { recoveryFixture } from "../test/recovery-fixture.js";
 import { fixtureBrowser, registeredPasskey, signInOnOperation } from "../test/operation-sign-in.js";
-import { tlsFiles, listen } from "../test/support.js";
+import { tlsFiles, listen, oneLoginWindow } from "../test/support.js";
 import { openLaunch } from "../test/browser-launch.js";
 import { createCloudRelay } from "./server.js";
 import { RelayAccounts } from "./accounts.js";
@@ -73,7 +73,8 @@ async function fixture(
     controlOrigin: origin,
     accountSignIn: { enrollmentAuthority: authority, ...(signup ? { signup } : {}) },
     recoveryPolicy,
-    loginLimits,
+    // A test that sets limits counts attempts up to them, inside one window.
+    ...(loginLimits ? { loginLimits, loginClock: oneLoginWindow } : {}),
     ...(google
       ? {
           webLogin: {

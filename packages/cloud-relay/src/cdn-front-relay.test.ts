@@ -12,7 +12,7 @@ import { connect, createServer, type Socket } from "node:net";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { WebSocket } from "ws";
 import { createWindowsPrivateFile } from "@omnesis/core";
-import { echoGateway, fixture as relayFixture, until } from "../test/support.js";
+import { echoGateway, fixture as relayFixture, oneLoginWindow, until } from "../test/support.js";
 import { parseTrustedProxies, type CdnFront } from "./cdn-front.js";
 import { ProxyProtocolPeers } from "./proxy-protocol.js";
 import { startRelayDaemon } from "./runtime.js";
@@ -21,7 +21,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 const EDGE = "::1";
 const fixture = (extra: Parameters<typeof relayFixture>[0] = {}) =>
-  relayFixture(extra, { ipv6Loopback: true });
+  relayFixture({ loginClock: oneLoginWindow, ...extra }, { ipv6Loopback: true });
 const limits = { maxConcurrent: 8, maxPerMinute: 60, maxPerMinutePerClient: 2 };
 
 interface Reply {

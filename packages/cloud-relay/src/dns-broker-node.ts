@@ -12,7 +12,7 @@ import { open } from "node:fs/promises";
 import { z } from "zod";
 import { readWindowsPrivateFile } from "@omnesis/core";
 import { isJoinedPrivateFileError } from "./private-file-errors.js";
-import { LoginAdmission, type LoginLimits } from "./admission.js";
+import { LoginAdmission, type LoginClock, type LoginLimits } from "./admission.js";
 import { savePrivateJson } from "./google-credentials.js";
 import { RelayError } from "./tunnels.js";
 import type { BrokerStore, DnsBroker } from "./dns-broker-core.js";
@@ -96,9 +96,11 @@ export function createDnsBrokerServer(options: {
   broker: Pick<DnsBroker, "handle" | "expire">;
   tls?: { cert: string; key: string };
   loginLimits?: LoginLimits;
+  /** The clock the admission's per-minute windows read; `Date.now` unless a test pins it. */
+  loginClock?: LoginClock;
   legacy?: Server;
 }) {
-  const admission = LoginAdmission.fromLimits(options.loginLimits);
+  const admission = LoginAdmission.fromLimits(options.loginLimits, options.loginClock);
   const server = options.tls ? createHttpsServer(options.tls) : createServer();
   server.requestTimeout = 15_000;
   server.headersTimeout = 15_000;

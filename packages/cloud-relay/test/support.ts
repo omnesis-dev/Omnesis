@@ -21,6 +21,13 @@ import { addIpv6Loopback } from "./loopback-peers.js";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
+/**
+ * A sign-in admission clock held inside one per-minute window. A test that counts attempts up
+ * to a rate limit passes it as `loginClock`, so its counts never depend on where the wall clock
+ * happens to be in its minute.
+ */
+export const oneLoginWindow = () => 1_800_000_030_000;
+
 export async function listen(server: Server): Promise<string> {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
