@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { h, render } from "preact";
+import { h, render, type ComponentChild } from "preact";
 import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -58,7 +58,7 @@ async function settle() {
     });
 }
 
-async function mount(vnode: ReturnType<typeof h>) {
+async function mount(vnode: ComponentChild) {
   await act(async () => {
     render(vnode, host);
     await Promise.resolve();

@@ -14,13 +14,13 @@ const api = vi.hoisted(() => ({
 
 vi.mock("../../api.js", () => api);
 
-// @ts-expect-error — portal modules are plain JS without sibling declarations.
 import {
   HostAgents,
   hostAgentName,
   hostLevelUses,
   hostPeople,
   isPersonEmail,
+  // @ts-expect-error — portal modules are plain JS without sibling declarations.
 } from "./host-agents.js";
 // @ts-expect-error — portal modules are plain JS without sibling declarations.
 import { AccessList } from "./access-list.js";

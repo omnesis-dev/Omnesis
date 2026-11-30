@@ -43,6 +43,10 @@ export function mountOAuthAccessRoutes(
     /** See `mountOAuthAuthorizationRoutes`. */
     localMcp?: () => import("../../local-mcp-listener.js").LocalMcpState;
     pendingCertificateOrigins?: () => Promise<ReadonlySet<string>>;
+    /** See `mountOAuthAuthorizationRoutes`. */
+    probeHostKeys?: (
+      issuer: string,
+    ) => Promise<import("../../access/host-identity.js").HostKeysProbe>;
   } = {},
 ): void {
   mountOAuthAccessProtocolRoutes(app, access, options);
