@@ -221,6 +221,31 @@ describe("AnthropicCompleter", () => {
     });
   });
 
+  test("completeWithUsage() counts no cached input when the reply reports none", async () => {
+    mockCreate.mockImplementationOnce(() =>
+      Promise.resolve({
+        content: [{ type: "text" as const, text: "ok" }],
+        usage: { input_tokens: 40, output_tokens: 3 },
+      } as never),
+    );
+    const provider = new AnthropicCompleter("claude-sonnet-5-5", "test-key");
+    await expect(provider.completeWithUsage("prompt")).resolves.toEqual({
+      text: "ok",
+      usage: { promptTokens: 40, completionTokens: 3 },
+    });
+  });
+
+  test("completeWithUsage() reports no usage when the reply carries none", async () => {
+    mockCreate.mockImplementationOnce(() =>
+      Promise.resolve({ content: [{ type: "text" as const, text: "ok" }] } as never),
+    );
+    const provider = new AnthropicCompleter("claude-sonnet-5-5", "test-key");
+    await expect(provider.completeWithUsage("prompt")).resolves.toEqual({
+      text: "ok",
+      usage: null,
+    });
+  });
+
   test("name is 'anthropic'", () => {
     const provider = new AnthropicCompleter("claude-haiku-4-5-20251001", "test-key");
     expect(provider.name).toBe("anthropic");
