@@ -74,6 +74,8 @@ export default defineProvider<QuoContext>({
     // A double never inherits the real state declaration. The real source
     // decodes its own cursor at the top of sync().
     contract: undefined,
+    // The real source's settings fall back to their defaults without it.
+    config: undefined,
     async create(options, provider) {
       const host = options.host && { ...options.host, now: fixtureNow };
       const instance = await source.create!({ ...options, host }, provider);

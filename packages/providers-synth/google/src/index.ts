@@ -119,6 +119,8 @@ export default defineProvider<Record<string, never>>({
       // The double drives its own cursor; the real source's decoder does not
       // know it. Inheriting the declaration refuses that cursor on the next tick.
       contract: undefined,
+      // Its settings are the fixture's; the real declaration's defaults apply.
+      config: undefined,
       async create({ sourceId, providerId, sourceConfig, host }) {
         if (s.id === "gmail") {
           const emails = loadEmails();
