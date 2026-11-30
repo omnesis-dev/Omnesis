@@ -27,15 +27,26 @@ public enum SafariCaptureAppBridge {
         cachedSync?.block
     }
 
+    /// Asks for the owner's passkey on the gateway's page and finishes the credential; see
+    /// `SafariCaptureCredentialSync.confirmWithPasskey()`.
+    static func confirmWithPasskey() async -> SafariCaptureConfirmation {
+        await sync()?.confirmWithPasskey() ?? .failed
+    }
+
     private static func sync() -> SafariCaptureCredentialSync? {
         if let cachedSync { return cachedSync }
         guard let keychain = SafariCaptureCredentials.sharedKeychain() else { return nil }
         let request: SafariCaptureCredentialProvisioner.Request = { request in
             try await OmnesisURLSession.shared.data(for: request)
         }
-        let sync = SafariCaptureCredentialSync(store: keychain, request: request) { pairing in
-            try await SafariCaptureCredentialSync.gatewaySupportsPhoneWebCapture(pairing, request: request)
-        }
+        let sync = SafariCaptureCredentialSync(
+            store: keychain,
+            request: request,
+            gatewaySupports: { pairing in
+                try await SafariCaptureCredentialSync.gatewayCapabilities(pairing, request: request)
+            },
+            confirm: StepUpSystemBrowser.confirm
+        )
         cachedSync = sync
         return sync
     }

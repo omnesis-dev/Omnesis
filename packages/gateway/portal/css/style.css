@@ -20432,6 +20432,9 @@ summary.decision-card-head {
 .cloud-pairing-revoked { margin: 12px 0 0; padding: 10px 14px; border-radius: 8px; font-size: 13px; color: var(--text-primary); border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--border)); background: color-mix(in srgb, var(--warning) 8%, transparent); }
 .cloud-pairing-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 .cloud-pairing-request p.cloud-pairing-question { margin: 16px 0 0; font-size: 14px; font-weight: 600; color: var(--text-primary); }
+/* The change an app asks the owner to confirm on /portal/step-up, in the gateway's words. */
+.step-up-action { margin: 12px 0 0; font-size: 1.15rem; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
+a.login-button { display: block; box-sizing: border-box; text-align: center; text-decoration: none; }
 /* A six-digit code reads as two groups of three. */
 .cloud-pairing-code > span + span { margin-left: 0.35em; }
 .cloud-pairing-email { display: block; margin: 2px 0; font-size: 15px; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }

@@ -15,6 +15,9 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     public let phoneWebCapture: GatewayCapabilityRange?
     /// Putting this install's device key on its own device row (`POST /devices/key/bind`).
     public let deviceKeyBinding: GatewayCapabilityRange?
+    /// Confirming a refused request with the owner's passkey on the gateway's page
+    /// (`POST /admin/step-up/page`, see `GatewayStepUp`).
+    public let appStepUp: GatewayCapabilityRange?
 
     /// The `taskConversations` version this app speaks.
     static let taskConversationsVersion = 1
@@ -23,16 +26,18 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         taskConversations: GatewayCapabilityRange? = nil,
         taskNoteCapture: GatewayCapabilityRange? = nil,
         phoneWebCapture: GatewayCapabilityRange? = nil,
-        deviceKeyBinding: GatewayCapabilityRange? = nil
+        deviceKeyBinding: GatewayCapabilityRange? = nil,
+        appStepUp: GatewayCapabilityRange? = nil
     ) {
         self.taskConversations = taskConversations
         self.taskNoteCapture = taskNoteCapture
         self.phoneWebCapture = phoneWebCapture
         self.deviceKeyBinding = deviceKeyBinding
+        self.appStepUp = appStepUp
     }
 
     private enum CodingKeys: String, CodingKey {
-        case taskConversations, taskNoteCapture, phoneWebCapture, deviceKeyBinding
+        case taskConversations, taskNoteCapture, phoneWebCapture, deviceKeyBinding, appStepUp
     }
 
     public init(from decoder: Decoder) throws {
@@ -42,6 +47,7 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         taskConversations = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .taskConversations)
         phoneWebCapture = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .phoneWebCapture)
         deviceKeyBinding = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .deviceKeyBinding)
+        appStepUp = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .appStepUp)
     }
 
     /// Whether the Safari extension may be given its web-only token here.
@@ -56,6 +62,11 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     /// Whether this gateway accepts this app's device-key binding.
     public var supportsDeviceKeyBinding: Bool {
         deviceKeyBinding?.contains(1) ?? false
+    }
+
+    /// Whether this app can confirm a step-up on the gateway's own page.
+    public var supportsAppStepUp: Bool {
+        appStepUp?.contains(1) ?? false
     }
 
     /// Whether this app can start a chat about a task on this gateway.

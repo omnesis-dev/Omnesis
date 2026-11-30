@@ -63,6 +63,24 @@ public enum SafariCaptureBlock: Equatable, Sendable {
     /// The gateway does not advertise phone web capture: it is older than
     /// this app, and would widen the token or let a resync wipe the pages.
     case gatewayUpdateNeeded
-    /// The gateway asked for a passkey step-up, which this app cannot run.
+    /// The gateway asks for the owner's passkey, and this app can ask for it on the gateway's
+    /// page (`GatewayStepUp`) once the person chooses to.
+    case confirmWithPasskey
+    /// The gateway refused for now: a security lock (`.unavailable`), or a passkey step-up this
+    /// app cannot run there because the gateway is too old to offer its page (`.required`).
     case stepUp(StepUpRefusal)
+}
+
+/// How a passkey confirmation the person started from Settings → Safari ended.
+public enum SafariCaptureConfirmation: Equatable, Sendable {
+    /// Confirmed: the extension has its credential.
+    case confirmed
+    /// The person closed the gateway's page. Nothing changed.
+    case cancelled
+    /// The page returned without a confirmation the gateway kept for this iPhone.
+    case notConfirmed
+    /// A security lock came on; the block now says so.
+    case unavailable
+    /// The gateway could not be reached, or answered something else.
+    case failed
 }
