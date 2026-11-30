@@ -1767,6 +1767,58 @@
       "value": "pass@omnesis.example-net.ts.net",
       "paths": ["packages/cli/src/commands/tailscale.test.ts"],
       "reason": "invented URL userinfo in a --gateway refusal test"
+    },
+    {
+      "value": "2@s.whatsapp.net",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "1-2@g.us",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "14155550142@s.whatsapp.net",
+      "paths": [
+        "packages/providers/whatsapp/src/contact-identity.test.ts",
+        "packages/providers/whatsapp/src/contact-names-rerender.test.ts",
+        "packages/providers/whatsapp/src/normalizer.test.ts"
+      ],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "123-456@g.us",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "x@s.whatsapp.net",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "3@s.whatsapp.net",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "14155550199@s.whatsapp.net",
+      "paths": [
+        "packages/providers/whatsapp/src/contact-names-rerender.test.ts",
+        "packages/providers/whatsapp/src/normalizer.test.ts"
+      ],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "14155550123@s.whatsapp.net",
+      "paths": ["packages/providers/whatsapp/src/contact-names-rerender.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "14155550177@s.whatsapp.net",
+      "paths": ["packages/providers/whatsapp/src/contact-names-rerender.test.ts"],
+      "reason": "reviewed invented fixture"
     }
   ],
   "phones": [
@@ -3197,11 +3249,6 @@
       "reason": "Reviewed deterministic output of the original fictional universe authoring modules; fictional cast/venue/product or public title-case prose, never personal corpus data."
     },
     {
-      "value": "Maya   Reeves",
-      "paths": ["packages/providers/quo/src/contact-names.test.ts"],
-      "reason": "Invented contact name with extra spaces, testing that Quo contact names are cleaned; fictional, never personal corpus data."
-    },
-    {
       "value": "Meadow Cycle Repairs",
       "paths": ["evals/universes/sacha-bellamy/sources/lunchflow-accounts/transactions.json"],
       "reason": "Reviewed deterministic output of the original fictional universe authoring modules; fictional cast/venue/product or public title-case prose, never personal corpus data."
@@ -3699,7 +3746,10 @@
     },
     {
       "value": "Example Lane",
-      "paths": ["evals/universes/sacha-bellamy/_build/scenario-homes.mjs"],
+      "paths": [
+        "evals/universes/sacha-bellamy/_build/scenario-homes.mjs",
+        "evals/universes/sacha-bellamy/sources/whatsapp-messages/messages.json"
+      ],
       "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
     },
     {
@@ -4049,7 +4099,10 @@
     },
     {
       "value": "Sample Terrace",
-      "paths": ["evals/universes/sacha-bellamy/_build/scenario-homes.mjs"],
+      "paths": [
+        "evals/universes/sacha-bellamy/_build/scenario-homes.mjs",
+        "evals/universes/sacha-bellamy/sources/whatsapp-messages/messages.json"
+      ],
       "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
     },
     {
@@ -4097,7 +4150,11 @@
     },
     {
       "value": "The Lantern Room",
-      "paths": ["evals/universes/sacha-bellamy/_build/scenario-gifts.mjs"],
+      "paths": [
+        "evals/universes/sacha-bellamy/_build/scenario-gifts.mjs",
+        "evals/universes/sacha-bellamy/_build/finance-health.mjs",
+        "evals/universes/sacha-bellamy/sources/lunchflow-accounts/transactions.json"
+      ],
       "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
     },
     {
@@ -4120,7 +4177,9 @@
       "paths": [
         "evals/universes/sacha-bellamy/_build/scenario-commitments.mjs",
         "evals/universes/sacha-bellamy/_build/scenario-gifts.mjs",
-        "evals/universes/sacha-bellamy/_build/shared.mjs"
+        "evals/universes/sacha-bellamy/_build/shared.mjs",
+        "evals/universes/sacha-bellamy/_build/finance-health.mjs",
+        "evals/universes/sacha-bellamy/sources/lunchflow-accounts/transactions.json"
       ],
       "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
     },
@@ -12943,7 +13002,10 @@
     },
     {
       "value": "Rate Limit Exceeded",
-      "paths": ["packages/providers/google/src/broker.test.ts"],
+      "paths": [
+        "packages/providers/google/src/broker.test.ts",
+        "packages/providers/google/src/drive.test.ts"
+      ],
       "reason": "Google API error message text."
     },
     {
@@ -13208,6 +13270,45 @@
         "packages/providers/apple/src/imessage.test.ts"
       ],
       "reason": "invented contact name from the CLAUDE.md example set in the Apple provider's iMessage and contact-name tests; no corpus provenance"
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": [
+        "packages/providers/whatsapp/src/contact-identity.test.ts",
+        "packages/providers/whatsapp/src/contact-names-rerender.test.ts",
+        "packages/providers/whatsapp/src/normalizer.test.ts"
+      ],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Studio Northstar",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Stellar Sound",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Sarah Mendez",
+      "paths": ["packages/providers/whatsapp/src/contact-names-rerender.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Jamie Lopez",
+      "paths": ["packages/providers/whatsapp/src/contact-names-rerender.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Riverside Book Club",
+      "paths": ["packages/providers/whatsapp/src/normalizer.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Maya   Reeves",
+      "paths": ["packages/providers/quo/src/contact-names.test.ts"],
+      "reason": "Invented contact name with extra spaces, testing that Quo contact names are cleaned; fictional, never personal corpus data."
     },
     {
       "value": "Example Workshop",
