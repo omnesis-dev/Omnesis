@@ -32,11 +32,13 @@ import {
 } from "@omnesis/core";
 import { resolveAnthropicApiKey } from "../model-credentials.js";
 import {
+  AnthropicOneShot,
   AnthropicTemperature,
-  NO_THINKING,
+  applyShape,
   responseText,
   samplingClient,
   withTemperature,
+  type OneShotCapabilities,
 } from "./anthropic-messages.js";
 import { prepareAnswerWitnessRequest, parseAnswerWitnessVerdict } from "./answer-entailment.js";
 import {
@@ -372,22 +374,28 @@ function withoutUsage(provider: CompleteCapability): EntailmentCompleter {
  * call fails open at the gate instead of stalling a run for the SDK's
  * multi-minute default.
  */
-function anthropicEntailmentCompleter(modelId: string, apiKey: string): EntailmentCompleter {
+function anthropicEntailmentCompleter(
+  modelId: string,
+  apiKey: string,
+  capabilities?: OneShotCapabilities,
+): EntailmentCompleter {
   const client = samplingClient({ apiKey, timeout: VERIFIER_CALL_LIMIT_MS, maxRetries: 1 });
   const sampling = new AnthropicTemperature();
+  const oneShot = new AnthropicOneShot(capabilities);
   return {
     modelId,
     complete: async (prompt, opts) => {
       const request = {
         model: modelId,
         max_tokens: opts?.maxTokens ?? 128,
-        thinking: NO_THINKING,
         messages: [{ role: "user" as const, content: prompt }],
       };
-      const response = await sampling.send(opts?.temperature ?? 0, (temperature) =>
-        client.messages.create(
-          withTemperature(request, temperature),
-          opts?.signal ? { signal: opts.signal } : undefined,
+      const response = await oneShot.send((shape) =>
+        sampling.send(opts?.temperature ?? 0, (temperature) =>
+          client.messages.create(
+            withTemperature(applyShape(request, shape), temperature),
+            opts?.signal ? { signal: opts.signal } : undefined,
+          ),
         ),
       );
       return {
@@ -481,7 +489,9 @@ async function loadVerifier(
         return null;
       }
       log.info(`Entailment verifier configured (anthropic): ${resolved.catalogId}`);
-      return build(anthropicEntailmentCompleter(resolved.apiModelId, apiKey));
+      return build(
+        anthropicEntailmentCompleter(resolved.apiModelId, apiKey, resolved.catalogEntry),
+      );
     }
 
     case "http": {
