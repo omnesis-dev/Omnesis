@@ -14,7 +14,7 @@ import {
   pickGatewayExitCode,
 } from "../utils.js";
 import { backendServes, buildBackendAddPatch, parseParams } from "./backend-patch.js";
-import type { ModelsOverview } from "@omnesis/core";
+import type { ConfidentialAttestationReport, ModelsOverview } from "@omnesis/core";
 
 interface OverviewResponse extends ModelsOverview {
   activeDownloads: unknown[];
@@ -490,6 +490,83 @@ const backendKeyStatusCommand = defineCommand({
   },
 });
 
+// ── backend attestation ──────────────────────────────────────────────
+
+const STEP_LABELS: Record<string, string> = {
+  fetchDigest: "signed release of the enclave's code found",
+  verifyCode: "release signature and provenance checked",
+  verifyEnclave: "hardware attestation report checked",
+  compareMeasurements: "running code matches the release",
+  verifyCertificate: "enclave keys are the attested ones",
+};
+
+const backendAttestationCommand = defineCommand({
+  meta: {
+    name: "attestation",
+    description: "Show what was verified about a confidential backend's enclave",
+  },
+  args: {
+    name: { type: "positional", description: "Backend name", required: true },
+    verify: { type: "boolean", description: "Verify the enclave again first", default: false },
+    json: {
+      type: "boolean",
+      description: "Print the full evidence, including the provider's verification document",
+      default: false,
+    },
+  },
+  async run(ctx) {
+    const name = ctx.args.name;
+    const path = `/admin/inference/backends/${encodeURIComponent(name)}/attestation`;
+    const report = await withSpinner(
+      ctx.args.verify ? `Verifying ${name}'s enclave` : `Loading ${name}'s verification`,
+      () =>
+        gatewayJson<ConfidentialAttestationReport>(path, {
+          method: ctx.args.verify ? "POST" : "GET",
+        }),
+    );
+    if (ctx.args.json) {
+      console.log(JSON.stringify(report, null, 2));
+      if (report.state !== "verified") throw new CliError("", EXIT_FAILURE);
+      return;
+    }
+    if (report.state === "verified") {
+      console.log(`${c.green}✔${c.reset} ${name}: enclave verified — requests are sealed to it`);
+    } else if (report.state === "failed") {
+      console.log(
+        `${c.red}✖${c.reset} ${name}: enclave not verified, nothing is sent — ${report.error ?? "unknown error"}`,
+      );
+    } else {
+      console.log(
+        `${c.yellow}⚠${c.reset} ${name}: not verified yet. Run with --verify, or send a request.`,
+      );
+    }
+    const row = (label: string, value: string | undefined) => {
+      if (value) console.log(`  ${c.dim}${label.padEnd(16)}${c.reset}${value}`);
+    };
+    row("Enclave", report.enclaveHost);
+    row(
+      "Code release",
+      report.releaseTag ? `${report.configRepo} ${report.releaseTag}` : report.configRepo,
+    );
+    row("Release digest", report.releaseDigest);
+    row("Measured code", report.enclaveFingerprint);
+    row("Verified at", report.verifiedAt);
+    row("Verifier", report.verifier && `${report.verifier.name} ${report.verifier.version}`);
+    for (const [step, result] of Object.entries(report.steps)) {
+      const mark =
+        result.status === "success"
+          ? `${c.green}✔${c.reset}`
+          : result.status === "failed"
+            ? `${c.red}✖${c.reset}`
+            : `${c.dim}·${c.reset}`;
+      console.log(
+        `  ${mark} ${STEP_LABELS[step] ?? step}${result.error ? ` — ${result.error}` : ""}`,
+      );
+    }
+    if (report.state !== "verified") throw new CliError("", EXIT_FAILURE);
+  },
+});
+
 // ── backend key (group) ──────────────────────────────────────────────
 
 const backendKeyCommand = defineCommand({
@@ -512,6 +589,7 @@ export const backendCommand = defineCommand({
     test: backendTestCommand,
     verify: backendVerifyCommand,
     models: backendModelsCommand,
+    attestation: backendAttestationCommand,
     key: backendKeyCommand,
   },
   async run(ctx) {

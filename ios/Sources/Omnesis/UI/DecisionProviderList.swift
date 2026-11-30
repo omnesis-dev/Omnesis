@@ -76,6 +76,7 @@ struct DecisionProviderList: View {
             title: backend.key,
             subtitle: "\(provider) · \(Self.hostLabel(backend.decision?.url ?? ""))",
             badge: inUse ? "In use" : nil,
+            confidential: backend.status.isConfidential,
             action: { onPick(.existing(backend)) }
         )
     }
@@ -85,6 +86,7 @@ struct DecisionProviderList: View {
             providerId: backend.preset?.brandId ?? "http",
             title: backend.key,
             subtitle: DecisionModelSetup.enableSummary(backend),
+            confidential: backend.status.isConfidential,
             action: { onPick(.enable(backend)) }
         )
     }
@@ -94,6 +96,7 @@ struct DecisionProviderList: View {
             providerId: preset.brandId,
             title: preset.name,
             subtitle: preset.decision?.note.map(Self.plainNote) ?? Self.hostLabel(preset.decision?.url ?? ""),
+            confidential: preset.isConfidential,
             action: { onPick(.preset(preset)) }
         )
     }
@@ -103,6 +106,7 @@ struct DecisionProviderList: View {
         title: String,
         subtitle: String,
         badge: String? = nil,
+        confidential: Bool = false,
         action: @escaping () -> Void
     )
         -> some View {
@@ -114,9 +118,10 @@ struct DecisionProviderList: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(title)
-                            .scaledFont(size: 15, weight: .semibold)
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1)
+                            .confidentialShield(confidential)
+                            .scaledFont(size: 15, weight: .semibold)
                         if let badge {
                             Text(badge)
                                 .scaledFont(size: 9, weight: .semibold)

@@ -32,6 +32,7 @@ import {
   fetchWithInferenceUrlPolicy,
   normalizeApiPathPrefix,
   retryRateLimitedRequest,
+  type ConfidentialInferenceConfig,
   type DecisionAnswer,
   type DecisionCapability,
   type DecisionQuestion,
@@ -73,6 +74,8 @@ export interface HttpChatDecisionOptions {
   apiPathPrefix?: string;
   apiKey?: string;
   allowRemoteInference: boolean;
+  /** Set when the backend is confidential: requests go only to its verified enclave, sealed. */
+  confidential?: ConfidentialInferenceConfig;
   modelControls?: ModelControls;
   modelBehavior?: ModelBehaviorValues;
   /** Per-request timeout. */
@@ -236,6 +239,7 @@ export class HttpChatDecision implements DecisionCapability {
           { method: "POST", headers, body, signal: deadline },
           {
             allowRemoteInference: this.opts.allowRemoteInference,
+            ...(this.opts.confidential ? { confidential: this.opts.confidential } : {}),
             ...(this.opts.fetchFn ? { fetchFn: this.opts.fetchFn } : {}),
           },
         ),

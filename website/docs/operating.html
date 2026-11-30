@@ -1014,6 +1014,16 @@ omnesis storage cancel JOB_ID --yes</pre>
                 </td>
               </tr>
               <tr>
+                <td>Tinfoil</td>
+                <td><code>https://inference.tinfoil.sh/v1/decisions</code></td>
+                <td>
+                  <code>decision-large</code>, <code>decision-medium</code> and
+                  <code>decision-small</code>, with the same backend and key as Tinfoil's chat
+                  models. Decisions are verified and encrypted like every other Tinfoil request; see
+                  <a href="#confidential-backends">Confidential inference</a>.
+                </td>
+              </tr>
+              <tr>
                 <td>Ollama Cloud, Perplexity, Baseten, DeepInfra, Vercel AI Gateway, AI/ML API</td>
                 <td>Each provider's own decision endpoint</td>
                 <td>Hosted decision models with an API key; the backend serves only them.</td>
@@ -1125,9 +1135,14 @@ omnesis storage cancel JOB_ID --yes</pre>
           <li>
             <strong>Any OpenAI-compatible HTTP server</strong>, with presets for OpenAI, Google,
             Mistral, Groq, Cerebras, Together, Fireworks, DeepSeek, NVIDIA, xAI, Meta, Moonshot AI,
-            Regolo AI and OpenRouter. The same backend can also serve decision models through the
-            provider's decision API, and some backends serve only those; see
+            Regolo AI, OpenRouter and Tinfoil. The same backend can also serve decision models
+            through the provider's decision API, and some backends serve only those; see
             <a href="#decision-model-providers">Where the decision model runs</a>.
+          </li>
+          <li>
+            <strong>Confidential backends</strong>, which run models in attested hardware enclaves
+            so the provider cannot read what is sent to them; see
+            <a href="#confidential-backends">Confidential inference</a>.
           </li>
           <li>
             <strong>Anthropic</strong>, assigned as <code>anthropic/&lt;model&gt;</code>. Add the
@@ -1382,6 +1397,62 @@ omnesis storage cancel JOB_ID --yes</pre>
           drops them at once and searches by keyword until it finishes).
         </p>
 
+        <h3 id="confidential-backends">Confidential inference</h3>
+        <p>
+          A Tinfoil backend runs each model inside a hardware enclave whose code is published and
+          signed. Before sending anything, the gateway verifies the enclave: it checks the
+          processor's attestation report against the chip vendor's certificates, matches the
+          measured code to the signed release of its public source repository, and checks that the
+          enclave's keys are the attested ones. Every request body is then encrypted to that
+          enclave, so prompts, documents, images and audio are readable only inside it; neither the
+          provider's network nor its operators see them. If the verification fails, nothing is sent
+          and the backend shows as unreachable.
+        </p>
+        <p>
+          Add it with <strong>Add backend → Tinfoil</strong> and an API key from your Tinfoil
+          account, or <code>omnesis backend add tinfoil --key … --allow-remote</code>. A backend
+          made from the Tinfoil preset, or whose address is on <code>tinfoil.sh</code>, is always
+          confidential, however it was added. Tinfoil serves chat models with tools, vision models,
+          an embedding model, speech-to-text and decision models, so it can take the agent,
+          embedder, OCR, transcriber and decision roles; decisions run in the same verified
+          enclaves. It is still remote inference and needs <strong>Allow cloud inference</strong>.
+        </p>
+        <p>
+          A small shield after a provider or model name, in the portal and the apps, marks a
+          confidential backend. The backend's row under
+          <strong>Settings → Models → Backends</strong> shows <strong>Verified enclave</strong>;
+          <strong>Show proof</strong> lists what was verified (the enclave, the signed code release,
+          the measurements and each check) and <strong>Download evidence</strong> saves the
+          provider's full verification document.
+          <code>omnesis backend attestation tinfoil</code> prints the same,
+          <code>--verify</code> checks again first, and <code>--json</code> prints the full
+          evidence.
+        </p>
+        <div class="term">
+          <div class="term-bar"><span></span><span></span><span></span></div>
+          <div class="term-body">
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd">omnesis backend attestation tinfoil --verify</span>
+            </p>
+            <p class="tight t-ok">✔ tinfoil: enclave verified — requests are sealed to it</p>
+            <pre>
+  Enclave         inference.tinfoil.sh
+  Code release    tinfoilsh/confidential-model-router v0.0.179
+  ✔ signed release of the enclave's code found
+  ✔ release signature and provenance checked
+  ✔ hardware attestation report checked
+  ✔ running code matches the release
+  ✔ enclave keys are the attested ones</pre>
+          </div>
+        </div>
+        <p>
+          To use a dedicated enclave instead of Tinfoil's shared router, set
+          <code>inference.backends.&lt;name&gt;.confidential</code> to
+          <code>{"provider": "tinfoil", "enclaveUrl": "https://…", "configRepo": "owner/repo"}</code
+          >, naming the repository whose signed releases its code must match. Personal transcription
+          vocabulary is never sent to a remote backend, confidential or not.
+        </p>
         <h3 id="model-settings">Reasoning settings</h3>
         <p>
           Reasoning models accept settings that trade answer quality against latency and cost, and

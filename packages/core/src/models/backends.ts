@@ -24,7 +24,16 @@
 import type { GgufCatalogEntry, AnthropicCatalogEntry } from "./types.js";
 import type { CapabilityRole } from "./capabilities.js";
 import type { ModelSettingsByRole, ModelControls, ModelBehaviorValues } from "./model-behavior.js";
-import type { DecisionAuth, DecisionProtocol, DecisionScoreField } from "./decision-api.js";
+import type {
+  DecisionAuth,
+  DecisionInputFormat,
+  DecisionProtocol,
+  DecisionScoreField,
+} from "./decision-api.js";
+import type {
+  ConfidentialAttestation,
+  ConfidentialInferenceConfig,
+} from "./confidential-inference.js";
 
 // ── Backend types ─────────────────────────────────────────────────────
 
@@ -63,8 +72,9 @@ export interface ModelTokenLimits {
 export interface HttpBackendConfig {
   type: "http";
   /**
-   * The preset the backend was made from (its brand and suggestions). Never
-   * changes how requests are sent.
+   * The preset the backend was made from (its brand and suggestions). It
+   * changes how requests are sent only for a confidential provider, whose
+   * backends are always verified and sealed (see `backendConfidential`).
    */
   preset?: string;
   /** OpenAI-compatible base URL. Absent on a backend that serves only decision models. */
@@ -101,6 +111,13 @@ export interface HttpBackendConfig {
   agentTimeoutMs?: number;
   /** How the transcriber role talks to this backend, when the probe's own finding is not wanted. */
   transcription?: TranscriptionBackendOptions;
+  /**
+   * The backend runs its models in attested enclaves: every request is sent
+   * only after the enclave is verified, with its body encrypted to it. A
+   * backend on a confidential provider's API (its preset or URL) is
+   * confidential without this; set it to name a specific enclave.
+   */
+  confidential?: ConfidentialInferenceConfig;
 }
 
 /**
@@ -116,6 +133,8 @@ export interface HttpBackendDecisionConfig {
   auth?: DecisionAuth;
   /** Defaults to `score`. */
   scoreField?: DecisionScoreField;
+  /** How a structured item is sent; defaults to the preset's, then `json`. */
+  inputFormat?: DecisionInputFormat;
   /** Whether the provider refuses requests without a key, so a missing key shows as unavailable. */
   keyRequired?: boolean;
   maxConcurrency?: number;
@@ -264,6 +283,11 @@ export interface ResolvedHttp extends ResolvedBase {
    */
   transcription?: { protocol: TranscriptionProtocol; maxChunkSeconds?: number };
   /**
+   * Set when the backend is confidential: every request this assignment makes
+   * goes through the verified, encrypted channel to its enclave.
+   */
+  confidential?: ConfidentialInferenceConfig;
+  /**
    * Whether this config explicitly permits non-loopback HTTP inference. When
    * false, HTTP clients may only call loopback backends.
    */
@@ -386,6 +410,8 @@ export interface ResolvedDecisionBackend extends ResolvedBase {
   allowRemoteInference: boolean;
   /** Whether an API key is configured (the value is never exposed). */
   hasApiKey: boolean;
+  /** Set when the backend is confidential: decisions go only to its verified enclave, sealed. */
+  confidential?: ConfidentialInferenceConfig;
   available: boolean;
   reason?: string;
 }
@@ -427,6 +453,12 @@ export interface BackendStatus {
   status: "ok" | "reachable" | "unreachable" | "probing";
   /** Raw served-model ids reported by the backend's `/v1/models` probe. */
   models?: string[];
+  /**
+   * For a confidential backend, what the gateway verified about its enclave.
+   * A backend whose enclave fails verification is `unreachable`: nothing is
+   * sent to it.
+   */
+  confidential?: ConfidentialAttestation;
   /** Why the last probe wasn't fully `ok` (e.g. `"HTTP 500"`); set for `reachable`/`unreachable`. */
   reason?: string;
   reasonCode?: "remote_inference_disabled";

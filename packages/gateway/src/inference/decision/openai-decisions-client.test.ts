@@ -77,6 +77,15 @@ describe("toOpenAIDecisionsRequest", () => {
     ]);
   });
 
+  it("writes a structured item out as text for a server that takes text input only", () => {
+    expect(toOpenAIDecisionsRequest("m", REQUEST, "text").input).toBe(
+      JSON.stringify(REQUEST.state),
+    );
+    expect(toOpenAIDecisionsRequest("m", { ...REQUEST, state: "plain" }, "text").input).toBe(
+      "plain",
+    );
+  });
+
   it("refuses a question the API cannot take", () => {
     expect(() =>
       toOpenAIDecisionsRequest("m", {

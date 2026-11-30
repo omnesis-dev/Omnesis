@@ -39,6 +39,7 @@ import type {
   TranscriptionResult,
   TranscriptSegment,
   TranscriptionVocabulary,
+  ConfidentialInferenceConfig,
 } from "@omnesis/core";
 
 const log = createLogger("gateway:transcribe:http");
@@ -54,6 +55,8 @@ export interface HttpTranscriberOptions {
   apiKey?: string;
   /** Permit non-loopback HTTP inference. Defaults off. */
   allowRemoteInference?: boolean;
+  /** Set when the backend is confidential: requests go only to its verified enclave, sealed. */
+  confidential?: ConfidentialInferenceConfig;
   /** Injectable for tests; defaults to a fetch with no built-in response deadline. */
   fetchFn?: typeof fetch;
   /** Injectable audio decoder (tests). */
@@ -84,6 +87,7 @@ export class HttpTranscriber implements TranscribeCapability {
   private readonly model: string;
   private readonly apiKey?: string;
   private readonly allowRemoteInference: boolean;
+  private readonly confidential?: ConfidentialInferenceConfig;
   private readonly fetchFn: typeof fetch;
   private readonly decodeAudio: AudioDecoder;
   private readonly maxChunkSamples: number;
@@ -97,6 +101,7 @@ export class HttpTranscriber implements TranscribeCapability {
     this.name = `http-transcriber:${opts.model}`;
     this.apiKey = opts.apiKey;
     this.allowRemoteInference = opts.allowRemoteInference === true;
+    this.confidential = opts.confidential;
     this.fetchFn = opts.fetchFn ?? fetchAllowingSlowResponse;
     this.decodeAudio =
       opts.decodeAudio ??
@@ -216,7 +221,11 @@ export class HttpTranscriber implements TranscribeCapability {
         fetchWithInferenceUrlPolicy(
           this.endpoint,
           { method: "POST", headers, body, signal },
-          { allowRemoteInference: this.allowRemoteInference, fetchFn: this.fetchFn },
+          {
+            allowRemoteInference: this.allowRemoteInference,
+            fetchFn: this.fetchFn,
+            confidential: this.confidential,
+          },
         ),
       {
         signal,

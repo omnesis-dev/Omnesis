@@ -130,6 +130,7 @@ function loadCompletionProvider(
         model: resolved.model,
         apiKey: deps.getBackendApiKey?.(resolved.backendKey),
         allowRemoteInference: resolved.allowRemoteInference,
+        confidential: resolved.confidential,
         protocol: resolved.protocol,
         modelControls: resolved.modelControls,
         modelBehavior: resolved.modelBehavior,

@@ -43,6 +43,13 @@ export type DecisionAuth =
  */
 export type DecisionScoreField = "score" | "expected_level";
 
+/**
+ * How the OpenAI Decisions wire format carries a structured item: `json` as
+ * an `input_json` content part, `text` as the item's JSON written out as the
+ * `input` string, for a server that takes text input only (Tinfoil).
+ */
+export type DecisionInputFormat = "json" | "text";
+
 /** A value the operator supplies to complete a preset's decision URL. */
 export interface DecisionPresetUrlParam {
   /** Placeholder name in the URL, written `{key}`. */

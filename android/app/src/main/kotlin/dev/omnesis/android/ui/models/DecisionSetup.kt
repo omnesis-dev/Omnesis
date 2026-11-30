@@ -143,6 +143,14 @@ object DecisionSetup {
         Provider.Custom -> null
     }
 
+    /** Whether a provider's backend is, or a backend made from it would be, confidential. */
+    fun isConfidential(provider: Provider): Boolean = when (provider) {
+        is Provider.Existing -> provider.backend.isConfidential
+        is Provider.Enable -> provider.backend.isConfidential
+        is Provider.Preset -> provider.preset.isConfidential
+        Provider.Custom -> false
+    }
+
     /** The brand id a provider's icon is drawn from. */
     fun brandId(provider: Provider): String = presetOf(provider)?.id ?: "http"
 

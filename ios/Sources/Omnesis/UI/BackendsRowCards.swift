@@ -25,10 +25,11 @@ struct BackendRowCard: View {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
                             Text(row.key)
-                                .scaledFont(size: 15, weight: .semibold)
                                 .foregroundStyle(Theme.textPrimary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
+                                .confidentialShield(row.status.isConfidential)
+                                .scaledFont(size: 15, weight: .semibold)
                             statusBadge
                         }
                         if let url = row.status.url?.isEmpty == false ? row.status.url : row.status.decision?.url {
@@ -333,10 +334,11 @@ struct BackendDetailView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(row.key)
-                            .scaledFont(size: 16, weight: .semibold)
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1)
                             .truncationMode(.middle)
+                            .confidentialShield(row.status.isConfidential)
+                            .scaledFont(size: 16, weight: .semibold)
                         statusBadge
                     }
                     if let url = row.status.url?.isEmpty == false ? row.status.url : row.status.decision?.url {

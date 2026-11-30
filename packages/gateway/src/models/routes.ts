@@ -20,6 +20,8 @@
  *   GET    /admin/models/doctor/:id                          → integrity check
  *   POST   /admin/inference/backends/:key/probe              → re-probe an HTTP backend
  *   POST   /admin/inference/backends/:key/verify            → behavioral capability check
+ *   GET    /admin/inference/backends/:key/attestation       → a confidential backend's enclave evidence
+ *   POST   /admin/inference/backends/:key/attestation       → verify its enclave again, then the evidence
  *   POST   /admin/inference/anthropic/refresh               → refresh Anthropic's model catalog
  *   POST   /admin/inference/codex/refresh                   → refresh Codex login/model status
  *   POST   /admin/inference/codex/agent                     → assign Codex if Agent is unassigned
@@ -110,6 +112,11 @@ interface RegisterOptions {
     role: CapabilityRole,
     opts?: { force?: boolean },
   ) => Promise<import("@omnesis/core").CapabilityVerdict>;
+  /** A confidential backend's verification evidence; undefined when it is not confidential. */
+  backendAttestation?: (
+    key: string,
+    opts?: { fresh?: boolean },
+  ) => Promise<import("@omnesis/core").ConfidentialAttestationReport | undefined>;
   getCodexStatus?: () => CodexBackendStatus;
   refreshCodexStatus?: () => Promise<CodexBackendStatus>;
   setupCodexAgent?: (model: string) => Promise<AgentSetupResult>;
@@ -483,6 +490,23 @@ export function registerModelRoutes(app: RouteApp, opts: RegisterOptions): void 
       ...(result.reason ? { reason: result.reason } : {}),
     });
   });
+
+  // A confidential backend's enclave evidence: what was verified, and the
+  // provider's own verification document, for the operator to read or keep.
+  // GET reads the current verification; POST verifies the enclave again first.
+  const attestation = async (key: string, fresh: boolean) => {
+    if (!modelInferenceOverview().backends[key])
+      throw new BadRequestError(`unknown backend: ${key}`);
+    const report = await opts.backendAttestation?.(key, { fresh });
+    if (!report) throw new BadRequestError(`backend "${key}" is not a confidential backend`);
+    return report;
+  };
+  app.get("/admin/inference/backends/:key/attestation", scope.admin(), async (c) =>
+    c.json(await attestation(c.req.param("key"), false)),
+  );
+  app.post("/admin/inference/backends/:key/attestation", scope.admin(), async (c) =>
+    c.json(await attestation(c.req.param("key"), true)),
+  );
 
   // Behavioral capability confirm for one (backend, model, role). On-demand
   // only — never auto-probed per model on page load.
