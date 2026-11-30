@@ -417,7 +417,7 @@
                 <td>
                   Your LinkedIn direct messages as Kondo holds them, each chat's day as one
                   conversation document, archived chats included; the people you message feed the
-                  people graph. Offered only when the Gateway runs with
+                  people graph. Offered only when the collector runs with
                   <code>OMNESIS_EXPERIMENTAL=1</code> — see <a href="#kondo">Kondo</a>.
                 </td>
               </tr>
@@ -630,15 +630,17 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         <h3 id="kondo">Kondo (LinkedIn messages)</h3>
         <p>
           Kondo is <strong>experimental</strong>: it appears in the source picker only when the
-          Gateway runs with <code>OMNESIS_EXPERIMENTAL=1</code>, and its behavior may change between
-          releases.
+          collector runs with <code>OMNESIS_EXPERIMENTAL=1</code>, and its behavior may change
+          between releases.
         </p>
         <p>
           <a href="https://www.trykondo.com">Kondo</a> is a LinkedIn inbox manager. LinkedIn offers
           no API for direct messages, so Omnesis reads them from Kondo, through the MCP server Kondo
           provides for this purpose, with read-only tools only: it never changes a label, an archive
           or a reminder, never sends anything, and never asks Kondo to fetch from LinkedIn on its
-          behalf. You need a Kondo account with your LinkedIn inbox in it.
+          behalf. You need a Kondo account with your LinkedIn inbox in it. Kondo is a third-party
+          service: the source works only while Kondo offers these tools and your account can use
+          them.
         </p>
         <div class="term">
           <div class="term-bar"><span></span><span></span><span></span></div>
@@ -667,8 +669,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             <strong>History and freshness.</strong> The first sync reads the conversations active in
             the last year (the <code>historyDays</code> setting) across the inbox and the archive.
             Later syncs read only the chats with new activity and re-render their days from the last
-            sync on. Kondo's history is a cache and can be incomplete; a resync reads every chat in
-            the window again.
+            sync on. Kondo's history is a cache of your LinkedIn inbox and can be incomplete: a
+            message Kondo adds to it later, older than the chat's newest activity, and a label or
+            archive change on a chat with no new message are picked up when the chat next has
+            activity, or by a resync, which reads every chat in the window again.
           </li>
           <li>
             <strong>People.</strong> Each person you message is identified by their LinkedIn member
