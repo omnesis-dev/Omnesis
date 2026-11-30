@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from "vitest";
 import { ProviderId, SourceId } from "@omnesis/types";
-import { DAVID, FAKE_ORG_ID, JAMIE, MAIN_LINE, MAYA, SUPPORT_LINE } from "./fake-quo.js";
+import { DAVID, FAKE_ORG_ID, JAMIE, MAIN_LINE, MAYA, SUPPORT_LINE } from "./testing/fake-quo.js";
 import { normalizeMessage, QUO_MESSAGE_URL_PATTERN, quoLid, quoMessageUrl } from "./normalizer.js";
 import { quoMessageSchema } from "./schemas.js";
 import type { NormalizeContext } from "./normalizer.js";

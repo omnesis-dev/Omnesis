@@ -21,7 +21,7 @@ import {
 } from "@omnesis/source-sdk/testing";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { QuoClient } from "./client.js";
-import { FAKE_API_KEY, FAKE_ORG_ID, FakeQuo, JAMIE, MAYA } from "./fake-quo.js";
+import { FAKE_API_KEY, FAKE_ORG_ID, FakeQuo, JAMIE, MAYA } from "./testing/fake-quo.js";
 import { QuoMessagesSource } from "./source.js";
 import { quoMessagesStateSpec } from "./state.js";
 import quoProvider from "./index.js";

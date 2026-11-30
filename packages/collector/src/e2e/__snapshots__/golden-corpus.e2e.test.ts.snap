@@ -45,6 +45,11 @@ exports[`Golden-corpus regression net (e2e-minimal) > people graph — top non-s
     "identifyingName": "Alex Chen",
   },
   {
+    "aliasCount": 3,
+    "documentCount": 7,
+    "identifyingName": "<unknown>",
+  },
+  {
     "aliasCount": 5,
     "documentCount": 5,
     "identifyingName": "Dave Ortiz",
@@ -60,14 +65,14 @@ exports[`Golden-corpus regression net (e2e-minimal) > people graph — top non-s
     "identifyingName": "Carol Nakamura",
   },
   {
-    "aliasCount": 3,
-    "documentCount": 3,
-    "identifyingName": "Daniel Harper",
+    "aliasCount": 2,
+    "documentCount": 4,
+    "identifyingName": "Jamie Lopez",
   },
   {
-    "aliasCount": 3,
-    "documentCount": 1,
-    "identifyingName": "River Example",
+    "aliasCount": 2,
+    "documentCount": 4,
+    "identifyingName": "Maya Reeves",
   },
 ]
 `;
@@ -104,13 +109,14 @@ exports[`Golden-corpus regression net (e2e-minimal) > per-source document count 
     "outlook-calendar:john.smith@example.com": 5,
     "outlook-email:john.smith@example.com": 3,
     "plaid:plaid-item-johnsmith": 2,
+    "quo-messages:ORexample01": 7,
     "screen-time:john.smith@icloud.example": 3,
     "slack:TEXAMPLE-USELF00": 1,
     "strava-activities:7000000": 3,
     "things:local": 3,
     "whatsapp-messages:+15550100": 3,
   },
-  "total": 106,
+  "total": 113,
 }
 `;
 
@@ -222,6 +228,7 @@ exports[`Golden-corpus regression net (e2e-minimal) > the source list contains e
   "outlook-calendar:john.smith@example.com",
   "outlook-email:john.smith@example.com",
   "plaid:plaid-item-johnsmith",
+  "quo-messages:ORexample01",
   "screen-time:john.smith@icloud.example",
   "slack:TEXAMPLE-USELF00",
   "strava-activities:7000000",

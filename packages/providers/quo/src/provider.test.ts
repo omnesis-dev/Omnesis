@@ -9,7 +9,7 @@ import { readProviderAccountCredentials, writeProviderAccountCredentials } from 
 import { AccountId, ProviderId } from "@omnesis/types";
 import { AuthFailure, type AuthSession } from "@omnesis/source-sdk";
 import { fakeProviderHost } from "@omnesis/source-sdk/testing";
-import { FAKE_API_KEY, FAKE_ORG_ID, FAKE_ORG_NAME, FakeQuo } from "./fake-quo.js";
+import { FAKE_API_KEY, FAKE_ORG_ID, FAKE_ORG_NAME, FakeQuo } from "./testing/fake-quo.js";
 import {
   authenticate,
   cleanupCredentials,

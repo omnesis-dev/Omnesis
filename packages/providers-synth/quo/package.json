@@ -1,0 +1,17 @@
+{
+  "name": "@omnesis/provider-quo-synth",
+  "version": "0.8.1",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "main": "src/index.ts",
+  "dependencies": {
+    "@omnesis/provider-quo": "*",
+    "@omnesis/providers-synth-common": "*",
+    "@omnesis/source-sdk": "*",
+    "zod": "^4.0.0"
+  },
+  "files": [
+    "dist"
+  ]
+}

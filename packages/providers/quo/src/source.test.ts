@@ -6,7 +6,7 @@ import { encodeSourceState, resolveSourceState } from "@omnesis/source-sdk";
 import { fakeSourceHost } from "@omnesis/source-sdk/testing";
 import { ProviderId, SourceId, SyncError } from "@omnesis/types";
 import { QuoClient } from "./client.js";
-import { FAKE_API_KEY, FAKE_ORG_ID, FakeQuo, JAMIE, MAIN_LINE, MAYA } from "./fake-quo.js";
+import { FAKE_API_KEY, FAKE_ORG_ID, FakeQuo, JAMIE, MAIN_LINE, MAYA } from "./testing/fake-quo.js";
 import { QuoMessagesSource } from "./source.js";
 import { quoMessagesStateSpec } from "./state.js";
 import type { SyncResult } from "@omnesis/source-sdk";

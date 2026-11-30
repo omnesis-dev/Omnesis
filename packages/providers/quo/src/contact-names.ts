@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { cleanPersonName } from "@omnesis/core";
 import { SyncError } from "@omnesis/types";
 import { canonicalPhone } from "./normalizer.js";
 import type { QuoClient } from "./client.js";
@@ -25,13 +26,19 @@ export interface ContactNamesLog {
   debug(message: string): void;
 }
 
-/** A contact's display name: first and last name, or the company when it has neither. */
+/**
+ * A contact's display name: first and last name, or the company when it has
+ * neither. A value that is only an email address, as a pasted contact can be,
+ * names nobody.
+ */
 export function contactName(contact: QuoContact): string | undefined {
-  const person = [contact.firstName, contact.lastName]
-    .map((part) => part?.trim())
-    .filter(Boolean)
-    .join(" ");
-  return person || contact.company?.trim() || undefined;
+  const person = cleanPersonName(
+    [contact.firstName, contact.lastName]
+      .map((part) => part?.trim())
+      .filter(Boolean)
+      .join(" "),
+  );
+  return person ?? cleanPersonName(contact.company ?? undefined);
 }
 
 /**

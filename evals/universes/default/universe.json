@@ -200,6 +200,11 @@
       "descriptorId": "slack",
       "accountIds": ["TEXAMPLE-USELF00"],
       "device": "macbook"
+    },
+    {
+      "descriptorId": "quo-messages",
+      "accountIds": ["ORexample01"],
+      "device": "macbook"
     }
   ]
 }

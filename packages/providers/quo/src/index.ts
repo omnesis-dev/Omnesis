@@ -33,7 +33,8 @@ export { quoMessagesStateSpec } from "./state.js";
 export type { QuoCursor } from "./state.js";
 export type { QuoMessage } from "./schemas.js";
 
-interface QuoContext {
+/** The account context every Quo source is created with. */
+export interface QuoContext {
   client: QuoClient;
   accountId: string;
   organizationName?: string;

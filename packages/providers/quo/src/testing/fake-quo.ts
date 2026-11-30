@@ -2,10 +2,11 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * An in-memory Quo API (version `2026-03-30`) for tests: the endpoints the
- * source reads, with the `createdAt` range filter, newest-first order, cursor
- * paging and the error envelope it relies on. Every value in it is invented,
- * and every number is in the fictional +1 (555) 010-0xxx range.
+ * An in-memory Quo API (version `2026-03-30`) for tests and the synthetic
+ * twin: the endpoints the source reads, with the `createdAt` range filter,
+ * newest-first order, cursor paging and the error envelope it relies on.
+ * Every default value in it is invented, and every number is in the
+ * fictional +1 (555) 010-0xxx range.
  */
 
 export const FAKE_API_KEY = "quo-test-key-0123456789";
@@ -20,6 +21,21 @@ export const SUPPORT_LINE = { id: "PNsupport02", phoneNumber: "+15550100200", na
 export const MAYA = "+15550100111";
 export const JAMIE = "+15550100122";
 export const DAVID = "+15550100133";
+
+/** One of the workspace's own numbers, as `/phone-numbers` lists it. */
+export interface FakePhoneNumber {
+  id: string;
+  phoneNumber: string;
+  name: string;
+}
+
+/** The workspace a fake serves; each field defaults to the invented one above. */
+export interface FakeQuoOptions {
+  apiKey?: string;
+  orgId?: string;
+  orgName?: string;
+  phoneNumbers?: FakePhoneNumber[];
+}
 
 export interface FakeContact {
   id: string;
@@ -46,9 +62,11 @@ export interface FakeMessage {
 
 export class FakeQuo {
   readonly messages: Array<FakeMessage | Record<string, unknown>> = [];
-  readonly phoneNumbers = [MAIN_LINE, SUPPORT_LINE];
+  readonly phoneNumbers: FakePhoneNumber[];
   readonly contacts: FakeContact[] = [];
-  orgId = FAKE_ORG_ID;
+  readonly apiKey: string;
+  orgId: string;
+  readonly orgName: string;
   /** Every request path served, with its query, decoded. */
   readonly requests: string[] = [];
   /** Answer the next request whose path contains `match` with this response instead. */
@@ -61,6 +79,13 @@ export class FakeQuo {
   /** While set, every request fails with this status. */
   outage: number | undefined;
   private seq = 0;
+
+  constructor(opts: FakeQuoOptions = {}) {
+    this.apiKey = opts.apiKey ?? FAKE_API_KEY;
+    this.orgId = opts.orgId ?? FAKE_ORG_ID;
+    this.orgName = opts.orgName ?? FAKE_ORG_NAME;
+    this.phoneNumbers = [...(opts.phoneNumbers ?? [MAIN_LINE, SUPPORT_LINE])];
+  }
 
   /** Add a message; `createdAt` defaults to one second after the previous one. */
   add(message: Partial<FakeMessage> & Pick<FakeMessage, "direction">): FakeMessage {
@@ -119,7 +144,7 @@ export class FakeQuo {
         headers: f!.headers,
       });
     }
-    if (headers.get("authorization") !== FAKE_API_KEY) return error(401, "Unauthorized");
+    if (headers.get("authorization") !== this.apiKey) return error(401, "Unauthorized");
     if (headers.get("quo-api-version") !== "2026-03-30") {
       return error(400, "The Quo-Api-Version header is required");
     }
@@ -129,7 +154,7 @@ export class FakeQuo {
         return json({
           data: {
             id: this.orgId,
-            name: FAKE_ORG_NAME,
+            name: this.orgName,
             subscriptionStatus: "active",
             createdAt: "2025-01-01T00:00:00Z",
             updatedAt: "2025-01-01T00:00:00Z",

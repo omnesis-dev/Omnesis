@@ -130,6 +130,7 @@
         "@omnesis/provider-outlook-synth",
         "@omnesis/provider-paperless",
         "@omnesis/provider-quo",
+        "@omnesis/provider-quo-synth",
         "@omnesis/provider-pi",
         "@omnesis/provider-plaid",
         "@omnesis/provider-plaid-synth",

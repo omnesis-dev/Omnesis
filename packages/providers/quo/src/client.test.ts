@@ -4,7 +4,13 @@
 import { describe, expect, test } from "vitest";
 import { SyncError } from "@omnesis/types";
 import { parseRetryAfterMs, QuoClient } from "./client.js";
-import { FAKE_API_KEY, FAKE_ORG_ID, FAKE_ORG_NAME, FakeQuo, MAIN_LINE } from "./fake-quo.js";
+import {
+  FAKE_API_KEY,
+  FAKE_ORG_ID,
+  FAKE_ORG_NAME,
+  FakeQuo,
+  MAIN_LINE,
+} from "./testing/fake-quo.js";
 
 function client(fake: FakeQuo, sleeps: number[] = [], key = FAKE_API_KEY) {
   return new QuoClient(key, {

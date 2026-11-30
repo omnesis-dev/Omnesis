@@ -603,7 +603,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             in <code>historyDays</code>), or back to the data cutoff when that is later. After that
             the source checks for new texts every five minutes. Indexed texts do not expire. A text
             deleted in Quo stays indexed, and a delivery status that changes after a text was
-            indexed is not updated.
+            indexed is not updated. A resync from scratch reads the same span again, so texts older
+            than <code>historyDays</code> are not brought back.
           </li>
           <li>
             <strong>Limits.</strong> Quo allows each key ten requests a second; the source stays

@@ -3197,6 +3197,11 @@
       "reason": "Reviewed deterministic output of the original fictional universe authoring modules; fictional cast/venue/product or public title-case prose, never personal corpus data."
     },
     {
+      "value": "Maya   Reeves",
+      "paths": ["packages/providers/quo/src/contact-names.test.ts"],
+      "reason": "Invented contact name with extra spaces, testing that Quo contact names are cleaned; fictional, never personal corpus data."
+    },
+    {
       "value": "Meadow Cycle Repairs",
       "paths": ["evals/universes/sacha-bellamy/sources/lunchflow-accounts/transactions.json"],
       "reason": "Reviewed deterministic output of the original fictional universe authoring modules; fictional cast/venue/product or public title-case prose, never personal corpus data."
@@ -13237,6 +13242,57 @@
       "value": "Sam Example",
       "paths": ["packages/providers/slack/src/source.test.ts"],
       "reason": "Invented Slack fixture name for the Slack source tests; fictional, never personal corpus data."
+    },
+    {
+      "value": "Harbor Lane Studio",
+      "paths": [
+        "evals/universes/default/sources/quo-messages/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/quo-messages/fake-corpus.json",
+        "packages/providers-synth/quo/src/index.test.ts"
+      ],
+      "reason": "Invented Quo workspace fixture for the Quo synthetic twin, its universes and its end-to-end test; fictional, never personal corpus data."
+    },
+    {
+      "value": "Stellar Tile Co",
+      "paths": [
+        "evals/universes/default/sources/quo-messages/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/quo-messages/fake-corpus.json"
+      ],
+      "reason": "Invented Quo workspace fixture for the Quo synthetic twin, its universes and its end-to-end test; fictional, never personal corpus data."
+    },
+    {
+      "value": "Example Street",
+      "paths": [
+        "evals/universes/default/sources/quo-messages/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/quo-messages/fake-corpus.json"
+      ],
+      "reason": "Invented Quo workspace fixture for the Quo synthetic twin, its universes and its end-to-end test; fictional, never personal corpus data."
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": [
+        "packages/providers-synth/quo/src/index.test.ts",
+        "packages/collector/src/e2e/quo-sync.e2e.test.ts"
+      ],
+      "reason": "Invented Quo workspace fixture for the Quo synthetic twin, its universes and its end-to-end test; fictional, never personal corpus data."
+    },
+    {
+      "value": "David Lin",
+      "paths": [
+        "packages/providers-synth/quo/src/index.test.ts",
+        "packages/collector/src/e2e/quo-sync.e2e.test.ts"
+      ],
+      "reason": "Invented Quo workspace fixture for the Quo synthetic twin, its universes and its end-to-end test; fictional, never personal corpus data."
+    },
+    {
+      "value": "Jamie Lopez",
+      "paths": ["packages/collector/src/e2e/quo-sync.e2e.test.ts"],
+      "reason": "Invented Quo workspace fixture for the Quo synthetic twin, its universes and its end-to-end test; fictional, never personal corpus data."
+    },
+    {
+      "value": "John Smith",
+      "paths": ["packages/collector/src/e2e/quo-sync.e2e.test.ts"],
+      "reason": "Invented Quo workspace fixture for the Quo synthetic twin, its universes and its end-to-end test; fictional, never personal corpus data."
     },
     {
       "value": "Bad Request",

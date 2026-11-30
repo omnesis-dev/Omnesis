@@ -96,6 +96,7 @@
     "@omnesis/provider-photos-synth": "*",
     "@omnesis/provider-pi-synth": "*",
     "@omnesis/provider-plaid-synth": "*",
+    "@omnesis/provider-quo-synth": "*",
     "@omnesis/provider-screen-time-synth": "*",
     "@omnesis/provider-slack-synth": "*",
     "@omnesis/provider-strava-synth": "*",

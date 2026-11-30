@@ -32,6 +32,7 @@
     { "path": "packages/providers/discord" },
     { "path": "packages/providers/slack" },
     { "path": "packages/providers-synth/slack" },
+    { "path": "packages/providers-synth/quo" },
     { "path": "packages/providers/enable-banking" },
     { "path": "packages/providers/github" },
     { "path": "packages/providers/google" },

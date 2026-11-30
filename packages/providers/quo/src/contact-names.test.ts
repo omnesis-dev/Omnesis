@@ -5,7 +5,7 @@ import { describe, expect, test } from "vitest";
 import { SyncError } from "@omnesis/types";
 import { QuoClient } from "./client.js";
 import { contactName, QuoContactNames } from "./contact-names.js";
-import { DAVID, FAKE_API_KEY, FakeQuo, JAMIE, MAYA } from "./fake-quo.js";
+import { DAVID, FAKE_API_KEY, FakeQuo, JAMIE, MAYA } from "./testing/fake-quo.js";
 
 function setup() {
   const fake = new FakeQuo();
@@ -39,6 +39,11 @@ describe("contactName", () => {
     expect(contactName({ ...base, firstName: " Maya ", lastName: null })).toBe("Maya");
     expect(contactName({ ...base, company: "Stellar Sound" })).toBe("Stellar Sound");
     expect(contactName({ ...base, firstName: "", lastName: " ", company: null })).toBeUndefined();
+    expect(contactName({ ...base, firstName: "  Maya   Reeves " })).toBe("Maya Reeves");
+    expect(contactName({ ...base, firstName: "maya@example.com", company: "Stellar Sound" })).toBe(
+      "Stellar Sound",
+    );
+    expect(contactName({ ...base, firstName: '"Maya"', lastName: null })).toBe("Maya");
   });
 });
 
