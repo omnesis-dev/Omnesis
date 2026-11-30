@@ -5,7 +5,8 @@ import Foundation
 
 /// Which device id the phone's local source switches and setup record belong
 /// to. Pairing under a different device id starts from a clean slate; pairing
-/// the same id again, as a repair does, keeps them.
+/// the same id again, after a repair or an unpair, keeps them. Unpairing
+/// leaves the record in place, since it is what tells the next pairing apart.
 public struct LocalSourceOwnerRecord {
     static let key = "omnesis.localSources.deviceId"
 

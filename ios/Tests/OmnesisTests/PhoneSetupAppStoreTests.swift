@@ -94,7 +94,7 @@ final class PhoneSetupAppStoreTests: XCTestCase {
         XCTAssertTrue(store.acceptPushTokenCallback(), "a token callback is expected after registering")
     }
 
-    func testUnpairForgetsSetupProgressAndSourceIssues() async throws {
+    func testUnpairKeepsSetupProgressForTheDeviceAndForgetsSourceIssues() async throws {
         let progress = DictionaryDefaults()
         let progressStore = PhoneSetupProgressStore(defaults: progress)
         progressStore.completedForDeviceId = deviceId
@@ -106,8 +106,8 @@ final class PhoneSetupAppStoreTests: XCTestCase {
 
         await store.unpair()
 
-        XCTAssertNil(progressStore.completedForDeviceId)
-        XCTAssertNil(progressStore.progress(for: deviceId))
+        XCTAssertEqual(progressStore.completedForDeviceId, deviceId)
+        XCTAssertNotNil(progressStore.progress(for: deviceId))
         XCTAssertTrue(store.localSourceEnableIssues.isEmpty)
         XCTAssertNil(store.phoneSetup.presentation)
         XCTAssertFalse(store.phoneSetup.isGateActive)
@@ -197,7 +197,7 @@ final class PhoneSetupAppStoreTests: XCTestCase {
         XCTAssertEqual(store.phoneSetup.presentation, .firstRun, "setup shows as on a fresh app")
     }
 
-    func testUnpairingThenPairingTheSameDeviceAgainShowsSetupInPlaceOfHome() async throws {
+    func testUnpairingThenPairingTheSameDeviceAgainKeepsSetupFinished() async throws {
         let progress = DictionaryDefaults()
         let store = try makeStore(progress: progress, exchange: exchangeIssuing(deviceId))
         try await bounded(.seconds(20)) { await store.awaitPairingRuntimeForTesting() }
@@ -211,10 +211,11 @@ final class PhoneSetupAppStoreTests: XCTestCase {
         try await bounded(.seconds(20)) { await store.awaitPairingRuntimeForTesting() }
 
         XCTAssertEqual(store.pairing?.deviceId, deviceId, "the gateway gives this install its device back")
-        XCTAssertEqual(store.phoneSetup.presentation, .firstRun, "unpairing forgot that the device finished setup")
+        XCTAssertNil(store.phoneSetup.presentation, "the device already finished setup")
+        XCTAssertEqual(PhoneSetupProgressStore(defaults: progress).completedForDeviceId, deviceId)
         XCTAssertEqual(
             RootScreen.choose(isPaired: store.pairing != nil, setupPresentation: store.phoneSetup.presentation),
-            .setup
+            .home
         )
     }
 
@@ -373,6 +374,7 @@ final class PhoneSetupAppStoreTests: XCTestCase {
 
     private func makeStore(
         health: HealthSettings = HealthSettings(defaults: DictionaryDefaults()),
+        photos: PhotosSettings = PhotosSettings(defaults: DictionaryDefaults()),
         progress: DictionaryDefaults,
         notifications: RecordingNotificationPermissionCenter = RecordingNotificationPermissionCenter(),
         exchange: StubExchange = StubExchange(),
@@ -397,7 +399,7 @@ final class PhoneSetupAppStoreTests: XCTestCase {
         return AppStore(
             service: PairingService(store: keychain, exchange: exchange, pinnedExchangeBuilder: { _ in nil }),
             healthSettings: health,
-            photosSettings: PhotosSettings(defaults: DictionaryDefaults()),
+            photosSettings: photos,
             foregroundConversationStore: ForegroundConversationStore(),
             phoneSetupProgress: PhoneSetupProgressStore(defaults: progress),
             notificationPermissions: notifications,
@@ -405,6 +407,113 @@ final class PhoneSetupAppStoreTests: XCTestCase {
             localSourceOwner: LocalSourceOwnerRecord(defaults: owner),
             revocationSession: UnavailableGateway()
         )
+    }
+}
+
+// MARK: - Unpairing keeps what the same device resumes
+
+/// Unpairing stops collection but keeps each source's switch, the Health
+/// categories and the Photos access epoch for the device id they belong to.
+/// The gateway keeps that device's sources and cursors, so a pairing that
+/// lands on the same id carries on from them; one that lands on another id,
+/// as an older gateway's new device row does, starts clean.
+@MainActor
+extension PhoneSetupAppStoreTests {
+    private struct OptedInPhone {
+        let health = HealthSettings(defaults: DictionaryDefaults())
+        let photos = PhotosSettings(defaults: DictionaryDefaults())
+        let progress = DictionaryDefaults()
+        let owner = DictionaryDefaults()
+        let categories: Set<HealthCategory> = [.sleep, .vitals, .mood]
+    }
+
+    /// A phone paired as `deviceId` that finished setup with Apple Health on
+    /// for a chosen set of categories and Photos on in its first epoch.
+    private func optedInPhone() -> OptedInPhone {
+        let phone = OptedInPhone()
+        phone.health.appleHealthEnabled = true
+        phone.health.hasRequestedHealthKitAuthorization = true
+        phone.health.enabledCategories = phone.categories
+        phone.photos.enable()
+        PhoneSetupProgressStore(defaults: phone.progress).completedForDeviceId = deviceId
+        phone.owner.set(deviceId, forKey: LocalSourceOwnerRecord.key)
+        return phone
+    }
+
+    private func makeStore(_ phone: OptedInPhone, issuing id: String) throws -> AppStore {
+        try makeStore(
+            health: phone.health,
+            photos: phone.photos,
+            progress: phone.progress,
+            exchange: exchangeIssuing(id),
+            owner: phone.owner
+        )
+    }
+
+    func testUnpairStopsCollectionAndKeepsTheDevicesSourceState() async throws {
+        let phone = optedInPhone()
+        let epoch = phone.photos.accessEpoch
+        let store = try makeStore(phone, issuing: deviceId)
+        try await bounded(.seconds(20)) { await store.awaitPairingRuntimeForTesting() }
+        installStubAdmin(on: store)
+        XCTAssertTrue(store.localCollectionActiveForTesting)
+
+        try await bounded(.seconds(20)) { await store.unpair() }
+
+        XCTAssertNil(store.pairing)
+        XCTAssertFalse(store.localCollectionActiveForTesting, "nothing collects once unpaired")
+        XCTAssertFalse(store.pairingTransportRuntimeActiveForTesting, "no client keeps the old credentials")
+        XCTAssertTrue(phone.health.appleHealthEnabled)
+        XCTAssertEqual(phone.health.enabledCategories, phone.categories)
+        XCTAssertTrue(phone.photos.enabled)
+        XCTAssertEqual(phone.photos.accessEpoch, epoch)
+        XCTAssertEqual(LocalSourceOwnerRecord(defaults: phone.owner).deviceId, deviceId)
+    }
+
+    func testUnpairThenPairingTheSameDeviceResumesWhereItStopped() async throws {
+        let phone = optedInPhone()
+        let epoch = phone.photos.accessEpoch
+        let store = try makeStore(phone, issuing: deviceId)
+        try await bounded(.seconds(20)) { await store.awaitPairingRuntimeForTesting() }
+        installStubAdmin(on: store)
+
+        try await bounded(.seconds(20)) { await store.unpair() }
+        try await bounded(.seconds(20)) { await store.pairAsync(raw: self.pairingPayload) }
+        try await bounded(.seconds(20)) { await store.awaitPairingRuntimeForTesting() }
+
+        XCTAssertEqual(store.pairing?.deviceId, deviceId)
+        XCTAssertTrue(store.appleHealthEnabled)
+        XCTAssertEqual(store.enabledCategories, phone.categories, "the chosen categories, not the defaults")
+        XCTAssertTrue(store.photosEnabled)
+        XCTAssertEqual(
+            phone.photos.accessEpoch,
+            epoch,
+            "the same epoch, so assets already delivered to this device are not sent again"
+        )
+        XCTAssertEqual(store.enabledLocalSourceIds(), ["apple-health:local", "photos:local"])
+        XCTAssertTrue(store.localCollectionActiveForTesting, "collection resumes")
+        XCTAssertNil(store.phoneSetup.presentation, "setup does not ask again")
+    }
+
+    func testUnpairThenPairingAnotherDeviceStartsClean() async throws {
+        let phone = optedInPhone()
+        let store = try makeStore(phone, issuing: otherDeviceId)
+        try await bounded(.seconds(20)) { await store.awaitPairingRuntimeForTesting() }
+        installStubAdmin(on: store)
+
+        try await bounded(.seconds(20)) { await store.unpair() }
+        try await bounded(.seconds(20)) { await store.pairAsync(raw: self.pairingPayload) }
+        try await bounded(.seconds(20)) { await store.awaitPairingRuntimeForTesting() }
+
+        XCTAssertEqual(store.pairing?.deviceId, otherDeviceId)
+        XCTAssertFalse(store.appleHealthEnabled)
+        XCTAssertEqual(store.enabledCategories, HealthSettings.defaultEnabledCategories)
+        XCTAssertFalse(phone.health.appleHealthEnabled)
+        XCTAssertFalse(store.photosEnabled)
+        XCTAssertFalse(phone.photos.enabled)
+        XCTAssertTrue(store.enabledLocalSourceIds().isEmpty)
+        XCTAssertEqual(LocalSourceOwnerRecord(defaults: phone.owner).deviceId, otherDeviceId)
+        XCTAssertEqual(store.phoneSetup.presentation, .firstRun, "another device is offered setup")
     }
 }
 

@@ -125,7 +125,15 @@ class AppUsageIntegration @Inject constructor(
     override fun forget() {
         // Settings first: a failure to cancel the background work must not leave the opt-in behind.
         settings.reset()
+        stopCollection()
+    }
+
+    override fun stopCollection() {
         cancelBackgroundSync()
+    }
+
+    override fun restartCollection() {
+        if (settings.appUsageEnabled) scheduleBackgroundSync()
     }
 
     /**
