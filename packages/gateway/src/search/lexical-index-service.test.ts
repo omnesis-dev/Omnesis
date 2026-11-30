@@ -468,7 +468,9 @@ describe("LexicalIndexService.prepareSwitch", () => {
   });
 });
 
-function deltaFull(changeSeq: number): LexicalIndexAlert {
+function deltaFull(
+  changeSeq: number,
+): Extract<LexicalIndexAlert, { reason: "delta-filling" | "delta-full" }> {
   return {
     reason: "delta-full",
     changeSeq,
@@ -595,9 +597,9 @@ describe("LexicalIndexService — a ranker that wants a rebuild", () => {
     const started: number[] = [];
     const published: number[] = [];
     const svc = new LexicalIndexService({
-      build: () => {
+      build: (source) => {
         started.push(Date.now());
-        if (started.length === 1) return scriptedBuilds([fakeData(10, 1)]).build();
+        if (started.length === 1) return scriptedBuilds([fakeData(10, 1)]).build(source);
         return {
           done: new Promise((resolve) => (finish = resolve)),
           terminate: async () => {},
@@ -634,9 +636,9 @@ describe("LexicalIndexService — a ranker that wants a rebuild", () => {
     let builds = 0;
     const published: number[] = [];
     const svc = new LexicalIndexService({
-      build: () => {
+      build: (source) => {
         builds++;
-        if (builds === 1) return scriptedBuilds([fakeData(10, 1)]).build();
+        if (builds === 1) return scriptedBuilds([fakeData(10, 1)]).build(source);
         return {
           done: new Promise((resolve) => (finish = resolve)),
           terminate: async () => {},
