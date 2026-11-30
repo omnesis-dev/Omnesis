@@ -25,14 +25,14 @@ exports[`Golden-corpus regression net (e2e-minimal) > Jane Doe — full person c
 exports[`Golden-corpus regression net (e2e-minimal) > people graph — top non-self people by document count + alias signature 1`] = `
 [
   {
+    "aliasCount": 7,
+    "documentCount": 24,
+    "identifyingName": "John Smith",
+  },
+  {
     "aliasCount": 6,
     "documentCount": 22,
     "identifyingName": "Jane Doe",
-  },
-  {
-    "aliasCount": 4,
-    "documentCount": 19,
-    "identifyingName": "John Smith",
   },
   {
     "aliasCount": 5,
@@ -100,6 +100,7 @@ exports[`Golden-corpus regression net (e2e-minimal) > per-source document count 
     "google-contacts:john.smith@example.com": 3,
     "google-drive:john.smith@example.com": 3,
     "granola-meetings:john.smith@example.com": 3,
+    "kondo:900000101": 5,
     "lunchflow-accounts:default": 4,
     "maildir:mail-synth-johnsmith": 3,
     "notion-databases:user_john_smith": 4,
@@ -116,7 +117,7 @@ exports[`Golden-corpus regression net (e2e-minimal) > per-source document count 
     "things:local": 3,
     "whatsapp-messages:+15550100": 3,
   },
-  "total": 113,
+  "total": 118,
 }
 `;
 
@@ -219,6 +220,7 @@ exports[`Golden-corpus regression net (e2e-minimal) > the source list contains e
   "google-drive:john.smith@example.com",
   "granola-meetings:john.smith@example.com",
   "health-connect:android-synth-johnsmith",
+  "kondo:900000101",
   "lunchflow-accounts:default",
   "maildir:mail-synth-johnsmith",
   "notion-databases:user_john_smith",
