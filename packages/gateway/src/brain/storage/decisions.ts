@@ -42,8 +42,9 @@ export type DecisionVerdict = "pass" | "skip" | "unavailable";
  * `observation-salience` whether an observation belongs in a morning brief,
  * `task-check` a Brain write to one of the user's own tasks, `task-propose`
  * whether a new Brain suggestion is withheld, suggested or adopted, `mention-worth`
- * whether an email's date mentions are worth recording, and `find-route`
- * whether a search needs agent research.
+ * whether an email's date mentions are worth recording, `find-route`
+ * whether a search needs agent research, and `merge-judge` whether a people
+ * merge candidate's two sides are one person (`record_id` is the candidate).
  */
 export type DecisionPurpose =
   | "worth-gate"
@@ -52,7 +53,8 @@ export type DecisionPurpose =
   | "task-check"
   | "task-propose"
   | "mention-worth"
-  | "find-route";
+  | "find-route"
+  | "merge-judge";
 
 /** Every purpose, in the order the audit lists them. */
 export const DECISION_PURPOSES: readonly DecisionPurpose[] = [
@@ -63,6 +65,7 @@ export const DECISION_PURPOSES: readonly DecisionPurpose[] = [
   "task-propose",
   "mention-worth",
   "find-route",
+  "merge-judge",
 ];
 
 export interface CognitionDecisionRecord {
@@ -353,5 +356,83 @@ export function decisionVerdictsForRuns(
     )
     .all(...runIds);
   for (const row of rows) out.set(row.run_id, row.verdict as DecisionVerdict);
+  return out;
+}
+
+/**
+ * What a decision card needs to show one ledger row without its request and
+ * answer text, which the card loads on demand. `kind: "legacy"` and an ordinal
+ * score scale mark it as a run-ledger row to the shared card.
+ */
+export interface DecisionCardMetadata {
+  id: string;
+  kind: "legacy";
+  scoreScale: "ordinal";
+  purpose: DecisionPurpose;
+  lane: string;
+  verdict: DecisionVerdict;
+  score: number | null;
+  threshold: number;
+  modelId: string | null;
+  rubricVersion: string;
+  recordId: string | null;
+  runId: string | null;
+  enforced: boolean;
+  error: string | null;
+  latencyMs: number | null;
+  inputTokens: number | null;
+  createdAt: number;
+  inputInspection: true;
+}
+
+/** Ids per IN list, well under SQLite's bound-parameter limit. */
+const RECORD_ID_CHUNK = 500;
+
+/**
+ * The newest row of one purpose for each listed record, as card metadata.
+ * Served by the record index; records with no row are absent from the map.
+ */
+export function latestDecisionsForRecords(
+  db: Db,
+  purpose: DecisionPurpose,
+  recordIds: readonly string[],
+): Map<string, DecisionCardMetadata> {
+  const out = new Map<string, DecisionCardMetadata>();
+  const unique = [...new Set(recordIds)];
+  for (let i = 0; i < unique.length; i += RECORD_ID_CHUNK) {
+    const chunk = unique.slice(i, i + RECORD_ID_CHUNK);
+    const rows = db
+      .prepare<string[], Omit<DecisionRow, "request_json" | "response_json">>(
+        `SELECT id, run_id, document_id, subject_document_id, purpose, lane, rubric_version,
+                content_hash, requested_model_id, model_id, score, threshold, verdict, error,
+                reused_from, record_id, enforced, latency_ms, input_tokens, created_at
+           FROM cognition_decisions
+          WHERE purpose = ? AND record_id IN (${chunk.map(() => "?").join(",")})
+          ORDER BY created_at, id`,
+      )
+      .all(purpose, ...chunk);
+    // Oldest first, so the newest row of each record is the one left standing.
+    for (const row of rows)
+      out.set(row.record_id!, {
+        id: row.id,
+        kind: "legacy",
+        scoreScale: "ordinal",
+        purpose,
+        lane: row.lane,
+        verdict: row.verdict as DecisionVerdict,
+        score: row.score,
+        threshold: row.threshold,
+        modelId: row.model_id,
+        rubricVersion: row.rubric_version,
+        recordId: row.record_id,
+        runId: row.run_id,
+        enforced: row.enforced === 1,
+        error: row.error,
+        latencyMs: row.latency_ms,
+        inputTokens: row.input_tokens,
+        createdAt: row.created_at,
+        inputInspection: true,
+      });
+  }
   return out;
 }

@@ -330,7 +330,17 @@ export const CONFIG_DEFAULTS = {
       interactionScores: { interval: "60s", idleDelay: "5m" },
       mergeRulesEval: { interval: "60s", idleDelay: "5m" },
       autoDetect: { interval: "5m" },
-      mergeCandidates: { interval: "5m", idleDelay: "30m", judge: "off" },
+      mergeCandidates: {
+        interval: "5m",
+        idleDelay: "30m",
+        judge: "off",
+        judgeThresholds: {
+          samePersonMergeAt: 3,
+          samePersonDismissAt: 0.5,
+          individualsMergeAt: 0.8,
+          individualsDismissAt: 0.1,
+        },
+      },
     },
     sharedAddressDemotion: { nameThreshold: 15, maxEmails: 5 },
     reauthReminders: {

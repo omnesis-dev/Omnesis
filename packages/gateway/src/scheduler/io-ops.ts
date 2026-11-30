@@ -191,7 +191,7 @@ export interface IoGate
     options: { role?: string; limit?: number; offset?: number },
   ): Promise<PersonDocumentEntry[]>;
   /** Pending merge candidates due a decision-model judgement, with their evidence packs. */
-  mergeJudgeWork(limit: number): Promise<MergeJudgeWork[]>;
+  mergeJudgeWork(limit: number, skip: readonly string[]): Promise<MergeJudgeWork[]>;
   /**
    * Person lookup for the agent's `lookup_people` tool. The same heavy join as
    * browse plus up to ~limit per-candidate follow-ups; it fires on nearly every
@@ -749,7 +749,7 @@ export function ioGateFromScheduler(scheduler: Scheduler): IoGate {
       call("io.conversationRetentionCandidates", [files, cutoffMs]),
     browsePeople: (query, limit, options) => call("io.browsePeople", [query, limit, options]),
     personDocuments: (personId, options) => call("io.personDocuments", [personId, options]),
-    mergeJudgeWork: (limit) => call("io.mergeJudgeWork", [limit]),
+    mergeJudgeWork: (limit, skip) => call("io.mergeJudgeWork", [limit, skip]),
     lookupPeople: (query, limit, opts) => call("io.lookupPeople", [query, limit, opts]),
     messageCounts: (query) => call("io.messageCounts", [query]),
     enrichedMergeCandidates: (opts) => call("io.enrichedMergeCandidates", [opts]),

@@ -270,7 +270,8 @@ export const ioHandlers = {
 
   // The merge judge's evidence packs: bounded per candidate, but they read
   // documents and co-interactors of people who can sit on millions of them.
-  "io.mergeJudgeWork": (db: Db, limit: number) => listMergeJudgeWork(db, limit),
+  "io.mergeJudgeWork": (db: Db, limit: number, skip: readonly string[]) =>
+    listMergeJudgeWork(db, limit, skip),
 
   // Person lookup (agent `lookup_people`). The same heavy `searchPeople` join
   // as browse, plus up to ~limit per-candidate follow-ups; on the main thread

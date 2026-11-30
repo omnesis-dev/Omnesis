@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
+import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -35,7 +36,14 @@ import {
 import { withResolvedTargets } from "../../domain/LinkExtraction.js";
 import { classifyTokens } from "../../token-identity-classifier.js";
 import { DEFAULT_MERGE_CANDIDATE_MAX_RESULTS } from "../../merge-candidates.js";
-import { MERGE_JUDGE_MAX_PER_PASS, runMergeJudgePass } from "../../domain/merge/merge-judge.js";
+import { recordDecisionSpend } from "../../brain/decision-call.js";
+import { cognitionSpendDay } from "../../brain/storage/spend.js";
+import {
+  MERGE_JUDGE_MAX_PER_PASS,
+  MERGE_JUDGE_SPEND_MECHANISM,
+  resolveMergeJudgeThresholds,
+  runMergeJudgePass,
+} from "../../domain/merge/merge-judge.js";
 import { SQLITE_CATALOG_TABLES, type SqliteTableStatsRow } from "../../sqlite-catalog.js";
 import {
   occRefreshTask,
@@ -1029,9 +1037,19 @@ export function mergeJudgeTask(opts: BackfillTaskOptsInternal): PeriodicTask<unk
         const res = await runMergeJudgePass({
           mode,
           decision,
-          listWork: (limit) => ioGate.mergeJudgeWork(limit),
+          listWork: (limit, skip) => ioGate.mergeJudgeWork(limit, skip),
           apply: (input) => writeGate.applyMergeAdjudication(input),
-          recordSpend: opts.recordMergeJudgeSpend ?? (() => Promise.resolve()),
+          recordSpend: (modelId, inputTokens) =>
+            recordDecisionSpend(
+              writeGate,
+              cognitionSpendDay(Date.now()),
+              MERGE_JUDGE_SPEND_MECHANISM,
+              modelId,
+              inputTokens,
+            ),
+          recordDecision: (record) => writeGate.recordCognitionDecision(record),
+          thresholds: resolveMergeJudgeThresholds(opts.getMergeJudgeThresholds?.()),
+          idGen: randomUUID,
           log: log.child("merge-judge"),
           shadowSeen,
         });

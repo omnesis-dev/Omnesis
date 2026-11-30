@@ -304,10 +304,33 @@ describe("layouts", () => {
     expect(empty).toContain("Historical associations are incomplete");
   });
 
+  it("says what each merge judge verdict did, enforced and in shadow", () => {
+    const judge = (lane, over = {}) =>
+      decisionView(ledger({ purpose: "merge-judge", lane, verdict: lane === "unavailable" ? "unavailable" : "pass", score: 2, threshold: 3, ...over }));
+    expect([judge("merge").outcome, judge("distinct").outcome, judge("unsure").outcome]).toEqual([
+      { label: "same person", tone: "pass", sentence: "Merged as an undoable rule." },
+      { label: "different", tone: "skip", sentence: "Dismissed; this pair is not suggested again." },
+      { label: "unsure", tone: "warn", sentence: "Left for you to decide." },
+    ]);
+    expect(judge("merge-held").outcome.label).toBe("same person, held");
+    expect(judge("distinct-held").outcome.label).toBe("different, not applied");
+    expect(judge("unavailable", { score: null }).outcome).toEqual({
+      label: "unavailable", tone: "warn", sentence: "Not judged; the suggestion stays pending and is asked again.",
+    });
+    expect(judge("merge", { enforced: false }).outcome.label).toBe("would merge");
+    expect(judge("distinct", { enforced: false }).outcome.label).toBe("would dismiss");
+    expect(judge("unsure", { enforced: false }).outcome.sentence).toMatch(/^Shadow judge/);
+    // A lane that is the outcome is not repeated beside it in the header.
+    const tree = DecisionCard({ decision: ledger({ purpose: "merge-judge", lane: "merge-held", verdict: "pass", recordId: "mc_x" }) });
+    const dimLanes = hosts(tree).filter((node) => node.props?.class === "cognition-dim" && text(node.props.children) === "merge-held");
+    expect(dimLanes).toEqual([]);
+    expect(flat(tree)).toContain("Merge candidate mc_x");
+  });
+
   it("offers every purpose the gateway records", () => {
     expect(DECISION_PURPOSES.map(([value]) => value)).toEqual([
       "discovery", "impact", "review", "urgency", "worth-gate", "record-check", "task-check",
-      "task-propose", "observation-salience", "mention-worth", "find-route",
+      "task-propose", "observation-salience", "mention-worth", "find-route", "merge-judge",
     ]);
     expect(decisionView(ledger({ purpose: "find-route", lane: "direct", verdict: "pass" })).outcome.label).toBe("index search");
   });

@@ -41,6 +41,7 @@ import {
   mergeRulesEvalTask,
   peopleBackfillTask,
   tokenIdentityClassifyTask,
+  mergeJudgeTask,
 } from "./backfill-tasks.js";
 import { sweepCollapsedCandidates } from "./backfill-helpers.js";
 import type { BackfillTaskOptsInternal } from "./backfill.js";
@@ -1126,5 +1127,118 @@ describe("catalogRefreshTask — the writer receives finished statistics", () =>
     expect(upsertSqliteTableStats).toHaveBeenCalledWith(
       SQLITE_CATALOG_TABLES.filter((name) => name !== "sessions").map(row),
     );
+  });
+});
+
+describe("mergeJudgeTask", () => {
+  function makeJudgeOpts(over: Record<string, unknown> = {}) {
+    const kicked: string[] = [];
+    const opts = {
+      ioGate: {
+        mergeJudgeWork: vi.fn(async () => [
+          {
+            candidateId: "mc_one",
+            evidence: 'Side A: email "dana@example.com"; Side B: email "dwhitfield@example.org"',
+            evidenceFingerprint: "fp",
+            personIds: ["p_a", "p_b"],
+          },
+        ]),
+      },
+      writeGate: {
+        applyMergeAdjudication: vi.fn(async () => ({ outcome: "merged", ruleId: "rule_1" })),
+        recordCognitionSpend: vi.fn(async () => undefined),
+        recordCognitionDecision: vi.fn(async () => undefined),
+      },
+      log,
+      trackers: { mergeJudge: trackerStub() },
+      kickPeriodic: (name: string) => kicked.push(name),
+      getMergeJudgeMode: () => "enforce",
+      getDecision: () => ({
+        modelId: "decision-scripted-v1",
+        decide: async () => ({
+          model: "decision-scripted-v1",
+          answers: {
+            samePerson: { type: "score", score: 3.2 },
+            individuals: { type: "score", score: 0.9 },
+          },
+          inputTokens: 64,
+        }),
+        dispose() {},
+      }),
+      ...over,
+    } as unknown as BackfillTaskOptsInternal;
+    return { opts, kicked };
+  }
+
+  test("records spend as merge-judge and a ledger row, judging with the configured thresholds", async () => {
+    const { opts, kicked } = makeJudgeOpts({
+      getMergeJudgeThresholds: () => ({ samePersonMergeAt: 3.3 }),
+    });
+
+    const outcome = await mergeJudgeTask(opts).run(undefined, ctx);
+
+    expect(outcome).toEqual({ kind: "done", value: { idle: true } });
+    expect(opts.writeGate.recordCognitionSpend).toHaveBeenCalledWith(
+      expect.any(String),
+      "merge-judge",
+      "decision-scripted-v1",
+      { promptTokens: 64, completionTokens: 0 },
+      { countRun: false },
+    );
+    // 3.2 is under the configured 3.3, so the candidate is left for the operator.
+    expect(opts.writeGate.applyMergeAdjudication).toHaveBeenCalledWith(
+      expect.objectContaining({ candidateId: "mc_one", verdict: "unsure" }),
+    );
+    expect(opts.writeGate.recordCognitionDecision).toHaveBeenCalledWith(
+      expect.objectContaining({
+        purpose: "merge-judge",
+        recordId: "mc_one",
+        lane: "unsure",
+        threshold: 3.3,
+        enforced: true,
+      }),
+    );
+    expect(kicked).toEqual([]);
+  });
+
+  test("with the default thresholds the same answer merges and re-evaluates the rules", async () => {
+    const { opts, kicked } = makeJudgeOpts();
+
+    await mergeJudgeTask(opts).run(undefined, ctx);
+
+    expect(opts.writeGate.applyMergeAdjudication).toHaveBeenCalledWith(
+      expect.objectContaining({ verdict: "merge" }),
+    );
+    expect(opts.writeGate.recordCognitionDecision).toHaveBeenCalledWith(
+      expect.objectContaining({ lane: "merge", threshold: 3 }),
+    );
+    expect(kicked).toEqual(["backfill.mergeRulesEval"]);
+  });
+
+  test("is idle and asks nothing while off or without a decision model", async () => {
+    for (const over of [
+      { getMergeJudgeMode: () => "off" },
+      { getDecision: () => null },
+      { getMergeJudgeMode: undefined },
+    ]) {
+      const { opts } = makeJudgeOpts(over);
+      expect(await mergeJudgeTask(opts).run(undefined, ctx)).toEqual({
+        kind: "done",
+        value: { idle: true },
+      });
+      expect(opts.ioGate.mergeJudgeWork).not.toHaveBeenCalled();
+    }
+  });
+
+  test("shadow records the verdict as not enforced and applies nothing", async () => {
+    const { opts, kicked } = makeJudgeOpts({ getMergeJudgeMode: () => "shadow" });
+
+    await mergeJudgeTask(opts).run(undefined, ctx);
+
+    expect(opts.writeGate.applyMergeAdjudication).not.toHaveBeenCalled();
+    expect(opts.writeGate.recordCognitionDecision).toHaveBeenCalledWith(
+      expect.objectContaining({ lane: "merge", enforced: false }),
+    );
+    expect(kicked).toEqual([]);
   });
 });

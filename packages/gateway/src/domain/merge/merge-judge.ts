@@ -29,9 +29,14 @@
  *
  * `shadow` asks and logs without acting, so the verdicts can be read against a
  * live corpus before they are allowed to merge anything.
+ *
+ * Every judgement, in either mode and whatever its outcome, leaves one row in
+ * the decision ledger (`cognition_decisions`, purpose `merge-judge`) keyed to
+ * the candidate, so the portal can show what the decision model said about a
+ * suggestion and why it was merged, dismissed or left.
  */
 
-import { askScore } from "../../brain/decision-call.js";
+import { askScore, type ScoreJudgement } from "../../brain/decision-call.js";
 import { buildMergeAdjudicationEvidence } from "../../brain/merge-adjudication.js";
 import { fetchSelfPersonId } from "../InteractionScoreService.js";
 import {
@@ -44,6 +49,7 @@ import {
 } from "../../merge-candidates.js";
 import { resolveAliasSide } from "../../people.js";
 import type Database from "better-sqlite3";
+import type { CognitionDecisionRecord } from "../../brain/storage/decisions.js";
 import type { DecisionCapability, DecisionRequest, Logger } from "@omnesis/core";
 
 type Db = Database.Database;
@@ -54,6 +60,9 @@ export type MergeJudgeMode = "off" | "shadow" | "enforce";
 export const MERGE_JUDGE_MAX_PER_PASS = 25;
 
 export const MERGE_JUDGE_QUESTION_ID = "samePerson";
+
+/** The mechanism the judge's decision tokens are recorded under in the daily spend. */
+export const MERGE_JUDGE_SPEND_MECHANISM = "merge-judge";
 export const MERGE_JUDGE_INDIVIDUALS_ID = "individuals";
 
 /** Levels of the same-person question, lowest first. */
@@ -89,6 +98,35 @@ export const MERGE_JUDGE_DIFFERENT_AT = 0.5;
 export const MERGE_JUDGE_NOT_INDIVIDUALS_AT = 0.1;
 export const MERGE_JUDGE_INDIVIDUALS_AT = 0.8;
 
+/**
+ * The four cut points, settable under
+ * `gateway.backfill.mergeCandidates.judgeThresholds`. The defaults are the
+ * values above.
+ */
+export interface MergeJudgeThresholds {
+  samePersonMergeAt: number;
+  samePersonDismissAt: number;
+  individualsMergeAt: number;
+  individualsDismissAt: number;
+}
+
+export const DEFAULT_MERGE_JUDGE_THRESHOLDS: Readonly<MergeJudgeThresholds> = {
+  samePersonMergeAt: MERGE_JUDGE_SAME_AT,
+  samePersonDismissAt: MERGE_JUDGE_DIFFERENT_AT,
+  individualsMergeAt: MERGE_JUDGE_INDIVIDUALS_AT,
+  individualsDismissAt: MERGE_JUDGE_NOT_INDIVIDUALS_AT,
+};
+
+/** The configured cut points, each falling back to its default. */
+export function resolveMergeJudgeThresholds(
+  configured: Partial<MergeJudgeThresholds> | undefined,
+): MergeJudgeThresholds {
+  return { ...DEFAULT_MERGE_JUDGE_THRESHOLDS, ...configured };
+}
+
+/** The ledger's rubric version: the two questions and their wording. */
+export const MERGE_JUDGE_RUBRIC_VERSION = "merge-judge-v1";
+
 export function buildMergeJudgeRequest(evidence: string): DecisionRequest {
   return {
     state: evidence,
@@ -123,12 +161,80 @@ const VERDICT_REASON: Record<MergeAdjudicationVerdict, string> = {
 export function mergeJudgeVerdict(
   samePerson: number,
   individuals: number,
+  thresholds: MergeJudgeThresholds = DEFAULT_MERGE_JUDGE_THRESHOLDS,
 ): MergeAdjudicationVerdict {
-  if (individuals <= MERGE_JUDGE_NOT_INDIVIDUALS_AT) return "distinct";
-  if (samePerson <= MERGE_JUDGE_DIFFERENT_AT) return "distinct";
-  if (samePerson >= MERGE_JUDGE_SAME_AT && individuals >= MERGE_JUDGE_INDIVIDUALS_AT)
+  if (individuals <= thresholds.individualsDismissAt) return "distinct";
+  if (samePerson <= thresholds.samePersonDismissAt) return "distinct";
+  if (samePerson >= thresholds.samePersonMergeAt && individuals >= thresholds.individualsMergeAt)
     return "merge";
   return "unsure";
+}
+
+/**
+ * What a judgement did, as the ledger row's lane: the verdict when it was
+ * applied (or, in shadow, would have been), `merge-held` / `distinct-held`
+ * when the writer did not apply it (a guard refused the merge, or the
+ * candidate was settled or gone by the time the verdict landed), and
+ * `unavailable` when the model gave no usable answer.
+ */
+export type MergeJudgeLane =
+  MergeAdjudicationVerdict | "merge-held" | "distinct-held" | "unavailable";
+
+function appliedLane(
+  verdict: MergeAdjudicationVerdict,
+  outcome: ApplyMergeAdjudicationResult["outcome"],
+): MergeJudgeLane {
+  if (verdict === "unsure") return "unsure";
+  const applied = outcome === "merged" || outcome === "already_merged" || outcome === "denied";
+  return applied ? verdict : verdict === "merge" ? "merge-held" : "distinct-held";
+}
+
+/**
+ * The decision-ledger row of one judgement. It runs outside any Brain run and
+ * no single document anchors it, so it names neither; `record_id` is the
+ * candidate. The request quotes the evidence pack and is kept on the row until
+ * activity retention clears it; the verdict and score stay.
+ */
+export function mergeJudgeDecisionRecord(input: {
+  id: string;
+  candidateId: string;
+  requestedModelId: string;
+  judgement: ScoreJudgement;
+  lane: MergeJudgeLane;
+  enforced: boolean;
+  thresholds: MergeJudgeThresholds;
+  now: number;
+}): CognitionDecisionRecord {
+  const answered = input.lane !== "unavailable";
+  return {
+    id: input.id,
+    runId: null,
+    documentId: null,
+    subjectDocumentId: null,
+    purpose: "merge-judge",
+    lane: input.lane,
+    rubricVersion: MERGE_JUDGE_RUBRIC_VERSION,
+    contentHash: null,
+    requestedModelId: input.requestedModelId,
+    modelId: answered ? input.judgement.modelId : null,
+    requestJson: input.judgement.requestJson,
+    responseJson: input.judgement.responseJson,
+    score: answered ? input.judgement.score : null,
+    threshold: input.thresholds.samePersonMergeAt,
+    verdict: answered ? "pass" : "unavailable",
+    error: input.judgement.error,
+    reusedFrom: null,
+    recordId: input.candidateId,
+    enforced: input.enforced,
+    latencyMs: input.judgement.latencyMs,
+    inputTokens: input.judgement.inputTokens,
+    createdAt: input.now,
+  };
+}
+
+/** What a shadow judge remembers having judged: the candidate and the evidence it saw. */
+export function mergeJudgeWorkKey(candidateId: string, evidenceFingerprint: string): string {
+  return `${candidateId}:${evidenceFingerprint}`;
 }
 
 /** One candidate ready to judge: its evidence, and what the verdict will be bound to. */
@@ -144,9 +250,17 @@ export interface MergeJudgeWork {
  * The pending candidates due a judgement, oldest evidence first, with their
  * evidence packs. Read-only; runs on a read worker. A candidate that touches
  * self is skipped: a wrong self-merge corrupts every first-person answer, so
- * self stays with the operator.
+ * self stays with the operator. `skip` names evidence already judged
+ * (`candidateId:fingerprint`, see {@link mergeJudgeWorkKey}); it is passed over
+ * before any evidence is built, so a shadow judge's growing record of what it
+ * has seen never makes a pass build more than `limit` evidence packs.
  */
-export function listMergeJudgeWork(db: Db, limit: number): MergeJudgeWork[] {
+export function listMergeJudgeWork(
+  db: Db,
+  limit: number,
+  skip: readonly string[] = [],
+): MergeJudgeWork[] {
+  const skipped = new Set(skip);
   const selfId = fetchSelfPersonId(db);
   const due = listAllMergeCandidates(db, "pending")
     .filter((c) => isAdjudicationDue(c))
@@ -154,6 +268,8 @@ export function listMergeJudgeWork(db: Db, limit: number): MergeJudgeWork[] {
   const work: MergeJudgeWork[] = [];
   for (const cand of due) {
     if (work.length >= limit) break;
+    const evidenceFingerprint = currentEvidenceFingerprint(cand);
+    if (skipped.has(mergeJudgeWorkKey(cand.id, evidenceFingerprint))) continue;
     const personIds = [
       ...new Set([cand.sideA, cand.sideB].flatMap((s) => resolveAliasSide(db, s).map((p) => p.id))),
     ];
@@ -162,7 +278,7 @@ export function listMergeJudgeWork(db: Db, limit: number): MergeJudgeWork[] {
     work.push({
       candidateId: cand.id,
       evidence: buildMergeAdjudicationEvidence(db, cand),
-      evidenceFingerprint: currentEvidenceFingerprint(cand),
+      evidenceFingerprint,
       personIds,
     });
   }
@@ -172,9 +288,15 @@ export function listMergeJudgeWork(db: Db, limit: number): MergeJudgeWork[] {
 export interface MergeJudgePassDeps {
   mode: MergeJudgeMode;
   decision: DecisionCapability | null;
-  listWork: (limit: number) => Promise<MergeJudgeWork[]>;
+  /** Due work, at most `limit`, passing over the `skip` keys. */
+  listWork: (limit: number, skip: readonly string[]) => Promise<MergeJudgeWork[]>;
   apply: (input: ApplyMergeAdjudicationInput) => Promise<ApplyMergeAdjudicationResult>;
   recordSpend: (modelId: string, inputTokens: number) => Promise<void>;
+  /** Appends one decision-ledger row. A failed write never changes the verdict. */
+  recordDecision: (record: CognitionDecisionRecord) => Promise<void>;
+  thresholds?: MergeJudgeThresholds;
+  idGen: () => string;
+  clock?: () => number;
   log: Logger;
   /** Evidence already judged in shadow this process, so a pass does not re-ask it. */
   shadowSeen: Set<string>;
@@ -198,16 +320,39 @@ export async function runMergeJudgePass(deps: MergeJudgePassDeps): Promise<Merge
     unavailable: 0,
   };
   if (deps.mode === "off" || !deps.decision) return result;
+  const decision = deps.decision;
   const limit = deps.maxPerPass ?? MERGE_JUDGE_MAX_PER_PASS;
   const shadow = deps.mode === "shadow";
   // Shadow keeps nothing on the candidate, so it asks for more than it judges
   // and skips what it has already seen.
-  const work = (await deps.listWork(shadow ? limit + deps.shadowSeen.size : limit))
-    .filter((w) => !shadow || !deps.shadowSeen.has(`${w.candidateId}:${w.evidenceFingerprint}`))
-    .slice(0, limit);
+  // Shadow keeps nothing on the candidate, so it passes over what it has
+  // already judged in this process.
+  const work = await deps.listWork(limit, shadow ? [...deps.shadowSeen] : []);
+  const thresholds = deps.thresholds ?? DEFAULT_MERGE_JUDGE_THRESHOLDS;
+  const clock = deps.clock ?? Date.now;
+  const record = async (w: MergeJudgeWork, judgement: ScoreJudgement, lane: MergeJudgeLane) => {
+    try {
+      await deps.recordDecision(
+        mergeJudgeDecisionRecord({
+          id: `dec_${deps.idGen()}`,
+          candidateId: w.candidateId,
+          requestedModelId: decision.modelId,
+          judgement,
+          lane,
+          enforced: !shadow,
+          thresholds,
+          now: clock(),
+        }),
+      );
+    } catch (error) {
+      deps.log.warn(
+        `merge judge: verdict for candidate ${w.candidateId} not recorded: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  };
   for (const w of work) {
     const judgement = await askScore(
-      deps.decision,
+      decision,
       buildMergeJudgeRequest(w.evidence),
       MERGE_JUDGE_QUESTION_ID,
       {
@@ -220,17 +365,19 @@ export async function runMergeJudgePass(deps: MergeJudgePassDeps): Promise<Merge
     if (judgement.score === null || individuals === undefined) {
       // Fail open: the candidate stays pending and due, for the next pass.
       result.unavailable += 1;
+      await record(w, judgement, "unavailable");
       continue;
     }
-    const verdict = mergeJudgeVerdict(judgement.score, individuals);
+    const verdict = mergeJudgeVerdict(judgement.score, individuals, thresholds);
     result.judged += 1;
     result[verdict] += 1;
     const score = `${judgement.score.toFixed(2)}/4, individuals ${individuals.toFixed(2)}`;
     if (shadow) {
-      deps.shadowSeen.add(`${w.candidateId}:${w.evidenceFingerprint}`);
+      deps.shadowSeen.add(mergeJudgeWorkKey(w.candidateId, w.evidenceFingerprint));
       deps.log.info(
         `merge judge (shadow): candidate ${w.candidateId} → ${verdict} (score ${score}, ${judgement.modelId})`,
       );
+      await record(w, judgement, verdict);
       continue;
     }
     const applied = await deps.apply({
@@ -244,6 +391,7 @@ export async function runMergeJudgePass(deps: MergeJudgePassDeps): Promise<Merge
     deps.log.info(
       `merge judge: candidate ${w.candidateId} → ${verdict} (score ${score}, ${applied.outcome})`,
     );
+    await record(w, judgement, appliedLane(verdict, applied.outcome));
   }
   if (result.judged > 0 || result.unavailable > 0) {
     deps.log.info(

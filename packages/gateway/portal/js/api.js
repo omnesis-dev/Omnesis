@@ -718,6 +718,10 @@ export const listMergeCandidates = ({
     },
   });
 
+/** The request and answer behind one merge-judge verdict (its decision card's inspection). */
+export const getMergeJudgeDecision = (id) =>
+  request("GET", `/people/merge-judge/decisions/${encodeURIComponent(id)}`);
+
 /** Deny a candidate. Idempotent. */
 export const denyMergeCandidate = (id) =>
   request("POST", `/people/merge-candidates/${encodeURIComponent(id)}/deny`);

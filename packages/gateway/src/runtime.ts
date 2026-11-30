@@ -3802,14 +3802,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       // it runs whenever an operator turns it on and a decision model is assigned.
       getDecision: () => decisionService.get(),
       getMergeJudgeMode: () => configStore.get().gateway?.backfill?.mergeCandidates?.judge ?? "off",
-      recordMergeJudgeSpend: (modelId, inputTokens) =>
-        recordDecisionSpend(
-          writeGate,
-          cognitionSpendDay(Date.now()),
-          "merge-judge",
-          modelId,
-          inputTokens,
-        ),
+      getMergeJudgeThresholds: () =>
+        configStore.get().gateway?.backfill?.mergeCandidates?.judgeThresholds,
       readDb: db,
       backgroundWorkerNice: runtime.backgroundWorkerNice,
       ...(storageEncryption.mainDbKey ? { derivedStoreKey: storageEncryption.mainDbKey } : {}),

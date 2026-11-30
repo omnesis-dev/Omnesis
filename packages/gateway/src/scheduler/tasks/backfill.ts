@@ -50,7 +50,7 @@ import {
   nearDupAlgoSweepTask,
 } from "./backfill-tasks.js";
 import type { CompleteCapability, DecisionCapability, Logger } from "@omnesis/core";
-import type { MergeJudgeMode } from "../../domain/merge/merge-judge.js";
+import type { MergeJudgeMode, MergeJudgeThresholds } from "../../domain/merge/merge-judge.js";
 import type { BackgroundJob } from "../../background-jobs/types.js";
 import type { IoGate } from "../io-ops.js";
 import type { CpuGate } from "../cpu-ops.js";
@@ -229,7 +229,8 @@ export interface BackfillTaskOpts {
    */
   getDecision?: () => DecisionCapability | null;
   getMergeJudgeMode?: () => MergeJudgeMode;
-  recordMergeJudgeSpend?: (modelId: string, inputTokens: number) => Promise<void>;
+  /** The configured cut points, each absent one at its default. */
+  getMergeJudgeThresholds?: () => Partial<MergeJudgeThresholds> | undefined;
   /**
    * Read-only `omnesis.db` handle for the cheap inbox-count poll that
    * drives the `nearDupCompute` BackgroundJob tracker. The compute
