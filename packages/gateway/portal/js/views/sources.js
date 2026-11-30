@@ -77,6 +77,7 @@ import { useVisiblePoll } from "../lib/use-visible-poll.js";
 import { sourcesRefreshIntervalMs } from "../lib/sources-poll.js";
 import { KindIcon } from "../lib/device-kind-icon.js";
 import { SourceNoticeIcons, noticesForDevice } from "../components/source-notices.js";
+import { SyncProgress, syncProgressModel } from "../components/sync-progress.js";
 import {
   accountRowLabel,
   groupExpanded,
@@ -252,6 +253,10 @@ export function memberDetachBody(s, d) {
  * device syncing a handoff source is simply the one whose line says it is
  * syncing or has synced; no other marker singles it out.
  *
+ * A syncing member also carries `progress` — what `syncProgressModel` makes
+ * of that member's own report — so each device's pass shows its own phase
+ * and count. Every other line's `progress` is null.
+ *
  * Pure: `now` is the clock the relative times are measured against.
  */
 export function buildMemberLines(source, deviceById, syncStatus, now = Date.now()) {
@@ -299,9 +304,22 @@ export function buildMemberLines(source, deviceById, syncStatus, now = Date.now(
       online: device?.online ?? null,
       label,
       tone,
+      progress: status?.state === "syncing" ? syncProgressModel(status.progress) : null,
       notices: noticesForDevice(syncStatus, deviceId),
     };
   });
+}
+
+/**
+ * The pass in flight shown under a row's state pill, or null. A source whose
+ * member lines already show each syncing device's own pass shows none there:
+ * the source-wide status is one of those members' reports and would only
+ * repeat it.
+ */
+export function sourceRowProgress(state, syncStatus, memberLines) {
+  if (state !== "syncing") return null;
+  if (memberLines.length > 1 && memberLines.some((m) => m.progress)) return null;
+  return syncProgressModel(syncStatus?.progress);
 }
 
 /**
@@ -1284,12 +1302,12 @@ function SourceRow({
   // A removing source has no sync state to report — it has already stopped.
   // `removing` describes the purge that is still draining behind it.
   const state = sourceRowState(s);
-  const progress = s.syncStatus?.progress;
   const lastSyncAt = s.syncStatus?.lastSyncAt;
   const canManualSync = sourceCanManualSync(s);
   const multiDevice = (s.multiDeviceMode ?? "exclusive") !== "exclusive";
   // Several members → one line each; a single host keeps the plain chip.
   const memberLines = multiDevice ? buildMemberLines(s, deviceById, s.syncStatus) : [];
+  const progress = sourceRowProgress(state, s.syncStatus, memberLines);
 
   return html`
     <tr class=${`source-row-v2 state-${state}${grouped ? " source-row-grouped" : ""}`}>
@@ -1311,28 +1329,7 @@ function SourceRow({
             deleting all source data; re-add after cleanup…
           </div>
         `}
-        ${state === "syncing" && progress?.processed != null
-          && (progress.total != null || progress.processed > 0)
-          && html`
-          <div class="source-progress">
-            ${progress.total != null
-              ? (() => {
-                  // Bar shows visual progress; text renders alongside so
-                  // big counts (`10/146246`, `7/486192`) aren't clipped by
-                  // the bar's fixed width like they would be if the label
-                  // lived inside the bar.
-                  const pct = Math.max(0, Math.min(100, (progress.processed / progress.total) * 100));
-                  const tone = pct >= 100 ? "ok" : pct > 0 ? "partial" : "zero";
-                  return html`
-                    <div class="index-pctbar ${tone}" title=${`${Math.round(pct)}% (${progress.processed}/${progress.total})`}>
-                      <div class="index-pctbar-fill" style=${`width: ${pct}%`}></div>
-                    </div>
-                    <span class="source-progress-text">${progress.processed}/${progress.total}</span>
-                  `;
-                })()
-              : html`<span>${progress.processed} processed</span>`}
-          </div>
-        `}
+        ${progress && html`<${SyncProgress} model=${progress} />`}
       </td>
       <td class="source-num">
         ${fmtNumber(s.displayCount ?? s.documentCount)}
@@ -1358,6 +1355,7 @@ function SourceRow({
                       <span class=${`source-device-member-status tone-${m.tone}`}>${m.label}</span>
                       <${SourceNoticeIcons} notices=${m.notices} deviceName=${m.name} />
                     </div>
+                    ${m.progress && html`<${SyncProgress} key=${`${m.deviceId}:progress`} model=${m.progress} slim />`}
                   `,
                 )}
               </div>`

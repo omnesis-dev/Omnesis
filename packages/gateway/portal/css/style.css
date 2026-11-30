@@ -9495,8 +9495,35 @@ a.ext-promo-open { text-decoration: none; }
 }
 .source-progress-text {
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
   color: var(--text-secondary);
 }
+/* A sync pass draws the indexer's bar, slimmed: it fills when the pass knows
+   its total, and its segment slides instead when it does not (starting, or
+   counting with no total). */
+.source-progress .index-pctbar { height: 6px; flex: none; }
+.source-progress .index-pctbar.indeterminate .index-pctbar-fill {
+  width: 35%;
+  background: var(--accent, #0a84ff);
+  opacity: 0.75;
+  animation: source-progress-slide 1.6s ease-in-out infinite;
+}
+@keyframes source-progress-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(286%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .source-progress .index-pctbar.indeterminate .index-pctbar-fill {
+    animation: none;
+    width: 100%;
+    opacity: 0.35;
+  }
+}
+/* A member device's own pass, under its line in the Device cell. */
+.source-progress-slim { margin-top: 0; margin-left: 2px; }
+.source-progress-slim .index-pctbar { width: 48px; }
 
 .source-num {
   font-variant-numeric: tabular-nums;
