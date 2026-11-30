@@ -22,6 +22,7 @@
 import {
   decisionUrlPlaceholders,
   type DecisionAuth,
+  type DecisionInputFormat,
   type DecisionPresetUrlParam,
   type DecisionProtocol,
   type DecisionScoreField,
@@ -40,6 +41,13 @@ export interface ProviderDecisionPreset {
   /** The header that carries the backend's API key. */
   auth: DecisionAuth;
   scoreField?: DecisionScoreField;
+  /**
+   * How the provider takes a structured item, when it differs from the wire
+   * format's default. Applied by the gateway to a backend whose decision API
+   * is this preset's and that does not set it, so clients that predate the
+   * setting still add a working backend.
+   */
+  inputFormat?: DecisionInputFormat;
   /** Whether the provider refuses decision requests without a key. */
   keyRequired: boolean;
   /** Model ids to offer, most useful first. */
@@ -122,7 +130,18 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     // cannot read prompts, documents or audio. Embeddings, chat with tools,
     // vision and speech-to-text are all served under `/v1`.
     defaultUrl: "https://inference.tinfoil.sh",
-    capabilities: ["agent", "embed", "transcribe"],
+    capabilities: ["agent", "embed", "transcribe", "decision"],
+    decision: {
+      url: "https://inference.tinfoil.sh/v1/decisions",
+      protocol: "openai-decisions",
+      auth: "bearer",
+      inputFormat: "text",
+      keyRequired: true,
+      suggestedModels: ["decision-large", "decision-medium", "decision-small"],
+      note: "Decisions run in the same verified enclaves as Tinfoil's other models.",
+      docsUrl: "https://docs.tinfoil.sh",
+      keyUrl: "https://tinfoil.sh",
+    },
     confidential: { provider: "tinfoil" },
     confidentialDomain: "tinfoil.sh",
   },

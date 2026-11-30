@@ -179,9 +179,27 @@ function reasoningDetails(raw: unknown): unknown[] | undefined {
     : undefined;
 }
 
+/**
+ * A failure the provider reported inside an open response stream. Only its
+ * identifier fields are kept: providers can echo the prompt into the message.
+ */
+class StreamReportedError extends Error {
+  constructor(error: NonNullable<OpenAIStreamChunk["error"]>) {
+    const ids = [
+      sanitizeProviderFailureField(error.code === undefined ? undefined : String(error.code)),
+      sanitizeProviderFailureField(error.type),
+    ].filter(Boolean);
+    super(ids.length > 0 ? ids.join(" · ") : "no identifier");
+    this.name = "StreamReportedError";
+  }
+}
+
 interface OpenAIStreamChunk {
-  choices: OpenAIStreamChoice[];
+  /** Absent on a frame that is not a completion chunk, such as an `error` event. */
+  choices?: OpenAIStreamChoice[];
   usage?: OpenAIUsage;
+  /** A failure the server reports inside an open stream. */
+  error?: { message?: string; code?: number | string; type?: string };
 }
 
 /** Non-streamed `/chat/completions` body (used by the non-streaming fallback). */
@@ -539,6 +557,13 @@ export class HttpChatBackend implements ChatBackend {
               });
             }
 
+            // A server can report a failure inside an open stream, as an
+            // `error` event in place of a chunk; anything else without
+            // choices (a status or keep-alive frame) carries nothing to use.
+            if (!Array.isArray(chunk.choices)) {
+              if (chunk.error) throw new StreamReportedError(chunk.error);
+              continue;
+            }
             const choice = chunk.choices[0];
             if (!choice) continue;
 
@@ -640,6 +665,13 @@ export class HttpChatBackend implements ChatBackend {
           }
         } catch (err) {
           streamError = err instanceof Error ? err : new Error(String(err));
+          // Never the error text: it can carry bytes of the model's answer,
+          // which is corpus-derived. A provider's report gives identifiers only.
+          log.warn(
+            streamError instanceof StreamReportedError
+              ? `Response stream from ${this.model} failed: the provider reported an error (${streamError.message})`
+              : `Response stream from ${this.model} failed (${streamError.name})`,
+          );
         }
         totalUsage.inputTokens += Math.max(0, iterationUsage.prompt - iterationUsage.cachedInput);
         totalUsage.cacheReadTokens += iterationUsage.cachedInput;

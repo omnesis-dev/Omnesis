@@ -24,7 +24,12 @@
 import type { GgufCatalogEntry, AnthropicCatalogEntry } from "./types.js";
 import type { CapabilityRole } from "./capabilities.js";
 import type { ModelSettingsByRole, ModelControls, ModelBehaviorValues } from "./model-behavior.js";
-import type { DecisionAuth, DecisionProtocol, DecisionScoreField } from "./decision-api.js";
+import type {
+  DecisionAuth,
+  DecisionInputFormat,
+  DecisionProtocol,
+  DecisionScoreField,
+} from "./decision-api.js";
 import type {
   ConfidentialAttestation,
   ConfidentialInferenceConfig,
@@ -128,6 +133,8 @@ export interface HttpBackendDecisionConfig {
   auth?: DecisionAuth;
   /** Defaults to `score`. */
   scoreField?: DecisionScoreField;
+  /** How a structured item is sent; defaults to the preset's, then `json`. */
+  inputFormat?: DecisionInputFormat;
   /** Whether the provider refuses requests without a key, so a missing key shows as unavailable. */
   keyRequired?: boolean;
   maxConcurrency?: number;

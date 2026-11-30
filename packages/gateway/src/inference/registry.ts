@@ -34,6 +34,7 @@ import {
   verifyConfidentialChannel,
   type ConfidentialAttestation,
   type ConfidentialAttestationReport,
+  type ConfidentialInferenceConfig,
   type InferenceFetchPolicy,
   type Manifest,
   type CapabilityRole,
@@ -184,6 +185,8 @@ export interface ProbeOutcome {
 export type DecisionEndpointConfig = HttpBackendDecisionConfig & {
   /** The backend's preset: its recorded id, or the one whose URL it uses. */
   preset?: string;
+  /** Set when the backend is confidential: decisions go only to its verified enclave, sealed. */
+  confidential?: ConfidentialInferenceConfig;
   apiKey?: string;
   apiKeySecretError?: string;
 };
@@ -270,6 +273,18 @@ const DECISION_REFUSED_PREFIXES: ReadonlySet<string> = new Set([
  * so the request builders don't append a second `/v1`. Idempotent and
  * self-healing — runs on every config load, no persisted migration needed.
  */
+const trimTrailingSlashes = (url: string) => url.replace(/\/+$/, "");
+
+/** Whether two URLs share an origin; false when either is missing or invalid. */
+function sameOrigin(a: string | undefined, b: string | undefined): boolean {
+  if (!a || !b) return false;
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
+}
+
 function normalizeBackendConfig(cfg: ChatBackendConfig): ChatBackendConfig {
   if (cfg.apiPathPrefix) return cfg;
   let parsed: URL;
@@ -446,13 +461,28 @@ export class InferenceRegistry {
       for (const [key, cfg] of Object.entries(config.inference.backends)) {
         const withSecrets = this.resolveBackendSecrets(key, cfg as HttpBackendConfig);
         const confidential = backendConfidential(withSecrets);
-        if (confidential && withSecrets.decision) {
-          // A decision API is reached outside the enclave's sealed channel, so
-          // a confidential backend never uses one.
-          log.warn(`Backend "${key}" is confidential; its decision API is ignored`);
+        // A confidential backend's decision API is used only when it is
+        // served by the same enclave, so decisions travel sealed like every
+        // other request; one anywhere else would not be.
+        const sealedDecision =
+          !confidential ||
+          !withSecrets.decision ||
+          sameConfidentialConfig(
+            backendConfidential({ url: withSecrets.decision.url }) ??
+              (sameOrigin(withSecrets.decision.url, withSecrets.url) ? confidential : undefined),
+            confidential,
+          );
+        if (!sealedDecision) {
+          log.warn(
+            `Backend "${key}" is confidential and its decision API is elsewhere; the decision API is ignored`,
+          );
         }
         const backend = confidential
-          ? { ...withSecrets, decision: undefined, confidential }
+          ? {
+              ...withSecrets,
+              ...(sealedDecision ? {} : { decision: undefined }),
+              confidential,
+            }
           : withSecrets;
         this.backendConfigs.set(key, backend);
         if (backend.decision) {
@@ -460,9 +490,17 @@ export class InferenceRegistry {
             url: backend.url,
             decisionUrl: backend.decision.url,
           });
+          const presetInputFormat =
+            preset?.decision?.inputFormat &&
+            trimTrailingSlashes(preset.decision.url) === trimTrailingSlashes(backend.decision.url)
+              ? preset.decision.inputFormat
+              : undefined;
+          const inputFormat = backend.decision.inputFormat ?? presetInputFormat;
           this.decisionEndpoints.set(key, {
             ...backend.decision,
+            ...(inputFormat ? { inputFormat } : {}),
             ...(preset ? { preset: preset.id } : {}),
+            ...(backend.confidential ? { confidential: backend.confidential } : {}),
             ...(backend.apiKey ? { apiKey: backend.apiKey } : {}),
             ...(backend.apiKeySecretError ? { apiKeySecretError: backend.apiKeySecretError } : {}),
           });

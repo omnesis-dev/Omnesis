@@ -197,6 +197,7 @@ export type {
   DecisionPresetUrlParam,
   DecisionProtocol,
   DecisionScoreField,
+  DecisionInputFormat,
 } from "./decision-api.js";
 export { decisionUrlPlaceholders, isWorkersAiModelId } from "./decision-api.js";
 export type { ProviderDecisionPreset, ProviderPreset } from "./provider-presets.js";

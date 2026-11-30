@@ -1014,6 +1014,16 @@ omnesis storage cancel JOB_ID --yes</pre>
                 </td>
               </tr>
               <tr>
+                <td>Tinfoil</td>
+                <td><code>https://inference.tinfoil.sh/v1/decisions</code></td>
+                <td>
+                  <code>decision-large</code>, <code>decision-medium</code> and
+                  <code>decision-small</code>, with the same backend and key as Tinfoil's chat
+                  models. Decisions are verified and encrypted like every other Tinfoil request; see
+                  <a href="#confidential-backends">Confidential inference</a>.
+                </td>
+              </tr>
+              <tr>
                 <td>Ollama Cloud, Perplexity, Baseten, DeepInfra, Vercel AI Gateway, AI/ML API</td>
                 <td>Each provider's own decision endpoint</td>
                 <td>Hosted decision models with an API key; the backend serves only them.</td>
@@ -1402,10 +1412,10 @@ omnesis storage cancel JOB_ID --yes</pre>
           Add it with <strong>Add backend → Tinfoil</strong> and an API key from your Tinfoil
           account, or <code>omnesis backend add tinfoil --key … --allow-remote</code>. A backend
           made from the Tinfoil preset, or whose address is on <code>tinfoil.sh</code>, is always
-          confidential, however it was added, and never uses a decision API. Tinfoil serves chat
-          models with tools, vision models, an embedding model and speech-to-text, so it can take
-          the agent, embedder, OCR and transcriber roles. It is still remote inference and needs
-          <strong>Allow cloud inference</strong>.
+          confidential, however it was added. Tinfoil serves chat models with tools, vision models,
+          an embedding model, speech-to-text and decision models, so it can take the agent,
+          embedder, OCR, transcriber and decision roles; decisions run in the same verified
+          enclaves. It is still remote inference and needs <strong>Allow cloud inference</strong>.
         </p>
         <p>
           The backend's row under <strong>Settings → Models → Backends</strong> shows

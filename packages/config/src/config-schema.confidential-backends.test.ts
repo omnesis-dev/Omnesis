@@ -69,13 +69,23 @@ describe("validateConfig — confidential backends", () => {
     ).not.toEqual([]);
   });
 
-  test("refuses a decision API on a confidential backend, which would be sent unsealed", () => {
+  test("takes a decision API on the backend's own address, and refuses one elsewhere", () => {
+    expect(
+      errors({
+        url: "https://inference.tinfoil.sh",
+        confidential: { provider: "tinfoil" },
+        decision: {
+          url: "https://inference.tinfoil.sh/v1/decisions",
+          protocol: "openai-decisions",
+        },
+      }),
+    ).toEqual([]);
     expect(
       errors({
         url: "https://inference.tinfoil.sh",
         confidential: { provider: "tinfoil" },
         decision: { url: "https://decisions.example.com/v1/systemone" },
       }).join("\n"),
-    ).toMatch(/cannot also have a decision API/);
+    ).toMatch(/decision API must be on the backend's own address/);
   });
 });

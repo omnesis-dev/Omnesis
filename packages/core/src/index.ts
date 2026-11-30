@@ -1289,6 +1289,7 @@ export type {
   DecisionPresetUrlParam,
   DecisionProtocol,
   DecisionScoreField,
+  DecisionInputFormat,
   DecisionModelOption,
   ProviderPresetView,
   BackendStatus,

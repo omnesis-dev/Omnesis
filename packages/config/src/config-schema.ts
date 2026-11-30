@@ -3557,6 +3557,9 @@ const backendDecisionConfig = z
     // Fastino puts the most likely level in `score` and the weighted one in
     // `expected_level`.
     scoreField: z.enum(["score", "expected_level"]).optional(),
+    // How the OpenAI Decisions format carries a structured item: an
+    // `input_json` part (`json`, the default) or JSON text in `input` (`text`).
+    inputFormat: z.enum(["json", "text"]).optional(),
     // Whether the provider refuses requests without a key, so a missing key
     // shows as unavailable instead of as failed requests.
     keyRequired: z.boolean().optional(),
@@ -3654,10 +3657,18 @@ const httpBackendConfig = z
       .optional(),
   })
   .strict()
-  .refine((backend) => backend.confidential === undefined || backend.decision === undefined, {
-    message: "A confidential backend cannot also have a decision API: it would be sent unsealed",
-    path: ["decision"],
-  })
+  .refine(
+    (backend) =>
+      backend.confidential === undefined ||
+      backend.decision === undefined ||
+      (backend.url !== undefined &&
+        new URL(backend.decision.url).origin === new URL(backend.url).origin),
+    {
+      message:
+        "A confidential backend's decision API must be on the backend's own address, so decisions are sealed too",
+      path: ["decision"],
+    },
+  )
   .refine((backend) => backend.url !== undefined || backend.decision !== undefined, {
     message: "A backend needs a url, a decision endpoint, or both",
     path: ["url"],

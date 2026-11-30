@@ -207,17 +207,30 @@ describe("InferenceRegistry — confidential backends", () => {
     expect(await reg.backendAttestation("missing")).toBeUndefined();
   });
 
-  it("never uses a decision API on a confidential backend, which would go unsealed", async () => {
+  it("seals decisions served by the same enclave, and ignores a decision API elsewhere", async () => {
     const reg = makeRegistry();
     const config = tinfoilConfig();
     config.inference!.backends!.tinfoil = {
       ...config.inference!.backends!.tinfoil!,
-      decision: { url: "https://inference.tinfoil.sh/v1/systemone" },
+      decision: { url: "https://inference.tinfoil.sh/v1/decisions", protocol: "openai-decisions" },
+    };
+    config.inference!.backends!.elsewhere = {
+      type: "http",
+      preset: "tinfoil",
+      url: "https://inference.tinfoil.sh",
+      decision: { url: "https://decisions.example.com/v1/systemone" },
     };
     reg.loadConfig(config);
     await reg.probeBackends();
-    expect(reg.getOverview().backends["tinfoil"].decision).toBeUndefined();
-    expect(reg.resolveValue("decision", "tinfoil/decision-small").kind).not.toBe("decision");
+    expect(reg.getOverview().backends["tinfoil"].decision).toBeDefined();
+    expect(reg.resolveValue("decision", "tinfoil/decision-small").kind).toBe("decision");
+    // Tinfoil takes text input; the preset supplies it when the config does not.
+    expect(reg.getDecisionEndpoint("tinfoil")).toMatchObject({
+      confidential: { provider: "tinfoil" },
+      inputFormat: "text",
+    });
+    expect(reg.getOverview().backends["elsewhere"].decision).toBeUndefined();
+    expect(reg.resolveValue("decision", "elsewhere/decision-small").kind).not.toBe("decision");
   });
 
   it("re-probes when only the backend's confidential setting changes", async () => {
