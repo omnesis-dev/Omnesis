@@ -40,14 +40,15 @@ import { compareNames, errorMessage } from "./shared.js";
 
 const NO_ACCESS = "";
 const DENY = "deny";
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/u;
+// The gateway's own rule for a person a default is set for, after lower-casing.
+const EMAIL_PATTERN = /^[a-z0-9.!#$%&'+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/u;
 // The gateway's own rule for an agent a grant names: `instance:` and a letter,
 // then letters, digits and hyphens, 2 to 41 characters, in lower case.
 const AGENT_PATTERN = /^instance:[a-z][a-z0-9-]{1,40}$/u;
 
 /** Whether the owner typed an email address, the only person a default is set for. */
 export function isPersonEmail(value) {
-  return EMAIL_PATTERN.test(value.trim());
+  return EMAIL_PATTERN.test(value.trim().toLowerCase());
 }
 
 /** The agent name as a grant saves it, or null when the gateway would refuse it. */
@@ -87,7 +88,7 @@ function refusalMessage(error, fallback) {
     case "host-not-bound":
       return "This connection is no longer bound to an agent host.";
     case "invalid-selection":
-      return "Enter the person as an email address, and the agent as instance: followed by its id.";
+      return "Check the person and the agent: a default is set only for an email address, and an agent is instance: followed by its id.";
     case "not-found":
       return "This connection or its entry no longer exists. The list has been refreshed.";
     default:
@@ -109,6 +110,14 @@ function LevelSelect({ id, value, levels, disabled, onChange, label, placeholder
   </select>`;
 }
 
+/**
+ * The levels a select may offer. An expired connection only narrows: it keeps
+ * the level already chosen, so the select can show it, and offers no other.
+ */
+function offeredLevels(levels, expired, current) {
+  return expired ? levels.filter((level) => level.id === current) : levels;
+}
+
 /** A note under a level that allows more than the connection's own. */
 function ReachNote({ entry, ceiling }) {
   if (!entry.beyondConnection) return null;
@@ -117,7 +126,7 @@ function ReachNote({ entry, ceiling }) {
   </small>`;
 }
 
-function AgentRow({ agent, levels, ceiling, busy, onLevel, onRemove }) {
+function AgentRow({ agent, levels, expired, ceiling, busy, onLevel, onRemove }) {
   return html`<li class="access-host-agent">
     <span class="access-host-agent-name">
       <code>${agent.agent}</code>
@@ -127,7 +136,7 @@ function AgentRow({ agent, levels, ceiling, busy, onLevel, onRemove }) {
       <${LevelSelect}
         label=${`Access level of ${agent.agent} acting for ${agent.person}`}
         value=${agent.levelId ?? NO_ACCESS}
-        levels=${levels}
+        levels=${offeredLevels(levels, expired, agent.levelId)}
         disabled=${busy}
         onChange=${(levelId) => onLevel(agent, levelId)}
       />
@@ -136,7 +145,7 @@ function AgentRow({ agent, levels, ceiling, busy, onLevel, onRemove }) {
   </li>`;
 }
 
-function PersonGroup({ binding, entry, levels, ceiling, busy, onDefault, onLevel, onRemove }) {
+function PersonGroup({ binding, entry, levels, expired, ceiling, busy, onDefault, onLevel, onRemove }) {
   const selectId = `access-host-default-${binding.connectionId}-${entry.person}`;
   return html`<div class="access-level-section access-host-person">
     <h4 class="access-level-subhead">${entry.person} <span class="access-level-count">(${entry.agents.length})</span></h4>
@@ -146,6 +155,7 @@ function PersonGroup({ binding, entry, levels, ceiling, busy, onDefault, onLevel
             key=${agent.id}
             agent=${agent}
             levels=${levels}
+            expired=${expired}
             ceiling=${ceiling}
             busy=${busy}
             onLevel=${onLevel}
@@ -153,13 +163,14 @@ function PersonGroup({ binding, entry, levels, ceiling, busy, onDefault, onLevel
           />`)}
         </ul>`
       : null}
-    <div class="access-host-default">
+    ${isPersonEmail(entry.person) || entry.default
+      ? html`<div class="access-host-default">
       <label for=${selectId}>Default for other agents</label>
       <${LevelSelect}
         id=${selectId}
         label=${`Default for other agents acting for ${entry.person}`}
         value=${entry.default?.levelId ?? NO_ACCESS}
-        levels=${levels}
+        levels=${offeredLevels(levels, expired, entry.default?.levelId)}
         disabled=${busy}
         onChange=${(levelId) => onDefault(entry.person, levelId)}
       />
@@ -167,7 +178,8 @@ function PersonGroup({ binding, entry, levels, ceiling, busy, onDefault, onLevel
         Any agent the host says acts for ${entry.person} gets this level unless it is named above. Name an agent with No access to keep it out.
       </small>
       ${entry.default ? html`<${ReachNote} entry=${entry.default} ceiling=${ceiling} />` : null}
-    </div>
+    </div>`
+      : null}
   </div>`;
 }
 
@@ -196,7 +208,9 @@ function NewAgent({ binding, levels, busy, onSave }) {
     <span class="access-host-new-label">Name an agent</span>
     <input
       id=${`${prefix}-person`}
-      type="email"
+      type="text"
+      autocomplete="off"
+      spellcheck=${false}
       aria-label="Person the agent acts for"
       placeholder="person@example.com"
       value=${person}
@@ -403,6 +417,7 @@ export function HostAgents({
             binding=${binding}
             entry=${entry}
             levels=${levels}
+            expired=${expired}
             ceiling=${ceiling}
             busy=${busy}
             onDefault=${(person, levelId) => changeDefault(binding, person, levelId)}
@@ -434,7 +449,7 @@ export function HostAgents({
       body=${fallbackChoice
         ? html`<p>${`${fallbackChoice.agent.person} has a default for other agents. Removing ${fallbackChoice.agent.agent} would give it that default.`}</p>`
         : ""}
-      confirmLabel="Deny this agent"
+      confirmLabel=${fallbackChoice?.agent.levelId === null ? "Keep it denied" : "Deny this agent"}
       destructive
       secondaryLabel="Use the default"
       onConfirm=${() => chooseFallback(false)}

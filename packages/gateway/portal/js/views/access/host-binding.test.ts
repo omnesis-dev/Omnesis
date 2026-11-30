@@ -10,27 +10,15 @@ const api = vi.hoisted(() => ({
   bindHostIdentity: vi.fn(),
   unbindHostIdentity: vi.fn(),
   checkHostKeys: vi.fn(),
-  setHostAgentDefault: vi.fn(),
-  clearHostAgentDefault: vi.fn(),
-  setHostAgentLevel: vi.fn(),
-  revokeHostAgent: vi.fn(),
 }));
 
 vi.mock("../../api.js", () => api);
 
 // @ts-expect-error — portal modules are plain JS without sibling declarations.
-import { HostBindingDialog, hostCheckMessage } from "./host-binding.js";
-// @ts-expect-error — portal modules are plain JS without sibling declarations.
-import { HostAgents, hostAgentName } from "./host-agents.js";
+import { HostBindingDialog, hostCheckMessage, issuerOrigin } from "./host-binding.js";
 
 const CONNECTION = "00000000-0000-4000-8000-000000000010";
-const ANSWER = "00000000-0000-4000-8000-0000000000a1";
-const READER = "00000000-0000-4000-8000-0000000000a2";
-const LEVELS = [
-  { id: ANSWER, name: "Answer only", revision: 1 },
-  { id: READER, name: "Mail reader", revision: 1 },
-];
-const ENTRY = { id: CONNECTION, name: "Fictional agent host", levelId: ANSWER };
+const ENTRY = { id: CONNECTION, name: "Fictional agent host" };
 const ISSUER = "https://agents.example.com";
 const AUDIENCES = ["https://omnesis.example.com/mcp", "https://omnesis-alias.example.com/mcp"];
 const BINDING = {
@@ -38,8 +26,8 @@ const BINDING = {
   issuer: ISSUER,
   audience: AUDIENCES[0],
   state: "active",
-  agents: [] as unknown[],
-  defaults: [] as unknown[],
+  agents: [],
+  defaults: [],
 };
 
 let host: HTMLElement;
@@ -204,6 +192,30 @@ describe("HostBindingDialog", () => {
     expect(onDone.mock.calls[0]?.[0]).toContain("earlier agent levels and defaults were removed");
   });
 
+  test("takes another spelling of the saved issuer for the same host", async () => {
+    expect(issuerOrigin(" https://Agents.example.com/ ")).toBe(ISSUER);
+    const { vnode } = dialog(BINDING);
+    await mount(vnode);
+    await type(host.querySelector("input[type=url]")!, "https://Agents.example.com/");
+    expect(host.querySelector(".access-host-warning")).toBeNull();
+    expect(button("Save")!.hasAttribute("disabled")).toBe(true);
+  });
+
+  test("says why nothing can be bound when the gateway lists no MCP address", async () => {
+    await mount(
+      h(HostBindingDialog, {
+        entry: ENTRY,
+        binding: null,
+        audiences: [],
+        onDone: vi.fn(),
+        onClose: vi.fn(),
+      }),
+    );
+    await type(host.querySelector("input[type=url]")!, ISSUER);
+    expect(button("Bind")!.hasAttribute("disabled")).toBe(true);
+    expect(host.textContent).toContain("This gateway lists no MCP address to bind to.");
+  });
+
   test("keeps a saved audience the gateway no longer lists selectable", async () => {
     const { vnode } = dialog({ ...BINDING, audience: "https://old.example.com/mcp" });
     await mount(vnode);
@@ -239,120 +251,5 @@ describe("HostBindingDialog", () => {
       "That address is not one of this gateway's MCP addresses.",
     );
     expect(onDone).not.toHaveBeenCalled();
-  });
-});
-
-describe("naming agents and their reach in HostAgents", () => {
-  const onChanged = vi.fn().mockResolvedValue(undefined);
-  const onEditBinding = vi.fn();
-
-  async function mountAgents(binding: unknown) {
-    await mount(
-      h(HostAgents, {
-        hostIdentity: { bindings: [binding] },
-        levels: LEVELS,
-        entries: [ENTRY],
-        onChanged,
-        onEditBinding,
-      }),
-    );
-  }
-
-  test("normalizes an agent name the way the gateway saves it", () => {
-    expect(hostAgentName("researcher-1")).toBe("instance:researcher-1");
-    expect(hostAgentName(" Instance:Coder-2 ")).toBe("instance:coder-2");
-    for (const value of ["", "instance:", "instance:1abc", "instance:a", "x y", "instance:*"]) {
-      expect(hostAgentName(value)).toBeNull();
-    }
-  });
-
-  test("names an agent with a level, or with No access to deny it", async () => {
-    api.setHostAgentLevel.mockResolvedValue({ agent: {} });
-    await mountAgents(BINDING);
-    const form = host.querySelector(".access-host-new-agent")!;
-    const save = form.querySelector("button[type=submit]")!;
-    const [person, agent] = [...form.querySelectorAll("input")];
-    await type(person!, "maya@example.com");
-    await type(agent!, "bad name");
-    expect(form.querySelector(".access-field-error")).not.toBeNull();
-    await type(agent!, "researcher-1");
-    expect(form.querySelector(".access-field-error")).toBeNull();
-    expect(save.hasAttribute("disabled")).toBe(true);
-    await choose(form.querySelector("select")!, READER);
-    expect(save.hasAttribute("disabled")).toBe(false);
-    await submit(form);
-    expect(api.setHostAgentLevel).toHaveBeenCalledWith(
-      CONNECTION,
-      "maya@example.com",
-      "instance:researcher-1",
-      READER,
-    );
-    expect(host.querySelector(".access-notice")?.textContent).toBe(
-      "instance:researcher-1 now gets “Mail reader” for maya@example.com.",
-    );
-    await type(agent!, "coder-2");
-    await choose(form.querySelector("select")!, "deny");
-    await submit(form);
-    expect(api.setHostAgentLevel).toHaveBeenLastCalledWith(
-      CONNECTION,
-      "maya@example.com",
-      "instance:coder-2",
-      null,
-    );
-    expect(host.querySelector(".access-notice")?.textContent).toBe(
-      "instance:coder-2 is denied any access for maya@example.com.",
-    );
-  });
-
-  test("marks a level that allows more than the connection's, and says who a default reaches", async () => {
-    await mountAgents({
-      ...BINDING,
-      agents: [
-        {
-          id: "grant-1",
-          person: "maya@example.com",
-          agent: "instance:wide",
-          levelId: READER,
-          levelName: "Mail reader",
-          beyondConnection: true,
-        },
-        {
-          id: "grant-2",
-          person: "maya@example.com",
-          agent: "instance:narrow",
-          levelId: ANSWER,
-          levelName: "Answer only",
-          beyondConnection: false,
-        },
-      ],
-      defaults: [
-        { id: "default-1", person: "maya@example.com", levelId: READER, beyondConnection: true },
-      ],
-    });
-    const reach = [...host.querySelectorAll(".access-host-reach")].map((note) =>
-      note.textContent?.trim(),
-    );
-    expect(reach).toEqual([
-      "Allows more than this connection's level “Answer only”. Calls get only what both allow.",
-      "Allows more than this connection's level “Answer only”. Calls get only what both allow.",
-    ]);
-    expect(host.querySelector(".access-host-agent")?.textContent).toContain("instance:wide");
-    expect(host.querySelector(".access-host-default-note")?.textContent).toContain(
-      "Any agent the host says acts for maya@example.com gets this level unless it is named above.",
-    );
-    expect(host.querySelector(".access-host-ceiling")?.textContent).toBe(
-      "Connection level: Answer only, the most any agent can read",
-    );
-  });
-
-  test("reopens the binding from Edit host…", async () => {
-    await mountAgents(BINDING);
-    await click(button("Edit host…")!);
-    expect(onEditBinding).toHaveBeenCalledWith(CONNECTION);
-  });
-
-  test("offers no naming form on an expired connection", async () => {
-    await mountAgents({ ...BINDING, state: "expired" });
-    expect(host.querySelector(".access-host-new-agent")).toBeNull();
   });
 });

@@ -500,9 +500,9 @@
         </p>
         <p>
           Under Settings → Access → Agent hosts, each agent has its level or
-          <strong>No access</strong>, and <strong>Remove</strong> asks whether the agent should get
-          its person's default or be denied. Set a person's default there with
-          <strong>Default for other agents</strong>, or with
+          <strong>No access</strong>, and while its person has a default,
+          <strong>Remove</strong> asks whether the agent should get that default or be denied. Set a
+          person's default there with <strong>Default for other agents</strong>, or with
           <code>PUT /admin/access/connections/&lt;connection&gt;/host-agent-default</code> and
           <code>{"person": "maya.reeves@example.com", "levelId": "&lt;level&gt;"}</code>; the person
           is an email address. Setting it again replaces it. Clear it by choosing

@@ -65,8 +65,8 @@ import {
 } from "./access/authorization.js";
 import { ConnectAgentDialog } from "./access/connect-dialog.js";
 import { HostAgents, hostLevelUses } from "./access/host-agents.js";
-import { LevelEditorPage, NewLevelPage } from "./access/level-editor.js";
 import { HostBindingDialog } from "./access/host-binding.js";
+import { LevelEditorPage, NewLevelPage } from "./access/level-editor.js";
 import { MoveConnectionDialog } from "./access/move-dialog.js";
 import { LEVEL_NAME_TAKEN_MESSAGE } from "./access/name-fields.js";
 import { PendingRequests } from "./access/pending-requests.js";
@@ -167,14 +167,6 @@ export function AccessView({
   const previousDetailRef = useRef(detail);
 
   /**
-   * Re-reads the overview. A `background` read is the page keeping itself
-   * current, and it leaves the page's banners to the actions that raised
-   * them: a failed read changes nothing — what the page shows is what it
-   * read a moment ago, and taking that away would close a dialog the owner
-   * is typing into — and a successful one clears only a failed load's own
-   * banner, never a removal's.
-   */
-  /**
    * Re-reads the agent hosts. A failed read keeps what the page shows: the
    * hosts are a section of the page, not a reason to take it away.
    */
@@ -187,6 +179,14 @@ export function AccessView({
     }
   }
 
+  /**
+   * Re-reads the overview. A `background` read is the page keeping itself
+   * current, and it leaves the page's banners to the actions that raised
+   * them: a failed read changes nothing — what the page shows is what it
+   * read a moment ago, and taking that away would close a dialog the owner
+   * is typing into — and a successful one clears only a failed load's own
+   * banner, never a removal's.
+   */
   async function refresh({ background = false } = {}) {
     try {
       void loadHostIdentity();

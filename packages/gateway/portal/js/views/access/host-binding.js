@@ -23,6 +23,21 @@ import { bindHostIdentity, checkHostKeys, unbindHostIdentity } from "../../api.j
 import { Modal } from "../../components/modal.js";
 import { errorMessage } from "./shared.js";
 
+const ISSUER_FORM =
+  "Enter the host's address as https://…, or as http://localhost, 127.0.0.1 or [::1] for a host on this machine, with no path.";
+
+/**
+ * The issuer as the gateway saves it: the URL's origin. A spelling of the same
+ * origin, such as a trailing slash or capital letters, is the same host.
+ */
+export function issuerOrigin(value) {
+  try {
+    return new URL(value.trim()).origin;
+  } catch {
+    return value.trim();
+  }
+}
+
 /** What the gateway found at the issuer, in words. */
 export function hostCheckMessage(result) {
   if (result?.ok) {
@@ -32,7 +47,7 @@ export function hostCheckMessage(result) {
   }
   switch (result?.reason) {
     case "invalid-issuer":
-      return "Enter the host's address as https://…, or http://localhost or 127.0.0.1 for a host on this machine, with no path.";
+      return ISSUER_FORM;
     case "not-found":
       return "The host answers but publishes no keys at /.well-known/jwks.json.";
     case "not-a-key-set":
@@ -49,7 +64,7 @@ function refusal(error) {
     case "audience-not-served":
       return "That address is not one of this gateway's MCP addresses.";
     case "invalid-selection":
-      return "Enter the host's address as https://…, or http://localhost for a host on this machine.";
+      return ISSUER_FORM;
     case "not-found":
       return "This connection no longer exists, or its access has expired.";
     default:
@@ -73,7 +88,7 @@ export function HostBindingDialog({ entry, binding, audiences, onDone, onClose }
   const [error, setError] = useState("");
   const [confirmUnbind, setConfirmUnbind] = useState(false);
 
-  const changesHost = Boolean(binding) && (issuer.trim() !== binding.issuer || audience !== binding.audience);
+  const changesHost = Boolean(binding) && (issuerOrigin(issuer) !== binding.issuer || audience !== binding.audience);
   const ready = issuer.trim().length > 0 && audience.length > 0 && (!binding || changesHost);
   const idPrefix = `access-host-binding-${entry.id}`;
 
@@ -99,9 +114,10 @@ export function HostBindingDialog({ entry, binding, audiences, onDone, onClose }
     if (!ready || busy) return;
     void run(async () => {
       const saved = await bindHostIdentity(entry.id, issuer.trim(), audience);
+      const boundTo = saved?.binding?.issuer ?? issuerOrigin(issuer);
       onDone(binding
-        ? `“${entry.name}” is now bound to ${saved?.binding?.issuer ?? issuer.trim()}. Its earlier agent levels and defaults were removed.`
-        : `“${entry.name}” is bound to ${saved?.binding?.issuer ?? issuer.trim()}. Each tool call now needs the host's signature.`);
+        ? `“${entry.name}” is now bound to ${boundTo}. Its earlier agent levels and defaults were removed.`
+        : `“${entry.name}” is bound to ${boundTo}. Each tool call now needs the host's signature.`);
     });
   };
 
@@ -151,7 +167,9 @@ export function HostBindingDialog({ entry, binding, audiences, onDone, onClose }
         >
           ${choices.map((value) => html`<option key=${value} value=${value}>${value}</option>`)}
         </select>
-        <small>Each signature must name exactly this address.</small>
+        <small>${choices.length > 0
+          ? "Each signature must name exactly this address."
+          : "This gateway lists no MCP address to bind to. Set one up in Settings, Connectivity first."}</small>
       </label>
       ${changesHost
         ? html`<p class="access-host-warning">Changing the host or the address removes every agent level and default given on this connection.</p>`
