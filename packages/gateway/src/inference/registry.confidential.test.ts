@@ -223,7 +223,10 @@ describe("InferenceRegistry — confidential backends", () => {
     reg.loadConfig(config);
     await reg.probeBackends();
     expect(reg.getOverview().backends["tinfoil"].decision).toBeDefined();
-    expect(reg.resolveValue("decision", "tinfoil/decision-small").kind).toBe("decision");
+    expect(reg.resolveValue("decision", "tinfoil/decision-small")).toMatchObject({
+      kind: "decision",
+      confidential: { provider: "tinfoil" },
+    });
     // Tinfoil takes text input; the preset supplies it when the config does not.
     expect(reg.getDecisionEndpoint("tinfoil")).toMatchObject({
       confidential: { provider: "tinfoil" },

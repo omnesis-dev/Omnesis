@@ -410,6 +410,8 @@ export interface ResolvedDecisionBackend extends ResolvedBase {
   allowRemoteInference: boolean;
   /** Whether an API key is configured (the value is never exposed). */
   hasApiKey: boolean;
+  /** Set when the backend is confidential: decisions go only to its verified enclave, sealed. */
+  confidential?: ConfidentialInferenceConfig;
   available: boolean;
   reason?: string;
 }

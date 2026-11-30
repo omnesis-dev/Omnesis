@@ -54,6 +54,7 @@ import {
   verifyTypeSafeDecision,
 } from "../api.js";
 import { CredentialsWizard } from "./credentials-wizard.js";
+import { ConfidentialShield } from "../components/confidential-shield.js";
 import { CloudInferenceConsentModal } from "../components/cloud-inference-consent.js";
 import { remoteAssignmentConsent, inferenceAssignmentPatch } from "../lib/cloud-inference.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
@@ -132,6 +133,7 @@ function CapabilityCard({ cap, assignment, display, behaviorSummary, warning, on
                 ? html`<${ProviderLogo} providerId=${display.providerId} fallback=${html`<${Monogram} name=${display.providerLabel} />`} />`
                 : html`<${ProviderIcon} providerId=${display.providerId} />`}
               ${display.modelName}
+              ${display.confidential ? html`<${ConfidentialShield} focusable />` : null}
               <span class="cap-card-provider">${display.providerLabel}</span>
             </span>`
           : warn
@@ -273,6 +275,7 @@ function HttpBackendRow({ backendKey: key, status, overview, testButton, onChang
       <div class="backend-item-title">
         <${ProviderLogo} providerId=${logo} fallback=${preset ? html`<${Monogram} name=${preset.name} />` : null} />
         ${backendDisplayName(key, preset)}
+        ${status.confidential ? html`<${ConfidentialShield} focusable />` : null}
         <span class="backend-serves">${SERVES_LABEL[serves]}</span>
       </div>
       <div class="backend-item-meta">
@@ -638,6 +641,7 @@ export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker,
                       ? html`<${ProviderLogo} providerId=${display.providerId} fallback=${html`<${Monogram} name=${display.providerLabel} />`} />`
                       : html`<${ProviderIcon} providerId=${display.providerId} />`}
                     ${display.modelName}
+                    ${display.confidential ? html`<${ConfidentialShield} focusable />` : null}
                   </div>
                   <div class="cap-detail-active-provider">${[display.providerLabel, decisionLocation].filter(Boolean).join(" · ")}</div>
                 </div>

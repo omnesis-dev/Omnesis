@@ -66,6 +66,8 @@ export interface RecentModelEntry {
   providerLabel: string;
   /** Friendly model name (catalog name, else the raw model id). */
   modelName: string;
+  /** Set when the model runs on a confidential backend (see `ModelDisplay`). */
+  confidential?: true;
   /** How the client applies this entry. */
   apply: RecentModelApply;
 }
@@ -107,6 +109,7 @@ export function computeRecentModels(args: {
       providerId: display.providerId,
       providerLabel: display.providerLabel,
       modelName: display.modelName,
+      ...(display.confidential ? { confidential: true as const } : {}),
       apply,
     });
   }

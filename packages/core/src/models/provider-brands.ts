@@ -79,6 +79,11 @@ export interface ModelDisplay {
   available: boolean;
   /** True when nothing is configured for this role (disabled/unresolved). */
   configured: boolean;
+  /**
+   * Set when the model runs on a confidential backend: requests reach it only
+   * through a verified hardware enclave, encrypted. Clients mark the name.
+   */
+  confidential?: true;
 }
 
 /**
@@ -132,6 +137,7 @@ export function resolveModelDisplay(assignment: ResolvedAssignment): ModelDispla
         modelName: assignment.model,
         available: assignment.available,
         configured: true,
+        ...(assignment.confidential ? { confidential: true as const } : {}),
       };
     }
     case "replay": {
@@ -185,6 +191,7 @@ export function resolveModelDisplay(assignment: ResolvedAssignment): ModelDispla
         modelName: assignment.model,
         available: assignment.available,
         configured: true,
+        ...(assignment.confidential ? { confidential: true as const } : {}),
       };
     }
     case "disabled":

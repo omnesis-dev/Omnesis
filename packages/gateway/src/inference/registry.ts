@@ -1831,6 +1831,7 @@ export class InferenceRegistry {
       onHost,
       allowRemoteInference: this.allowRemoteInference,
       hasApiKey: !!cfg.apiKey,
+      ...(cfg.confidential ? { confidential: cfg.confidential } : {}),
     };
     if (!model.trim()) {
       return {

@@ -1418,10 +1418,12 @@ omnesis storage cancel JOB_ID --yes</pre>
           enclaves. It is still remote inference and needs <strong>Allow cloud inference</strong>.
         </p>
         <p>
-          The backend's row under <strong>Settings → Models → Backends</strong> shows
-          <strong>Verified enclave</strong>; <strong>Show proof</strong> lists what was verified
-          (the enclave, the signed code release, the measurements and each check) and
-          <strong>Download evidence</strong> saves the provider's full verification document.
+          A small shield after a provider or model name, in the portal and the apps, marks a
+          confidential backend. The backend's row under
+          <strong>Settings → Models → Backends</strong> shows <strong>Verified enclave</strong>;
+          <strong>Show proof</strong> lists what was verified (the enclave, the signed code release,
+          the measurements and each check) and <strong>Download evidence</strong> saves the
+          provider's full verification document.
           <code>omnesis backend attestation tinfoil</code> prints the same,
           <code>--verify</code> checks again first, and <code>--json</code> prints the full
           evidence.
