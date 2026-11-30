@@ -4,7 +4,7 @@
 import { createServer, type IncomingMessage } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { assertRecoveryPolicyCurrent } from "./recovery-verifier.js";
-import { LoginAdmission, type LoginLimits } from "./admission.js";
+import { LoginAdmission, type LoginClock, type LoginLimits } from "./admission.js";
 import { RelayError } from "./tunnels.js";
 import {
   IndependentDnsService,
@@ -34,10 +34,12 @@ export function createIndependentDnsBroker(
   options: IndependentDnsServiceOptions & {
     tls?: { cert: string; key: string };
     loginLimits?: LoginLimits;
+    /** The clock the admission's per-minute windows read; `Date.now` unless a test pins it. */
+    loginClock?: LoginClock;
   },
 ) {
   const service = new IndependentDnsService(options);
-  const admission = LoginAdmission.fromLimits(options.loginLimits);
+  const admission = LoginAdmission.fromLimits(options.loginLimits, options.loginClock);
   const server = options.tls ? createHttpsServer(options.tls) : createServer();
   server.requestTimeout = 15_000;
   server.headersTimeout = 15_000;

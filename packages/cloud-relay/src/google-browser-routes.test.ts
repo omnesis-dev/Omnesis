@@ -11,7 +11,7 @@ import { once } from "node:events";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { googleBrowserFixture } from "../test/google-browser-fixture.js";
 import { openLaunch } from "../test/browser-launch.js";
-import { listen, until } from "../test/support.js";
+import { listen, oneLoginWindow, until } from "../test/support.js";
 import { RelayAccounts } from "./accounts.js";
 import { RelaySessions, accountId } from "./identity.js";
 import { createCloudRelay } from "./server.js";
@@ -44,6 +44,7 @@ async function fixture(options: { maxLogins?: number; sessionTtl?: number } = {}
     controlOrigin: f.owner.relayOrigin,
     googleBrowser: f.configuration,
     loginLimits: { maxConcurrent: 1, maxPerMinute: options.maxLogins ?? 60 },
+    loginClock: oneLoginWindow,
   });
   const origin = await listen(relay.server);
   cleanup.push(async () => {
