@@ -18,6 +18,11 @@ export interface AppleIMessageSyncCursor extends Record<string, unknown> {
    */
   cycleQueueTotal?: number;
   /**
+   * Rows read so far in the current cycle, written beside `cycleQueueTotal`
+   * and cleared with it. A malformed value reads as 0 (see `cycle-progress.ts`).
+   */
+  cycleProcessed?: number;
+  /**
    * Signature of the snapshot ID set we last reported to the gateway —
    * a content hash over the current day-doc signatures and attachment child IDs.
    * iMessage rows are mutable (edits, unsends, tapback removals, attachment
@@ -64,6 +69,7 @@ export function isAppleIMessageSyncCursor(v: unknown): v is AppleIMessageSyncCur
   const c = v as Record<string, unknown>;
   if (typeof c.lastRowId !== "number") return false;
   if (c.cycleQueueTotal !== undefined && typeof c.cycleQueueTotal !== "number") return false;
+  // `cycleProcessed` is deliberately unchecked: a malformed one reads as 0.
   if (c.lastSnapshotSignature !== undefined && typeof c.lastSnapshotSignature !== "string")
     return false;
   if (c.lastDaySignatures !== undefined) {

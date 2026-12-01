@@ -2362,10 +2362,10 @@ describe("SourceSyncRunner — rate-limit deferral", () => {
     expect(status?.state).toBe("rate-limited");
     // Progress from the first page is intact — unlike `error`/`needs-auth`
     // which clear it. The bootstrap bar should not reset on a transient.
-    // `processed` is the running doc total (1 doc landed on page 1); `total`
-    // is the cycle's queue size reported by the source.
+    // The page reported a total, so `processed` is its own position in the
+    // cycle, not the one document it wrote.
     expect(status?.progress).toBeDefined();
-    expect(status?.progress?.processed).toBe(1);
+    expect(status?.progress?.processed).toBe(10);
     expect(status?.progress?.total).toBe(100);
   });
 

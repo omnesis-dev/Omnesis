@@ -20,6 +20,7 @@ import { coreDataToISO, isoToCoreData, APPLE_EPOCH_OFFSET_SECONDS } from "./epoc
 import { CALL_LOG_FILTER } from "./db-helpers/call-log-db.js";
 import { throwOnOpenFailure, type Db } from "./db-helpers/internal.js";
 import { unavailableStorePage } from "./store-unavailable.js";
+import { cycleProcessedAfter, cycleProcessedBefore } from "./cycle-progress.js";
 import type { AppleCallLogSyncCursor, RawCallRecord } from "./types.js";
 import type { AppleProvider } from "./provider.js";
 import type {
@@ -298,6 +299,7 @@ export class AppleCallLogSource {
     const cutoffParams: number[] = cutoffTimestamp !== null ? [cutoffTimestamp] : [];
 
     let totalCalls: number | undefined = state?.cycleQueueTotal;
+    const processedBefore = cycleProcessedBefore(totalCalls !== undefined, state?.cycleProcessed);
     if (totalCalls === undefined) {
       const totalResult = db
         .prepare(
@@ -332,6 +334,9 @@ export class AppleCallLogSource {
       !!state?.bootstrapInProgress ||
       (wmMod === 0 && wmRowId === 0 && insertHighWater === 0 && !pagePos);
     const phase = isBootstrap ? "bootstrap" : "incremental";
+    const processed = cycleProcessedAfter(processedBefore, pageRows.length, totalCalls);
+    const progress: SyncProgress | undefined =
+      totalCalls > 0 ? { phase, processed, total: totalCalls } : undefined;
 
     log.info(`Sync produced ${records.length} call rows (${phase}, hasMore: ${hasMore})`);
 
@@ -346,6 +351,7 @@ export class AppleCallLogSource {
         pageRowId: nextPagePos?.rowId,
         bootstrapInProgress: isBootstrap ? true : undefined,
         cycleQueueTotal: totalCalls,
+        cycleProcessed: processed,
         lastSnapshotSignature: state?.lastSnapshotSignature,
         dayReconciliationComplete: state?.dayReconciliationComplete,
       } satisfies AppleCallLogSyncCursor;
@@ -381,7 +387,8 @@ export class AppleCallLogSource {
           schemaFlags,
           signature,
         );
-        return { ...reconciled, records };
+        // The row walk ends on this page; its progress stands for the page.
+        return { ...reconciled, records, progress };
       }
     }
 
@@ -393,8 +400,7 @@ export class AppleCallLogSource {
       cursor: nextCursor,
       hasMore,
       issues: hasMore ? undefined : [],
-      progress:
-        totalCalls > 0 ? { phase, processed: records.length, total: totalCalls } : undefined,
+      progress,
     };
   }
 

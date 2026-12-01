@@ -978,11 +978,10 @@ export default defineSource({
         const snapshot = !hasMore && !strayDocument ? enumeration.result() : undefined;
 
         const cycleTotal = cursor?.cycleQueueTotal ?? filesToProcess.length;
-        // Running total of emitted documents, not this page's count.
-        // Terminally skipped files drain the queue without emitting, so a
-        // cycle with skips honestly ends below 100% — the same accounting
-        // the collector applies downstream.
-        const processed = (cursor?.cycleProcessed ?? 0) + documents.length;
+        // The cycle's running position: every queued file a page has worked
+        // through, including one skipped or left unchanged, which emits no
+        // document.
+        const processed = Math.min(cycleTotal, (cursor?.cycleProcessed ?? 0) + batch.length);
         const updatedCursor: LocalFilesSyncCursor = {
           version: CURSOR_VERSION,
           fileMap: newFileMap,
@@ -995,7 +994,6 @@ export default defineSource({
                 phase: isBootstrap ? "bootstrap" : "incremental",
                 total: cycleTotal,
                 processed,
-                percentComplete: Math.min(100, Math.round((processed / cycleTotal) * 100)),
               }
             : undefined;
 

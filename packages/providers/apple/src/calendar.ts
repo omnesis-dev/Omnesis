@@ -20,6 +20,7 @@ import {
 } from "./db-helpers/calendar-db.js";
 import { throwOnOpenFailure, type Db } from "./db-helpers/internal.js";
 import { unavailableStorePage } from "./store-unavailable.js";
+import { cycleProcessedAfter, cycleProcessedBefore } from "./cycle-progress.js";
 import type { CountryCode } from "libphonenumber-js";
 import type { AppleProvider } from "./provider.js";
 import type {
@@ -348,6 +349,7 @@ export class AppleCalendarSource {
     // Queue size for this cycle, counted once on the first page and pinned
     // in the cursor so the progress bar's `total` stays stable across pages.
     let totalEvents: number | undefined = state?.cycleQueueTotal;
+    const processedBefore = cycleProcessedBefore(totalEvents !== undefined, state?.cycleProcessed);
     if (totalEvents === undefined) {
       const totalResult = db
         .prepare(
@@ -481,6 +483,7 @@ export class AppleCalendarSource {
       !!state?.bootstrapInProgress ||
       (wmMod === 0 && wmRowId === 0 && insertHighWater === 0 && !pagePos);
     const phase = isBootstrap ? "bootstrap" : rescan ? "rescan" : "incremental";
+    const processed = cycleProcessedAfter(processedBefore, pageRows.length, totalEvents);
 
     // Calendar.app deletes rows physically (an AFTER DELETE trigger cascades
     // to child tables), so there are no tombstones to emit as incremental
@@ -560,6 +563,7 @@ export class AppleCalendarSource {
         rescanPending: rescan ? true : undefined,
         bootstrapInProgress: isBootstrap ? true : undefined,
         cycleQueueTotal: totalEvents,
+        cycleProcessed: processed,
         lastSnapshotSignature: snapshotSignature,
       } satisfies AppleCalendarSyncCursor;
     } else {
@@ -597,7 +601,7 @@ export class AppleCalendarSource {
         totalEvents > 0
           ? {
               phase,
-              processed: documents.length,
+              processed,
               total: totalEvents,
             }
           : undefined,

@@ -1003,10 +1003,9 @@ export class SourceSyncRunner {
           cursor = result.cursor;
 
           if (result.progress) {
-            // Per-cycle progress: `total` is the queue size for this sync
-            // cycle and `processed` is what we've drained from it. Bootstrap
-            // and incremental use the same accounting — a sync is a sync,
-            // the only difference is queue size.
+            // Per-cycle progress: a page with a `total` reports its own
+            // position in the cycle; one without is counted by the documents
+            // written so far (see `ProgressTracker.reportPage`).
             progress.reportPage(status, result.progress, writtenDocuments.size);
           }
 
@@ -1089,17 +1088,13 @@ export class SourceSyncRunner {
 
           cursor = result.cursor;
 
-          // Update progress — per-cycle accounting. `total` = items in this
-          // cycle's queue (e.g. notes modified since last cursor); `processed`
-          // = items drained so far this cycle. Bootstrap and incremental
-          // share this model — a sync is a sync, the only difference is
-          // queue size.
           if (result.issues !== undefined) {
             issuesEvaluated = true;
             sourceIssuesEvaluated = true;
             issues = boundSyncIssues([...issues, ...result.issues]);
           }
 
+          // Per-cycle progress, as for a structured page above.
           if (result.progress) {
             progress.reportPage(status, result.progress, writtenDocuments.size);
           }

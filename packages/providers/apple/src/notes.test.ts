@@ -841,6 +841,55 @@ describe("AppleNotesSource", () => {
     expect(r2.hasMore).toBe(false);
   });
 
+  test("progress is the cycle's running position and restarts with the next cycle", async () => {
+    const insertRange = (from: number, to: number, stamp: number) =>
+      testDb.transaction(() => {
+        for (let i = from; i <= to; i++) {
+          insertNote(testDb, {
+            pk: i,
+            title: `Note ${i}`,
+            body: `Content ${i}`,
+            identifier: `uuid-${i}`,
+            creationDate: stamp + i,
+            modificationDate: stamp + i,
+          });
+        }
+      })();
+    insertRange(1, 101, TS_2024_03_08);
+
+    const b1 = await source.sync(null);
+    expect(b1.progress).toEqual({ phase: "bootstrap", processed: 100, total: 101 });
+    const b2 = await source.sync(b1.cursor);
+    expect(b2.hasMore).toBe(false);
+    expect(b2.progress).toMatchObject({ processed: 101, total: 101 });
+    expect(b2.cursor.cycleProcessed).toBeUndefined();
+
+    insertRange(201, 301, TS_2024_03_09);
+    const i1 = await source.sync(b2.cursor);
+    expect(i1.progress).toEqual({ phase: "incremental", processed: 100, total: 101 });
+    const i2 = await source.sync(i1.cursor);
+    expect(i2.progress).toEqual({ phase: "incremental", processed: 101, total: 101 });
+  });
+
+  test("a cursor with a malformed cycleProcessed is accepted and counts from 0", async () => {
+    testDb.transaction(() => {
+      for (let i = 1; i <= 101; i++) {
+        insertNote(testDb, {
+          pk: i,
+          title: `Note ${i}`,
+          body: `Content ${i}`,
+          identifier: `uuid-${i}`,
+          creationDate: TS_2024_03_08 + i,
+          modificationDate: TS_2024_03_08 + i,
+        });
+      }
+    })();
+    const r1 = await source.sync(null);
+    const r2 = await source.sync({ ...r1.cursor, cycleProcessed: "many" });
+    expect(r2.documents).toHaveLength(1);
+    expect(r2.progress).toMatchObject({ processed: 1, total: 101 });
+  });
+
   test("paginates across notes sharing one modificationDate without dropping tied rows", async () => {
     // 101 notes all stamped with the SAME modificationDate (e.g. a bulk
     // import or restore). A timestamp-only cursor advances to that shared

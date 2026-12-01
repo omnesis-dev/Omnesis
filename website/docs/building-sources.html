@@ -331,6 +331,13 @@
           scheduled sync.
         </p>
         <p>
+          A page may report <code>progress</code>. With a <code>total</code>, the items the sync has
+          to work through, <code>processed</code> is how far the whole sync has got in the same
+          units, counting every earlier page and every item that produced no document; the apps and
+          portal show it as given. Without a <code>total</code>, the count shown is the documents
+          written so far.
+        </p>
+        <p>
           A minimal source fits in one file. This one reads notes that each machine keeps in its own
           local folder, so every machine that hosts it contributes different notes:
         </p>
