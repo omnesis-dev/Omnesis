@@ -26,6 +26,7 @@ import {
   SQL_WORKER_LIMIT,
   SqlQueryRunner,
   type SqlQueryRunnerOptions,
+  SqlQueryTimeoutError,
 } from "../../sql-query-runner.js";
 import { errorResponse, HttpError } from "../errors.js";
 import { scope, strictRoute } from "../scope.js";
@@ -211,18 +212,23 @@ describe("POST /sql in a worker thread", () => {
   }, 60_000);
 
   test("a query past the deadline is a 504 with a hint, its thread is stopped, and the next query starts a new one", async () => {
-    const runner = runnerFor(plainPath, { timeoutMs: () => 1_000 });
+    // Starting a thread counts against the limit and can take longer than a
+    // second on a loaded host, so only the runaway query gets 1 s.
+    let limit = 30_000;
+    const runner = runnerFor(plainPath, { timeoutMs: () => limit });
     const app = appFor(plainPath, runner);
     expect((await post(app, { sql: "SELECT 1" })).status).toBe(200);
 
+    limit = 1_000;
     const started = Date.now();
     const slow = await post(app, { sql: slowSql(50_000_000) });
     const elapsed = Date.now() - started;
+    limit = 30_000;
     expect(slow.status).toBe(504);
     expect(elapsed).toBeLessThan(3_000);
     const body = (await slow.json()) as { error: string; code: string; detail?: unknown };
     expect(body.code).toBe("GATEWAY_TIMEOUT");
-    expect(body.error).toContain("1000 ms");
+    expect(body.error).toContain("stopped at the 1000 ms limit");
     expect(body.error).toContain("source_id =");
     expect(body.error).toContain("gateway.sql.timeout");
     expect(body.detail).toEqual({ timeoutMs: 1000 });
@@ -287,11 +293,33 @@ describe("POST /sql in a worker thread", () => {
   }, 60_000);
 
   test("while stopped threads are still winding down, new queries are refused", async () => {
-    const runner = runnerFor(plainPath, { timeoutMs: () => 1_000 });
-    for (let i = 0; i < SQL_ABANDONED_LIMIT; i++) {
-      await expect(runner.run({ sql: slowSql(50_000_000) })).rejects.toThrow(/1000 ms limit/);
+    // The limit covers starting a thread, which can take longer than a second
+    // on a loaded host, and a query that runs out of time before its thread is
+    // ready leaves nothing winding down. So threads start under a generous
+    // limit, one per runaway query, and only the runaway queries get 1 s.
+    expect(SQL_ABANDONED_LIMIT).toBeLessThanOrEqual(SQL_WORKER_LIMIT);
+    let limit = 30_000;
+    const runner = runnerFor(plainPath, { timeoutMs: () => limit });
+    await Promise.all(
+      Array.from({ length: SQL_ABANDONED_LIMIT }, () => runner.run({ sql: "SELECT 1" })),
+    );
+    await expect
+      .poll(() => runner.threadCounts.ready, { timeout: 20_000 })
+      .toBe(SQL_ABANDONED_LIMIT);
+    // Run together, the runaway queries reach their limit at the same moment,
+    // each while its thread is still inside its scan.
+    limit = 1_000;
+    const stopped = await Promise.allSettled(
+      Array.from({ length: SQL_ABANDONED_LIMIT }, () => runner.run({ sql: slowSql(50_000_000) })),
+    );
+    limit = 30_000;
+    for (const outcome of stopped) {
+      expect(outcome.status).toBe("rejected");
+      const reason = (outcome as PromiseRejectedResult).reason as unknown;
+      expect(reason).toBeInstanceOf(SqlQueryTimeoutError);
+      expect(reason).toMatchObject({ timeoutMs: 1_000, queued: false });
     }
-    expect(runner.threadCounts.windingDown).toBe(SQL_ABANDONED_LIMIT);
+    expect(runner.threadCounts).toEqual({ live: 0, ready: 0, windingDown: SQL_ABANDONED_LIMIT });
     await expect(runner.run({ sql: "SELECT 1" })).rejects.toThrow(/still winding down/);
     await expect.poll(() => runner.threadCounts.windingDown, { timeout: 30_000 }).toBe(0);
     expect("json" in (await runner.run({ sql: "SELECT 1" }))).toBe(true);
