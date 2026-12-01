@@ -25,8 +25,13 @@ import {
   ownedProcessCleanupReceipt,
 } from "@omnesis/core";
 import { waitForWindowsTreeExit } from "./windows-tree-drain.js";
-import type { ChildProcess } from "node:child_process";
 import { getOwnedE2EProcess, type OwnedE2EProcess } from "./e2e-owned-process.js";
+import {
+  describeGroupMembers,
+  memberIsDead,
+  processGroupMembers,
+} from "./process-group-members.js";
+import type { ChildProcess } from "node:child_process";
 
 /** Process-group leader PIDs of detached children still expected to be alive. */
 const liveGroups = new Set<number>();
@@ -170,8 +175,8 @@ function signalGroup(proc: ChildProcess, signal: NodeJS.Signals): void {
   }
 }
 
-/** Whether any member of the detached process group is still alive. */
-function subprocessGroupAlive(proc: ChildProcess): boolean {
+/** Whether the detached process group still exists — including dead members not yet reaped. */
+function subprocessGroupExists(proc: ChildProcess): boolean {
   if (process.platform === "win32" || typeof proc.pid !== "number") {
     return proc.exitCode === null && proc.signalCode === null;
   }
@@ -181,6 +186,58 @@ function subprocessGroupAlive(proc: ChildProcess): boolean {
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "EPERM";
   }
+}
+
+/**
+ * Whether any member of the detached process group is still running.
+ *
+ * `kill(-pgid, 0)` alone also succeeds while every member is a zombie that its
+ * parent has not reaped yet. The leader is reaped by this process's event loop,
+ * whose poll phase can run after the timer that checks the deadline when the
+ * runner is loaded; an orphan is reaped by init or a subreaper on its own
+ * schedule. A dead member holds nothing a later test needs, so a group whose
+ * remaining members are all dead counts as gone. When the members cannot be
+ * listed, or none is listed although the probe found one, the probe's answer
+ * stands: an unknown member is reported alive, never assumed dead.
+ */
+function subprocessGroupRunning(proc: ChildProcess): boolean {
+  if (!subprocessGroupExists(proc)) return false;
+  if (process.platform === "win32" || typeof proc.pid !== "number") return true;
+  const members = processGroupMembers(proc.pid);
+  if (!members?.length) return true;
+  return members.some((member) => !memberIsDead(member));
+}
+
+/** How long a dead leader that this process spawned may take to be reaped. */
+const LEADER_REAP_BOUND_MS = 2_000;
+
+/**
+ * Once the group is dead, wait for this process to reap a leader it spawned, so
+ * a resolved teardown still means the child's exit status is known. A dead
+ * child is reaped on the event loop's next poll phase; the bound only guards
+ * against a caller handing in something that is not a real child.
+ */
+async function leaderReaped(proc: ChildProcess): Promise<void> {
+  if (typeof proc.pid !== "number" || proc.exitCode !== null || proc.signalCode !== null) return;
+  const leader = processGroupMembers(proc.pid)?.find((member) => member.pid === proc.pid);
+  if (!leader || leader.ppid !== process.pid) return;
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([
+    new Promise<void>((resolve) => proc.once("exit", () => resolve())),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, LEADER_REAP_BOUND_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+}
+
+/** The group's members still listed, for a failure that has to name them. */
+function survivorsDescription(proc: ChildProcess): string {
+  if (typeof proc.pid !== "number") return "";
+  const members = processGroupMembers(proc.pid, { detail: true });
+  if (members === null) return " (its members could not be listed)";
+  if (members.length === 0) return " (no member is listed any more)";
+  return `: ${describeGroupMembers(members)}`;
 }
 
 /**
@@ -202,13 +259,13 @@ function reapAfterLeaderExit(proc: ChildProcess, pid: number): void {
       });
     return;
   }
-  if (!subprocessGroupAlive(proc)) {
+  if (!subprocessGroupExists(proc)) {
     liveGroups.delete(pid);
     return;
   }
   signalGroup(proc, "SIGKILL");
   const watch = (): void => {
-    if (!subprocessGroupAlive(proc)) {
+    if (!subprocessGroupExists(proc)) {
       liveGroups.delete(pid);
       return;
     }
@@ -218,15 +275,29 @@ function reapAfterLeaderExit(proc: ChildProcess, pid: number): void {
   watch();
 }
 
-/** Resolve true only when the whole process group disappears within `ms`. */
+/** How often a waiting teardown lists the group's members to look past dead ones. */
+const MEMBER_LISTING_INTERVAL_MS = 250;
+
+/**
+ * Resolve true only when no member of the process group is running within `ms`.
+ * The probe is cheap and runs every 25 ms; listing members costs a scan of every
+ * process, so it runs every MEMBER_LISTING_INTERVAL_MS and once more before
+ * giving up.
+ */
 async function groupGoneWithin(proc: ChildProcess, ms: number): Promise<boolean> {
   const deadline = Date.now() + ms;
-  while (subprocessGroupAlive(proc)) {
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) return false;
+  let nextListing = Date.now() + MEMBER_LISTING_INTERVAL_MS;
+  for (;;) {
+    if (!subprocessGroupExists(proc)) return true;
+    const now = Date.now();
+    const remaining = deadline - now;
+    if (remaining <= 0 || now >= nextListing) {
+      if (!subprocessGroupRunning(proc)) return true;
+      if (remaining <= 0) return false;
+      nextListing = now + MEMBER_LISTING_INTERVAL_MS;
+    }
     await new Promise<void>((resolve) => setTimeout(resolve, Math.min(25, remaining)));
   }
-  return true;
 }
 
 const terminations = new WeakMap<ChildProcess, Promise<void>>();
@@ -313,22 +384,17 @@ async function terminateSubprocessGroup(
     }
     throw new Error(`subprocess group ${proc.pid} survived ${initialSignal} and SIGKILL`);
   }
-  if (!subprocessGroupAlive(proc)) {
+  const gone = async (): Promise<void> => {
+    await leaderReaped(proc);
     unregisterSubprocessGroup(proc);
-    return;
-  }
+  };
+  if (!subprocessGroupRunning(proc)) return gone();
   signalGroup(proc, initialSignal);
-  if (await groupGoneWithin(proc, termGraceMs)) {
-    unregisterSubprocessGroup(proc);
-    return;
-  }
+  if (await groupGoneWithin(proc, termGraceMs)) return gone();
   signalGroup(proc, "SIGKILL");
-  if (await groupGoneWithin(proc, killGraceMs)) {
-    unregisterSubprocessGroup(proc);
-    return;
-  }
+  if (await groupGoneWithin(proc, killGraceMs)) return gone();
   throw new Error(
-    `subprocess group ${proc.pid ?? "with no pid"} survived ${initialSignal} and SIGKILL`,
+    `subprocess group ${proc.pid ?? "with no pid"} survived ${initialSignal} and SIGKILL${survivorsDescription(proc)}`,
   );
 }
 
