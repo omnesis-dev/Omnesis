@@ -246,10 +246,11 @@ export class FleetUpdateService {
     const targets = entries.filter((entry) =>
       wanted ? wanted.has(entry.id) : entry.disposition.kind === "update",
     );
+    // Every device already on the target, named or not: a run commands only
+    // the devices that are behind, and a device on the target is a fact about
+    // the device rather than about which ones this caller named.
     for (const entry of entries) {
-      if (entry.disposition.kind !== "current") continue;
-      if (wanted && !wanted.has(entry.id)) continue;
-      await this.recordAlreadyCurrent(entry.id, target);
+      if (entry.disposition.kind === "current") await this.recordAlreadyCurrent(entry.id, target);
     }
 
     const outcomes: FleetUpdateOutcome[] = [];
