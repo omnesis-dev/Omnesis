@@ -2466,29 +2466,29 @@ describe("RecordingTranscriptionService recognising the owner's voice", () => {
   });
 
   test("restore review pauses enrolment and automatic off cleanup without revoking explicit deletion", async () => {
-    await service.enrollSelfVoice(clip("owner", 24), "audio/webm");
-    const profile = getRecordingVoiceProfile(db);
+    await service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
+    const profile = getRecordingVoiceProfile(db, null);
     const separate = vi.spyOn(separator!, "separate");
     review = true;
-    expect(await service.enrollSelfVoice(clip("owner", 32), "audio/webm")).toEqual({
+    expect(await service.enrollSelfVoice(clip("owner", 32), "audio/webm", null)).toEqual({
       kind: "unavailable",
     });
     expect(separate).not.toHaveBeenCalled();
     selfVoice = "off";
     await pass();
-    expect(getRecordingVoiceProfile(db)).toEqual(profile);
+    expect(getRecordingVoiceProfile(db, null)).toEqual(profile);
     expect(await service.deleteSelfVoice()).toBe(true);
-    expect(getRecordingVoiceProfile(db)).toBeNull();
+    expect(getRecordingVoiceProfile(db, null)).toBeNull();
   });
 
   test("an automatic off sweep queued behind an admitted enrolment rechecks pending restore review", async () => {
-    await service.enrollSelfVoice(clip("owner", 24), "audio/webm");
+    await service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
     let releaseWrite!: () => void;
     voiceWrite = {
       until: new Promise<void>((resolve) => (releaseWrite = resolve)),
       reached: false,
     };
-    const admitted = service.enrollSelfVoice(clip("owner", 32), "audio/webm");
+    const admitted = service.enrollSelfVoice(clip("owner", 32), "audio/webm", null);
     let sweeping: Promise<void> | undefined;
     try {
       await vi.waitFor(() => expect(voiceWrite!.reached).toBe(true));
@@ -2499,7 +2499,7 @@ describe("RecordingTranscriptionService recognising the owner's voice", () => {
       releaseWrite();
       expect(await admitted).toMatchObject({ kind: "enrolled" });
       await sweeping;
-      expect(getRecordingVoiceProfile(db)).toMatchObject({ speechMs: 32_000 });
+      expect(getRecordingVoiceProfile(db, null)).toMatchObject({ speechMs: 32_000 });
     } finally {
       releaseWrite();
       await admitted;
@@ -2510,14 +2510,14 @@ describe("RecordingTranscriptionService recognising the owner's voice", () => {
   test("review raised while a clip is read prevents grouping and profile publication", async () => {
     const clips = deferredSeparator();
     const group = vi.spyOn(separator!, "group");
-    const enrolment = service.enrollSelfVoice(clip("owner", 24), "audio/webm");
+    const enrolment = service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
     try {
       await clips.started(1);
       review = true;
       clips.read(0);
       expect(await enrolment).toEqual({ kind: "unavailable" });
       expect(group).not.toHaveBeenCalled();
-      expect(getRecordingVoiceProfile(db)).toBeNull();
+      expect(getRecordingVoiceProfile(db, null)).toBeNull();
     } finally {
       clips.read(0);
       await enrolment;
@@ -2531,17 +2531,17 @@ describe("RecordingTranscriptionService recognising the owner's voice", () => {
       reached: false,
     };
     const group = vi.spyOn(separator!, "group");
-    const admitted = service.enrollSelfVoice(clip("owner", 24), "audio/webm");
+    const admitted = service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
     let queued: ReturnType<typeof service.enrollSelfVoice> | undefined;
     try {
       await vi.waitFor(() => expect(voiceWrite!.reached).toBe(true));
-      queued = service.enrollSelfVoice(clip("owner", 32), "audio/webm");
+      queued = service.enrollSelfVoice(clip("owner", 32), "audio/webm", null);
       await vi.waitFor(() => expect(group).toHaveBeenCalledTimes(2));
       review = true;
       releaseWrite();
       expect(await admitted).toMatchObject({ kind: "enrolled" });
       expect(await queued).toEqual({ kind: "unavailable" });
-      expect(getRecordingVoiceProfile(db)).toMatchObject({ speechMs: 24_000 });
+      expect(getRecordingVoiceProfile(db, null)).toMatchObject({ speechMs: 24_000 });
     } finally {
       releaseWrite();
       await admitted;
@@ -2564,7 +2564,7 @@ describe("RecordingTranscriptionService recognising the owner's voice", () => {
       return replay.separate(audio);
     });
     const group = vi.spyOn(original, "group");
-    const enrolment = service.enrollSelfVoice(clip("owner", 24), "audio/webm");
+    const enrolment = service.enrollSelfVoice(clip("owner", 24), "audio/webm", null);
     try {
       await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
       review = true;
@@ -2575,7 +2575,7 @@ describe("RecordingTranscriptionService recognising the owner's voice", () => {
       releaseClip();
       expect(await enrolment).toEqual({ kind: "unavailable" });
       expect(group).not.toHaveBeenCalled();
-      expect(getRecordingVoiceProfile(db)).toBeNull();
+      expect(getRecordingVoiceProfile(db, null)).toBeNull();
     } finally {
       releaseClip();
       await enrolment;
