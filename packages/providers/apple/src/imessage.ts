@@ -53,6 +53,7 @@ import {
   type IMessageAttachmentRow,
 } from "./imessage-attachment-type.js";
 import { throwOnOpenFailure } from "./db-helpers/internal.js";
+import { cycleProcessedAfter, cycleProcessedBefore } from "./cycle-progress.js";
 import { IMessagePreviewLedger, type PreviewLedgerEntry } from "./imessage-preview-ledger.js";
 import { renderIMessageThumbnail } from "./imessage-thumbnails.js";
 import type {
@@ -587,6 +588,10 @@ export class AppleIMessageSource {
     // stays stable. Bootstrap counts everything (queue = all messages);
     // incremental counts just the rows added since last cursor.
     let totalMessages: number | undefined = state?.cycleQueueTotal;
+    const processedBefore = cycleProcessedBefore(
+      totalMessages !== undefined,
+      state?.cycleProcessed,
+    );
     if (totalMessages === undefined) {
       try {
         if (cutoffNs !== null) {
@@ -620,6 +625,14 @@ export class AppleIMessageSource {
       ({ presentExternalIds, snapshotSignature, daySignatures } = reconciled);
     }
 
+    // Counted in messages, the unit of the total: a message read through
+    // several chats is one row read.
+    const messagesRead = new Set(pageRows.map((row) => row.rowId)).size;
+    const processed =
+      totalMessages !== undefined
+        ? cycleProcessedAfter(processedBefore, messagesRead, totalMessages)
+        : messagesRead;
+
     log.info(
       `Sync produced ${documents.length} docs from ${pageRows.length} messages (${isBootstrap ? "bootstrap" : "incremental"}, hasMore: ${hasMore}, snapshot: ${presentExternalIds?.length ?? "unchanged"})`,
     );
@@ -633,6 +646,7 @@ export class AppleIMessageSource {
       cursor: {
         lastRowId: maxRowId,
         cycleQueueTotal: hasMore ? totalMessages : undefined,
+        cycleProcessed: hasMore && totalMessages !== undefined ? processed : undefined,
         lastSnapshotSignature: snapshotSignature,
         lastDaySignatures: daySignatures,
         mediaBackfill,
@@ -641,7 +655,7 @@ export class AppleIMessageSource {
       hasMore,
       progress: imessageProgress(
         isBootstrap ? "bootstrap" : "incremental",
-        parsed.length,
+        processed,
         totalMessages !== undefined && totalMessages > 0 ? totalMessages : undefined,
       ),
     };

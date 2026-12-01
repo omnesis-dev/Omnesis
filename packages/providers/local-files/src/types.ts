@@ -50,9 +50,9 @@ export interface LocalFilesSyncCursor {
    */
   cycleQueueTotal?: number;
   /**
-   * Documents emitted so far this cycle, so progress reports a running
-   * total rather than the current page's count. Cleared with
-   * `cycleQueueTotal` when the cycle ends.
+   * Queued files the cycle has worked through so far, emitted or skipped, so
+   * progress reports the cycle's position rather than the current page's
+   * count. Cleared with `cycleQueueTotal` when the cycle ends.
    */
   cycleProcessed?: number;
   // Paging slices the recomputed queue from zero: every attempted file is

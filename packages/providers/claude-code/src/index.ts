@@ -75,6 +75,13 @@ const NON_TREE_RECORD_TYPES = new Set([
   "agent-name",
   "agent-color",
   "agent-setting",
+  // Copies of what was sent to the model API: the request's parameters, its
+  // shape, and each message body stored once under its hash. The
+  // conversation they carry is already in the tree records; the system
+  // prompts and tool plumbing they add are not conversation content.
+  "api-request",
+  "api-request-blob",
+  "api-request-shape",
   "artifact-autoreact-ledger",
   "artifact-comment-monitor",
   "atis-latch",

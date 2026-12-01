@@ -21,10 +21,10 @@ import {
 } from "./imessage.js";
 import { addContact, createAddressBook, renameContact } from "./testing/address-book-fixture.js";
 import { IMessageTranscriptCache } from "./imessage-transcript-cache.js";
+import { validateAppleIMessageSyncCursor, type AppleIMessageSyncCursor } from "./imessage-types.js";
 import type { AttachmentExtractFn, AudioTranscribeFn, ExtractionResult } from "@omnesis/core";
 import type { DocumentInput } from "@omnesis/types";
 import type { SyncCursor } from "@omnesis/source-sdk";
-import type { AppleIMessageSyncCursor } from "./imessage-types.js";
 import {
   existsSync,
   statSync,
@@ -1516,6 +1516,51 @@ describe("AppleIMessageSource", () => {
     expect(r2.progress!.phase).toBe("incremental");
     expect(r2.progress!.total).toBe(1);
     expect(r2.progress!.coverage).toBe("unknown");
+  });
+
+  describe("progress across the pages of a cycle", () => {
+    // PAGE_SIZE is 500 rows as read; seeded in one transaction so each
+    // insert does not commit on its own.
+    const insertRange = (from: number, to: number) =>
+      testDb.transaction(() => {
+        for (let i = from; i <= to; i++) {
+          insertMessage(testDb, i, 1, {
+            text: `m${i}`,
+            handleId: 1,
+            date: DATE_2024_03_08_10AM + i * 60 * 1_000_000_000,
+          });
+        }
+      })();
+
+    test("processed is the cycle's running count of messages and restarts with the next cycle", async () => {
+      insertRange(1, 501);
+      // A message in two conversations is two rows as read but one message.
+      testDb.prepare("INSERT INTO chat_message_join (chat_id, message_id) VALUES (2, 1)").run();
+
+      const r1 = await source.sync(null);
+      expect(r1.hasMore).toBe(true);
+      expect(r1.progress).toMatchObject({ phase: "bootstrap", processed: 499, total: 501 });
+      const r2 = await source.sync(r1.cursor);
+      expect(r2.hasMore).toBe(false);
+      expect(r2.progress).toMatchObject({ processed: 501, total: 501 });
+      expect(r2.cursor.cycleProcessed).toBeUndefined();
+
+      insertRange(1001, 1501);
+      const i1 = await source.sync(r2.cursor);
+      expect(i1.progress).toMatchObject({ phase: "incremental", processed: 500, total: 501 });
+      const i2 = await source.sync(i1.cursor);
+      expect(i2.progress).toMatchObject({ phase: "incremental", processed: 501, total: 501 });
+    });
+
+    test("a cursor with a malformed cycleProcessed is accepted and counts from 0", async () => {
+      insertRange(1, 501);
+      const r1 = await source.sync(null);
+      const cursor = { ...r1.cursor, cycleProcessed: "many" };
+      expect(validateAppleIMessageSyncCursor(cursor)).not.toBeNull();
+
+      const r2 = await source.sync(cursor);
+      expect(r2.progress).toMatchObject({ processed: 1, total: 501 });
+    });
   });
 
   test("handles messages with both text and attributedBody", async () => {
