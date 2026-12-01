@@ -43,7 +43,7 @@ public struct PushRegistrar: Sendable {
         token: String,
         deviceId: String,
         bundleId: String,
-        session: URLSessionLike = OmnesisURLSession.shared
+        session: URLSessionLike = OmnesisURLSession.client
     ) {
         self.baseURL = baseURL
         self.token = token
@@ -55,7 +55,7 @@ public struct PushRegistrar: Sendable {
     /// Convenience initialiser that pulls baseURL/token/deviceId from
     /// the current `Pairing` and bundleId from `Bundle.main`. Returns
     /// nil when any required piece is missing.
-    public init?(pairing: Pairing, session: URLSessionLike = OmnesisURLSession.shared) {
+    public init?(pairing: Pairing, session: URLSessionLike = OmnesisURLSession.client) {
         guard let bundleId = Bundle.main.bundleIdentifier else { return nil }
         self.init(
             baseURL: pairing.url,

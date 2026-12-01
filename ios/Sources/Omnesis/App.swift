@@ -1568,7 +1568,7 @@ public final class AppStore {
                 try await AdminClient(
                     baseURL: pairing.url,
                     token: pairing.token,
-                    session: OmnesisURLSession.shared
+                    session: OmnesisURLSession.client
                 ).reportPushHealth(deviceId: pairing.deviceId, status: health.gatewayStatus)
             } catch {
                 guard self.pairingCoord.pairing == pairing else { return }
@@ -1590,7 +1590,7 @@ public final class AppStore {
             let provisioner = NotificationClaimCredentialProvisioner(
                 pairing: pairing,
                 store: NotificationClaimCredentials.sharedKeychain(),
-                session: OmnesisURLSession.shared
+                session: OmnesisURLSession.client
             )
             do {
                 try await provisioner.ensure()
@@ -2396,7 +2396,7 @@ public final class AppStore {
     public func refreshSourcePermissionHealth() async {
         let pairing = pairingCoord.pairing
         let client = pairing.map {
-            AdminClient(baseURL: $0.url, token: $0.token, session: OmnesisURLSession.shared)
+            AdminClient(baseURL: $0.url, token: $0.token, session: OmnesisURLSession.client)
         }
         await permissionHealthCoordinator.refresh(
             sources: sourcePermissionHealthChecks(),
