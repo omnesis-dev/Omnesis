@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { chromium, type BrowserContext, type Page, type Worker } from "playwright";
 import { DWELL_MS, MUTATION_DEBOUNCE_MS } from "@omnesis/extension/capture/lifecycle";
 import { TEST_EXTENSION_ID } from "@omnesis/extension/scripts/test-manifest";
+import { untilPageVisits } from "./page-visits.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
 
 /**
@@ -158,42 +159,13 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
       .toBeGreaterThanOrEqual(expected);
   }
 
-  async function visitRows(): Promise<unknown[][]> {
-    const res = (await harness.gatewayJson("/analytics/sql", {
-      method: "POST",
-      body: JSON.stringify({
-        sql: "SELECT url, dwell_ms, browser_profile_label FROM page_visits ORDER BY visited_at",
-      }),
-    })) as { rows?: unknown[][] };
-    return res.rows ?? [];
-  }
-
-  async function waitForVisitRows(url: string): Promise<unknown[][]> {
-    const deadline = Date.now() + CAPTURE_WAIT_MS;
-    while (Date.now() < deadline) {
-      try {
-        const rows = await visitRows();
-        if (rows.some((row) => row[0] === url)) return rows;
-      } catch (error) {
-        if (
-          !(error instanceof Error) ||
-          !("status" in error) ||
-          error.status !== 400 ||
-          !("body" in error) ||
-          typeof error.body !== "string"
-        )
-          throw error;
-        const body = JSON.parse(error.body) as { code?: string; error?: string };
-        if (
-          body.code !== "BAD_REQUEST" ||
-          body.error?.toLowerCase() !==
-            "sql queries must be a single statement: catalog error: table with name page_visits does not exist!"
-        )
-          throw error;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 500));
-    }
-    throw new Error(`Timed out waiting for page_visits analytics for ${url}`);
+  function waitForVisitRows(url: string): Promise<unknown[][]> {
+    return untilPageVisits(
+      harness,
+      "SELECT url, dwell_ms, browser_profile_label FROM page_visits ORDER BY visited_at",
+      (rows) => rows.some((row) => row[0] === url),
+      { timeoutMs: CAPTURE_WAIT_MS, intervalMs: 500 },
+    );
   }
 
   function currentWorker(): Promise<Worker> {
