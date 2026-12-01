@@ -114,8 +114,17 @@ describe("Gmail: label ids on every message record", () => {
   test("every id a record can carry is in the list the same account publishes", async () => {
     // One message per label of the account, one carrying them all, and one
     // naming a label deleted since: whatever Gmail returns, a record names
-    // nothing the list lacks.
+    // nothing the list lacks. A message labelled DRAFT is read as the draft
+    // it is, so the draft listing serves one.
     const everyId = ACCOUNT_LABELS.map((label) => label.id);
+    gmail.users.drafts.list = vi.fn(() =>
+      Promise.resolve({ data: { drafts: [{ id: "r-1", message: { id: "d-1" } }] } }),
+    );
+    gmail.users.drafts.get = vi.fn(() =>
+      Promise.resolve({
+        data: { id: "r-1", message: makeGmailMessage("d-1", { labelIds: ["DRAFT", "Label_7"] }) },
+      }),
+    );
     const result = await readAll([
       ...everyId.map((id, index) => makeGmailMessage(`m-${index}`, { labelIds: [id] })),
       makeGmailMessage("m-all", { labelIds: everyId }),
