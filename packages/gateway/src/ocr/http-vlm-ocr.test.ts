@@ -53,6 +53,30 @@ describe("HttpVlmOcr", () => {
     expect(img).toContain(Buffer.from("PNGDATA").toString("base64"));
   });
 
+  test("posts to the backend's own API path prefix when it has one", async () => {
+    const { captured, fetchFn } = capturingFetch("x");
+    const urlFor = async (url: string, apiPathPrefix?: string) => {
+      captured.length = 0;
+      await new HttpVlmOcr({ url, apiPathPrefix, model: "m", fetchFn }).recognize(
+        enc("i"),
+        "image/png",
+      );
+      return captured[0].url;
+    };
+    expect(await urlFor("http://localhost:18088", "/v1beta/openai")).toBe(
+      "http://localhost:18088/v1beta/openai/chat/completions",
+    );
+    expect(await urlFor("http://localhost:18088/", "v1beta/openai/")).toBe(
+      "http://localhost:18088/v1beta/openai/chat/completions",
+    );
+    expect(await urlFor("http://localhost:18088/api")).toBe(
+      "http://localhost:18088/api/v1/chat/completions",
+    );
+    expect(await urlFor("http://localhost:18088", "  ")).toBe(
+      "http://localhost:18088/v1/chat/completions",
+    );
+  });
+
   test("sends a bearer token when an apiKey is configured", async () => {
     const { captured, fetchFn } = capturingFetch("x");
     const ocr = new HttpVlmOcr({

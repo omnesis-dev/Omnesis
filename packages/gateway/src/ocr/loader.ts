@@ -140,6 +140,7 @@ async function loadProvider(
       }
       return new HttpVlmOcr({
         url: resolved.url,
+        apiPathPrefix: resolved.apiPathPrefix,
         model: resolved.model,
         apiKey: deps.getBackendApiKey?.(resolved.backendKey),
         fetchFn: deps.fetchFn,
