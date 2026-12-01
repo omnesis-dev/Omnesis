@@ -55,13 +55,29 @@ const peer = (overrides: Partial<NonNullable<TailnetCaller["peer"]>> = {}) => ({
   ...overrides,
 });
 
+const T: string[] = [];
+let t0 = 0;
+const mark = (label: string) => {
+  const now = performance.now();
+  T.push(`${label}=${Math.round(now - t0)}`);
+  t0 = now;
+};
+const flush = (name: string) => {
+  process.stderr.write(`TIMING ${name} ${T.join(" ")}\n`);
+  T.length = 0;
+};
+
 async function boot(scenario = "connected"): Promise<void> {
+  t0 = performance.now();
   dir = mkdtempSync(join(tmpdir(), "ts-int-"));
   mkdirSync(join(dir, "tailscale", "node"), { recursive: true });
   writeFileSync(join(dir, "tailscale", "node", "fake-scenario"), scenario);
+  mark("dirs");
   await writeTlsMaterial(join(dir, "cert.pem"), join(dir, "key.pem"), material, dir);
+  mark("tls");
   const path = join(dir, "gateway.sqlite");
   db = createFreshTestDatabase(path);
+  mark("db");
   const device = createDevice(db, { name: "Fictional admin CLI", kind: "cli" });
   admin = createToken(db, device.id, [SCOPE_ADMIN, SCOPE_READ]).token;
   notified = { waiting: [], joined: [] };
@@ -82,17 +98,24 @@ async function boot(scenario = "connected"): Promise<void> {
     // As the running gateway does: agents reach it by its tailnet name too.
     additionalOAuthIssuerUrls: () => [service.tailnetOrigin()].filter((o): o is string => !!o),
   });
+  mark("token+service");
   await service.attach({ listener: getRequestListener(app.fetch) });
+  mark("server+attach");
 }
 
 beforeEach(async () => {
   await boot();
+  flush("outer-boot");
 });
 afterEach(async () => {
+  t0 = performance.now();
   await service.shutdown();
+  mark("shutdown");
   vi.unstubAllEnvs();
   db.close();
   rmSync(dir, { recursive: true, force: true });
+  mark("close+rm");
+  flush("after");
 });
 
 async function adminCall(
@@ -288,8 +311,12 @@ describe("the device's name", () => {
 
 describe("collectors joining through Tailscale", () => {
   beforeEach(async () => {
+    t0 = performance.now();
     await adminCall("POST", "/admin/tailscale/enable", { enabled: true });
+    mark("enable");
     await until((s) => s.connection === "connected");
+    mark("until");
+    flush("collectors-hook");
   });
 
   test("ask first: the owner approves, the collector collects working credentials once", async () => {
@@ -616,72 +643,89 @@ describe("the pairing QR", () => {
  * The cloud relay and the gateway's own Tailscale device are independent ways
  * in, and an owner may run both. Neither may widen or hide the other.
  */
-describe("beside the cloud relay", () => {
-  beforeEach(async () => {
-    await service.shutdown();
-    db.close();
-    rmSync(dir, { recursive: true, force: true });
-    await boot("connected");
-    await adminCall("POST", "/admin/tailscale/enable", { enabled: true });
-    await until((s) => s.connection === "connected");
-  });
-
-  test("the gateway advertises its Tailscale device, on the tailnet as everywhere", async () => {
-    const status = await adminCall("GET", "/status");
-    expect(status.json).toMatchObject({ tailscaleEmbed: true });
-    const health = await viaHelper("GET", "/health", tailnet());
-    expect(health.json).toMatchObject({ tailscaleEmbed: true });
-  });
-
-  test("the Tailscale public address still opens only agent paths, relay routes included", async () => {
-    const pub = { via: "public" as const, client: "198.51.100.4:1" };
-    for (const path of [
-      "/health",
-      "/status",
-      "/portal/",
-      "/portal/api/session",
-      "/admin/devices",
-      "/admin/tailscale",
-      "/device/ws",
-    ]) {
-      expect((await viaHelper("GET", path, pub)).status, path).toBe(404);
-    }
-    expect((await viaHelper("GET", "/.well-known/oauth-protected-resource", pub)).status).not.toBe(
-      404,
-    );
-  });
-
-  test("a sign-in device and a collector joined through Tailscale sit side by side, each as it joined", async () => {
-    const phone = createDevice(db, { name: "Maya's phone", kind: "ios" });
-    db.prepare(
-      `UPDATE devices SET enrollment_public_key = ?, enrollment_method = 'automatic',
-         enrollment_sign_in = 'passkey', enrolled_at = ? WHERE id = ?`,
-    ).run("fictional-device-key", Date.now(), phone.id);
-    await adminCall("PATCH", "/admin/tailscale/settings", { joinPolicy: "automatic" });
-    const joined = await viaHelper("POST", "/tailscale/join", tailnet(), { name: "maya-laptop" });
-    expect(joined.status).toBe(200);
-    expect(getDevice(db, phone.id)?.enrollment).toMatchObject({
-      method: "automatic",
-      signIn: "passkey",
+const relaySuite = (label: string, reboot: boolean) =>
+  describe(`beside the cloud relay [${label}]`, () => {
+    beforeEach(async () => {
+      t0 = performance.now();
+      if (reboot) {
+        await service.shutdown();
+        mark("shutdown");
+        db.close();
+        mark("dbclose");
+        rmSync(dir, { recursive: true, force: true });
+        mark("rm");
+        await boot("connected");
+        mark("-");
+      }
+      await adminCall("POST", "/admin/tailscale/enable", { enabled: true });
+      mark("enable");
+      await until((s) => s.connection === "connected");
+      mark("until");
+      flush(`relay-hook ${reboot ? "reboot" : "noreboot"}`);
     });
-    expect(getDevice(db, joined.json.device.id)?.enrollment).toBeUndefined();
-    // Removing the collector leaves the sign-in device and its enrollment alone.
-    expect((await adminCall("DELETE", `/admin/devices/${joined.json.device.id}`)).status).toBe(200);
-    expect(getDevice(db, phone.id)?.revokedAt).toBeFalsy();
-    expect(getDevice(db, phone.id)?.enrollment).toMatchObject({ method: "automatic" });
-  });
 
-  test("a relay mark on a tailnet request grants nothing: an ask-first join still waits", async () => {
-    await adminCall("PATCH", "/admin/tailscale/settings", { joinPolicy: "ask" });
-    const marked = await viaHelper(
-      "POST",
-      "/tailscale/join",
-      tailnet(),
-      { name: "maya-laptop" },
-      { "x-omnesis-cloud-relay": "1" },
-    );
-    // The mark can only withhold: the join still waits for the owner.
-    expect(marked.status).toBe(202);
-    expect(listDevices(db).some((d) => d.name === "maya-laptop")).toBe(false);
+    test("the gateway advertises its Tailscale device, on the tailnet as everywhere", async () => {
+      const status = await adminCall("GET", "/status");
+      expect(status.json).toMatchObject({ tailscaleEmbed: true });
+      const health = await viaHelper("GET", "/health", tailnet());
+      expect(health.json).toMatchObject({ tailscaleEmbed: true });
+    });
+
+    test("the Tailscale public address still opens only agent paths, relay routes included", async () => {
+      const pub = { via: "public" as const, client: "198.51.100.4:1" };
+      for (const path of [
+        "/health",
+        "/status",
+        "/portal/",
+        "/portal/api/session",
+        "/admin/devices",
+        "/admin/tailscale",
+        "/device/ws",
+      ]) {
+        expect((await viaHelper("GET", path, pub)).status, path).toBe(404);
+      }
+      expect(
+        (await viaHelper("GET", "/.well-known/oauth-protected-resource", pub)).status,
+      ).not.toBe(404);
+    });
+
+    test("a sign-in device and a collector joined through Tailscale sit side by side, each as it joined", async () => {
+      const phone = createDevice(db, { name: "Maya's phone", kind: "ios" });
+      db.prepare(
+        `UPDATE devices SET enrollment_public_key = ?, enrollment_method = 'automatic',
+         enrollment_sign_in = 'passkey', enrolled_at = ? WHERE id = ?`,
+      ).run("fictional-device-key", Date.now(), phone.id);
+      await adminCall("PATCH", "/admin/tailscale/settings", { joinPolicy: "automatic" });
+      const joined = await viaHelper("POST", "/tailscale/join", tailnet(), { name: "maya-laptop" });
+      expect(joined.status).toBe(200);
+      expect(getDevice(db, phone.id)?.enrollment).toMatchObject({
+        method: "automatic",
+        signIn: "passkey",
+      });
+      expect(getDevice(db, joined.json.device.id)?.enrollment).toBeUndefined();
+      // Removing the collector leaves the sign-in device and its enrollment alone.
+      expect((await adminCall("DELETE", `/admin/devices/${joined.json.device.id}`)).status).toBe(
+        200,
+      );
+      expect(getDevice(db, phone.id)?.revokedAt).toBeFalsy();
+      expect(getDevice(db, phone.id)?.enrollment).toMatchObject({ method: "automatic" });
+    });
+
+    test("a relay mark on a tailnet request grants nothing: an ask-first join still waits", async () => {
+      await adminCall("PATCH", "/admin/tailscale/settings", { joinPolicy: "ask" });
+      const marked = await viaHelper(
+        "POST",
+        "/tailscale/join",
+        tailnet(),
+        { name: "maya-laptop" },
+        { "x-omnesis-cloud-relay": "1" },
+      );
+      // The mark can only withhold: the join still waits for the owner.
+      expect(marked.status).toBe(202);
+      expect(listDevices(db).some((d) => d.name === "maya-laptop")).toBe(false);
+    });
   });
-});
+for (let i = 0; i < 8; i++) {
+  relaySuite(`reboot ${i}`, true);
+  relaySuite(`no reboot ${i}`, false);
+}
