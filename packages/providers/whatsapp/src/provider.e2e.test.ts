@@ -643,6 +643,67 @@ describe("Provider Connection Lifecycle", () => {
     }
   });
 
+  test("WhatsApp refusing the client version is reported as such, and the factory told", async () => {
+    const configDir = makeTempDir();
+    mkdirSync(join(configDir, "whatsapp", "+5511999990000", "auth"), { recursive: true });
+
+    // Swallow backoff timers instead of firing them; see the cap test above.
+    const realSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = (() => 0) as any;
+
+    try {
+      const { factory: base, emitter } = createMockSocketFactory({ meJid: ME_JID });
+      const advertised = "2.3000.1043000000";
+      const rejected: Array<string | undefined> = [];
+      const factory: SocketFactory = {
+        createSocket: async (authDir) => ({
+          ...(await base.createSocket(authDir)),
+          clientVersion: advertised,
+        }),
+        clientVersionRejected: (version) => rejected.push(version),
+      };
+      const provider = new WhatsAppProvider("+5511999990000", configDir, factory);
+      await provider.initialize();
+      const errors: string[] = [];
+      provider.onConnectionError((err) => errors.push(err));
+
+      const authPromise = provider.authenticate();
+      await Promise.resolve();
+      await Promise.resolve();
+      emitter.emit("connection.update", { connection: "open" });
+      await authPromise;
+
+      const emitClose = async (statusCode: number) => {
+        emitter.emit("connection.update", {
+          connection: "close",
+          lastDisconnect: { error: { output: { statusCode } } },
+        });
+        await Promise.resolve();
+      };
+
+      // Any other close leaves the version alone.
+      await emitClose(503);
+      expect(rejected).toEqual([]);
+
+      for (let i = 0; i < 9; i++) await emitClose(405);
+      expect(rejected).toEqual(Array(9).fill(advertised));
+      expect(errors).toEqual([]);
+
+      // The close that exhausts the burst surfaces an actionable message that
+      // names the refused version, instead of the generic status line.
+      await emitClose(405);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatch(/refused this client as outdated \(statusCode=405\)/);
+      expect(errors[0]).toContain(advertised);
+      expect(provider.connectionFailure()).toEqual({ kind: "network", message: errors[0] });
+
+      globalThis.setTimeout = realSetTimeout;
+      await provider.disconnect();
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+    }
+  });
+
   // Regression: a createSocket() throw on a *reconnect* attempt (transient
   // FS error in useMultiFileAuthState, makeWASocket failure) must not stall
   // the loop. The buggy catch called `scheduleReconnect()` with no runner —
