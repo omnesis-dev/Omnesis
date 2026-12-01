@@ -782,6 +782,8 @@ export class GmailSource {
             isDraft: true,
             draftId,
             threadId: msg.threadId,
+            // Written as on a message, so a label filter places a draft too.
+            labelIds: gmailRecordLabelIds(labels, this.listedLabelIds),
             direction: "sent",
             unread: false,
             archived: false,
