@@ -274,6 +274,22 @@ export {
   verifiesUnderSystemTrust,
 } from "./tofu.js";
 
+export {
+  assertNotCloudflareAccessRefusal,
+  CloudflareAccessRefusedError,
+  cloudflareAccessRefusal,
+  enableGatewayAccess,
+  GatewayAccessConfigError,
+  installGatewayAccess,
+  isCloudflareRefusalError,
+  parseGatewayAccessCredentials,
+  readGatewayAccessCredentials,
+  removeGatewayAccessCredentials,
+  resetGatewayAccessForTests,
+  scrubGatewayAccessSecretFromEnv,
+  writeGatewayAccessCredentials,
+} from "./gateway-access.js";
+
 export { retry, type RetryOptions } from "./retry.js";
 
 export {

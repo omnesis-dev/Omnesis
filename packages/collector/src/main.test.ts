@@ -29,6 +29,7 @@ import {
   handleSourceSyncCommand,
   registerSourceUpdatedCommand,
   resolveCollectorToken,
+  gatewayAccessTargets,
   resolveGatewayUrl,
   waitForGateway,
   withSelfPairRetries,
@@ -66,7 +67,10 @@ describe("resolveGatewayUrl", () => {
   test("paired transport connects through its adapter while retaining canonical public identity", async () => {
     process.env.OMNESIS_GATEWAY_URL = "https://canonical.example.com";
     process.env.OMNESIS_GATEWAY_REQUEST_URL = "http://127.0.0.1:12345";
-    expect(await resolveGatewayUrl()).toEqual({ url: "http://127.0.0.1:12345" });
+    expect(await resolveGatewayUrl()).toEqual({
+      url: "http://127.0.0.1:12345",
+      source: "paired",
+    });
     expect(discoverMock).not.toHaveBeenCalled();
   });
 
@@ -85,7 +89,7 @@ describe("resolveGatewayUrl", () => {
 
     const result = await resolveGatewayUrl();
 
-    expect(result).toEqual({ url: "https://gateway.example.com:7600" });
+    expect(result).toEqual({ url: "https://gateway.example.com:7600", source: "env" });
     expect(discoverMock).not.toHaveBeenCalled();
   });
 
@@ -94,7 +98,7 @@ describe("resolveGatewayUrl", () => {
 
     const result = await resolveGatewayUrl();
 
-    expect(result).toEqual({ url: "https://localhost:7600" });
+    expect(result).toEqual({ url: "https://localhost:7600", source: "default" });
     expect(discoverMock).not.toHaveBeenCalled();
   });
 
@@ -103,7 +107,11 @@ describe("resolveGatewayUrl", () => {
 
     const result = await resolveGatewayUrl();
 
-    expect(result).toEqual({ url: "https://192.168.1.20:7600", fingerprint: "cafef00d" });
+    expect(result).toEqual({
+      url: "https://192.168.1.20:7600",
+      source: "mdns",
+      fingerprint: "cafef00d",
+    });
     expect(discoverMock).toHaveBeenCalledWith({ timeoutMs: 3000 });
   });
 
@@ -112,7 +120,25 @@ describe("resolveGatewayUrl", () => {
 
     const result = await resolveGatewayUrl();
 
-    expect(result).toEqual({ url: "https://localhost:7600" });
+    expect(result).toEqual({ url: "https://localhost:7600", source: "default" });
+  });
+});
+
+describe("gatewayAccessTargets", () => {
+  test("the service token is offered only to a gateway the operator named", () => {
+    expect(gatewayAccessTargets({ url: "https://omnesis.example.com", source: "env" })).toEqual([
+      "https://omnesis.example.com",
+    ]);
+    // A gateway found on the LAN is whatever answered there, even when its
+    // record names the token's own gateway.
+    expect(
+      gatewayAccessTargets({
+        url: "https://omnesis.example.com",
+        source: "mdns",
+        fingerprint: "cafef00d",
+      }),
+    ).toEqual([]);
+    expect(gatewayAccessTargets({ url: "https://localhost:7600", source: "default" })).toEqual([]);
   });
 });
 

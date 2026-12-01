@@ -293,7 +293,7 @@ export const COMMANDS: Readonly<Record<string, CommandEntry>> = {
 
   // ── Daemon hosts (what `omnesis service` units exec) ─────────────────
   gateway: {
-    description: "Run the Omnesis gateway",
+    description: "Run the Omnesis gateway, or set how this machine reaches it",
     load: () => import("./commands/daemon.js").then((m) => m.gatewayCommand),
   },
   collector: {

@@ -33,6 +33,7 @@ import {
   scopeSatisfies,
   writeScope,
 } from "@omnesis/types";
+import { expandHomePath } from "../utils.js";
 import {
   CHROME_WEB_STORE_URL,
   answerLevelNames,
@@ -41,7 +42,6 @@ import {
   deviceAccessLevelLine,
   deviceUpdateNoticeLine,
   devicesCommand,
-  expandHomePath,
   deviceCorpusCredentialImpact,
   deviceCorpusCredentialLabel,
   deviceLiveLabel,

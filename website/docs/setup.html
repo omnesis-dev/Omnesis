@@ -910,6 +910,98 @@ omnesis.example.com {
           to a public authority.
         </p>
 
+        <h3 id="cloudflare-access">Behind Cloudflare Access</h3>
+        <p>
+          A collector and the CLI can also reach a gateway you have put behind Cloudflare Access.
+          This route is for an operator who already runs the gateway behind a Cloudflare Tunnel; for
+          reaching your gateway from elsewhere, the <a href="#omnesis-account">relay</a> and
+          <a href="#tailscale-device">Tailscale</a> remain the usual ways, and need none of this.
+        </p>
+        <p>
+          A Cloudflare Tunnel is a reverse proxy run by Cloudflare: <code>cloudflared</code> on the
+          gateway host forwards a public hostname to the gateway on loopback, as the proxy above
+          does, and Cloudflare Access in front of the hostname turns away anything that does not
+          present a service token. Give each collector machine its own service token in a Service
+          Auth policy, so one machine can be revoked alone.
+        </p>
+        <p>
+          Cloudflare terminates TLS at its edge. Every request and response on this route, with the
+          documents a collector uploads, search results and device tokens, is decrypted on
+          Cloudflare's servers before the tunnel carries it on to the gateway, so Cloudflare can
+          read all of it. The relay and Tailscale pass the connection through still encrypted.
+        </p>
+        <p>
+          Only the collector and the CLI can present a service token. The iOS and Android apps and
+          the browser extension cannot, so they reach the gateway another way: on the local network,
+          through Tailscale, or through the relay.
+        </p>
+        <p>
+          A service token is saved together with the gateway URL it is for, and is sent to that
+          gateway alone: as the <code>CF-Access-Client-Id</code> and
+          <code>CF-Access-Client-Secret</code> headers on every request and on the WebSocket
+          upgrade, never to another URL the machine is later pointed at, never to a gateway found on
+          the local network, and never on a redirect to another address. It is sent only over
+          <code>https://</code>, and is refused while certificate verification is off (<code
+            >NODE_TLS_REJECT_UNAUTHORIZED=0</code
+          >
+          or <code>OMNESIS_INSECURE_TLS</code>). Cloudflare's certificate chains to a public
+          authority, so pairing and the collector verify it without a pin. Leave out
+          <code>--trust-fingerprint</code>: the fingerprint the gateway prints is of its own
+          certificate, which the edge does not serve.
+        </p>
+        <div class="term">
+          <div class="term-bar"><span></span><span></span><span></span></div>
+          <div class="term-body">
+            <p class="t-dim">
+              # on the new machine — the secret is read from a file, never an argument
+            </p>
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd"
+                >curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector --gateway-url
+                https://omnesis.example.com --access-client-id &lt;client id&gt;
+                --access-client-secret-file ~/access-secret</span
+              >
+            </p>
+          </div>
+        </div>
+        <p>
+          The role saves the token, bound to <code>--gateway-url</code>, before it pairs, sealed by
+          the host's root key like the device token, and the collector service reads it on every
+          start. To set it on a machine that is already installed, or to replace a rotated one, run
+          <code>omnesis gateway access-token set</code> and restart the collector;
+          <code>--secret-file -</code> reads the secret from stdin.
+          <code>omnesis gateway access-token show</code> names the client id and its gateway, never
+          the secret, and <code>clear</code> removes it. <code>OMNESIS_ACCESS_CLIENT_ID</code> and
+          <code>OMNESIS_ACCESS_GATEWAY_URL</code> with <code>OMNESIS_ACCESS_CLIENT_SECRET</code> or
+          <code>OMNESIS_ACCESS_CLIENT_SECRET_FILE</code> set the token for one process instead, and
+          take precedence over the saved one; an inline secret is removed from the environment once
+          read, so no process the collector starts inherits it.
+        </p>
+        <div class="term">
+          <div class="term-bar"><span></span><span></span><span></span></div>
+          <div class="term-body">
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd"
+                >omnesis gateway access-token set --gateway-url https://omnesis.example.com --id
+                &lt;client id&gt; --secret-file ~/access-secret</span
+              >
+            </p>
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd">omnesis service restart collector</span>
+            </p>
+          </div>
+        </div>
+        <p>
+          When Access refuses a request, by redirecting it to its login page or answering
+          <code>403</code> itself, the CLI and the collector say so: Cloudflare Access refused this
+          machine's service token, naming its client id, or no service token is configured. A
+          request a Cloudflare firewall rule blocks is named as that instead, with its ray ID. The
+          pairing code is not spent by a refused redeem, so retry it once the token is fixed.
+        </p>
+
         <h2 id="collector">Collector on another machine</h2>
         <p>
           The installer runs a collector on the gateway machine, and it sets itself up: on first
