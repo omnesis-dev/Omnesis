@@ -67,3 +67,5 @@ export {
   setFixtureMode,
   setFixtureDirectoryWritable,
 } from "./file-permissions.js";
+
+export { probeLoopbackCallbackPort, withLoopbackCallbackPort } from "./loopback-port.js";

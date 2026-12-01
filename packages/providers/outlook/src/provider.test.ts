@@ -64,6 +64,7 @@ vi.mock("@azure/msal-node", async (importOriginal) => ({
 
 import { InteractionRequiredAuthError } from "@azure/msal-node";
 import { AuthFailure } from "@omnesis/source-sdk";
+import { withLoopbackCallbackPort } from "@omnesis/source-sdk/testing";
 import {
   MicrosoftProvider,
   authFlow,
@@ -419,15 +420,6 @@ describe("Microsoft token cache persistence", () => {
   });
 });
 
-/** A port nothing is listening on. */
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((ready) => probe.listen(0, "127.0.0.1", ready));
-  const { port } = probe.address() as AddressInfo;
-  await new Promise<void>((closed) => probe.close(() => closed()));
-  return port;
-}
-
 /** A port something else already holds, and the way to give it back. */
 async function occupiedPort(): Promise<{ port: number; release: () => Promise<void> }> {
   const squatter = createServer();
@@ -513,25 +505,27 @@ describe("Microsoft authenticate", () => {
     "the browser redirect reaches the held listener (bind override: %s)",
     async (bindHost) => {
       vi.stubEnv("OMNESIS_OAUTH_CALLBACK_HOST", bindHost);
-      const port = await freePort();
-      const configDir = await makeConfigDir();
-      const redirectUri = `http://127.0.0.1:${port}/auth/callback`;
       const stateOf = captureState();
-      let browserSaw = "";
-      const { session, shown, asked } = scriptedSession({
-        configDir,
-        // Answering the instant the redirect is shown is the whole point: an
-        // operator already signed in completes consent in under a second, and a
-        // listener bound afterwards would never see it.
-        answer: async () => {
-          const query = new URLSearchParams({ code: "browser-code", state: stateOf() });
-          const response = await fetch(`http://127.0.0.1:${port}/auth/callback?${query}`);
-          browserSaw = await response.text();
-          return await new Promise<never>(() => {});
-        },
-      });
-
-      const result = await authenticateWith(session, { redirectUri });
+      const { configDir, redirectUri, browserSaw, shown, asked, result } =
+        await withLoopbackCallbackPort(async (port) => {
+          const configDir = await makeConfigDir();
+          const redirectUri = `http://127.0.0.1:${port}/auth/callback`;
+          let browserSaw = "";
+          const { session, shown, asked } = scriptedSession({
+            configDir,
+            // Answering the instant the redirect is shown is the whole point: an
+            // operator already signed in completes consent in under a second, and a
+            // listener bound afterwards would never see it.
+            answer: async () => {
+              const query = new URLSearchParams({ code: "browser-code", state: stateOf() });
+              const response = await fetch(`http://127.0.0.1:${port}/auth/callback?${query}`);
+              browserSaw = await response.text();
+              return await new Promise<never>(() => {});
+            },
+          });
+          const result = await authenticateWith(session, { redirectUri });
+          return { configDir, redirectUri, browserSaw, shown, asked, result };
+        });
 
       expect(browserSaw).toBe("Authentication successful! You can close this tab.");
       expect(asked).toHaveLength(1);
@@ -554,12 +548,12 @@ describe("Microsoft authenticate", () => {
   test("a code brought back by hand finishes the same flow", async () => {
     // The browser is on another machine, so nothing reaches the loopback
     // listener and the operator pastes the code out of the address bar.
-    const port = await freePort();
-    const configDir = await makeConfigDir();
-    const { session } = scriptedSession({ configDir, answer: async () => ({ code: "pasted" }) });
-
-    const result = await authenticateWith(session, {
-      redirectUri: `http://127.0.0.1:${port}/auth/callback`,
+    const result = await withLoopbackCallbackPort(async (port) => {
+      const configDir = await makeConfigDir();
+      const { session } = scriptedSession({ configDir, answer: async () => ({ code: "pasted" }) });
+      return await authenticateWith(session, {
+        redirectUri: `http://127.0.0.1:${port}/auth/callback`,
+      });
     });
 
     expect(msal.acquireTokenByCode).toHaveBeenCalledWith(
@@ -697,19 +691,19 @@ describe("Microsoft authenticate", () => {
 describe("Microsoft authenticate failure vocabulary", () => {
   /** Run the loopback flow to whatever it fails with, answering with `params`. */
   async function failureFrom(params: Record<string, string>): Promise<AuthFailure> {
-    const port = await freePort();
-    const configDir = await makeConfigDir();
     const stateOf = captureState();
-    const { session } = scriptedSession({
-      configDir,
-      answer: async () => {
-        const query = new URLSearchParams({ state: stateOf(), ...params });
-        await fetch(`http://127.0.0.1:${port}/auth/callback?${query}`);
-        return await new Promise<never>(() => {});
-      },
-    });
-    const err = await authenticateWith(session, {
-      redirectUri: `http://127.0.0.1:${port}/auth/callback`,
+    const err = await withLoopbackCallbackPort(async (port) => {
+      const { session } = scriptedSession({
+        configDir: await makeConfigDir(),
+        answer: async () => {
+          const query = new URLSearchParams({ state: stateOf(), ...params });
+          await fetch(`http://127.0.0.1:${port}/auth/callback?${query}`);
+          return await new Promise<never>(() => {});
+        },
+      });
+      return await authenticateWith(session, {
+        redirectUri: `http://127.0.0.1:${port}/auth/callback`,
+      });
     }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AuthFailure);
     return err as AuthFailure;
@@ -729,19 +723,18 @@ describe("Microsoft authenticate failure vocabulary", () => {
   });
 
   test("a sign-in belonging to a different attempt is refused", async () => {
-    const port = await freePort();
-    const configDir = await makeConfigDir();
-    const { session } = scriptedSession({
-      configDir,
-      answer: async () => {
-        const query = new URLSearchParams({ code: "abc", state: "some-other-attempt" });
-        await fetch(`http://127.0.0.1:${port}/auth/callback?${query}`);
-        return await new Promise<never>(() => {});
-      },
-    });
-
-    const failure = (await authenticateWith(session, {
-      redirectUri: `http://127.0.0.1:${port}/auth/callback`,
+    const failure = (await withLoopbackCallbackPort(async (port) => {
+      const { session } = scriptedSession({
+        configDir: await makeConfigDir(),
+        answer: async () => {
+          const query = new URLSearchParams({ code: "abc", state: "some-other-attempt" });
+          await fetch(`http://127.0.0.1:${port}/auth/callback?${query}`);
+          return await new Promise<never>(() => {});
+        },
+      });
+      return await authenticateWith(session, {
+        redirectUri: `http://127.0.0.1:${port}/auth/callback`,
+      });
     }).catch((err: unknown) => err)) as AuthFailure;
 
     expect(failure).toBeInstanceOf(AuthFailure);
@@ -787,13 +780,12 @@ describe("Microsoft authenticate failure vocabulary", () => {
   });
 
   test("nobody finishing the sign-in is a timeout, not an expired challenge", async () => {
-    const port = await freePort();
-    const configDir = await makeConfigDir();
-    const { session } = scriptedSession({ configDir });
-
-    const failure = (await authenticateWith(session, {
-      redirectUri: `http://127.0.0.1:${port}/auth/callback`,
-      timeoutMs: 25,
+    const failure = (await withLoopbackCallbackPort(async (port) => {
+      const { session } = scriptedSession({ configDir: await makeConfigDir() });
+      return await authenticateWith(session, {
+        redirectUri: `http://127.0.0.1:${port}/auth/callback`,
+        timeoutMs: 25,
+      });
     }).catch((err: unknown) => err)) as AuthFailure;
 
     expect(failure).toBeInstanceOf(AuthFailure);
