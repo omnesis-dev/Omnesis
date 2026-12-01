@@ -16,7 +16,6 @@ import Database from "better-sqlite3";
 import { SCOPE_ADMIN, SCOPE_READ } from "@omnesis/types";
 import { Hono } from "hono";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
-import { AnalyticsQueryTimeoutError } from "../../analytics/query-runner.js";
 import { openEncryptedSqlite } from "../../sqlite-encryption.js";
 import {
   resolveSqlTimeoutMs,
@@ -319,64 +318,64 @@ describe("POST /sql in a worker thread", () => {
   });
 });
 
-describe("POST /analytics/sql under the same limit", () => {
-  function analyticsApp(sql: (...args: unknown[]) => Promise<unknown>, limitMs?: number) {
-    const app = strictRoute(new Hono<AppEnv>());
-    app.use("*", async (c, next) => {
-      c.set("auth", { authMethod: "bearer", scopes: [SCOPE_READ], tokenId: null, deviceId: null });
-      await next();
-    });
-    const db = new Database(plainPath, { readonly: true });
-    handles.push(db);
-    routes.push(
-      mountAnalyticsRoutes(app, {
-        db: db as unknown as AnalyticsRoutesDeps["db"],
-        analyticsService: { sql } as unknown as AnalyticsRoutesDeps["analyticsService"],
-        sourceService: {} as AnalyticsRoutesDeps["sourceService"],
-        ...(limitMs === undefined ? {} : { sqlTimeoutMs: () => limitMs }),
-      }),
-    );
-    app.onError((err, c) => {
-      if (err instanceof HttpError) return errorResponse(c, err);
-      throw err;
-    });
-    return (body: unknown) =>
-      app.request("/analytics/sql", {
+describe("POST /analytics/sql has no time limit", () => {
+  // Sources query their own analytics tables through this route (a device
+  // token, a `sourceId`), and a cut-off there would fail a sync with no retry,
+  // so the limit belongs to `/sql` alone.
+  test("a source's query that runs past the /sql limit still answers 200", async () => {
+    vi.stubEnv("OMNESIS_SQL_TIMEOUT_MS", "1000");
+    try {
+      const sql = vi.fn(async (...args: unknown[]) => {
+        await new Promise((r) => setTimeout(r, 1_500));
+        return {
+          columns: ["n"],
+          rows: [[args.length]],
+          rowCount: 1,
+          timing: 1_500,
+          columnTypes: [],
+        };
+      });
+      const app = strictRoute(new Hono<AppEnv>());
+      app.use("*", async (c, next) => {
+        c.set("auth", {
+          authMethod: "bearer",
+          scopes: [SCOPE_READ],
+          tokenId: null,
+          deviceId: null,
+        });
+        await next();
+      });
+      const db = new Database(plainPath, { readonly: true });
+      handles.push(db);
+      routes.push(
+        mountAnalyticsRoutes(app, {
+          db: db as unknown as AnalyticsRoutesDeps["db"],
+          analyticsService: { sql } as unknown as AnalyticsRoutesDeps["analyticsService"],
+          sourceService: {} as AnalyticsRoutesDeps["sourceService"],
+          sqlQueryRunner: runnerFor(plainPath, { timeoutMs: () => 1_000 }),
+        }),
+      );
+      const started = Date.now();
+      const res = await app.request("/analytics/sql", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({
+          sql: "SELECT count(*) AS n FROM strava_activities",
+          sourceId: "strava",
+        }),
       });
-  }
-
-  test("passes the limit to DuckDB, which interrupts the query; the answer is a 504 with the hint", async () => {
-    const sql = vi.fn(async (...args: unknown[]) => {
-      throw new AnalyticsQueryTimeoutError(args[3] as number);
-    });
-    const post = analyticsApp(sql, 2_500);
-    const res = await post({ sql: "SELECT count(*) FROM range(1000000000)", limit: 10 });
-    expect(sql).toHaveBeenCalledWith(
-      "SELECT count(*) FROM range(1000000000)",
-      10,
-      undefined,
-      2_500,
-    );
-    expect(res.status).toBe(504);
-    const body = (await res.json()) as { error: string; code: string; detail: unknown };
-    expect(body.code).toBe("GATEWAY_TIMEOUT");
-    expect(body.error).toContain("Analytics query stopped at the 2500 ms limit");
-    expect(body.error).toContain("gateway.sql.timeout");
-    expect(body.detail).toEqual({ timeoutMs: 2_500 });
-  });
-
-  test("without a configured limit it uses the environment's or 15 s; other errors stay 400", async () => {
-    const sql = vi.fn(async (..._args: unknown[]) => {
-      throw new Error("Table with name missing does not exist!");
-    });
-    const post = analyticsApp(sql);
-    const res = await post({ sql: "SELECT * FROM missing" });
-    expect(sql.mock.calls[0]![3]).toBe(resolveSqlTimeoutMs());
-    expect(res.status).toBe(400);
-    expect(((await res.json()) as { code: string }).code).toBe("BAD_REQUEST");
+      expect(Date.now() - started).toBeGreaterThanOrEqual(1_400);
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { rows: unknown[][] }).rows).toEqual([[3]]);
+      // The service gets exactly what it got before: no time limit argument.
+      expect(sql).toHaveBeenCalledWith(
+        "SELECT count(*) AS n FROM strava_activities",
+        undefined,
+        "strava",
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

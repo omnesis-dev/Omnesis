@@ -37,7 +37,7 @@ function clampTimeout(ms: number): number {
 }
 
 /**
- * How long a `POST /sql` or `POST /analytics/sql` query may take, in ms.
+ * How long a `POST /sql` query (`omnesis sql --db sqlite`) may take, in ms.
  * `OMNESIS_SQL_TIMEOUT_MS` (milliseconds) wins over `gateway.sql.timeout` (a
  * duration), which wins over 15 s. Either is clamped to 1 s .. 60 s. An empty
  * or non-numeric environment value is ignored, and so is a configured value

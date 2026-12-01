@@ -638,13 +638,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // The operator's own SQL (`POST /sql`) runs on threads of its own rather
   // than the io pool: a query past its time limit is stopped by terminating its
   // thread, which on a shared io worker would end other reads too.
-  const sqlTimeoutMs = () => resolveSqlTimeoutMs(configStore.get().gateway?.sql?.timeout);
   const sqlQueryRunner = new SqlQueryRunner({
     dbPath: DB_PATH,
     ...(storageEncryption.mainDbKeyHex ? { keyHex: storageEncryption.mainDbKeyHex } : {}),
     cacheSizeBytes: runtime.ioReadCacheSizeBytes,
     backgroundWorkerNice: runtime.backgroundWorkerNice,
-    timeoutMs: sqlTimeoutMs,
+    timeoutMs: () => resolveSqlTimeoutMs(configStore.get().gateway?.sql?.timeout),
   });
 
   // One install-aware release lookup per gateway, kept out of spawned E2E
@@ -2900,7 +2899,6 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   let localMcp = new LocalMcpListener(null, { state: "starting" });
   const app = createServer(db, DB_PATH, {
     sqlQueryRunner,
-    sqlTimeoutMs,
     previewStore,
     localMcp: () => localMcp.state(),
     portalSignals,

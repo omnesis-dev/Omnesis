@@ -1958,15 +1958,15 @@ const gateway = z
       )
       .optional(),
     /**
-     * The operator's own SQL: `POST /sql` (`omnesis sql --db sqlite`) and
-     * `POST /analytics/sql` (`omnesis sql`). Resolution lives in
+     * The operator's own SQL over the document database: `POST /sql`
+     * (`omnesis sql --db sqlite`). Resolution lives in
      * `packages/gateway/src/sql-query-runner.ts` (`resolveSqlTimeoutMs`).
      */
     sql: z
       .object({
         timeout: positiveDuration
           .describe(
-            "How long a SQL query (omnesis sql, POST /sql, POST /analytics/sql) may run before the gateway stops it and answers 504. Between 1s and 60s; a value outside is clamped. Default 15s. The OMNESIS_SQL_TIMEOUT_MS environment variable, in milliseconds, takes precedence.",
+            "How long a document-database SQL query (omnesis sql --db sqlite, POST /sql) may run before the gateway stops it and answers 504. Analytics queries have no limit. Between 1s and 60s; a value outside is clamped. Default 15s. The OMNESIS_SQL_TIMEOUT_MS environment variable, in milliseconds, takes precedence.",
           )
           .optional(),
       })

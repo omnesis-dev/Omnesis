@@ -15,10 +15,11 @@ import {
 } from "../utils.js";
 
 /**
- * The gateway stops a query at `gateway.sql.timeout`: 15 s by default, at most
- * 60 s. The CLI waits a little past that ceiling so it reports the gateway's
- * own 504, with its hint, instead of giving up first. A gateway too old to stop
- * queries is still bounded by this wait.
+ * The gateway stops a `--db sqlite` query at `gateway.sql.timeout`: 15 s by
+ * default, at most 60 s. The CLI waits a little past that ceiling so it
+ * reports the gateway's own 504, with its hint, instead of giving up first.
+ * Analytics queries, and every query on a gateway too old to stop them, are
+ * bounded by this wait alone.
  */
 export const DEFAULT_REQUEST_TIMEOUT_S = 65;
 
@@ -58,7 +59,7 @@ export const sqlCommand = defineCommand({
     },
     timeout: {
       type: "string",
-      description: `seconds to wait for the answer (default: ${DEFAULT_REQUEST_TIMEOUT_S}); the gateway stops a query sooner, at gateway.sql.timeout (15s unless configured, at most 60s)`,
+      description: `seconds to wait for the answer (default: ${DEFAULT_REQUEST_TIMEOUT_S}); the gateway stops a --db sqlite query sooner, at gateway.sql.timeout (15s unless configured, at most 60s)`,
     },
   },
   async run(ctx) {

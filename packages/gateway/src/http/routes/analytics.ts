@@ -24,13 +24,11 @@ import {
   ServiceUnavailableError,
 } from "../errors.js";
 import {
-  resolveSqlTimeoutMs,
   SqlQueryBusyError,
   SqlQueryRunnerClosedError,
   SqlQueryTimeoutError,
   type SqlQueryRunner,
 } from "../../sql-query-runner.js";
-import { AnalyticsQueryTimeoutError } from "../../analytics/query-runner.js";
 import {
   ANALYTICS_TABLE_NOT_SHAREABLE,
   type AnalyticsService,
@@ -53,14 +51,9 @@ export interface AnalyticsRoutesDeps {
    * a read-only handle of the route's own, with no time limit.
    */
   sqlQueryRunner?: Pick<SqlQueryRunner, "run">;
-  /**
-   * The time limit of a `/analytics/sql` query, in ms, read for each query.
-   * Defaults to `OMNESIS_SQL_TIMEOUT_MS`, else 15 s.
-   */
-  sqlTimeoutMs?: () => number;
 }
 
-/** What to try when a query runs out of time; the same advice for both stores. */
+/** What to try when a query runs out of time. */
 const SQL_TIMEOUT_HINT =
   "Narrow the query: filter on an indexed column, such as an exact source_id = '...' and a time " +
   "range, instead of scanning whole tables with LIKE or json_each. The limit is gateway.sql.timeout " +
@@ -75,7 +68,6 @@ export function mountAnalyticsRoutes(
   deps: AnalyticsRoutesDeps,
 ): { close(): Promise<void> } {
   const { db, analyticsService, sourceService } = deps;
-  const sqlTimeoutMs = deps.sqlTimeoutMs ?? (() => resolveSqlTimeoutMs());
 
   // `/sql` runs the caller's query on a worker thread of its own, on a
   // read-only connection (`sql-query-runner.ts`): a scan of a large store takes
@@ -313,21 +305,9 @@ export function mountAnalyticsRoutes(
     const body = c.req.valid("json");
 
     try {
-      const result = await analyticsService.sql(
-        body.sql,
-        body.limit,
-        body.sourceId,
-        sqlTimeoutMs(),
-      );
+      const result = await analyticsService.sql(body.sql, body.limit, body.sourceId);
       return c.json(result);
     } catch (err) {
-      // DuckDB interrupts the query at its limit, so its connection is free again.
-      if (err instanceof AnalyticsQueryTimeoutError) {
-        throw new GatewayTimeoutError(
-          `Analytics query stopped at the ${err.timeoutMs} ms limit. ${SQL_TIMEOUT_HINT}`,
-          { timeoutMs: err.timeoutMs },
-        );
-      }
       // A scope denial says what it refused, per category, so the source that
       // asked can drop those names rather than re-guess which of the ones it
       // wrote was outside its grant. The names ride along as fields too: the

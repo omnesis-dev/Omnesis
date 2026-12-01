@@ -288,8 +288,6 @@ export function createServer(
      * limit. Absent (tests), the query runs on the calling thread.
      */
     sqlQueryRunner?: Pick<SqlQueryRunner, "run">;
-    /** The SQL time limit in ms (`gateway.sql.timeout`), read for each `/analytics/sql` query. */
-    sqlTimeoutMs?: () => number;
     /**
      * Read worker for the status cache's periodic refresh and for the replica
      * ledger reads of an analytics page. Absent, they read on the main handle.
@@ -2546,7 +2544,6 @@ export function createServer(
     sourceService,
     // `/sql` runs on worker threads of its own, under its time limit.
     ...(opts?.sqlQueryRunner ? { sqlQueryRunner: opts.sqlQueryRunner } : {}),
-    ...(opts?.sqlTimeoutMs ? { sqlTimeoutMs: opts.sqlTimeoutMs } : {}),
   });
 
   // Push status / test, used by `omnesis push status|test`. Shares the
