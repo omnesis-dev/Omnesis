@@ -82,7 +82,7 @@ struct DeviceKeyBinder: Sendable {
 
     var store: any PairingStore = DeviceEnrollmentKey.sharedStore()
     var deviceKey: @Sendable () throws -> any DeviceEnrollmentSigning = { try DeviceEnrollmentKey.loadOrCreate() }
-    var session: @Sendable () -> any URLSessionLike = { OmnesisURLSession.shared }
+    var session: @Sendable () -> any URLSessionLike = { OmnesisURLSession.client }
     var gate: DeviceKeyBindingGate = .shared
     var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
 

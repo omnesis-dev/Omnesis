@@ -30,7 +30,7 @@ public final class GatewayClient: Sendable {
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 
-    public init(baseURL: URL, token: String, session: URLSessionLike = OmnesisURLSession.shared) {
+    public init(baseURL: URL, token: String, session: URLSessionLike = OmnesisURLSession.client) {
         self.baseURL = baseURL
         self.token = token
         self.session = session

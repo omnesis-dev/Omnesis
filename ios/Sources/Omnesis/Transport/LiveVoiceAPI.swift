@@ -42,7 +42,7 @@ struct LiveVoiceEnd: Decodable {
 /// ignores any provider identity carried by lifecycle events.
 struct LiveVoiceAPI {
     let pairing: Pairing
-    var session: URLSessionLike = OmnesisURLSession.shared
+    var session: URLSessionLike = OmnesisURLSession.client
     var statusStream: (@Sendable (String) -> AsyncThrowingStream<LiveVoiceStatus, Error>)?
 
     func create(sdp: String, conversationID: String?, clientSessionID: String) async throws -> LiveVoiceCall {

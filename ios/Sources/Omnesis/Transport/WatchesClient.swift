@@ -19,7 +19,7 @@ public final class WatchesClient: Sendable {
     private let session: URLSessionLike
     private let decoder: JSONDecoder
 
-    public init(baseURL: URL, token: String, session: URLSessionLike = OmnesisURLSession.shared) {
+    public init(baseURL: URL, token: String, session: URLSessionLike = OmnesisURLSession.client) {
         self.baseURL = baseURL
         self.token = token
         self.session = session

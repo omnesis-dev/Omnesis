@@ -90,6 +90,13 @@ public enum OmnesisURLSession {
         }
     }
 
+    /// ``shared`` for request/response clients, resolved now like ``shared`` is. A request its
+    /// routed session's loopback endpoint refused is repaired and sent once more; see
+    /// ``RouteHealingSession``. Streaming and WebSocket callers use ``shared`` directly.
+    public static var client: URLSessionLike {
+        RouteHealingSession(session: shared)
+    }
+
     /// Discard the cached session so the next access re-reads the store.
     /// Call from `PairingService` after the pairing bundle changes.
     ///
