@@ -979,7 +979,10 @@ src/
           contract — its declared capabilities, its configuration, and its state, given sample saved
           states to decode — and <code>formatConformanceReport</code> prints the result.
           <code>fakeSourceHost</code> and <code>fakeProviderHost</code> stand in for the host in
-          unit tests, and <code>fakePreviewSink</code> for <code>host.previews</code>.
+          unit tests, and <code>fakePreviewSink</code> for <code>host.previews</code>. For a sign-in
+          that catches its redirect on a loopback listener, <code>withLoopbackCallbackPort</code>
+          picks the port the redirect URI names and runs the setup again on a fresh port if
+          something else takes it before your listener binds.
         </p>
         <p>
           Also exercise installed cursors through the real state decorator, including pending pages,
