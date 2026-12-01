@@ -20,7 +20,11 @@
  * While the operator lets the gateway recognise the owner's voice
  * (`inference.recordings.selfVoice`), the list also offers to enrol it: the
  * owner reads a passage aloud here, or sends a clip, and the speaker who sounds
- * like them is named as them in each recording, marked as recognised.
+ * like them is named as them in each recording, marked as recognised. While
+ * it lets the gateway recognise other people's voices too
+ * (`inference.recordings.knownVoices`), the owner can enrol family members the
+ * same way, each reading the passage themselves and linked to a person or a
+ * name.
  *
  * An all-day recording the gateway split into conversations shows one section
  * per conversation — its title, transcript, speakers and suggestions — each
@@ -32,10 +36,13 @@ import { useEffect, useRef, useState } from "preact/hooks";
 
 import {
   addRecordingParticipant,
+  deleteKnownVoice,
   deleteRecording,
   deleteSelfVoice,
   dismissRecordingSuggestion,
+  enrollKnownVoice,
   enrollSelfVoice,
+  getKnownVoices,
   getPeople,
   getRecordingChunkAudio,
   getRecordingChunks,
@@ -268,10 +275,78 @@ function useMicrophone() {
 }
 
 function selfVoiceError(err) {
-  if (err?.code === "SELF_VOICE_TOO_SHORT") {
+  if (err?.code === "SELF_VOICE_TOO_SHORT" || err?.code === "VOICE_TOO_SHORT") {
     return `${errorText(err)} Read the whole passage at an even pace.`;
   }
   return errorText(err);
+}
+
+/**
+ * Record a clip of someone reading `ENROLMENT_PASSAGE` aloud, from the
+ * microphone or as a file, and hand it to `onClip(blob, filename)`.
+ */
+function ClipCapture({ prompt, busy, onClip, onError, onCancel }) {
+  const mic = useMicrophone();
+  const fileInput = useRef(null);
+
+  async function startRecording() {
+    onError(null);
+    try {
+      await mic.start();
+    } catch (err) {
+      onError(`The microphone could not be opened: ${errorText(err)}`);
+    }
+  }
+
+  async function stopRecording() {
+    const clip = await mic.stop();
+    if (clip) await onClip(clip, "voice.webm");
+  }
+
+  return html`<div class="recording-self-voice-enrol">
+    <p>${prompt}</p>
+    <blockquote class="recording-self-voice-passage">${ENROLMENT_PASSAGE}</blockquote>
+    <div class="recording-speaker-actions">
+      ${canRecord()
+        ? mic.recording
+          ? html`<button type="button" class="btn-tiny" onClick=${stopRecording}>
+                Stop and enrol
+              </button>
+              <span class="recording-speaker-talk" aria-live="polite">
+                Recording · ${formatRecordedTime(mic.elapsedMs)}
+              </span>`
+          : html`<button type="button" class="btn-tiny" disabled=${busy} onClick=${startRecording}>
+              ${busy ? "Enrolling…" : "Record"}
+            </button>`
+        : null}
+      ${mic.recording
+        ? null
+        : html`<button
+              type="button"
+              class="btn-tiny"
+              disabled=${busy}
+              onClick=${() => fileInput.current?.click()}
+            >
+              Send a recording…
+            </button>
+            <input
+              ref=${fileInput}
+              type="file"
+              accept="audio/*"
+              hidden
+              onChange=${(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                if (file) onClip(file, file.name);
+              }}
+            />`}
+      ${onCancel && !mic.recording
+        ? html`<button type="button" class="btn-tiny" disabled=${busy} onClick=${onCancel}>
+            Cancel
+          </button>`
+        : null}
+    </div>
+  </div>`;
 }
 
 /**
@@ -284,8 +359,6 @@ export function SelfVoicePanel() {
   const [error, setError] = useState(null);
   const [enrolling, setEnrolling] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const mic = useMicrophone();
-  const fileInput = useRef(null);
 
   useEffect(() => {
     let live = true;
@@ -314,20 +387,6 @@ export function SelfVoicePanel() {
     } finally {
       setBusy(false);
     }
-  }
-
-  async function startRecording() {
-    setError(null);
-    try {
-      await mic.start();
-    } catch (err) {
-      setError(`The microphone could not be opened: ${errorText(err)}`);
-    }
-  }
-
-  async function stopRecording() {
-    const clip = await mic.stop();
-    if (clip) await send(clip, "voice.webm");
   }
 
   async function remove() {
@@ -369,57 +428,16 @@ export function SelfVoicePanel() {
         </p>`
       : html`<p class="recording-self-voice-state">
           Enrol your voice and the speaker who sounds like you is named as you in each new
-          recording. Only a summary of your voice is kept on this gateway, never the audio, and
-          nobody else's voice is kept.
+          recording. Only a summary of your voice is kept on this gateway, never the audio.
         </p>`}
     ${showEnrolment && status.ready
-      ? html`<div class="recording-self-voice-enrol">
-          <p>
-            Somewhere quiet, read this aloud at your usual pace — at least ${minSeconds} seconds of
-            speech:
-          </p>
-          <blockquote class="recording-self-voice-passage">${ENROLMENT_PASSAGE}</blockquote>
-          <div class="recording-speaker-actions">
-            ${canRecord()
-              ? mic.recording
-                ? html`<button type="button" class="btn-tiny" onClick=${stopRecording}>
-                      Stop and enrol
-                    </button>
-                    <span class="recording-speaker-talk" aria-live="polite">
-                      Recording · ${formatRecordedTime(mic.elapsedMs)}
-                    </span>`
-                : html`<button type="button" class="btn-tiny" disabled=${busy} onClick=${startRecording}>
-                    ${busy ? "Enrolling…" : "Record"}
-                  </button>`
-              : null}
-            ${mic.recording
-              ? null
-              : html`<button
-                    type="button"
-                    class="btn-tiny"
-                    disabled=${busy}
-                    onClick=${() => fileInput.current?.click()}
-                  >
-                    Send a recording…
-                  </button>
-                  <input
-                    ref=${fileInput}
-                    type="file"
-                    accept="audio/*"
-                    hidden
-                    onChange=${(event) => {
-                      const file = event.currentTarget.files?.[0];
-                      event.currentTarget.value = "";
-                      if (file) send(file, file.name);
-                    }}
-                  />`}
-            ${profile && !mic.recording
-              ? html`<button type="button" class="btn-tiny" disabled=${busy} onClick=${() => setEnrolling(false)}>
-                  Cancel
-                </button>`
-              : null}
-          </div>
-        </div>`
+      ? html`<${ClipCapture}
+          prompt=${`Somewhere quiet, read this aloud at your usual pace — at least ${minSeconds} seconds of speech:`}
+          busy=${busy}
+          onClip=${send}
+          onError=${setError}
+          onCancel=${profile ? () => setEnrolling(false) : null}
+        />`
       : null}
     ${profile && !showEnrolment
       ? html`<div class="recording-speaker-actions">
@@ -442,6 +460,179 @@ export function SelfVoicePanel() {
       cancelDisabled=${busy}
       onConfirm=${remove}
       onCancel=${() => setConfirmDelete(false)}
+    />
+  </section>`;
+}
+
+/** Who an enrolled voice is, as the list shows it. */
+function knownVoiceName(voice) {
+  if (voice.name) return voice.personId ? `${voice.name}, from People` : voice.name;
+  return "Someone no longer in People";
+}
+
+/**
+ * Enrol, re-enrol or delete the voices of other people — family members,
+ * say — each read aloud by that person and linked to a person or a name.
+ * Shown only while the operator lets the gateway recognise them.
+ */
+export function KnownVoicesPanel() {
+  const [status, setStatus] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  // null, or what is being enrolled: `{ step: "who" | "person" | "name" }` while
+  // choosing who, then `{ step: "clip", who, voiceId? }`.
+  const [adding, setAdding] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(null);
+
+  useEffect(() => {
+    let live = true;
+    getKnownVoices()
+      .then((next) => {
+        if (live) setStatus(next ?? null);
+      })
+      .catch(() => {
+        if (live) setStatus(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  if (!status || status.setting !== "match") return null;
+
+  const voices = Array.isArray(status.voices) ? status.voices : [];
+  const minSeconds = Math.round((status.minSpeechMs ?? 20_000) / 1000);
+
+  async function send(blob, filename) {
+    setBusy(true);
+    setError(null);
+    try {
+      const voice = await enrollKnownVoice(blob, filename, adding.who, adding.voiceId);
+      setStatus({
+        ...status,
+        voices: [...voices.filter((v) => v.id !== voice.id), voice],
+      });
+      setAdding(null);
+    } catch (err) {
+      setError(selfVoiceError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(voice) {
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteKnownVoice(voice.id);
+      setStatus({ ...status, voices: voices.filter((v) => v.id !== voice.id) });
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+      setConfirmDelete(null);
+    }
+  }
+
+  const choose = (who) => setAdding({ step: "clip", who });
+  const whoLabel = (who) => who.name ?? "this person";
+
+  return html`<section class="privacy-section recording-known-voices">
+    <div class="privacy-section-head">
+      <h2>Other voices</h2>
+    </div>
+    <p class="recording-self-voice-state">
+      Enrol the voices of people you record often, such as your family, and the speaker who
+      sounds like one of them is named as them in each new recording. Each person reads the
+      passage aloud themselves; only a summary of their voice is kept, never the audio.
+    </p>
+    ${voices.length > 0
+      ? html`<ul class="recording-known-voice-list">
+          ${voices.map(
+            (voice) => html`<li key=${voice.id} class="recording-known-voice" data-voice=${voice.id}>
+              <span>
+                ${knownVoiceName(voice)}
+                <span class="recording-participant-from">
+                  ${voice.current
+                    ? html` · enrolled ${formatPrivacyDate(Date.parse(voice.enrolledAt))}`
+                    : html` · <strong>enrol again</strong>: enrolled with another voice model`}
+                </span>
+              </span>
+              <span class="recording-speaker-actions">
+                <button
+                  type="button"
+                  class="btn-tiny"
+                  disabled=${busy || adding !== null || !status.ready}
+                  onClick=${() =>
+                    setAdding({
+                      step: "clip",
+                      who: voice.personId ? { personId: voice.personId, name: voice.name } : { name: voice.name },
+                      voiceId: voice.id,
+                    })}
+                >Enrol again</button>
+                <button
+                  type="button"
+                  class="btn-tiny"
+                  disabled=${busy}
+                  onClick=${() => setConfirmDelete(voice)}
+                >Delete</button>
+              </span>
+            </li>`,
+          )}
+        </ul>`
+      : null}
+    ${!status.ready
+      ? html`<p class="privacy-empty">
+          Voices cannot be told apart yet: speakers are off on this gateway, or its voice models are
+          still downloading.
+        </p>`
+      : adding === null
+        ? html`<div class="recording-speaker-actions">
+            <button type="button" class="btn-tiny" disabled=${busy} onClick=${() => setAdding({ step: "who" })}>
+              Add a voice…
+            </button>
+          </div>`
+        : adding.step === "who"
+          ? html`<div class="recording-speaker-actions">
+              <button type="button" class="btn-tiny" onClick=${() => setAdding({ step: "person" })}>
+                Choose a person…
+              </button>
+              <button type="button" class="btn-tiny" onClick=${() => setAdding({ step: "name" })}>
+                Type a name…
+              </button>
+              <button type="button" class="btn-tiny" onClick=${() => setAdding(null)}>Cancel</button>
+            </div>`
+          : adding.step === "person"
+            ? html`<${PersonSearch}
+                disabled=${busy}
+                onPick=${(person) => choose({ personId: person.id, name: person.canonicalName || null })}
+                onCancel=${() => setAdding(null)}
+              />`
+            : adding.step === "name"
+              ? html`<${NameForm}
+                  initial=""
+                  disabled=${busy}
+                  onSave=${(name) => choose({ name })}
+                  onCancel=${() => setAdding(null)}
+                />`
+              : html`<${ClipCapture}
+                  prompt=${`Ask ${whoLabel(adding.who)} to read this aloud, alone and somewhere quiet, at their usual pace — at least ${minSeconds} seconds of speech:`}
+                  busy=${busy}
+                  onClip=${send}
+                  onError=${setError}
+                  onCancel=${() => setAdding(null)}
+                />`}
+    ${error ? html`<div class="privacy-banner error" role="alert">${error}</div>` : null}
+    <${ConfirmModal}
+      open=${confirmDelete !== null}
+      title=${`Delete ${confirmDelete ? knownVoiceName(confirmDelete) : "this voice"}?`}
+      body="Recordings already made keep their speakers. New recordings will not recognise this voice until it is enrolled again."
+      confirmLabel=${busy ? "Deleting…" : "Delete"}
+      destructive=${true}
+      confirmDisabled=${busy}
+      cancelDisabled=${busy}
+      onConfirm=${() => confirmDelete && remove(confirmDelete)}
+      onCancel=${() => setConfirmDelete(null)}
     />
   </section>`;
 }
@@ -488,7 +679,9 @@ function RecordingsDashboard() {
         ? html`<${Unavailable} />`
         : error
           ? null
-          : html`<${SelfVoicePanel} /><${RecordingList} recordings=${recordings} />`}
+          : html`<${SelfVoicePanel} /><${KnownVoicesPanel} /><${RecordingList}
+              recordings=${recordings}
+            />`}
   </div>`;
 }
 
@@ -640,7 +833,7 @@ function SpeakerRow({ recordingId, speaker, suggestions = [], onSpeakers, onDism
     }
   }
 
-  const who = speaker.isSelf
+  const named = speaker.isSelf
     ? speaker.selfMatched
       ? "You · recognised by your voice"
       : "You"
@@ -649,6 +842,7 @@ function SpeakerRow({ recordingId, speaker, suggestions = [], onSpeakers, onDism
       : speaker.name
         ? speaker.name
         : "Not named yet";
+  const who = !speaker.isSelf && speaker.voiceMatched ? `${named} · recognised by voice` : named;
 
   return html`<li class="recording-speaker" data-speaker=${speaker.speaker}>
     <div class="recording-speaker-head">

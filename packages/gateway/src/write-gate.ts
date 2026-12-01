@@ -599,7 +599,11 @@ import {
   setRecordingSpeaker,
   setRecordingVoiceProfile,
   deleteRecordingVoiceProfile,
+  setRecordingKnownVoice,
+  deleteRecordingKnownVoices,
+  type RecordingKnownVoice,
   type RecordingSpeakerMapping,
+  type RecordingVoiceMatch,
   type RecordingVoiceProfile,
   addRecordingParticipant,
   removeRecordingParticipant,
@@ -2413,17 +2417,22 @@ export interface WriteGate extends KnowledgeWriteGate {
   markRecordingSessionProjected(id: string, revision: number): Promise<void>;
   /**
    * Record a session's grouped speakers and delete its voice vectors; the
-   * new speakers in `selfSpeakers` are mapped as the owner, recognised by voice.
+   * new speakers in `matches` are mapped as the enrolled voice they were
+   * recognised as: the owner's, or someone else's.
    */
   assignRecordingVoices(
     sessionId: string,
     chunks: Array<{ seq: number; windows: VoiceWindow[] }>,
-    selfSpeakers?: number[],
+    matches?: RecordingVoiceMatch[],
   ): Promise<void>;
   /** Keep the owner's enrolled voice, replacing any before. */
   setRecordingVoiceProfile(profile: RecordingVoiceProfile): Promise<void>;
   /** Delete the owner's enrolled voice; false when there was none. */
   deleteRecordingVoiceProfile(): Promise<boolean>;
+  /** Keep someone else's enrolled voice, replacing the one with its id. */
+  setRecordingKnownVoice(voice: RecordingKnownVoice): Promise<void>;
+  /** Delete one enrolled voice of someone else, or all without `id`; how many went. */
+  deleteRecordingKnownVoices(id?: string): Promise<number>;
   /** Record conversations closed in a session; how many were recorded or extended. */
   closeRecordingConversations(
     sessionId: string,
@@ -3211,10 +3220,13 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
       call("recordings.dismissSuggestion", [sessionId, key, dismissedAt]),
     markRecordingSessionProjected: (id, revision) =>
       call("recordings.markProjected", [id, revision]),
-    assignRecordingVoices: (sessionId, chunks, selfSpeakers) =>
-      call("recordings.assignVoices", [sessionId, chunks, selfSpeakers ?? []]),
+    assignRecordingVoices: (sessionId, chunks, matches) =>
+      call("recordings.assignVoices", [sessionId, chunks, matches ?? []]),
     setRecordingVoiceProfile: (profile) => call("recordings.setVoiceProfile", [profile]),
     deleteRecordingVoiceProfile: () => call("recordings.deleteVoiceProfile", []),
+    setRecordingKnownVoice: (voice) => call("recordings.setKnownVoice", [voice]),
+    deleteRecordingKnownVoices: (id) =>
+      call("recordings.deleteKnownVoices", id === undefined ? [] : [id]),
     closeRecordingConversations: (sessionId, spans, closedAt) =>
       call("recordings.closeConversations", [sessionId, spans, closedAt]),
     setRecordingConversationTitle: (sessionId, n, title) =>
@@ -3999,10 +4011,12 @@ export function directWriteGate(db: Db): WriteGate {
       dismissRecordingSuggestion(db, sessionId, key, dismissedAt),
     markRecordingSessionProjected: async (id, revision) =>
       markRecordingSessionProjected(db, id, revision),
-    assignRecordingVoices: async (sessionId, chunks, selfSpeakers) =>
-      assignRecordingVoices(db, sessionId, chunks, selfSpeakers),
+    assignRecordingVoices: async (sessionId, chunks, matches) =>
+      assignRecordingVoices(db, sessionId, chunks, matches),
     setRecordingVoiceProfile: async (profile) => setRecordingVoiceProfile(db, profile),
     deleteRecordingVoiceProfile: async () => deleteRecordingVoiceProfile(db),
+    setRecordingKnownVoice: async (voice) => setRecordingKnownVoice(db, voice),
+    deleteRecordingKnownVoices: async (id) => deleteRecordingKnownVoices(db, id),
     closeRecordingConversations: async (sessionId, spans, closedAt) =>
       closeRecordingConversations(db, sessionId, spans, closedAt),
     setRecordingConversationTitle: async (sessionId, n, title) =>

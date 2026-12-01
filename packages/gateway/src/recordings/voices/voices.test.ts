@@ -5,7 +5,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   groupVoices,
-  matchSelf,
+  matchVoices,
   meanVoice,
   packVectors,
   SAME_SPEAKER_SIMILARITY,
@@ -106,12 +106,19 @@ describe("groupVoices", () => {
   });
 });
 
-describe("matchSelf", () => {
+describe("matchVoices with the owner's voice alone", () => {
   const profile = meanVoice([voice(5, 0.1), voice(5, 0.3)]);
+  const matchSelf = (
+    vectors: Float32Array[],
+    labels: number[],
+    vector: Float32Array,
+    threshold?: number,
+  ) => matchVoices(vectors, labels, [{ key: "owner", vector }], threshold)[0] ?? null;
 
   test("names the speaker whose mean voice is the enrolled one", () => {
     const vectors = [voice(3, 0.1), voice(5, 0.2), voice(3, 0.2), voice(5, 0.0)];
     expect(matchSelf(vectors, [0, 1, 0, 1], profile)).toEqual({
+      key: "owner",
       label: 1,
       similarity: expect.closeTo(1, 1),
     });
@@ -133,6 +140,41 @@ describe("matchSelf", () => {
 
   test("the threshold sits above the one that groups a session's windows", () => {
     expect(SELF_VOICE_SIMILARITY).toBeGreaterThan(SAME_SPEAKER_SIMILARITY);
+  });
+});
+
+describe("matchVoices", () => {
+  const owner = { key: "owner", vector: voice(5, 0.1) };
+  const sister = { key: "sister", vector: voice(3, 0.1) };
+  const neighbour = { key: "neighbour", vector: voice(11, 0.1) };
+
+  test("names each speaker by the enrolled voice it sounds like", () => {
+    const vectors = [voice(3, 0.2), voice(5, 0.2), voice(9, 0.1), voice(3, 0.0)];
+    const matches = matchVoices(vectors, [0, 1, 2, 0], [owner, sister, neighbour]);
+    expect(matches.map((m) => [m.key, m.label]).sort()).toEqual([
+      ["owner", 1],
+      ["sister", 0],
+    ]);
+  });
+
+  test("gives a speaker one voice and a voice one speaker, most similar first", () => {
+    // Two enrolled voices both near speaker 0; only the closer one names it.
+    const close = { key: "close", vector: voice(3, 0.05) };
+    const near = { key: "near", vector: voice(3, 0.6) };
+    expect(matchVoices([voice(3, 0.0)], [0], [near, close], 0.5)).toEqual([
+      { key: "close", label: 0, similarity: expect.closeTo(1, 1) },
+    ]);
+    // One voice near two speakers names only the closer speaker.
+    const speakers = [voice(3, 0.6), voice(3, 0.0)];
+    expect(matchVoices(speakers, [0, 1], [sister], 0.5)).toMatchObject([
+      { key: "sister", label: 1 },
+    ]);
+  });
+
+  test("names nobody below the threshold, without profiles, or for a profile of another size", () => {
+    expect(matchVoices([voice(9, 0.1)], [0], [owner, sister])).toEqual([]);
+    expect(matchVoices([voice(3, 0.1)], [0], [])).toEqual([]);
+    expect(matchVoices([voice(3, 0.1)], [0], [{ key: "x", vector: voice(3, 0.1, 8) }])).toEqual([]);
   });
 });
 

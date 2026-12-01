@@ -7298,6 +7298,25 @@ p.devices-pair-expiry {
   margin: 0 0 12px;
 }
 
+.recording-known-voice-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.recording-known-voice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-light);
+}
+
 .recording-self-voice-enrol {
   margin-bottom: 4px;
 }
