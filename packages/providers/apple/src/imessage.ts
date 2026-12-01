@@ -1071,6 +1071,7 @@ export class AppleIMessageSource {
     };
   }
 
+  // See #1464 — planned: stop reading the whole history on every sync.
   private buildIMessageSnapshot(db: Db, cutoffNs: number | null): IMessageDaySnapshot {
     const rows = this.fetchMessageRows(
       db,
