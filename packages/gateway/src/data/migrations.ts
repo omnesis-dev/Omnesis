@@ -138,6 +138,8 @@ import { runSchemaSetup } from "./schema.js";
 import { compactKnowledgeJournal } from "./migration-205-knowledge-journal.js";
 import { addConversationAuthors } from "./migration-206-conversation-authors.js";
 import { compactKnowledgeHistoryTargets } from "./migration-207-knowledge-history-targets.js";
+import { createHostAgentGrantTables } from "./migration-223-host-agent-grants.js";
+import { allowHostAgentDenials } from "./migration-225-host-agent-denials.js";
 import {
   createLegacyBriefClaimsTables,
   createLegacyBriefTables,
@@ -5035,6 +5037,26 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 222,
     description: "retain forgotten device provenance independently of active source membership",
     up: addDeviceRetirement,
+  },
+  {
+    version: 223,
+    description: "agent hosts that say who is calling, and the access level of each host agent",
+    up: createHostAgentGrantTables,
+  },
+  {
+    version: 224,
+    description: "unused — no-op, keeps the numbering of the host agent steps",
+    up() {
+      // A no-op. Another build already applied the host agent steps as 223
+      // and 225 with a step of its own at 224; leaving this slot empty lets a
+      // database migrated there open here at the same version, with every
+      // later migration still ahead of it. Kept for chain contiguity.
+    },
+  },
+  {
+    version: 225,
+    description: "host agents denied by name, and no host access left behind a removed connection",
+    up: (db) => allowHostAgentDenials(db),
   },
 ];
 
