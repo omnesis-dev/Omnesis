@@ -400,6 +400,7 @@ const EXPECTED_INVENTORY = [
   "/sources/*/attachmentMaxSizeBytes [number]",
   "/sources/*/attachmentMaxTextLength [number]",
   "/sources/*/attachmentTypes [stringArray]",
+  "/sources/*/documentPreviews [boolean]",
   "/sources/*/extractAttachments [boolean]",
   "/sources/*/maxAge [duration]",
   "/sources/*/params [object owned:Sources]",

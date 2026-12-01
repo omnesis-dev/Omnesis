@@ -2358,6 +2358,12 @@ const sourceSettings = z
       .positive()
       .describe("Truncate extracted attachment text to this many characters.")
       .optional(),
+    documentPreviews: z
+      .boolean()
+      .describe(
+        "Save a preview image (a thumbnail) of each document that has one, for a source that makes them. Turning it off keeps the previews already saved.",
+      )
+      .optional(),
     /**
      * Per-source override of `dataRetention.maxAge`. Documents older than this
      * are rejected at ingest and skipped during indexing for this specific
@@ -4620,6 +4626,7 @@ export const SOURCE_SETTINGS_KEYS = [
   "attachmentMaxSizeBytes",
   "attachmentTypes",
   "attachmentMaxTextLength",
+  "documentPreviews",
   "maxAge",
 ] as const;
 

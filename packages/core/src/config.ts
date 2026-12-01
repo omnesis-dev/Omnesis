@@ -34,6 +34,11 @@ export interface SourceConfig {
   /** Maximum extracted text length in characters (default: 500KB) */
   attachmentMaxTextLength?: number;
   /**
+   * Whether a source that makes preview images (see the descriptor's
+   * `documentPreviews`) saves them. On unless set to `false`.
+   */
+  documentPreviews?: boolean;
+  /**
    * Per-source override of `dataRetention.maxAge`. Falls back to
    * `sources.default.maxAge`, then `dataRetention.maxAge` when unset.
    */

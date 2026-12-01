@@ -3299,7 +3299,11 @@ describe("AppleIMessageSource", () => {
     });
 
     function mediaSource(
-      opts: { configDir?: string; previews?: FakePreviewSink } = {},
+      opts: {
+        configDir?: string;
+        previews?: FakePreviewSink;
+        thumbnailsSwitchedOff?: boolean;
+      } = {},
     ): AppleIMessageSource {
       return new AppleIMessageSource(provider, {
         sourceId: "apple-imessage:test@icloud.com",
@@ -3307,6 +3311,7 @@ describe("AppleIMessageSource", () => {
         attachmentConfig: resolveAttachmentConfig({ extractAttachments: true }),
         extractAttachment: extract,
         configDir: opts.configDir,
+        thumbnailsSwitchedOff: opts.thumbnailsSwitchedOff,
         ...(opts.previews
           ? {
               previews: opts.previews,
@@ -3671,6 +3676,45 @@ describe("AppleIMessageSource", () => {
         );
         expect(sink.offers).toHaveLength(3);
         source.dispose();
+      });
+
+      test("thumbnails switched back on are filled in for media synced while they were off", async () => {
+        sendFiles(1);
+        const sink = fakePreviewSink();
+        const on = mediaSource({ previews: sink });
+        const bootstrap = await on.sync(null);
+        await sink.settled();
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(sink.offers).toHaveLength(1);
+        on.dispose();
+
+        // Switched off: new photos sync without a thumbnail, and the cursor says so.
+        const off = mediaSource({ thumbnailsSwitchedOff: true });
+        sendFiles(2);
+        sendFiles(3);
+        const whileOff = await off.sync(bootstrap.cursor);
+        expect(parents(whileOff.documents)).toEqual([dayKey(2), dayKey(3)]);
+        expect((whileOff.cursor as AppleIMessageSyncCursor).thumbnailsOff).toBe(true);
+        const quietOff = await off.sync(whileOff.cursor);
+        expect(quietOff.documents).toEqual([]);
+        expect((quietOff.cursor as AppleIMessageSyncCursor).thumbnailsOff).toBe(true);
+        off.dispose();
+
+        // Back on: the next quiet pass re-renders the media days, and only the
+        // photos that have no thumbnail yet are offered.
+        const again = mediaSource({ previews: sink });
+        const result = await again.sync(quietOff.cursor);
+        await sink.settled();
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(parents(result.documents)).toEqual([3, 2, 1].map(dayKey));
+        expect((result.cursor as AppleIMessageSyncCursor).thumbnailsOff).toBeUndefined();
+        expect(backfillOf(result.cursor)).toEqual({ version: IMESSAGE_MEDIA_RENDER_VERSION });
+        expect(sink.offers).toHaveLength(3);
+        expect(new Set(sink.offers.map((o) => o.externalId)).size).toBe(3);
+
+        const settled = await again.sync(result.cursor);
+        expect(settled.documents).toEqual([]);
+        again.dispose();
       });
 
       test("nothing is backfilled while attachment extraction is off", async () => {
