@@ -477,14 +477,14 @@ struct SettingsView: View {
         if !PushHealth.isHealthy(
             blockedSourceIds: store.blockedSourceIds,
             oldestBufferedAge: store.oldestBufferedAge,
-            quarantinedBatches: store.quarantinedBatches
+            quarantinedBatches: store.undeliveredBatches.setAside
         ) {
             Section {
                 PushHealthBanner(
                     blockedSourceIds: store.blockedSourceIds,
                     bufferedBatches: store.bufferedBatches,
                     oldestBufferedAge: store.oldestBufferedAge,
-                    quarantinedBatches: store.quarantinedBatches,
+                    undelivered: store.undeliveredBatches,
                     labelForSourceId: pushHealthLabel(for:),
                     retryPhase: store.pushRetryPhase,
                     onRetry: { Task { await store.retryPushDelivery() } },

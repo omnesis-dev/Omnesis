@@ -781,10 +781,10 @@ public final class AppStore {
         syncCoord.oldestBufferedAge
     }
 
-    /// Batches set aside as undeliverable. See
-    /// `SyncCoordinator.quarantinedBatches`.
-    public var quarantinedBatches: Int {
-        syncCoord.quarantinedBatches
+    /// Batches that never reached the gateway. See
+    /// `SyncCoordinator.undeliveredBatches`.
+    public var undeliveredBatches: PushHealth.Undelivered {
+        syncCoord.undeliveredBatches
     }
 
     /// Where a user-triggered delivery retry is in its cycle. See
