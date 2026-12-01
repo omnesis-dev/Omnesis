@@ -607,6 +607,7 @@ describe("npmGlobalInstallSpec", () => {
     expect(npmGlobalInstallSpec("latest")).toEqual({
       command: "npm",
       args: ["install", "-g", "omnesis@latest"],
+      retriesNpmPublishLag: true,
     });
   });
 
@@ -614,6 +615,7 @@ describe("npmGlobalInstallSpec", () => {
     expect(npmGlobalInstallSpec("beta", "https://registry.example.com")).toEqual({
       command: "npm",
       args: ["install", "-g", "omnesis@beta", "--registry", "https://registry.example.com"],
+      retriesNpmPublishLag: true,
     });
   });
 });

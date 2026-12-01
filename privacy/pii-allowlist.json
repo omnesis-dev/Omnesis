@@ -9657,13 +9657,17 @@
     {
       "value": "Not Found",
       "paths": [
+        "packages/cli/src/commands/update.test.ts",
+        "packages/cli/src/update/npm-publish-lag.test.ts",
+        "packages/cli/src/update/package-migration.test.ts",
         "packages/gateway/src/inference/registry.test.ts",
         "packages/gateway/src/models/downloader.test.ts",
         "packages/providers/google/src/drive.test.ts",
         "packages/providers/google/src/gmail.test.ts",
-        "packages/providers/lunchflow/src/client.test.ts"
+        "packages/providers/lunchflow/src/client.test.ts",
+        "scripts/release/install-sh-package.test.mjs"
       ],
-      "reason": "reviewed existing fixture"
+      "reason": "reviewed existing fixture; HTTP 404 reason phrase in npm error output"
     },
     {
       "value": "Numeric Strava",
