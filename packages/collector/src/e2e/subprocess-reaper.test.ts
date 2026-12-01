@@ -13,7 +13,9 @@ import {
   killSubprocessGroup,
   liveGroupCountForTest,
   registerSubprocessGroup,
+  unregisterSubprocessGroup,
 } from "./subprocess-reaper.js";
+import { processGroupMembers } from "./process-group-members.js";
 
 const parentControlUrl = new URL("../../../core/src/parent-shutdown.ts", import.meta.url).href;
 
@@ -415,3 +417,142 @@ describe("killSubprocessGroup", () => {
     expect(liveGroupCountForTest()).toBe(0);
   });
 });
+
+describe.skipIf(process.platform === "win32")(
+  "killSubprocessGroup with dead, unreaped members",
+  () => {
+    const cleanups: (() => void)[] = [];
+
+    afterEach(() => {
+      for (const cleanup of cleanups.splice(0)) {
+        try {
+          cleanup();
+        } catch {
+          /* already gone */
+        }
+      }
+    });
+
+    /** Members of `pgid` and their states, e.g. `["S"]` or `["Z"]`. */
+    function states(pgid: number): string[] {
+      return (processGroupMembers(pgid) ?? []).map((member) => member.state[0]!);
+    }
+
+    /** Busy-wait without yielding, so this process's event loop reaps nothing meanwhile. */
+    function spinUntil(pred: () => boolean, timeoutMs: number): boolean {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) if (pred()) return true;
+      return pred();
+    }
+
+    it("treats a group whose members are dead but unreaped by their parent as gone", async () => {
+      // The group leader is the child of an intermediary whose event loop is
+      // blocked, so it never reaps it: once killed, the leader stays a zombie in
+      // its process group for as long as the intermediary lives — the position
+      // an orphan is in while init or a subreaper has not reaped it yet.
+      const intermediary = spawn(
+        process.execPath,
+        [
+          "-e",
+          [
+            "const { spawn } = require('node:child_process');",
+            "const leader = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });",
+            "require('node:fs').writeSync(1, `${leader.pid}\\n`);",
+            "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);",
+          ].join(" "),
+        ],
+        { stdio: ["ignore", "pipe", "ignore"] },
+      );
+      cleanups.push(() => intermediary.kill("SIGKILL"));
+      const pgid = await new Promise<number>((resolve, reject) => {
+        let out = "";
+        intermediary.stdout!.on("data", (chunk: Buffer) => {
+          out += chunk.toString();
+          const match = /^(\d+)\n/.exec(out);
+          if (match) resolve(Number(match[1]));
+        });
+        intermediary.once("exit", () => reject(new Error("intermediary exited early")));
+      });
+      cleanups.unshift(() => process.kill(-pgid, "SIGKILL"));
+      expect(await waitUntil(() => /^[RS]$/.test(states(pgid).join("")), 5_000)).toBe(true);
+
+      // Stands in for the ChildProcess: the reaper only sees the group's id.
+      const group = new EventEmitter() as ChildProcess;
+      Object.assign(group, { pid: pgid, exitCode: null, signalCode: null, kill: () => false });
+      await registerSubprocessGroup(group);
+      cleanups.unshift(() => unregisterSubprocessGroup(group));
+
+      await killSubprocessGroup(group, { termGraceMs: 2_000, killGraceMs: 2_000 });
+
+      expect(states(pgid)).toEqual(["Z"]);
+      // `kill(-pgid, 0)` still finds the zombie: on its own it reports the group alive.
+      expect(() => process.kill(-pgid, 0)).not.toThrow();
+      group.emit("exit", null, "SIGTERM");
+      expect(liveGroupCountForTest()).toBe(0);
+    }, 15_000);
+
+    it("does not report a killed leader alive while this process has yet to reap it", async () => {
+      const proc = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+        detached: true,
+        stdio: "ignore",
+      });
+      const pid = proc.pid!;
+      cleanups.push(() => process.kill(-pid, "SIGKILL"));
+      await registerSubprocessGroup(proc);
+      expect(await waitUntil(() => /^[RS]$/.test(states(pid).join("")), 5_000)).toBe(true);
+
+      process.kill(-pid, "SIGKILL");
+      // Without yielding, the event loop cannot reap the dead leader: this is a
+      // runner too loaded to reach its poll phase before the deadline timer.
+      expect(spinUntil(() => states(pid).join("") === "Z", 5_000)).toBe(true);
+      expect(() => process.kill(-pid, 0)).not.toThrow();
+      // No grace at all: every check runs before the loop next polls, as when
+      // the deadline timer fires ahead of the reaping on a starved runner.
+      await killSubprocessGroup(proc, { termGraceMs: 0, killGraceMs: 0 });
+
+      // Resolving still means the child was reaped and its exit is known.
+      expect(proc.signalCode).toBe("SIGKILL");
+      expect(isAlive(pid)).toBe(false);
+      expect(liveGroupCountForTest()).toBe(0);
+    }, 15_000);
+
+    it("still reports a member that is running, naming it and its state", async () => {
+      const proc = spawn(
+        process.execPath,
+        ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"],
+        { detached: true, stdio: "ignore" },
+      );
+      const pid = proc.pid!;
+      cleanups.push(() => process.kill(-pid, "SIGKILL"));
+      await registerSubprocessGroup(proc);
+      expect(await waitUntil(() => /^[RS]$/.test(states(pid).join("")), 5_000)).toBe(true);
+
+      // Drop the signals so the member outlives SIGKILL; the probe still goes through.
+      const realKill = process.kill.bind(process);
+      const processKill = vi
+        .spyOn(process, "kill")
+        .mockImplementation((target: number, signal?: string | number) =>
+          signal === 0 || signal === undefined ? realKill(target, 0) : true,
+        );
+      try {
+        const failure = await killSubprocessGroup(proc, {
+          termGraceMs: 300,
+          killGraceMs: 300,
+        }).then(
+          () => null,
+          (error: Error) => error,
+        );
+        expect(failure?.message).toMatch(
+          new RegExp(
+            `subprocess group ${pid} survived SIGTERM and SIGKILL: pid ${pid} \\(\\S+\\) state [RS]`,
+          ),
+        );
+        expect(liveGroupCountForTest()).toBe(1);
+      } finally {
+        processKill.mockRestore();
+      }
+      await killSubprocessGroup(proc, { initialSignal: "SIGKILL" });
+      expect(liveGroupCountForTest()).toBe(0);
+    }, 15_000);
+  },
+);
