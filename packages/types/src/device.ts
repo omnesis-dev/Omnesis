@@ -577,6 +577,12 @@ export interface DeviceCapability {
   /** Exact completed source commit this running daemon started from. */
   sourceCommit?: string;
   /**
+   * The device's own account of a commanded self-update: the one it is
+   * running, and an outcome no connection has carried yet. Opaque here;
+   * `deviceSelfUpdateStatusSchema` in `@omnesis/core` reads it.
+   */
+  selfUpdate?: unknown;
+  /**
    * Name the device wants to be called when it has no admin-supplied name.
    * Only consulted at pair time (`POST /devices/pair`) when the pairing code
    * was issued without one. Falls back to a `<kind>-<short-id>` default if

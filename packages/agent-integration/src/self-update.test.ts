@@ -22,6 +22,7 @@ import {
   detachedHarnessRestart,
   lockWaitMinutes,
   resolveCliPath,
+  UPDATE_HARNESS_ENV,
   resolveHarnessBinary,
 } from "./self-update.js";
 import { DEVICE_UPDATE_DETAIL_MAX_CHARS } from "./protocol.js";
@@ -114,6 +115,80 @@ function setup(selfUpdater?: HarnessSelfUpdater): {
 }
 
 const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** Answer a socket's hello the way the gateway does, and return the hello. */
+function answerHello(socket: FakeSocket): {
+  id: string;
+  payload: { capabilities: Record<string, unknown> };
+} {
+  const hello = JSON.parse(socket.sent[0]!) as {
+    id: string;
+    payload: { capabilities: Record<string, unknown> };
+  };
+  socket.message({
+    kind: "response",
+    correlationId: hello.id,
+    ok: true,
+    result: {
+      deviceId: "device-fictional",
+      scopes: ["subscriptions:receive"],
+      deviceName: "Fictional OpenClaw",
+      deviceKind: "agent",
+      protocolVersion: 1,
+    },
+  });
+  return hello;
+}
+
+/**
+ * A client whose connections can drop and come back: every socket it opens is
+ * kept, and a reconnect is immediate.
+ */
+function reconnecting(selfUpdater: HarnessSelfUpdater): {
+  sockets: FakeSocket[];
+  client: AgentIntegrationClient;
+  /** Drop the current socket, wait for the next, open it and return its hello. */
+  reconnect(answer?: boolean): Promise<ReturnType<typeof answerHello>>;
+} {
+  const sockets: FakeSocket[] = [];
+  const inbox = new DurableIntegrationInbox(":memory:");
+  inboxes.push(inbox);
+  const client = new AgentIntegrationClient({
+    gatewayUrl: "http://127.0.0.1:7600",
+    deliveryToken: "omn_delivery_example",
+    capability: defaultIntegrationCapability("openclaw"),
+    inbox,
+    starter: async () => ({ localRunId: "run-1", nativeSessionId: "session-1" }),
+    selfUpdater,
+    sourceCommit: "1".repeat(40),
+    reconnectInitialMs: 1,
+    reconnectMaxMs: 1,
+    webSocketFactory: () => {
+      const socket = new FakeSocket();
+      sockets.push(socket);
+      return socket;
+    },
+    now: () => 1_800_000_000_000,
+  });
+  client.start();
+  sockets[0]!.open();
+  answerHello(sockets[0]!);
+  return {
+    sockets,
+    client,
+    async reconnect(answer = true) {
+      const before = sockets.length;
+      sockets.at(-1)!.close();
+      await vi.waitFor(() => expect(sockets.length).toBe(before + 1));
+      const next = sockets.at(-1)!;
+      next.open();
+      if (!answer) {
+        return JSON.parse(next.sent[0]!) as ReturnType<typeof answerHello>;
+      }
+      return answerHello(next);
+    },
+  };
+}
 
 /** The frames the client sent after the hello, parsed. */
 function frames(socket: FakeSocket): Array<Record<string, unknown>> {
@@ -275,6 +350,121 @@ describe("the harness plugin's device.update handler", () => {
     expect(frames(socket)).toHaveLength(1);
   });
 
+  test("a result the socket could not write is carried by the next hello, once", async () => {
+    // The gateway restarted while the update ran: the socket the command came
+    // on is dead, and the write fails.
+    const commit = "c".repeat(40);
+    let release: (attempt: HarnessUpdateAttempt) => void = () => {};
+    const { sockets, client, reconnect } = reconnecting({
+      run: () => new Promise((resolve) => (release = resolve)),
+    });
+    sendCommitUpdate(sockets[0]!, commit);
+    await flush();
+    sockets[0]!.send = (data: string, written?: (error?: Error) => void) => {
+      sockets[0]!.sent.push(data);
+      queueMicrotask(() => written?.(new Error("no close frame received or sent")));
+    };
+    release({ state: "failed", detail: "Invented refresh failure." });
+    await flush();
+    await flush();
+
+    const hello = await reconnect();
+    expect(hello.payload.capabilities.selfUpdate).toEqual({
+      result: { commit, state: "failed", detail: "Invented refresh failure." },
+    });
+    await flush();
+    // The answered hello delivered it: it is not sent as an event as well,
+    expect(sockets.at(-1)!.sent).toHaveLength(1);
+    // nor carried by a later hello.
+    const later = await reconnect();
+    expect(later.payload.capabilities.selfUpdate).toEqual({});
+    await client.stop();
+  });
+
+  test("a hello that is never answered keeps the result for the one after it", async () => {
+    const commit = "d".repeat(40);
+    const { sockets, client, reconnect } = reconnecting({
+      run: async () => ({ state: "failed", detail: "Invented failure." }),
+    });
+    const first = sockets[0]!;
+    first.send = (data: string, written?: (error?: Error) => void) => {
+      first.sent.push(data);
+      queueMicrotask(() => written?.(new Error("socket closed")));
+    };
+    sendCommitUpdate(first, commit);
+    await flush();
+    await flush();
+
+    const unanswered = await reconnect(false);
+    expect(unanswered.payload.capabilities.selfUpdate).toMatchObject({ result: { commit } });
+    const answered = await reconnect();
+    expect(answered.payload.capabilities.selfUpdate).toMatchObject({ result: { commit } });
+    await client.stop();
+  });
+
+  test("a result that outlived its connection goes out on the one that replaced it", async () => {
+    let release: (attempt: HarnessUpdateAttempt) => void = () => {};
+    const { sockets, client, reconnect } = reconnecting({
+      run: () => new Promise((resolve) => (release = resolve)),
+    });
+    sendUpdate(sockets[0]!, "0.5.0");
+    await flush();
+    const hello = await reconnect();
+    // Still running, and the hello says so.
+    expect(hello.payload.capabilities.selfUpdate).toEqual({ running: { version: "0.5.0" } });
+
+    release({ state: "failed", detail: "Invented failure." });
+    await flush();
+    await flush();
+    const replacement = frames(sockets.at(-1)!);
+    expect(replacement).toEqual([
+      {
+        kind: "event",
+        type: "device.update.result",
+        payload: { version: "0.5.0", state: "failed", detail: "Invented failure." },
+      },
+    ]);
+    await client.stop();
+  });
+
+  test("an install is still running until the restart that loads it fails", async () => {
+    let onFailure: (detail: string) => void = () => {};
+    const { sockets, client, reconnect } = reconnecting({
+      run: async () => ({
+        state: "installed",
+        detail: "Installed 0.5.0",
+        restart: { command: "openclaw gateway restart", start: (fail) => (onFailure = fail) },
+      }),
+    });
+    sendUpdate(sockets[0]!, "0.5.0");
+    await flush();
+    await flush();
+    expect((await reconnect()).payload.capabilities.selfUpdate).toEqual({
+      running: { version: "0.5.0" },
+    });
+    onFailure("Installed 0.5.0. Restarting openclaw failed: invented.");
+    await flush();
+    expect(frames(sockets.at(-1)!).at(-1)).toMatchObject({
+      payload: { version: "0.5.0", state: "restart-pending" },
+    });
+    expect((await reconnect()).payload.capabilities.selfUpdate).toEqual({});
+    await client.stop();
+  });
+
+  test("the hello reports the commit this process loaded", async () => {
+    // A plugin directory refreshed by another update on this machine is not
+    // what this process runs: the commit is the one it was started with.
+    const { sockets, client } = reconnecting({ run: vi.fn() });
+    const hello = JSON.parse(sockets[0]!.sent[0]!) as {
+      payload: { capabilities: Record<string, unknown> };
+    };
+    expect(hello.payload.capabilities).toMatchObject({
+      sourceCommit: "1".repeat(40),
+      selfUpdate: {},
+    });
+    await client.stop();
+  });
+
   test("a plugin with no updater refuses rather than going silent", async () => {
     const { socket } = setup();
     sendUpdate(socket, "0.5.0");
@@ -368,6 +558,20 @@ describe("createHarnessCliUpdater", () => {
       ["update", "--yes", "--no-restart", `--commit=${commit}`, "--wait-for-lock=30"],
       expect.anything(),
     );
+  });
+
+  test("names its harness to the CLI, so a clean exit covers that plugin's refresh", async () => {
+    const spawnFn = vi.fn(() => fakeChild(1, "invented failure\n"));
+    const updater = createHarnessCliUpdater({
+      harness: "openclaw",
+      cliPath: "omnesis",
+      spawnFn: spawnFn as never,
+    });
+
+    await updater.run({ version: "0.5.0" });
+
+    const options = (spawnFn.mock.calls[0] as unknown as [string, string[], { env: object }])[2];
+    expect(options.env).toMatchObject({ [UPDATE_HARNESS_ENV]: "openclaw", NO_COLOR: "1" });
   });
 
   test("the operator's rewind permission becomes --allow-rewind", async () => {

@@ -150,6 +150,7 @@ export const bundles = {
       "sources-add-cli.e2e.test.ts",
       "declared-edges.e2e.test.ts",
       "fleet-update.e2e.test.ts",
+      "fleet-update-agent-restart.e2e.test.ts",
       "portal-fleet-host-update.e2e.test.ts",
       "harness-plugin-conformance.e2e.test.ts",
       "websocket.e2e.test.ts",
