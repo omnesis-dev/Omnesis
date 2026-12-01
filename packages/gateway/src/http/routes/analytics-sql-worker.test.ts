@@ -369,7 +369,7 @@ describe("POST /analytics/sql under the same limit", () => {
   });
 
   test("without a configured limit it uses the environment's or 15 s; other errors stay 400", async () => {
-    const sql = vi.fn(async () => {
+    const sql = vi.fn(async (..._args: unknown[]) => {
       throw new Error("Table with name missing does not exist!");
     });
     const post = analyticsApp(sql);
