@@ -239,8 +239,11 @@ export interface LidMappingStoreLike {
 
 /** What `SocketFactory.createSocket()` returns, sync or async. */
 export interface SocketFactoryResult {
-  /** Persist a link verdict only while this socket's credential generation is current. */
-  setLinkedState?(linked: boolean): Promise<void>;
+  /**
+   * Persist a link verdict only while this socket's credential generation is
+   * current, with the status code WhatsApp refused the link with, if any.
+   */
+  setLinkedState?(linked: boolean, refusalStatusCode?: number): Promise<void>;
   sock: {
     ev: any;
     end: (reason?: any) => void | Promise<void>;
