@@ -142,8 +142,7 @@ const SHAPED_SECRET = new RegExp(
     String.raw`${from(B64URL)}github${US}pat${US}${tok("A-Za-z0-9_")}{22,}`,
     // AWS access key ids, long-term and temporary.
     String.raw`${from(ALNUM)}(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Za-z0-9])`,
-    // Agent host, Stripe, Google API and GitLab keys, and Omnesis's own tokens.
-    String.raw`${from(B64URL)}(?:ahk|bxt)${US}${tok(B64URL)}{16,}`,
+    // Stripe, Google API and GitLab keys, and Omnesis's own tokens.
     String.raw`${from(B64URL)}[sr]k${US}(?:live|test)${US}[A-Za-z0-9]{10,}`,
     String.raw`${from(B64URL)}whsec${US}[A-Za-z0-9]{20,}`,
     String.raw`${from(B64URL)}AIza${tok(B64URL)}{35}`,
@@ -443,7 +442,7 @@ const LONG_TOKEN_RUN = new RegExp(
  * first characters only.
  */
 const LONG_TOKEN_START = new RegExp(
-  String.raw`^(?:eyJ[A-Za-z0-9_\\-]{8,256}\.eyJ|gh[pousr]${US}|github${US}pat${US}|sk-(?:proj|svcacct|admin|ant)-|sk-[A-Za-z0-9]{20}|xox[abceoprs]-|xapp-|glpat-|ya29\.|hvs\.|AIza|npm${US}|hf${US}|pypi-AgEI|SG\.|dp\.(?:st|ct|sa|scim|audit)\.|lin${US}api${US}|ntn${US}|omn${US}|(?:ahk|bxt)${US}|[sr]k${US}(?:live|test)${US}|whsec${US}|GOCSPX-)`,
+  String.raw`^(?:eyJ[A-Za-z0-9_\\-]{8,256}\.eyJ|gh[pousr]${US}|github${US}pat${US}|sk-(?:proj|svcacct|admin|ant)-|sk-[A-Za-z0-9]{20}|xox[abceoprs]-|xapp-|glpat-|ya29\.|hvs\.|AIza|npm${US}|hf${US}|pypi-AgEI|SG\.|dp\.(?:st|ct|sa|scim|audit)\.|lin${US}api${US}|ntn${US}|omn${US}|[sr]k${US}(?:live|test)${US}|whsec${US}|GOCSPX-)`,
 );
 const BEARER_BEFORE = /(?:^|[^A-Za-z0-9])Bearer[ \t]+$/;
 

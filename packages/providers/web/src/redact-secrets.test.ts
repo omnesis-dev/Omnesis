@@ -26,8 +26,6 @@ const SHAPED: Array<[string, string]> = [
   ["a GitHub fine-grained token", join("github", "_pat_", FILLER)],
   ["an AWS access key id", join("AK", "IA", "EXAMPLE0FICTION1")],
   ["an AWS temporary key id", join("AS", "IA", "EXAMPLE0FICTION1")],
-  ["an agent host token", join("ah", "k_", FILLER.slice(0, 20))],
-  ["an agent host browser token", join("bx", "t_", FILLER.slice(0, 20))],
   ["a Stripe secret key", join("s", "k_", "live_", FILLER.slice(0, 16))],
   ["a Stripe restricted key", join("r", "k_", "test_", FILLER.slice(0, 16))],
   ["a Google API key", join("AI", "za", FILLER, "xyz")],

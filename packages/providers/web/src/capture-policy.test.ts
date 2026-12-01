@@ -200,12 +200,10 @@ describe("judgeCaptureUrl", () => {
     expect(judgeCaptureUrl(policy(), "https://vault.bitwarden.com/", context).allowed).toBe(false);
     expect(judgeCaptureUrl(policy(), "https://notbitwarden.com/", context).allowed).toBe(true);
     for (const host of [
-      "workspace.slack.com",
       "outlook.cloud.microsoft",
       "teams.live.com",
       "vault.bitwarden.eu",
       "my.1password.eu",
-      "discordapp.com",
       "mail.google.com.",
     ]) {
       expect(judgeCaptureUrl(policy(), `https://${host}/x`, context), host).toEqual({
@@ -226,6 +224,12 @@ describe("judgeCaptureUrl", () => {
       "https://www.instagram.com/direct/inbox/",
       "https://www.reddit.com/message/inbox",
       "https://chat.reddit.com/room/abc",
+      "https://example-team.slack.com/archives/C0123456789",
+      "https://example-team.slack.com/messages/general",
+      "https://app.slack.com/client/T0123/C0456",
+      "https://discord.com/channels/123/456",
+      "https://discordapp.com/channels/@me",
+      "https://www.fastmail.com/mail/Inbox",
     ]) {
       expect(judgeCaptureUrl(policy(), url, context), url).toEqual({
         allowed: false,
@@ -238,6 +242,35 @@ describe("judgeCaptureUrl", () => {
     expect(
       judgeCaptureUrl(policy(), "https://www.linkedin.com/messaging-tips", context).allowed,
     ).toBe(true);
+  });
+  it("captures the public help, blog and developer pages of mail and messaging companies", () => {
+    for (const url of [
+      "https://api.slack.com/methods/chat.postMessage",
+      "https://slack.com/blog/productivity/fictional-team-rituals",
+      "https://slack.com/help/articles/123-Fictional-guide",
+      "https://discord.com/developers/docs/intro",
+      "https://discord.com/blog/fictional-update",
+      "https://proton.me/blog/fictional-post",
+      "https://proton.me/support/fictional-question",
+      "https://www.fastmail.com/blog/fictional-post/",
+    ]) {
+      expect(judgeCaptureUrl(policy(), url, context), url).toEqual({ allowed: true });
+    }
+  });
+  it("reads a section-picking query value, never a search for a credential word", () => {
+    for (const url of [
+      "https://example.com/settings?tab=api-keys",
+      "https://example.com/console?section=security_credentials",
+    ]) {
+      expect(judgeCaptureUrl(policy(), url, context).allowed, url).toBe(false);
+    }
+    for (const url of [
+      "https://example.com/search?q=sso",
+      "https://example.com/articles?topic=oauth",
+      "https://docs.example.com/find?query=mfa",
+    ]) {
+      expect(judgeCaptureUrl(policy(), url, context), url).toEqual({ allowed: true });
+    }
   });
   it("refuses an excluded host written with a trailing dot", () => {
     const p = policy({ excludedDomains: ["bank.example"] });
@@ -330,6 +363,8 @@ const ORDINARY_PAGES = [
   "https://stackoverflow.com/questions/12345678/how-to-hash-a-password-in-node",
   "https://stackoverflow.com/questions/12345678/jwt-token-expired-error",
   "https://www.reddit.com/r/selfhosted/comments/abc123/best_password_manager/",
+  "https://www.reddit.com/r/PersonalFinanceCanada/",
+  "https://www.reddit.com/r/NoStupidQuestions/comments/abc123/fictional_question/",
   "https://example.com/products/keyboard-keys",
   "https://example.com/shop/keys",
   "https://example.com/register-office/locations",
@@ -420,7 +455,6 @@ const CREDENTIAL_PAGES = [
   "https://example.com/invitations/accept/AbCdEf0123456789XyZ",
   "https://example.com/confirm-email/AbCdEf0123456789XyZ",
   "https://example.com/email/verify/AbCdEf0123456789XyZ",
-  "https://example.com/r/AbCdEf0123456789XyZ",
 ];
 
 describe("the path corpus", () => {

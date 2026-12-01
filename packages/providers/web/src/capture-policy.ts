@@ -254,18 +254,21 @@ export const BUILT_IN_SKIP_DOMAINS: readonly string[] = [
   "login.microsoftonline.com",
   "teams.microsoft.com",
   "mail.yahoo.com",
-  "proton.me",
-  "protonmail.com",
+  "mail.proton.me",
+  "account.proton.me",
+  "pass.proton.me",
+  "drive.proton.me",
+  "calendar.proton.me",
+  "mail.protonmail.com",
+  "account.protonmail.com",
   "icloud.com",
-  "fastmail.com",
+  "app.fastmail.com",
   "outlook.cloud.microsoft",
   "teams.live.com",
-  "slack.com",
+  "app.slack.com",
   "web.whatsapp.com",
   "web.telegram.org",
   "messenger.com",
-  "discord.com",
-  "discordapp.com",
   "1password.com",
   "my.1password.eu",
   "bitwarden.com",
@@ -278,9 +281,19 @@ export const BUILT_IN_SKIP_DOMAINS: readonly string[] = [
 
 /**
  * Sites whose private messages live under one path of an otherwise public
- * site: every browser skips that path, on the site and its subdomains.
+ * site: every browser skips that path, on the site and its subdomains. A
+ * workspace's Slack pages and Discord's app are paths of sites whose help,
+ * blog and developer pages stay readable.
  */
 export const BUILT_IN_SKIP_PAGES: ReadonlyArray<readonly [domain: string, pathPrefix: string]> = [
+  ["slack.com", "/archives"],
+  ["slack.com", "/messages"],
+  ["slack.com", "/client"],
+  ["discord.com", "/channels"],
+  ["discord.com", "/app"],
+  ["discordapp.com", "/channels"],
+  ["discordapp.com", "/app"],
+  ["fastmail.com", "/mail"],
   ["facebook.com", "/messages"],
   ["linkedin.com", "/messaging"],
   ["x.com", "/messages"],
@@ -291,7 +304,7 @@ export const BUILT_IN_SKIP_PAGES: ReadonlyArray<readonly [domain: string, pathPr
 
 /** A link's keyword segment that is followed by a credential: `/reset/<token>`, `/verify-email/<token>`. */
 const TOKEN_LINK_KEYWORD =
-  /^(?:reset|verify|invite|magic|activate|confirm|accept|accept-invitation|r)(?:[-_](?:password|email|account|link|invite|invitation))?$/;
+  /^(?:reset|verify|invite|magic|activate|confirm|accept|accept-invitation)(?:[-_](?:password|email|account|link|invite|invitation))?$/;
 
 /**
  * Whether a segment looks like a credential rather than a name: at least 16
@@ -468,10 +481,11 @@ export function pathIsSkippedByRules(
 }
 
 /**
- * Whether a page's fragment anchor (`#personal-access-tokens`) or one of its
- * query values (`?section=security_credentials`) names a specific credential
- * page. Only the specific segments count here: a generic word in a query
- * names a search as often as a page.
+ * Whether a page's fragment anchor (`#personal-access-tokens`) or a query
+ * value that picks a section of the page (`?section=security_credentials`,
+ * `?tab=api-keys`) names a specific credential page. Only the specific
+ * segments count here, and only under a key that names a section: any other
+ * query, such as a search for `?q=sso`, names what a page is about.
  */
 function extrasNameCredentialPage(url: URL, segments: readonly string[]): boolean {
   const specific = new Set(
@@ -481,11 +495,16 @@ function extrasNameCredentialPage(url: URL, segments: readonly string[]): boolea
   );
   const values: string[] = [];
   for (const target of judgedUrls(url)) {
-    for (const value of target.searchParams.values()) values.push(value);
+    for (const [key, value] of target.searchParams) {
+      if (SECTION_PARAMS.has(key.toLowerCase())) values.push(value);
+    }
     if (target.hash && !/^#!?\//.test(target.hash)) values.push(target.hash.slice(1));
   }
   return values.some((value) => specific.has(value.trim().toLowerCase()));
 }
+
+/** Query keys whose value picks a section, tab or view of the page. */
+const SECTION_PARAMS = new Set(["section", "tab", "page", "view", "panel", "pane", "screen"]);
 
 /**
  * The addresses a page is judged by: its own, and for a single-page app that
