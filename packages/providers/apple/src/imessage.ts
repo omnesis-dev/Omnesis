@@ -3,6 +3,7 @@
 
 import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -94,15 +95,15 @@ const PAGE_SIZE = 500;
  */
 const MAX_DUE_TRANSCRIPTION_DAYS_PER_RUN = 25;
 /**
- * Day-chats re-rendered per run because only their contact names or their
- * messages' read, delivery, edit and unsend state changed. Granting Contacts
- * access renames every named conversation at once, and the first sync of a
- * cursor whose day signatures carry no message state finds every day's state
- * new; the newest days go first and the rest follow on later runs, so one run
- * never renders them all. Days whose messages changed are not counted against
- * this.
+ * Day-chats the snapshot re-renders per run. Many days can change at once:
+ * Messages downloading or offloading attachment files touches every day that
+ * holds one, granting Contacts access renames every named conversation, and
+ * the first sync of a cursor whose day signatures carry no message state finds
+ * every day's state new. Days whose messages or files changed go first, then
+ * days only restated, newest first within each; the rest follow on later runs,
+ * so one run never renders them all and the collector stays responsive.
  */
-const MAX_RESTATED_DAYS_PER_RUN = 200;
+const MAX_REBUILT_DAYS_PER_RUN = 200;
 /**
  * Thumbnails offered per sync pass, newest first. A first sync of a long
  * history finds thousands; the rest wait in the preview ledger, due at once,
@@ -135,7 +136,7 @@ export const MAX_MEDIA_BACKFILL_ATTACHMENTS_PER_PASS = 50;
  * handles' contact names. A part with nothing in it is left out, so a day's
  * content part stays what it was before the other parts existed, and a day
  * whose content part is unchanged is only restated (see
- * `MAX_RESTATED_DAYS_PER_RUN`).
+ * `MAX_REBUILT_DAYS_PER_RUN`).
  */
 const DAY_SIGNATURE_STATE_SEPARATOR = "~";
 const DAY_SIGNATURE_NAMES_SEPARATOR = "+";
@@ -345,6 +346,13 @@ export class AppleIMessageSource {
   private extractionCacheFailed = false;
   /** The media documents this sync pass wrote, collected as its days are built. */
   private previewCandidates: PreviewCandidate[] = [];
+  /**
+   * Every reaction in a conversation, by the guid of the message it targets,
+   * read once per conversation per sync run: a run can render hundreds of a
+   * long conversation's days, and reading its reactions again for each day
+   * made that cost grow with the conversation's whole history.
+   */
+  private readonly tapbacksByChat = new Map<string, Map<string, RawIMessage[]>>();
 
   constructor(
     private provider: AppleProvider,
@@ -372,6 +380,14 @@ export class AppleIMessageSource {
   }
 
   async sync(cursor: SyncCursor | null): Promise<SyncResult> {
+    try {
+      return await this.syncPage(cursor);
+    } finally {
+      this.tapbacksByChat.clear();
+    }
+  }
+
+  private async syncPage(cursor: SyncCursor | null): Promise<SyncResult> {
     const db = this.provider.getIMessageDb();
     if (!db) {
       throwOnOpenFailure(this.provider.getIMessageOpenFailure());
@@ -901,6 +917,9 @@ export class AppleIMessageSource {
     chatInfo: IMessageChatInfo | null,
     cutoffNs: number | null,
   ): Promise<DocumentInput[]> {
+    // Reading chat.db is synchronous; giving the event loop a turn before each
+    // day keeps the collector answering the gateway through a long run.
+    await nextTurn();
     const rosterCache = new Map<string, string[]>();
     const { rows, attMap } = this.fetchRenderableRowsForDay(db, chatIdentifier, date, cutoffNs);
     if (rows.length === 0) return [];
@@ -959,14 +978,27 @@ export class AppleIMessageSource {
     };
   }
 
+  /**
+   * The reactions targeting these messages of one conversation, in the order
+   * Messages recorded them.
+   */
   private fetchTapbacksForTargets(
     db: Db,
     chatIdentifier: string,
     targetGuids: ReadonlyArray<string>,
   ): RawIMessage[] {
     if (targetGuids.length === 0) return [];
-    const targetSet = new Set(targetGuids);
-    return this.fetchMessageRows(
+    const byTarget = this.tapbacksInChat(db, chatIdentifier);
+    const rows: RawIMessage[] = [];
+    for (const guid of new Set(targetGuids)) rows.push(...(byTarget.get(guid) ?? []));
+    return rows.sort((a, b) => a.date - b.date || a.rowId - b.rowId);
+  }
+
+  private tapbacksInChat(db: Db, chatIdentifier: string): Map<string, RawIMessage[]> {
+    const cached = this.tapbacksByChat.get(chatIdentifier);
+    if (cached) return cached;
+    const byTarget = new Map<string, RawIMessage[]>();
+    const rows = this.fetchMessageRows(
       db,
       `WHERE c.chat_identifier = ?
          AND (
@@ -975,10 +1007,16 @@ export class AppleIMessageSource {
          )
        ORDER BY m.date ASC, m.ROWID ASC`,
       [chatIdentifier],
-    ).filter((row) => {
+    );
+    for (const row of rows) {
       const targetGuid = normalizeAssociatedMessageGuid(row.associatedMessageGuid);
-      return targetGuid !== null && targetSet.has(targetGuid);
-    });
+      if (targetGuid === null) continue;
+      const forTarget = byTarget.get(targetGuid);
+      if (forTarget) forTarget.push(row);
+      else byTarget.set(targetGuid, [row]);
+    }
+    this.tapbacksByChat.set(chatIdentifier, byTarget);
+    return byTarget;
   }
 
   private parseMessageRow(
@@ -1033,6 +1071,7 @@ export class AppleIMessageSource {
     };
   }
 
+  // See #1464 — planned: stop reading the whole history on every sync.
   private buildIMessageSnapshot(db: Db, cutoffNs: number | null): IMessageDaySnapshot {
     const rows = this.fetchMessageRows(
       db,
@@ -1151,9 +1190,9 @@ export class AppleIMessageSource {
    * attachment child docs), re-emit the days whose signature changed without
    * a new ROWID, and retry the voice clips that are due.
    *
-   * Days restated beyond this run's share keep their previous signature, and
-   * the snapshot signature is left unset, so the next run compares again and
-   * takes the next share.
+   * Days changed beyond this run's share keep their previous signature (or
+   * none, if never rendered), and the snapshot signature is left unset, so the
+   * next run compares again and takes the next share.
    *
    * With `mediaBackfill`, the run also takes a share of the media backfill
    * from where its `progress` left off and returns where it got to; without
@@ -1185,14 +1224,17 @@ export class AppleIMessageSource {
       daySignatures = newSnapshot.daySignatures;
       snapshotSignature = newSnapshot.signature;
       if (rebuilt.deferred.length > 0) {
+        // A deferred day keeps the signature it was last rendered under, or
+        // none if it was never rendered, so the next run finds it changed.
         daySignatures = { ...newSnapshot.daySignatures };
         for (const key of rebuilt.deferred) {
           const previous = state?.lastDaySignatures?.[key];
           if (previous !== undefined) daySignatures[key] = previous;
+          else delete daySignatures[key];
         }
         snapshotSignature = undefined;
         log.info(
-          `Contact names or message state changed on ${rebuilt.deferred.length} more day-chats than one run re-renders; they follow on the next syncs`,
+          `${rebuilt.deferred.length} more day-chats changed than one run re-renders; they follow on the next syncs`,
         );
       }
     }
@@ -1287,10 +1329,10 @@ export class AppleIMessageSource {
   }
 
   /**
-   * Re-emit the days whose signature changed. A day whose messages are
-   * unchanged and only its contact names or message state differ is
-   * restated: at most `MAX_RESTATED_DAYS_PER_RUN` of those are rebuilt,
-   * newest first, and the rest come back as `deferred`.
+   * Re-emit the days whose signature changed: first the days whose messages
+   * or files changed, then the days only restated (their contact names or
+   * message state differ), newest first within each. At most
+   * `MAX_REBUILT_DAYS_PER_RUN` are rebuilt; the rest come back as `deferred`.
    */
   private async rebuildChangedDays(
     db: Db,
@@ -1314,11 +1356,14 @@ export class AppleIMessageSource {
         changed.push(key);
       }
     }
-    restated.sort(compareDayKeysNewestFirst);
-    const deferred = restated.slice(MAX_RESTATED_DAYS_PER_RUN);
+    const due = [
+      ...changed.sort(compareDayKeysNewestFirst),
+      ...restated.sort(compareDayKeysNewestFirst),
+    ];
+    const deferred = due.slice(MAX_REBUILT_DAYS_PER_RUN);
 
     const documents: DocumentInput[] = [];
-    for (const key of [...changed, ...restated.slice(0, MAX_RESTATED_DAYS_PER_RUN)]) {
+    for (const key of due.slice(0, MAX_REBUILT_DAYS_PER_RUN)) {
       const parsed = parseDayExternalId(key);
       if (!parsed) continue;
       documents.push(
