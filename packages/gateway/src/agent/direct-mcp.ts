@@ -33,7 +33,6 @@ import { listSources } from "../data/repositories/SourceRepository.js";
 import { permittedSourceIds, permittedAnalyticsSourceIds } from "../access/permitted-sources.js";
 import { createGatewayEntityContextPort } from "../domain/cognitive-graph/interactive-entity-context-port.js";
 import { createGatewayTemporalPort } from "../enrichment/temporal/interactive-temporal-port.js";
-import { getSourceStatsBulk } from "../data/repositories/SourceStatsRepository.js";
 import { corpusAuthorizationIsLive } from "../access/authorization-live.js";
 import {
   createScopeReleaseCapture,
@@ -44,7 +43,11 @@ import { withTaskTemporalPolicy } from "./lab-temporal-policy.js";
 import { withLabTools, type LabEnabled } from "./lab-tools.js";
 import { observeScopeReadPorts } from "./scope-read-ports.js";
 import { createDirectListTablesTool } from "./direct-list-tables.js";
-import { createDirectListSourcesTool, type DirectSourceCoverage } from "./direct-list-sources.js";
+import {
+  createDirectListSourcesTool,
+  directSourceCoverage,
+  type DirectSourceCoverage,
+} from "./direct-list-sources.js";
 import { DIRECT_MCP_ESSENTIAL_INSTRUCTIONS } from "./direct-instructions.js";
 import {
   createGatewayDocumentByUrlPort,
@@ -691,41 +694,8 @@ export function createGatewayDirectMcpService(deps: GatewayDirectMcpDeps): Direc
     },
     (authorization, scopeReads) => buildHandles(authorization, scopeReads),
     (id) => labFeatureEnabled(deps.db, id),
-    async (authorization) => {
-      const permitted = authorization ? permittedSourceIds(deps.db, authorization) : null;
-      const sources = listSources(deps.db).filter(
-        (source) => !permitted || permitted.has(source.id),
-      );
-      // A filtered account's totals and dates would describe the records its
-      // filter hides, so they are withheld; its sync state is still shown.
-      const filtered = new Set(authorization?.scopePolicies.map((policy) => policy.sourceId));
-      const stats = getSourceStatsBulk(
-        deps.db,
-        sources.map((source) => source.id),
-      );
-      return sources.map((source) => {
-        const members = deps.syncStatus?.listMembers(source.id) ?? [];
-        const latest = members.reduce<(typeof members)[number] | undefined>(
-          (newest, member) =>
-            !newest || member.lastUpdated > newest.lastUpdated ? member : newest,
-          undefined,
-        );
-        const completedAt = members
-          .map((member) => member.completedAt)
-          .filter((value): value is number => typeof value === "number");
-        const counted = filtered.has(source.id) ? undefined : stats[source.id];
-        return {
-          sourceId: source.id,
-          type: source.type,
-          documentCount: filtered.has(source.id) ? null : (counted?.documentCount ?? 0),
-          earliestSourceDate: counted?.earliestSourceDate ?? null,
-          latestSourceDate: counted?.latestSourceDate ?? null,
-          syncState: latest?.state ?? null,
-          coverage: sourceCoverageOf(members.map((member) => member.coverage)),
-          lastSyncedAt: completedAt.length > 0 ? Math.max(...completedAt) : null,
-        };
-      });
-    },
+    (authorization) =>
+      Promise.resolve(directSourceCoverage(deps.db, deps.syncStatus, authorization)),
     (authorization) => {
       const capture = createScopeReleaseCapture(deps.db, authorization);
       return {
@@ -740,13 +710,4 @@ export function createGatewayDirectMcpService(deps: GatewayDirectMcpDeps): Direc
       };
     },
   );
-}
-
-/** A source's index is complete only when every member that reported says so. */
-function sourceCoverageOf(
-  reports: ReadonlyArray<"complete" | "partial" | "unknown" | undefined>,
-): DirectSourceCoverage["coverage"] {
-  if (reports.length === 0 || reports.some((report) => report === undefined)) return "unknown";
-  if (reports.some((report) => report === "partial")) return "partial";
-  return reports.every((report) => report === "complete") ? "complete" : "unknown";
 }
