@@ -40,7 +40,7 @@ function resetSessionExpired() {
 /**
  * Single fetch wrapper for every portal API call. Adds
  * `credentials: same-origin` by default, sets the JSON content-type
- * unless overridden, and detects 401 to dispatch the session-expired
+ * unless overridden or the body labels itself (a form, a file), and detects 401 to dispatch the session-expired
  * event. Callers continue to inspect `res.ok` and parse the body
  * themselves — this is the layer underneath `request()` below, used
  * directly by the few view-local fetches (e.g. `search` with its
@@ -52,7 +52,10 @@ export async function apiFetch(input, options = {}) {
   const { stepUpAnnounced = false, ...init } = options;
   const method = String(init.method || "GET").toUpperCase();
   const unsafe = !["GET", "HEAD", "OPTIONS"].includes(method);
-  const headers = { "Content-Type": "application/json", ...(init.headers || {}) };
+  const headers = {
+    ...(sendsOwnContentType(init.body) ? {} : { "Content-Type": "application/json" }),
+    ...(init.headers || {}),
+  };
   if (_csrfToken && unsafe && isSameOriginInput(input)) {
     headers["X-Omnesis-CSRF"] = _csrfToken;
   }
@@ -66,6 +69,14 @@ export async function apiFetch(input, options = {}) {
   if ((res.status === 428 || res.status === 403) && unsafe && isSameOriginInput(input))
     return stepUpAndRetry(input, init, res, headers, stepUpAnnounced);
   return res;
+}
+
+/**
+ * A body the browser labels itself: a form carries its multipart boundary in the Content-Type
+ * fetch derives from it, which a default JSON type would replace.
+ */
+function sendsOwnContentType(body) {
+  return body instanceof FormData || body instanceof Blob || body instanceof URLSearchParams;
 }
 
 // What a person reads when a step-up can't go ahead. Never the gateway's own wording.
