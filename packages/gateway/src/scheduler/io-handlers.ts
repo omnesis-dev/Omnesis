@@ -36,6 +36,7 @@ import {
   type PersonSortBy,
 } from "../data/repositories/PersonRepository.js";
 import { getPersonDocuments } from "../data/repositories/DocumentPeopleRepository.js";
+import { listMergeJudgeWork } from "../domain/merge/merge-judge.js";
 import { listMergeRuleGroups, type MergeRuleGroupsOptions } from "../domain/merge/rule-groups.js";
 import { assemblePersonLookup } from "../domain/person-lookup.js";
 import { countMessagesByPerson, type MessageCountsQuery } from "../domain/message-counts.js";
@@ -266,6 +267,11 @@ export const ioHandlers = {
     personId: string,
     options: { role?: string; limit?: number; offset?: number },
   ) => getPersonDocuments(db, personId, options),
+
+  // The merge judge's evidence packs: bounded per candidate, but they read
+  // documents and co-interactors of people who can sit on millions of them.
+  "io.mergeJudgeWork": (db: Db, limit: number, skip: readonly string[]) =>
+    listMergeJudgeWork(db, limit, skip),
 
   // Person lookup (agent `lookup_people`). The same heavy `searchPeople` join
   // as browse, plus up to ~limit per-candidate follow-ups; on the main thread

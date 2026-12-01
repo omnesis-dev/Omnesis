@@ -29,6 +29,7 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { createLogger, hasValidEmailTld } from "@omnesis/core";
+import { latestDecisionsForRecords } from "./brain/storage/decisions.js";
 
 import { createMergeRule, getMergeRuleById, getSelfPersonId, resolveAliasSide } from "./people.js";
 import {
@@ -1125,6 +1126,12 @@ export function computeEnrichedMergeCandidates(
   const lastSelectedCluster = clusterPaging
     ? pageableClusters[Math.min(clusterLimit, pageableClusters.length) - 1]
     : undefined;
+  // The merge judge's newest verdict on each candidate shown, for its decision card.
+  const judgements = latestDecisionsForRecords(
+    db,
+    "merge-judge",
+    selectedRanked.map((r) => r.id),
+  );
   const enriched = selectedRanked.map((r) => {
     const cand = byId.get(r.id)!;
     const { a, b } = resolvedById.get(r.id)!;
@@ -1136,6 +1143,7 @@ export function computeEnrichedMergeCandidates(
       clusterId: r.clusterId,
       // The Brain has said all it can about this pair; the decision is yours.
       needsOperator: needsOperatorAdjudication(cand),
+      judgement: judgements.get(cand.id) ?? null,
       rankBreakdown: {
         baseScore: cand.score,
         maxInteraction: r.clusterInteraction,

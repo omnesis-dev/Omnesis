@@ -226,6 +226,7 @@ import {
 } from "../update/interruption.js";
 import { nativeLauncherPath, prepareSourceRecoveryLauncher } from "../update/source-launcher.js";
 import { prepareNodeGypHeaders } from "../update/node-gyp-headers.js";
+import { abortableSleep, runThroughNpmPublishLag } from "../update/npm-publish-lag.js";
 import { buildHeapEnv, buildMemoryTight } from "../update/build-heap.js";
 import {
   buildToolsInstallCommand,
@@ -521,6 +522,11 @@ export interface UpdateFlowDeps {
    */
   prepareNodeGypHeaders?(rootDir: string): Promise<void>;
   /**
+   * The pause before a global install runs again while npm catches up with a
+   * publish (npm-publish-lag.ts); omitted = a real timer that `signal` ends.
+   */
+  sleep?(ms: number, signal?: AbortSignal): Promise<void>;
+  /**
    * Whether the tree just installed lacks ffmpeg-static, which npm drops without
    * an error when its binary download fails. Absent where the install is not
    * npm's: an image is built with it or not at all.
@@ -698,7 +704,9 @@ async function runStep(deps: UpdateFlowDeps, spec: CommandSpec): Promise<RunOutc
  * Run one command, turning a spawn failure into a non-zero outcome. A command
  * that names a `retry` gets its reset and one more run when it fails on its
  * own — not when it was killed, since a second run meets the same memory
- * shortage, and not once the update was interrupted. When the reset itself
+ * shortage, and not once the update was interrupted. A global npm install
+ * also runs again, after a pause, while npm reports a version it lists but
+ * does not serve yet (runThroughNpmPublishLag). When the reset itself
  * fails, the command's own failure is what the caller reports. Each run of
  * `npm ci` is preceded by the node-gyp header check, so a retry never builds
  * against the broken header cache that may have failed the first run.
@@ -739,7 +747,11 @@ async function attempt(
     }
   };
   await prepareHeaders();
-  const first = await once(spec);
+  const first = await runThroughNpmPublishLag(spec, once, {
+    ...(control?.signal ? { signal: control.signal } : {}),
+    ...(deps.sleep ? { sleep: deps.sleep } : {}),
+    notice: (message) => console.log(`${c.yellow}! ${message}${c.reset}`),
+  });
   const { retry } = spec;
   if (
     first.code === 0 ||
@@ -3412,7 +3424,7 @@ export const migrateToPackageCommand = defineCommand({
             ),
           canWrite: canWritePrefix,
           now: () => Date.now(),
-          sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+          sleep: abortableSleep,
           log: (message) => console.log(message),
           interruptions: updateInterruptionRouter,
           updateLock: lock,

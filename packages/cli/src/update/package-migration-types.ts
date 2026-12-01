@@ -49,7 +49,8 @@ export interface SourceToPackageDeps {
   ): Promise<void>;
   canWrite(path: string): Promise<boolean>;
   now(): number;
-  sleep(ms: number): Promise<void>;
+  /** A pause; one given `signal` ends early when it aborts. */
+  sleep(ms: number, signal?: AbortSignal): Promise<void>;
   log(message: string): void;
   interruptions: UpdateInterruptionRouter;
   updateLock?: { setProcessGroup(pid: number | null): void; setStep(step: string): void };

@@ -3806,6 +3806,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
           ? withSpendRecording(provider, recordCompleterSpend("token-identity"))
           : null;
       },
+      // The merge judge asks the decision model, which is not a Brain feature:
+      // it runs whenever an operator turns it on and a decision model is assigned.
+      getDecision: () => decisionService.get(),
+      getMergeJudgeMode: () => configStore.get().gateway?.backfill?.mergeCandidates?.judge ?? "off",
+      getMergeJudgeThresholds: () =>
+        configStore.get().gateway?.backfill?.mergeCandidates?.judgeThresholds,
       readDb: db,
       backgroundWorkerNice: runtime.backgroundWorkerNice,
       ...(storageEncryption.mainDbKey ? { derivedStoreKey: storageEncryption.mainDbKey } : {}),

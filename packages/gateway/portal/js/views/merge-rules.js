@@ -3,7 +3,8 @@
 
 import { html } from "htm/preact";
 import { useState, useEffect } from "preact/hooks";
-import { listMergeRuleGroups, deleteMergeRule, deleteMergeRuleGroup } from "../api.js";
+import { listMergeRuleGroups, deleteMergeRule, deleteMergeRuleGroup, getMergeJudgeDecision } from "../api.js";
+import { DecisionCard } from "../components/decision-card.js";
 import { timeAgo } from "../lib/format.js";
 import { renderAvatar, renderSourceStripFromIds } from "../lib/person-card.js";
 import { navigate } from "../lib/router.js";
@@ -191,7 +192,8 @@ export function MergeRulesView() {
                       : s.alias}
                   </div>
                   ${s.name && html`<div class="mr-card-source-name">${s.name}</div>`}
-                  ${s.reason && html`<div class="mr-card-source-reason" title=${s.reason}>${s.reason}</div>`}
+                  ${s.reason && !s.judgement && html`<div class="mr-card-source-reason" title=${s.reason}>${s.reason}</div>`}
+                  ${s.judgement && html`<${DecisionCard} decision=${s.judgement} layout="compact" loadPayload=${getMergeJudgeDecision} />`}
                 </div>
                 ${renderSourceStripFromIds(s.sourceIds)}
               </div>
