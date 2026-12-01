@@ -2004,8 +2004,9 @@ export const setRecordingTitle = (id, title) =>
   request("PUT", `${recordingPath(id)}/title`, { body: { title } });
 
 /**
- * The owner's enrolled voice: `{ setting, ready, minSpeechMs, profile }`,
- * `profile` null until one is enrolled.
+ * The owner's enrolled voices: `{ setting, ready, minSpeechMs, profile, profiles }`. `profile` is
+ * the one enrolled here (null until one is); `profiles` every one, by the device that recorded it
+ * (`deviceId` null for the one enrolled here).
  */
 export const getSelfVoice = () => request("GET", "/recordings/self-voice", { cache: "no-store" });
 
@@ -2016,8 +2017,9 @@ export function enrollSelfVoice(audio, filename = "voice") {
   return request("PUT", "/recordings/self-voice", { form });
 }
 
-/** Delete the owner's enrolled voice. */
-export const deleteSelfVoice = () => request("DELETE", "/recordings/self-voice");
+/** Delete the owner's voice enrolled here, or the one enrolled on `deviceId`. */
+export const deleteSelfVoice = (deviceId) =>
+  request("DELETE", "/recordings/self-voice", deviceId ? { query: { device: deviceId } } : {});
 
 /**
  * The voices of other people the owner enrolled:

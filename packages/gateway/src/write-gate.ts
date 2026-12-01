@@ -605,6 +605,7 @@ import {
   type RecordingSpeakerMapping,
   type RecordingVoiceMatch,
   type RecordingVoiceProfile,
+  type RecordingVoiceProfileScope,
   addRecordingParticipant,
   removeRecordingParticipant,
   type NewRecordingParticipant,
@@ -2432,10 +2433,10 @@ export interface WriteGate extends KnowledgeWriteGate {
     chunks: Array<{ seq: number; windows: VoiceWindow[] }>,
     matches?: RecordingVoiceMatch[],
   ): Promise<void>;
-  /** Keep the owner's enrolled voice, replacing any before. */
+  /** Keep the owner's voice enrolled on a device, replacing the one before there. */
   setRecordingVoiceProfile(profile: RecordingVoiceProfile): Promise<void>;
-  /** Delete the owner's enrolled voice; false when there was none. */
-  deleteRecordingVoiceProfile(): Promise<boolean>;
+  /** Delete the owner's enrolled voices in `scope`; false when there was none. */
+  deleteRecordingVoiceProfile(scope: RecordingVoiceProfileScope): Promise<boolean>;
   /** Keep someone else's enrolled voice, replacing the one with its id. */
   setRecordingKnownVoice(voice: RecordingKnownVoice): Promise<void>;
   /** Delete one enrolled voice of someone else, or all without `id`; how many went. */
@@ -3233,7 +3234,7 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     assignRecordingVoices: (sessionId, chunks, matches) =>
       call("recordings.assignVoices", [sessionId, chunks, matches ?? []]),
     setRecordingVoiceProfile: (profile) => call("recordings.setVoiceProfile", [profile]),
-    deleteRecordingVoiceProfile: () => call("recordings.deleteVoiceProfile", []),
+    deleteRecordingVoiceProfile: (scope) => call("recordings.deleteVoiceProfile", [scope]),
     setRecordingKnownVoice: (voice) => call("recordings.setKnownVoice", [voice]),
     deleteRecordingKnownVoices: (id) =>
       call("recordings.deleteKnownVoices", id === undefined ? [] : [id]),
@@ -4026,7 +4027,7 @@ export function directWriteGate(db: Db): WriteGate {
     assignRecordingVoices: async (sessionId, chunks, matches) =>
       assignRecordingVoices(db, sessionId, chunks, matches),
     setRecordingVoiceProfile: async (profile) => setRecordingVoiceProfile(db, profile),
-    deleteRecordingVoiceProfile: async () => deleteRecordingVoiceProfile(db),
+    deleteRecordingVoiceProfile: async (scope) => deleteRecordingVoiceProfile(db, scope),
     setRecordingKnownVoice: async (voice) => setRecordingKnownVoice(db, voice),
     deleteRecordingKnownVoices: async (id) => deleteRecordingKnownVoices(db, id),
     closeRecordingConversations: async (sessionId, spans, closedAt) =>

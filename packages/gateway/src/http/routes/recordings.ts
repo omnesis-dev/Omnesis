@@ -53,17 +53,21 @@
  *     `selfMatched: true`; mapping it otherwise undoes the recognition for
  *     that session.
  *   - `GET /recordings/self-voice` says whether the owner's voice is enrolled
- *     and can be used (`inference.recordings.selfVoice`).
+ *     and can be used (`inference.recordings.selfVoice`): `profile` is the one
+ *     enrolled from the asking device, `profiles` every one by device.
  *   - `PUT /recordings/self-voice` enrols it from a multipart `audio` part of
- *     the owner reading aloud, replacing any before; only one mean voice
- *     vector is kept. 409 `SELF_VOICE_OFF` while the setting is off, 503
+ *     the owner reading aloud, for the asking device (a portal session has
+ *     none), replacing the one before there; only one mean voice vector per
+ *     device is kept. 409 `SELF_VOICE_OFF` while the setting is off, 503
  *     `VOICES_UNAVAILABLE` while voices cannot be separated, 422
  *     `SELF_VOICE_UNREADABLE`, `SELF_VOICE_TOO_SHORT` or
  *     `SELF_VOICE_SEVERAL_VOICES` for a clip that cannot be enrolled, and 409
  *     `SELF_VOICE_SUPERSEDED` when the voice was deleted, switched off or
- *     enrolled again by a later request while the clip was being read.
- *   - `DELETE /recordings/self-voice` deletes it, and refuses enrolments still
- *     under way.
+ *     enrolled again on the same device by a later request while the clip was
+ *     being read.
+ *   - `DELETE /recordings/self-voice` deletes the asking device's voice, or
+ *     with `?device=<id>` that device's (`none`: the one enrolled with no
+ *     device), and refuses enrolments there still under way.
  *   - `GET /recordings/voices` lists the voices of other people the owner
  *     enrolled (`inference.recordings.knownVoices`), each with who it is.
  *   - `POST /recordings/voices` enrols one from a multipart `audio` part of
@@ -125,6 +129,8 @@ import type { RouteApp } from "./types.js";
 /** The largest chunk accepted: several minutes of compressed speech, or a minute of WAV. */
 export const MAX_RECORDING_CHUNK_BYTES = 10 * 1024 * 1024;
 const METADATA_ALLOWANCE_BYTES = 16 * 1024;
+/** The longest device id a self-voice deletion may name. */
+const MAX_DEVICE_ID_LENGTH = 200;
 /** A media type served back as it was uploaded: audio, and nothing that could carry parameters. */
 const AUDIO_TYPE = /^audio\/[a-z0-9.+-]{1,64}$/i;
 
@@ -279,7 +285,7 @@ export function mountRecordingRoutes(app: RouteApp, deps: RecordingRoutesDeps): 
   app.get("/recordings/self-voice", scope.writeAny(), (c) => {
     enforceScope(c);
     c.header("Cache-Control", "no-store");
-    return c.json(deps.service.selfVoiceStatus());
+    return c.json(deps.service.selfVoiceStatus(c.get("auth").deviceId));
   });
 
   app.put(
@@ -305,6 +311,7 @@ export function mountRecordingRoutes(app: RouteApp, deps: RecordingRoutesDeps): 
       const outcome = await deps.service.enrollSelfVoice(
         new Uint8Array(await audio.arrayBuffer()),
         audio.type || "application/octet-stream",
+        c.get("auth").deviceId,
       );
       switch (outcome.kind) {
         case "enrolled":
@@ -350,7 +357,13 @@ export function mountRecordingRoutes(app: RouteApp, deps: RecordingRoutesDeps): 
 
   app.delete("/recordings/self-voice", scope.writeAny(), async (c) => {
     enforceScope(c);
-    await deps.service.deleteSelfVoice();
+    const device = c.req.query("device");
+    if (device !== undefined && (device.length === 0 || device.length > MAX_DEVICE_ID_LENGTH)) {
+      throw new BadRequestError("device must be a device id or none");
+    }
+    await deps.service.deleteSelfVoice({
+      deviceId: device === undefined ? c.get("auth").deviceId : device === "none" ? null : device,
+    });
     return c.body(null, 204);
   });
 

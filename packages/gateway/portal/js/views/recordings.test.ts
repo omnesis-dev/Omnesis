@@ -324,8 +324,43 @@ describe("Recordings page", () => {
       await mount();
       await click(within(panel()!, "Delete my voice"));
       await click(button("Delete"));
-      expect(api.deleteSelfVoice).toHaveBeenCalled();
+      expect(api.deleteSelfVoice).toHaveBeenCalledWith(undefined);
       expect(panel()!.textContent).toContain("Enrol your voice");
+    });
+
+    test("lists the voices enrolled on devices, each deleted on its own after asking", async () => {
+      const onDevice = (deviceId: string, deviceName: string | null, current = true) => ({
+        deviceId,
+        deviceName,
+        enrolledAt: "2026-03-01T10:00:00.000Z",
+        speechMs: 28_000,
+        current,
+      });
+      api.getSelfVoice.mockResolvedValue({
+        ...enrolled,
+        profiles: [
+          { ...enrolled.profile, deviceId: null, deviceName: null },
+          onDevice("phone-1", "Pixel"),
+          onDevice("gone-2", null, false),
+        ],
+      });
+      api.deleteSelfVoice.mockResolvedValue(null);
+      await mount();
+      const list = () => panel()!.querySelector(".recording-self-voice-devices") as HTMLElement;
+      const rows = () => [...list().querySelectorAll("li")].map((li) => li.textContent);
+      expect(rows()).toHaveLength(2);
+      expect(rows()[0]).toContain("Pixel");
+      expect(rows()[0]).toContain("28 s of speech");
+      expect(rows()[1]).toContain("A removed device");
+      expect(rows()[1]).toContain("Enrolled with another voice model");
+      expect(rows()[1]).not.toContain("on that device");
+
+      await click(list().querySelector("button[aria-label*='Pixel']") as HTMLElement);
+      await click(within(host.querySelector("[role=dialog]") as HTMLElement, "Delete"));
+      expect(api.deleteSelfVoice).toHaveBeenCalledWith("phone-1");
+      expect(rows()).toHaveLength(1);
+      // The voice enrolled here is untouched.
+      expect(panel()!.textContent).toContain("34 s of speech");
     });
 
     test("a voice from another model asks to be enrolled again", async () => {

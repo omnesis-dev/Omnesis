@@ -52,7 +52,7 @@ const groups: Record<
     "principal_credentials",
     // An enrolled owner identity belongs to the destination, not imported history.
     "recording_known_voices",
-    "recording_voice_profile",
+    "recording_voice_profiles",
     "privacy_policy_families",
     "privacy_policy_state",
     "privacy_policy_versions",

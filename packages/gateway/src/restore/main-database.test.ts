@@ -707,6 +707,7 @@ test.each([false, true])(
   (enrolled) => {
     const stamp = "2026-03-01T09:00:00.000Z";
     setRecordingVoiceProfile(source as unknown as Db, {
+      deviceId: null,
       model: "invented-source-voice-model",
       vector: new Float32Array([1, 0]),
       speechMs: 2000,
@@ -714,13 +715,16 @@ test.each([false, true])(
     });
     if (enrolled) {
       setRecordingVoiceProfile(target as unknown as Db, {
+        deviceId: null,
         model: "invented-target-voice-model",
         vector: new Float32Array([0, 1]),
         speechMs: 3000,
         enrolledAt: stamp,
       });
     }
-    const expected = target.prepare("SELECT * FROM recording_voice_profile").all();
+    const expected = target
+      .prepare("SELECT * FROM recording_voice_profiles ORDER BY device_key")
+      .all();
     source.close();
     target.close();
     const sourceBefore = readFileSync(join(dir, "source.db"));
@@ -738,7 +742,9 @@ test.each([false, true])(
     expect(sqliteFileLooksPlaintext(join(dir, "destination.db"))).toBe(false);
     const restored = result();
     try {
-      expect(restored.prepare("SELECT * FROM recording_voice_profile").all()).toEqual(expected);
+      expect(
+        restored.prepare("SELECT * FROM recording_voice_profiles ORDER BY device_key").all(),
+      ).toEqual(expected);
       expect(
         restored.prepare("SELECT title FROM documents WHERE id='doc-invented'").pluck().get(),
       ).toBe("Invented title");
