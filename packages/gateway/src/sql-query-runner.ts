@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { Worker } from "node:worker_threads";
-import { createLogger, parseDuration, resolveWorkerEntry } from "@omnesis/core";
+import { assertNever, createLogger, parseDuration, resolveWorkerEntry } from "@omnesis/core";
 import type { SqliteQueryRead, SqliteQueryRequest } from "./sqlite-catalog.js";
 import type {
   MainToSqlQuery,
@@ -285,6 +285,8 @@ export class SqlQueryRunner {
         this.pump();
         return;
       }
+      default:
+        assertNever(message);
     }
   }
 
