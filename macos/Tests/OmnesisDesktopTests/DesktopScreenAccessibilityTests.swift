@@ -33,10 +33,47 @@ final class DesktopScreenAccessibilityTests: XCTestCase {
         return nil
     }
 
+    private func descendants(_ view: NSView) -> [NSView] {
+        [view] + view.subviews.flatMap { descendants($0) }
+    }
+
+    /// Window controls and scroll bar parts belong to AppKit, which names them through their subroles.
+    private func platformChromeAreas(in root: NSView) -> [NSRect] {
+        guard let window = root.window else { return [] }
+        let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }
+        let scrollers = descendants(root).compactMap { $0 as? NSScroller }.filter { !$0.isHiddenOrHasHiddenAncestor }
+        return (buttons + scrollers).map { window.convertToScreen($0.convert($0.bounds, to: nil)) }
+    }
+
+    private func namedControlCount(in root: NSView) throws -> Int {
+        try DesktopAccessibilityDriver.elements(in: root).filter { element in
+            guard let role = element.accessibilityRole(), Self.actionable.contains(role) else { return false }
+            return name(of: element) != nil
+        }.count
+    }
+
     private func unnamedControls(in root: NSView) throws -> [String] {
-        try DesktopAccessibilityDriver.elements(in: root).compactMap { element in
+        let chrome = platformChromeAreas(in: root)
+        return try DesktopAccessibilityDriver.elements(in: root).compactMap { element in
             guard let role = element.accessibilityRole(), Self.actionable.contains(role), name(of: element) == nil else { return nil }
-            return "\(role.rawValue) id=\(element.accessibilityIdentifier() ?? "-") frame=\(element.accessibilityFrame())"
+            let frame = element.accessibilityFrame()
+            if chrome.contains(where: { $0.insetBy(dx: -1, dy: -1).contains(frame) }) { return nil }
+            // A focused field's editor sits inside the labelled field; a stepper's arrows are named by their subrole.
+            if (element.object as? NSTextView)?.isFieldEditor == true { return nil }
+            let platformSubroles: Set<NSAccessibility.Subrole> = [.incrementArrow, .decrementArrow]
+            if let subrole = element.object.accessibilitySubrole?(), platformSubroles.contains(subrole) { return nil }
+            // Read-only selectable text is a text area whose content is what VoiceOver reads.
+            let content = element.accessibilityTextValue()?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if role == .textArea, !content.isEmpty { return nil }
+            let object = element.object
+            let subrole = object.accessibilitySubrole?()?.rawValue ?? "-"
+            let placeholder = object.accessibilityPlaceholderValue?() ?? "-"
+            let parent = (object.accessibilityParent?() as AnyObject?)
+                .flatMap { DesktopAccessibilityDriver.Element(object: $0).accessibilityRole()?.rawValue } ?? "-"
+            let editable = (object.accessibilityAttributeValue?(NSAccessibility.Attribute(rawValue: "AXEditable")) as? Bool)
+                .map(String.init) ?? "-"
+            return "\(role.rawValue) subrole=\(subrole) id=\(element.accessibilityIdentifier() ?? "-") placeholder=\(placeholder) " +
+                "editable=\(editable) parent=\(parent) frame=\(frame)"
         }
     }
 
@@ -62,6 +99,7 @@ final class DesktopScreenAccessibilityTests: XCTestCase {
                 name: "accessibility-library-\(destination)",
                 size: CGSize(width: 1080, height: 740)
             ) { hosting in
+                XCTAssertGreaterThan(try self.namedControlCount(in: hosting), 3, "The \(destination) screen rendered its controls")
                 let unnamed = try self.unnamedControls(in: hosting)
                 XCTAssertEqual(unnamed, [], "Unnamed controls on \(destination): \(unnamed.joined(separator: "; "))")
             }
@@ -77,6 +115,7 @@ final class DesktopScreenAccessibilityTests: XCTestCase {
                 name: "accessibility-settings-\(tab)",
                 size: CGSize(width: 760, height: 620)
             ) { hosting in
+                XCTAssertGreaterThan(try self.namedControlCount(in: hosting), 3, "The \(tab) tab rendered its controls")
                 let unnamed = try self.unnamedControls(in: hosting)
                 XCTAssertEqual(unnamed, [], "Unnamed controls on the \(tab) tab: \(unnamed.joined(separator: "; "))")
             }
