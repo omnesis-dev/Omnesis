@@ -539,7 +539,10 @@ git checkout origin/main -- .github/workflows/release.yml .prettierignore \
   scripts/release/plan.mjs scripts/release/plan.test.mjs \
   scripts/release/preflight-tag.mjs scripts/release/preflight-tag.test.mjs \
   scripts/release/publish.mjs scripts/release/sync-main.mjs scripts/release/sync-main.test.mjs \
-  scripts/release/telemetry-build.mjs scripts/release/telemetry-build.test.mjs
+  scripts/release/telemetry-build.mjs scripts/release/telemetry-build.test.mjs \
+  scripts/release/check-product-version.mjs scripts/release/check-product-version.test.mjs \
+  scripts/release/released-migrations.mjs scripts/release/released-migrations.test.mjs \
+  scripts/release/released-migrations.json
 ```
 
 Then check that `npm run release -- plan --base release/0.8` runs and that the
