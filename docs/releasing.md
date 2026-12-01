@@ -521,10 +521,26 @@ patches, and nothing requires its commits to come from `main`:
 **A release from before patch releases.** The branch carries the tooling of
 the release it starts from, and the tag-triggered run uses the tagged commit's
 own `release.yml`. A release cut before patch releases existed therefore still
-requires its tag to be on `main` and publishes as `latest`. Bring `main`'s
-release tooling onto the branch first, as its own commit:
-`git checkout origin/main -- scripts/release scripts/site scripts/install-e2e .github/workflows`,
-then check that `npm run release -- plan --base release/0.8` runs.
+requires its tag to be on `main` and publishes as `latest`. Bring the
+patch-release tooling onto the branch first, as its own commit, copying these
+files and no others: `main`'s other release scripts and their tests describe
+`main`'s installer and CLI, and fail against the older tree.
+
+```bash
+git checkout origin/main -- .github/workflows/release.yml .prettierignore \
+  scripts/install-e2e/release-skew.mjs scripts/install-e2e/release-skew.test.mjs \
+  scripts/release/ci-verdict.mjs scripts/release/ci-verdict.test.mjs \
+  scripts/release/conductor.mjs scripts/release/conductor.test.mjs \
+  scripts/release/highest-version.mjs scripts/release/highest-version.test.mjs \
+  scripts/release/patch-schema-check.mjs scripts/release/patch-schema-check.test.mjs \
+  scripts/release/plan.mjs scripts/release/plan.test.mjs \
+  scripts/release/preflight-tag.mjs scripts/release/preflight-tag.test.mjs \
+  scripts/release/publish.mjs scripts/release/sync-main.mjs scripts/release/sync-main.test.mjs \
+  scripts/release/telemetry-build.mjs scripts/release/telemetry-build.test.mjs
+```
+
+Then check that `npm run release -- plan --base release/0.8` runs and that the
+copied tests pass on the branch before cutting the release.
 
 **One branch per minor line.** Once a line has a release cut from a branch,
 only that branch releases in it: `plan` and `tag` refuse a version whose
