@@ -464,7 +464,9 @@ test.runIf(process.platform === "win32")(
     expect(await accepts()).toBe(true);
     await killSubprocessGroup(child, { initialSignal: "SIGKILL" });
     await owned.joined;
-    expect(await accepts()).toBe(false);
+    // Joining means the Job holds no process, but Windows can still complete a connection to the
+    // listener for a moment while it tears down the dead process's socket.
+    await eventually(async () => !(await accepts()));
   },
   60000,
 );
@@ -479,6 +481,14 @@ function jsonPort(text: string): number | undefined {
     return undefined;
   }
 }
+async function eventually(check: () => Promise<boolean>, ms = 10000): Promise<void> {
+  const until = performance.now() + ms;
+  while (!(await check())) {
+    if (performance.now() >= until) throw Error("Owned E2E fixture condition did not complete");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
 async function condition(check: () => boolean, ms = 10000): Promise<void> {
   const until = performance.now() + ms;
   while (!check()) {
