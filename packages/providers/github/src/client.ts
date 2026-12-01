@@ -2,7 +2,13 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { SyncError } from "@omnesis/types";
-import type { RestCommitDetail, RestCommitListRow, RestCommentRow, RestRepoRow } from "./types.js";
+import type {
+  RestBranchRow,
+  RestCommitDetail,
+  RestCommitListRow,
+  RestCommentRow,
+  RestRepoRow,
+} from "./types.js";
 
 const GITHUB_API_BASE = "https://api.github.com";
 
@@ -24,6 +30,9 @@ const TRANSIENT_BACKOFF_MS = [1_000, 3_000];
  * 304s against the core limit).
  */
 const ETAG_CACHE_MAX = 2048;
+
+/** Branch listing pages read per repository (100 branches each). */
+const MAX_BRANCH_PAGES = 10;
 
 export interface GithubClientOptions {
   baseUrl?: string;
@@ -138,18 +147,22 @@ export class GithubClient {
   }
 
   /**
-   * Commits on the default branch with committer date ≥ `since`, newest
-   * first (the API offers no ascending sort). A repository with no commits
-   * answers 409 "Git Repository is empty" — surfaced as an empty listing so
-   * one fresh repo cannot wedge the source.
+   * Commits with committer date ≥ `since`, newest first (the API offers no
+   * ascending sort), on `query.branch` or the default branch, and authored by
+   * `query.author` (a login or commit email) when given. A repository with no
+   * commits answers 409 "Git Repository is empty" — surfaced as an empty
+   * listing so one fresh repo cannot wedge the source.
    */
   async listCommits(
     repo: string,
     since: string | undefined,
     page: number,
+    query: { branch?: string; author?: string } = {},
   ): Promise<RestPage<RestCommitListRow>> {
     const sinceParam = since ? `&since=${encodeURIComponent(since)}` : "";
-    const path = `/repos/${repo}/commits?per_page=100&page=${page}${sinceParam}`;
+    const branchParam = query.branch ? `&sha=${encodeURIComponent(query.branch)}` : "";
+    const authorParam = query.author ? `&author=${encodeURIComponent(query.author)}` : "";
+    const path = `/repos/${repo}/commits?per_page=100&page=${page}${sinceParam}${branchParam}${authorParam}`;
     const cached = this.etags.get(path);
     const res = await this.rawRequest(path, {
       headers: cached ? { "If-None-Match": cached.etag } : undefined,
@@ -171,6 +184,26 @@ export class GithubClient {
       rows: body as RestCommitListRow[],
       hasNextPage: res.headers.get("link")?.includes('rel="next"') ?? false,
     };
+  }
+
+  /**
+   * Every branch name of a repository. Paginated to completion under a cap: a
+   * truncated list would leave the commits on the missing branches unread and
+   * a snapshot would sweep them, so past the cap the repository is refused.
+   */
+  async listBranches(repo: string): Promise<string[]> {
+    const names: string[] = [];
+    for (let page = 1; page <= MAX_BRANCH_PAGES; page++) {
+      const { rows, hasNextPage } = await this.restPage<RestBranchRow>(
+        `/repos/${repo}/branches?per_page=100&page=${page}`,
+      );
+      names.push(...rows.map((r) => r.name));
+      if (!hasNextPage) return names;
+    }
+    throw new SyncError(
+      "unknown",
+      `${repo} has more than ${MAX_BRANCH_PAGES * 100} branches — list it in excludeRepos, or read the default branch only.`,
+    );
   }
 
   /** Full commit detail: message, identities, stats, changed-file paths. */

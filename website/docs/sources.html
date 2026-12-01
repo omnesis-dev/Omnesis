@@ -1183,9 +1183,27 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           and exactly those are indexed; <code>excludeRepos</code> drops individual repositories
           whether that list is set or empty. Entries must be repositories you own, collaborate on,
           or whose organization you belong to: a public repository you have no connection to cannot
-          be added this way. Both settings take effect on the next sync when changed, without
-          re-issuing the token — set them with <code>omnesis config set</code> or by editing the
-          config file.
+          be added this way. <code>forks</code> set to <code>exclude</code> leaves the repositories
+          you forked out of that listing; a fork the <code>repos</code> list names is still indexed.
+          These settings take effect on the next sync when changed, without re-issuing the token —
+          set them with <code>omnesis config set</code> or by editing the config file.
+        </p>
+        <p>
+          A fork's default branch carries its upstream project's whole history, which can be far
+          larger than your own work. GitHub Commits takes two more settings for that.
+          <code>authors</code> keeps only commits whose author is one of a comma-separated list of
+          GitHub logins or commit emails, where <code>me</code> is the connected account — a login
+          matches the commits made with any email linked to that GitHub account, so list an unlinked
+          work email separately; GitHub applies the filter, so other people's history is neither
+          downloaded nor indexed. A commit that names you only in a <code>Co-authored-by</code> line
+          is not matched. <code>branches</code> set to <code>all</code> reads every branch rather
+          than the default one, which is where work on a fork usually lives; pair it with
+          <code>authors</code>, since without one it reads each branch's whole history. When either
+          setting changes, the next sync re-reads every repository and adds the older commits the
+          new choice includes. Commits it leaves out are removed the way a deleted commit is: once
+          several of the daily re-reads over at least a day have missed them, a bounded number at a
+          time. To drop them at once, change the setting and then resync the source from scratch
+          (see <a href="#managing-sources">Managing sources</a>).
         </p>
         <p>
           A read-only token with Metadata, Contents, Issues, Pull requests, and Discussions is
@@ -1234,9 +1252,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   <span class="pill">Access token</span>
                 </td>
                 <td>
-                  Commits on each repository's default branch — message, author, changed-file paths,
-                  and line counts. Commit authorship ties a GitHub account to the email address the
-                  same person uses elsewhere in the corpus.
+                  Commits on each repository's default branch, or on every branch, optionally only
+                  your own — message, author, changed-file paths, and line counts. Commit authorship
+                  ties a GitHub account to the email address the same person uses elsewhere in the
+                  corpus.
                 </td>
               </tr>
             </tbody>

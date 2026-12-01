@@ -63,4 +63,27 @@ describe("validateGithubCommitsCursor", () => {
     };
     expect(validateGithubCommitsCursor(cursor)).toBe(cursor);
   });
+
+  it("checks the commit selection and the lane's listings", () => {
+    const valid = {
+      selection: { authors: ["maya-reeves"], allBranches: true },
+      lane: {
+        repo: "acme/widgets",
+        queries: [{ branch: "main", author: "maya-reeves" }, {}],
+        query: 1,
+      },
+    };
+    expect(validateGithubCommitsCursor(valid)).toBe(valid);
+    for (const bad of [
+      { selection: { authors: "maya-reeves" } },
+      { selection: { allBranches: "yes" } },
+      { lane: { repo: "acme/widgets", queries: {} } },
+      { lane: { repo: "acme/widgets", queries: [{ branch: 7 }] } },
+      { lane: { repo: "acme/widgets", queries: [{}], query: "0" } },
+      { lane: { repo: "acme/widgets", queries: [{}], query: 1 } },
+      { lane: { repo: "acme/widgets", listingPage: -1 } },
+    ]) {
+      expect(validateGithubCommitsCursor(bad), JSON.stringify(bad)).toBeNull();
+    }
+  });
 });

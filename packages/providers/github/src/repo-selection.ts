@@ -17,7 +17,9 @@ const log = createLogger("source:github");
  * every public repository on GitHub, so the selection governs private access
  * only. `repos` names the set exactly (entries outside the listable set are
  * skipped with a warning), and `excludeRepos` drops individual ones from
- * whichever set results.
+ * whichever set results. `forks: "exclude"` leaves forks out of the listed
+ * set; a fork `repos` names is still read, because naming it is the
+ * operator's choice.
  */
 export function parseRepoFilter(value: unknown): string[] | undefined {
   if (value === undefined || value === null || value === "") return undefined;
@@ -46,11 +48,14 @@ export function parseRepoFilter(value: unknown): string[] | undefined {
 function repoFilters(sourceConfig: Record<string, unknown> | undefined): {
   include?: string[];
   exclude?: string[];
+  excludeForks: boolean;
 } {
   const params = (sourceConfig?.params ?? {}) as Record<string, unknown>;
+  const forks = params.forks ?? sourceConfig?.forks;
   return {
     include: parseRepoFilter(params.repos ?? sourceConfig?.repos),
     exclude: parseRepoFilter(params.excludeRepos ?? sourceConfig?.excludeRepos),
+    excludeForks: String(forks ?? "").trim() === "exclude",
   };
 }
 
@@ -112,7 +117,7 @@ export async function resolveRepoList(
   client: GithubClient,
   sourceConfig: Record<string, unknown> | undefined,
 ): Promise<string[]> {
-  const { include, exclude: excludeList } = repoFilters(sourceConfig);
+  const { include, exclude: excludeList, excludeForks } = repoFilters(sourceConfig);
   const exclude = new Set(excludeList ?? []);
   const accessible = await client.listAccessibleRepos();
   const byLower = new Map(accessible.map((r) => [r.full_name.toLowerCase(), r.full_name]));
@@ -126,7 +131,7 @@ export async function resolveRepoList(
       else log.warn(`Configured repo ${want} is not accessible to this token — skipping`);
     }
   } else {
-    names = accessible.map((r) => r.full_name);
+    names = accessible.filter((r) => !(excludeForks && r.fork)).map((r) => r.full_name);
   }
   return names.filter((n) => !exclude.has(n.toLowerCase())).sort();
 }
