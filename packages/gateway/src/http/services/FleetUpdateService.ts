@@ -21,12 +21,14 @@
 
 import {
   createLogger,
+  deviceSelfUpdateStatusSchema,
   planDeviceUpdate,
   planDeviceCommitUpdate,
   type FleetUpdateDisposition,
   type FleetUpdateEntry,
   type FleetUpdateOutcome,
   type FleetUpdatePlan,
+  type DeviceSelfUpdateStatus,
 } from "@omnesis/core";
 import { type DeviceId, type DeviceRecord, type DeviceUpdateState } from "@omnesis/types";
 import { WsCommandError } from "../../ws.js";
@@ -99,6 +101,27 @@ function targetKey(target: FleetTarget): string {
 
 function targetLabel(target: FleetTarget): string {
   return target.kind === "release" ? target.version : `commit ${target.commit.slice(0, 12)}`;
+}
+
+/** The request key a device's own account of an update names. */
+function wireTargetKey(target: { version: string } | { commit: string }): string {
+  return "version" in target ? target.version : `commit:${target.commit}`;
+}
+
+/**
+ * The device's own account of its self-update, from the hello it last sent —
+ * or null when it keeps none (a build from before it reported one), when the
+ * account does not parse, or when the row's request was written after that
+ * hello. A hello cannot speak for a request claimed after it: the command for
+ * that one may still be on its way to the device.
+ */
+function selfUpdateStatusOf(device: DeviceRecord): DeviceSelfUpdateStatus | null {
+  const raw = device.capabilities.selfUpdate;
+  if (raw === undefined) return null;
+  if (device.updateStateAt === null || device.versionSeenAt === null) return null;
+  if (device.updateStateAt >= device.versionSeenAt) return null;
+  const parsed = deviceSelfUpdateStatusSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
 }
 
 function storedTarget(value: string): FleetTarget {
@@ -443,11 +466,17 @@ export class FleetUpdateService {
   }
 
   /**
-   * Called after a device completes its hello. Three things a reconnect can
-   * settle: the device came back on the version it was asked for, which
-   * closes the request; it came back on the old one after a dispatch, which
-   * means the update did not survive whatever restarted it; or it never
-   * received the command and takes it now.
+   * Called after a device completes its hello. What a reconnect can settle:
+   * the device came back on the version it was asked for, which closes the
+   * request; it came back without it after a dispatch, which means the update
+   * did not survive whatever restarted it; or it never received the command
+   * and takes it now.
+   *
+   * A device that reports its self-update in its hello settles the rest at
+   * once rather than on a timer. The outcome it could not send when its
+   * connection dropped is recorded as if the event had arrived; an update it
+   * is still running is left to finish; and a request it has neither an
+   * outcome for nor an update running is one that did not land.
    */
   async onDeviceConnected(id: DeviceId): Promise<void> {
     // Read through, not from the status cache. The hello has just written
@@ -464,6 +493,13 @@ export class FleetUpdateService {
     if (!device.desiredVersion && !legacyResult) return;
     const desired = device.desiredVersion ?? this.targetVersion;
     const target = storedTarget(desired);
+    const status = device.desiredVersion ? selfUpdateStatusOf(device) : null;
+    if (status?.result && wireTargetKey(status.result) === desired) {
+      log.info(`${device.name} reconnected with its unsent result for ${targetLabel(target)}`);
+      await this.recordResult(id, status.result);
+      return;
+    }
+    const running = status?.running ? wireTargetKey(status.running) === desired : false;
     const state = this.dispositionFor(device, target);
     if (state.kind === "current") {
       const settled = await this.w.setDeviceUpdateRequest(id, {
@@ -493,25 +529,30 @@ export class FleetUpdateService {
     // Most of the time that is not a failure: the update is minutes of `npm
     // ci` and a build, the device holds its socket throughout, and any drop
     // in that window reconnects on the old build simply because the new one
-    // is not loaded yet. So this waits out the device's own budget before
-    // concluding anything — long enough that an update still running cannot
-    // be mistaken for one that died.
+    // is not loaded yet. A device that reports its update says so, and is
+    // believed for as long as the device's own budget for the work. One that
+    // does not report is given that budget before anything is concluded.
     //
-    // Past it, the request is recorded as failed rather than left reading
-    // "dispatched" forever, which is indistinguishable from an update still
-    // running. The version stays owed: a late result, or a hello on the new
-    // build, then still closes the row honestly instead of leaving a
+    // Past it — or at once, for a device that says it has no outcome and no
+    // update running — the request is recorded as failed rather than left
+    // reading "dispatched" forever, which is indistinguishable from an update
+    // still running. The version stays owed: a late result, or a hello on the
+    // new build, then still closes the row honestly instead of leaving a
     // successful update permanently recorded as a failure.
     // `installed` is here too: a device that reported the build in place and
     // then keeps coming back without it did not land it either, and that row
     // would otherwise sit owing a version nothing will ever resolve.
     if (device.updateState === "dispatched" || device.updateState === "installed") {
       const outstandingFor = Date.now() - (device.updateStateAt ?? 0);
-      if (outstandingFor < STALE_DISPATCH_MS) return;
+      const inFlight = status ? running : true;
+      if (inFlight && outstandingFor < STALE_DISPATCH_MS) return;
       const failed = await this.w.setDeviceUpdateRequest(id, {
         desiredVersion: desired,
         state: "failed",
-        detail: `Reconnected without ${targetLabel(target)} — the update did not land.`,
+        detail:
+          status && !running
+            ? `Reconnected without ${targetLabel(target)}, with no update to it running — the update did not land.`
+            : `Reconnected without ${targetLabel(target)} — the update did not land.`,
         onlyIfState: device.updateState,
         onlyIfDesiredVersion: desired,
         onlyIfReportedVersion: device.version,
@@ -528,6 +569,14 @@ export class FleetUpdateService {
     }
     // Only a request that never landed is re-sent.
     if (device.updateState !== "pending") return;
+    // A command whose acknowledgement was lost did land: the device is
+    // running it, and sending it again would only be refused.
+    if (running) {
+      if (await this.claim(id, "dispatched", null, target)) {
+        log.info(`${device.name} is already updating itself to ${targetLabel(target)}`);
+      }
+      return;
+    }
     const wsServer = this.resolveWsServer();
     if (!wsServer) return;
     if (!(await this.claim(id, "dispatched", null, target))) return;

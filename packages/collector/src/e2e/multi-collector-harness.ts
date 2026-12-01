@@ -190,8 +190,12 @@ export class MultiCollectorHarness {
    * gateway persists: in-memory state such as the sync lease does not.
    * `signal` picks how the old gateway goes: SIGTERM lets it drain and release
    * its stores; SIGKILL leaves them for the replacement to reclaim.
+   * `whileStopped` runs once the old gateway is gone and before the new one
+   * boots, for what a client does while no gateway answers.
    */
-  async restartGateway(opts: { signal?: NodeJS.Signals } = {}): Promise<void> {
+  async restartGateway(
+    opts: { signal?: NodeJS.Signals; whileStopped?: () => Promise<void> } = {},
+  ): Promise<void> {
     this.assertAdmitting();
     for (const c of this.collectors) {
       try {
@@ -201,6 +205,7 @@ export class MultiCollectorHarness {
       }
     }
     await this.killGateway(opts.signal);
+    await opts.whileStopped?.();
     await this.startGateway();
     for (const c of this.collectors) await this.reconnectCollector(c);
   }

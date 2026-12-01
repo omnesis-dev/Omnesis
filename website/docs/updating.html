@@ -784,6 +784,14 @@
           its device row records the restart still owed and the command to run.
         </p>
         <p>
+          A harness plugin reports its update as failed, and does not restart the harness, when the
+          update left its plugin as it was, for example because the plugin refresh could not reach
+          the gateway. If the gateway restarts while a harness is updating, the plugin keeps its
+          result and reports it when it reconnects. On that reconnection the device's row is
+          settled: installed if the harness runs the requested build, failed if it has no update
+          running and no result to report. Another fleet update can then be sent to it at once.
+        </p>
+        <p>
           <code>--dry-run</code> cannot be combined with <code>--fleet</code>, because the fleet
           step depends on what the gateway serves after this machine moves; preview this machine
           with <code>omnesis update --dry-run</code>. <code>--edge</code> cannot be combined with it

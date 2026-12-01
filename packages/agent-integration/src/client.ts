@@ -163,18 +163,29 @@ function event(type: string, payload: unknown): string {
   return JSON.stringify({ kind: "event", type, payload });
 }
 
-function updateResultEvent(
+/** What a `device.update.result` event, or a hello's `selfUpdate.result`, carries. */
+type UpdateResultPayload = ({ version: string } | { commit: string }) & {
+  state: "installed" | "restart-pending" | "failed";
+  detail?: string;
+};
+
+/** The target as the wire names it: the release or the commit, without the rewind permission. */
+function wireTarget(target: HarnessUpdateTarget): { version: string } | { commit: string } {
+  return "version" in target ? { version: target.version } : { commit: target.commit };
+}
+
+function updateResultPayload(
   target: HarnessUpdateTarget,
-  state: "installed" | "restart-pending" | "failed",
+  state: UpdateResultPayload["state"],
   detail: string | undefined,
-): string {
-  return event("device.update.result", {
-    ...("version" in target ? { version: target.version } : { commit: target.commit }),
+): UpdateResultPayload {
+  return {
+    ...wireTarget(target),
     state,
     // A detail longer than the gateway accepts fails the event's schema, and
     // the row would read "dispatched" with no result.
-    detail: detail === undefined ? undefined : capDeviceUpdateDetail(detail),
-  });
+    ...(detail === undefined ? {} : { detail: capDeviceUpdateDetail(detail) }),
+  };
 }
 
 /**
@@ -185,19 +196,22 @@ function updateResultEvent(
  */
 const RESULT_WRITE_TIMEOUT_MS = 5_000;
 
-/** Send `data` and resolve once it is written, failed, or timed out. */
-function sendWritten(socket: SocketLike, data: string): Promise<void> {
+/**
+ * Send `data` and resolve once it is written, failed, or timed out: true only
+ * when the operating system took the frame.
+ */
+function sendWritten(socket: SocketLike, data: string): Promise<boolean> {
   return new Promise((resolve) => {
-    const timer = setTimeout(resolve, RESULT_WRITE_TIMEOUT_MS);
+    const timer = setTimeout(() => resolve(false), RESULT_WRITE_TIMEOUT_MS);
     timer.unref?.();
-    const done = (): void => {
+    const done = (error?: Error): void => {
       clearTimeout(timer);
-      resolve();
+      resolve(!error);
     };
     try {
       socket.send(data, done);
-    } catch {
-      done();
+    } catch (error) {
+      done(error instanceof Error ? error : new Error(String(error)));
     }
   });
 }
@@ -228,7 +242,21 @@ export class AgentIntegrationClient {
   /** Work `stop()` waits for; a self-update is deliberately not part of it. */
   private readonly activeTasks = new Set<Promise<unknown>>();
   private state: IntegrationConnectionState = "stopped";
-  private updating = false;
+  /**
+   * The update this process is running, announced in every hello: from the
+   * command until its outcome, or for an install until the harness restart
+   * that loads it ends this process or fails.
+   */
+  private runningUpdate: HarnessUpdateTarget | null = null;
+  /**
+   * The outcome of the last update, until a socket has written it or a hello
+   * carrying it has been answered. A result that could not be sent — the
+   * gateway restarted while the update ran — would otherwise be lost, and the
+   * gateway's row would read "dispatched" until it gave up on the update.
+   */
+  private undeliveredResult: UpdateResultPayload | null = null;
+  /** The result the hello in flight carries, cleared once that hello is answered. */
+  private helloResult: UpdateResultPayload | null = null;
 
   constructor(options: AgentIntegrationClientOptions) {
     this.opts = {
@@ -326,12 +354,24 @@ export class AgentIntegrationClient {
     // How this connection was verified, so the gateway can name a client still
     // pinned to a certificate it is about to renew.
     const tls = this.trust.helloCapability();
+    // The update this process is running, and an outcome no socket has
+    // carried yet. A gateway reconciles its update record from these on every
+    // connection, so a restart of either side mid-update neither loses the
+    // result nor leaves the record waiting on an update nothing is running.
+    this.helloResult = this.undeliveredResult;
+    const selfUpdate = {
+      ...(this.runningUpdate ? { running: wireTarget(this.runningUpdate) } : {}),
+      ...(this.helloResult ? { result: this.helloResult } : {}),
+    };
     const command = makeCommand("hello", {
       capabilities: {
         hostname: this.opts.capability.harness,
         platform: process.platform,
         version: INTEGRATION_VERSION,
+        // The commit this process loaded, fixed at load: a plugin refreshed
+        // on disk since is not running until the harness restarts.
         ...(this.opts.sourceCommit ? { sourceCommit: this.opts.sourceCommit } : {}),
+        ...(this.opts.selfUpdater ? { selfUpdate } : {}),
         agentIntegration: this.opts.capability,
         ...(tls ? { tls } : {}),
       },
@@ -396,9 +436,10 @@ export class AgentIntegrationClient {
    *
    * The answer is a receipt: the update is minutes of install work, far past
    * any command timeout. The outcome arrives as a `device.update.result`
-   * event. An install then restarts the harness at once, interrupting any
-   * run in progress: the result goes out first and is written to the socket
-   * before the restart is launched, because the restart ends this process.
+   * event, or in the next hello when no connection could carry it. An install
+   * then restarts the harness at once, interrupting any run in progress: the
+   * result goes out first and is written to the socket before the restart is
+   * launched, because the restart ends this process.
    *
    * The update is a separate process this plugin only waits on, and `stop()`
    * does not wait for it. Installing the plugin can be what stops this
@@ -416,11 +457,7 @@ export class AgentIntegrationClient {
    * updated. A stopped instance has no connection left to report on, so that
    * reconnect is the only report it makes.
    */
-  private startSelfUpdate(
-    socket: SocketLike,
-    correlationId: string,
-    target: HarnessUpdateTarget,
-  ): string {
+  private startSelfUpdate(correlationId: string, target: HarnessUpdateTarget): string {
     if (!this.opts.selfUpdater) {
       return responseError(correlationId, "unsupported", "this plugin cannot update itself");
     }
@@ -431,13 +468,14 @@ export class AgentIntegrationClient {
         reason: `Already running ${label}.`,
       });
     }
-    if (this.updating) {
+    if (this.runningUpdate) {
       return responseOk(correlationId, {
         accepted: false,
         reason: "An update is already running on this machine.",
       });
     }
-    this.updating = true;
+    this.runningUpdate = target;
+    this.undeliveredResult = null;
     const updater = this.opts.selfUpdater;
     void (async () => {
       let attempt;
@@ -449,19 +487,35 @@ export class AgentIntegrationClient {
           detail: error instanceof Error ? error.message : String(error),
         };
       }
-      this.updating = false;
-      // Sent on the socket the command arrived on: a result that outlived
-      // its connection belongs to a plugin the gateway will ask again.
-      if (this.socket === socket) {
-        await sendWritten(socket, updateResultEvent(target, attempt.state, attempt.detail));
-      }
-      if (attempt.restart) this.restartHarness(socket, label, target, attempt.restart);
+      // An install is not finished until the restart that loads it, so the
+      // update is still reported running until that restart ends this
+      // process or fails.
+      if (!attempt.restart) this.runningUpdate = null;
+      this.undeliveredResult = updateResultPayload(target, attempt.state, attempt.detail);
+      await this.deliverUpdateResult();
+      if (attempt.restart) this.restartHarness(label, target, attempt.restart);
     })().catch((error: unknown) => {
       this.log.warn(
         `self-update failed: ${error instanceof Error ? error.message : String(error)}`,
       );
     });
     return responseOk(correlationId, { accepted: true });
+  }
+
+  /**
+   * Send the update's outcome on the connection that is up now, whichever
+   * one the command came on. Without one, or when the write fails, it stays
+   * owed and the next hello carries it. The gateway accepts a result only
+   * against the request it still has outstanding for that target, so one
+   * that arrives late can settle nothing else.
+   */
+  private async deliverUpdateResult(): Promise<void> {
+    const result = this.undeliveredResult;
+    const socket = this.socket;
+    if (!result || !socket || this.state !== "ready") return;
+    const written = await sendWritten(socket, event("device.update.result", result));
+    if (written && this.undeliveredResult === result) this.undeliveredResult = null;
+    if (!written) this.log.warn("could not report the update result; the next hello carries it");
   }
 
   /**
@@ -472,7 +526,6 @@ export class AgentIntegrationClient {
    * command the operator runs instead.
    */
   private restartHarness(
-    socket: SocketLike,
     label: string,
     target: HarnessUpdateTarget,
     restart: HarnessRestart,
@@ -483,8 +536,12 @@ export class AgentIntegrationClient {
     );
     restart.start((detail) => {
       this.log.warn(`harness restart failed: ${detail}`);
-      if (this.stopped || this.socket !== socket) return;
-      socket.send(updateResultEvent(target, "restart-pending", detail));
+      // A stopped instance has no connection left to report on; the
+      // harness's reconnect on whatever plugin it then loads is the report.
+      this.runningUpdate = null;
+      if (this.stopped) return;
+      this.undeliveredResult = updateResultPayload(target, "restart-pending", detail);
+      void this.deliverUpdateResult();
     });
   }
 
@@ -506,7 +563,14 @@ export class AgentIntegrationClient {
           this.helloTimer = null;
         }
         this.reconnectDelay = this.opts.reconnectInitialMs ?? 1_000;
+        // The gateway stored the hello's update status before answering it.
+        if (this.helloResult && this.undeliveredResult === this.helloResult) {
+          this.undeliveredResult = null;
+        }
+        this.helloResult = null;
         this.setState("ready");
+        // An outcome that arrived while the hello was in flight was not in it.
+        if (this.undeliveredResult) void this.deliverUpdateResult();
       } else {
         this.log.warn("delivery hello was rejected or malformed");
         socket.close();
@@ -618,7 +682,7 @@ export class AgentIntegrationClient {
         socket.send(responseError(obj.id, "invalid_payload", "invalid update command"));
         return;
       }
-      socket.send(this.startSelfUpdate(socket, obj.id, parsed.data.payload));
+      socket.send(this.startSelfUpdate(obj.id, parsed.data.payload));
       return;
     }
     if (obj.type === "subscription.prepare") {
