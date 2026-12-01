@@ -20,6 +20,19 @@
  * the switch lands, so search never falls back to slow FTS5 ranking for the
  * new version. Until then the current in-memory index keeps serving by its own
  * version's rules.
+ *
+ * Each ranker also reports through {@link LexicalIndexService.report} when its
+ * delta passes half its cap and when it gives up — its delta full, or its
+ * change log pruned past it — after which BM25 ranks with FTS5, which on a
+ * corpus of millions of chunks takes tens of seconds a query. Either report
+ * about the index this service last published starts a rebuild at once,
+ * spaced at least {@link LexicalIndexServiceOptions.minRebuildGapMs}, and at
+ * least as long as the last build took, after the last build ended, so a
+ * corpus changing faster than a build can keep up spends at most half its time
+ * building. A build runs on its own thread like every other, and the published
+ * index keeps serving until the new one is published, so a rebuild briefly
+ * holds two indexes, as every rebuild does; never more, since one build runs
+ * at a time.
  */
 
 import { createLogger } from "@omnesis/core";
@@ -28,6 +41,7 @@ import {
   type LexicalIndexData,
   type LexicalIndexSource,
 } from "./lexical-index-data.js";
+import type { LexicalIndexAlert } from "./lexical-index.js";
 import type { LexicalIndexBuild } from "../workers/lexical-index-build.js";
 
 const log = createLogger("gateway:search:lexical");
@@ -58,6 +72,11 @@ export interface LexicalIndexServiceOptions {
   maxAgeMs?: number;
   /** How often to check whether a rebuild is due. */
   checkIntervalMs?: number;
+  /**
+   * Least time between the end of one build and the start of a rebuild a
+   * ranker asked for; the last build's own duration, when longer, applies instead.
+   */
+  minRebuildGapMs?: number;
 }
 
 export class LexicalIndexService {
@@ -73,14 +92,22 @@ export class LexicalIndexService {
   private stopped = false;
   private failures = 0;
   private retryAt = 0;
+  /** Why a ranker asked for a rebuild that has not landed yet. */
+  private wanted: string | null = null;
+  private wantedTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastBuild: { endedAt: number; ms: number } | null = null;
+  /** Alerts already logged, by build and reason, so each is logged once however many rankers send it. */
+  private readonly alerted = new Set<string>();
   private readonly changeFraction: number;
   private readonly maxAgeMs: number;
   private readonly checkIntervalMs: number;
+  private readonly minRebuildGapMs: number;
 
   constructor(private readonly opts: LexicalIndexServiceOptions) {
     this.changeFraction = opts.changeFraction ?? 0.02;
     this.maxAgeMs = opts.maxAgeMs ?? 6 * 60 * 60 * 1000;
     this.checkIntervalMs = opts.checkIntervalMs ?? 10 * 60 * 1000;
+    this.minRebuildGapMs = opts.minRebuildGapMs ?? 5 * 60 * 1000;
   }
 
   /** Build now, then keep checking whether a rebuild is due. A no-op once stopped. */
@@ -95,6 +122,8 @@ export class LexicalIndexService {
     this.stopped = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    if (this.wantedTimer) clearTimeout(this.wantedTimer);
+    this.wantedTimer = null;
     await this.building?.terminate();
   }
 
@@ -122,6 +151,7 @@ export class LexicalIndexService {
       let built: { data: LexicalIndexData; ms: number } | null = null;
       if (failures.count < SWITCH_BUILD_ATTEMPTS) {
         log.info(`keyword index version ${version} is complete; building its in-memory index`);
+        const startedAt = Date.now();
         try {
           this.building = this.opts.build("building");
           built = await this.building.done;
@@ -138,6 +168,7 @@ export class LexicalIndexService {
           // its own version until a regular build of the new active index lands.
         } finally {
           this.building = null;
+          this.lastBuild = { endedAt: Date.now(), ms: Date.now() - startedAt };
         }
       }
       if (this.stopped) return;
@@ -154,6 +185,8 @@ export class LexicalIndexService {
       this.current = { data: built.data, builtAt: Date.now() };
       this.failures = 0;
       this.retryAt = 0;
+      // The index a ranker asked to replace has just been replaced.
+      this.wanted = null;
       this.opts.publish(built.data);
       log.info(
         `keyword index switched to version ${version}; its in-memory index serves ` +
@@ -168,6 +201,9 @@ export class LexicalIndexService {
       this.switching = null;
       if (rebuildAfter) void this.rebuild("keyword index switched to a new version");
       else this.preparePendingSwitch();
+      // A ranker asked for a rebuild while the switch ran, and the switch did
+      // not replace its index.
+      this.rebuildWanted();
     }
   }
 
@@ -177,10 +213,68 @@ export class LexicalIndexService {
     if (version !== null) void this.prepareSwitch(version);
   }
 
+  /**
+   * A ranker's alert, from `from` (the main thread, or a search worker). One
+   * about the published index asks for a rebuild; one about an index already
+   * replaced is only logged.
+   */
+  report(alert: LexicalIndexAlert, from: string): void {
+    if (this.stopped) return;
+    const published = this.current?.data.changeSeq === alert.changeSeq;
+    const key = `${alert.changeSeq}:${alert.reason}`;
+    if (!this.alerted.has(key)) {
+      if (this.alerted.size >= 64) this.alerted.clear();
+      this.alerted.add(key);
+      const line = `${describeAlert(alert)} (${from}${published ? "" : "; a newer index is already published"})`;
+      if (alert.reason === "delta-filling") log.info(line);
+      else log.warn(line);
+    }
+    if (!published) return;
+    this.wanted ??= describeAlert(alert);
+    this.rebuildWanted();
+  }
+
+  /**
+   * Start the rebuild a ranker asked for, or schedule it for when the spacing
+   * after the last build and any failure backoff allow. A build in progress
+   * replaces the index the ranker reported on, so it settles the request.
+   */
+  private rebuildWanted(): void {
+    if (
+      this.stopped ||
+      this.wanted === null ||
+      this.building ||
+      this.switching !== null ||
+      this.wantedTimer
+    ) {
+      return;
+    }
+    const last = this.lastBuild;
+    const notBefore = Math.max(
+      this.retryAt,
+      last ? last.endedAt + Math.max(this.minRebuildGapMs, last.ms) : 0,
+    );
+    const wait = notBefore - Date.now();
+    if (wait <= 0) {
+      void this.rebuild(this.wanted);
+      return;
+    }
+    log.info(`lexical index rebuild in ${Math.ceil(wait / 1000)}s, spaced after the last build`);
+    this.wantedTimer = setTimeout(() => {
+      this.wantedTimer = null;
+      this.rebuildWanted();
+    }, wait);
+    this.wantedTimer.unref?.();
+  }
+
   private checkDue(): void {
     if (this.building || this.switching !== null || Date.now() < this.retryAt) return;
     if (!this.current) {
       void this.rebuild(`retry ${this.failures} after a failed build`);
+      return;
+    }
+    if (this.wanted !== null) {
+      this.rebuildWanted();
       return;
     }
     const { data, builtAt } = this.current;
@@ -233,6 +327,7 @@ export class LexicalIndexService {
 
   private async buildAndPublish(reason: string): Promise<void> {
     log.info(`lexical index build started (${reason})`);
+    const startedAt = Date.now();
     let built: { data: LexicalIndexData; ms: number };
     try {
       this.building = this.opts.build("active");
@@ -242,12 +337,14 @@ export class LexicalIndexService {
       return;
     } finally {
       this.building = null;
+      this.lastBuild = { endedAt: Date.now(), ms: Date.now() - startedAt };
     }
     if (this.stopped) return;
     const { data, ms } = built;
     this.current = { data, builtAt: Date.now() };
     this.failures = 0;
     this.retryAt = 0;
+    this.wanted = null;
     try {
       this.opts.publish(data);
     } catch (err) {
@@ -271,5 +368,28 @@ export class LexicalIndexService {
       `lexical index build failed (retry in ${Math.round(backoff / 60_000)} min); ` +
         `BM25 keeps its current ranker: ${err instanceof Error ? err.message : String(err)}`,
     );
+  }
+}
+
+function describeAlert(alert: LexicalIndexAlert): string {
+  const build = `index built at change ${alert.changeSeq}, applied to ${alert.appliedSeq}`;
+  switch (alert.reason) {
+    case "log-pruned":
+      return (
+        `in-memory lexical index gave up: the change log was pruned past it ` +
+        `(${build}; oldest kept change ${alert.oldestSeq}); BM25 ranks with FTS5 until the next build`
+      );
+    case "delta-full":
+      return (
+        `in-memory lexical index gave up: its delta holds ${alert.livePostings} postings ` +
+        `for ${alert.deltaChunks} changed chunks, past its cap of ${alert.maxDeltaPostings} ` +
+        `(${build}); BM25 ranks with FTS5 until the next build`
+      );
+    case "delta-filling":
+      return (
+        `in-memory lexical index delta holds ${alert.livePostings} postings for ` +
+        `${alert.deltaChunks} changed chunks, ${Math.round((100 * alert.livePostings) / alert.maxDeltaPostings)}% ` +
+        `of its cap of ${alert.maxDeltaPostings} (${build}); rebuilding before it gives up`
+      );
   }
 }

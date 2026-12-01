@@ -6,6 +6,7 @@ import {
   resolveModelDisplay,
   retry,
   type createLogger,
+  type ConfidentialInferenceConfig,
   type ResolvedAssignment,
 } from "@omnesis/core";
 import { IndexerWorkerProxy, buildIndexerCutoffMap } from "../workers/indexer-worker-proxy.js";
@@ -443,7 +444,11 @@ export class IndexerLifecycle {
             apiKey,
             resolved.apiPathPrefix,
             resolved.allowRemoteInference,
-            { signal, timeoutMs: this.deps.runtime.embedderTimeoutMs },
+            {
+              signal,
+              timeoutMs: this.deps.runtime.embedderTimeoutMs,
+              ...(resolved.confidential ? { confidential: resolved.confidential } : {}),
+            },
           );
           if (!signal.aborted) call.success();
           return result;
@@ -569,6 +574,7 @@ export class IndexerLifecycle {
     let httpEmbedderApiKey: string | undefined;
     let httpEmbedderApiPathPrefix: string | undefined;
     let httpEmbedderAllowRemoteInference = false;
+    let httpEmbedderConfidential: ConfidentialInferenceConfig | undefined;
     let httpProbeResult: { model: string; dim: number } | undefined;
     let modelPath = "";
 
@@ -577,6 +583,7 @@ export class IndexerLifecycle {
       httpEmbedderApiKey = this.deps.inferenceRegistry.getBackendApiKey(embedResolved.backendKey);
       httpEmbedderApiPathPrefix = embedResolved.apiPathPrefix;
       httpEmbedderAllowRemoteInference = embedResolved.allowRemoteInference;
+      httpEmbedderConfidential = embedResolved.confidential;
       try {
         httpProbeResult = await this.probeHttpEmbedderWithRecovery(
           embedResolved,
@@ -762,6 +769,7 @@ export class IndexerLifecycle {
       httpEmbedderApiKey,
       httpEmbedderApiPathPrefix,
       httpEmbedderAllowRemoteInference,
+      httpEmbedderConfidential,
       // Version-aware: the worker writes the ACTIVE generation's own file. For
       // version 1 (and the pre-versioning fallback) that is the legacy
       // `index.usearch`; after a double-buffered swap flips to generation N it
@@ -871,6 +879,7 @@ export class IndexerLifecycle {
         encoding,
         apiKey: httpEmbedderApiKey,
         allowRemoteInference: httpEmbedderAllowRemoteInference,
+        confidential: httpEmbedderConfidential,
       });
       searchEmbedder = this.deps.inferenceRegistry.health.observe(
         embedResolved,
@@ -1511,6 +1520,7 @@ export class IndexerLifecycle {
         encoding,
         apiKey,
         allowRemoteInference: resolved.allowRemoteInference,
+        confidential: resolved.confidential,
       });
     }
     let published = false;
@@ -1658,6 +1668,7 @@ export class IndexerLifecycle {
       apiKey,
       maxBackgroundRequests: this.deps.runtime.embedConcurrency,
       allowRemoteInference: resolved.allowRemoteInference,
+      confidential: resolved.confidential,
     });
   }
 

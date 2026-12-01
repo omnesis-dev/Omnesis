@@ -350,6 +350,12 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "access.connectionLevelSet", priority: "user" },
   { name: "access.deviceLevelSet", priority: "user" },
   { name: "access.principalRename", priority: "user" },
+  { name: "access.hostIdentityBind", priority: "user" },
+  { name: "access.hostIdentityUnbind", priority: "user" },
+  { name: "access.hostAgentGrantCreate", priority: "user" },
+  { name: "access.hostAgentGrantRevoke", priority: "user" },
+  { name: "access.hostAgentDefaultSet", priority: "user" },
+  { name: "access.hostAgentGrantSet", priority: "user" },
   { name: "access.revoke", priority: "user" },
   { name: "access.mcpInvocationAudit", priority: "user" },
   { name: "access.credentialUsageTouchBatch", priority: "background" },
@@ -386,6 +392,7 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "devices.consumePairing", priority: "user" },
   { name: "devices.redeemDevicePairing", priority: "user" },
   { name: "devices.rotateDeviceToken", priority: "user" },
+  { name: "devices.bindDeviceKey", priority: "user" },
   { name: "devices.revokePairing", priority: "user" },
   { name: "devices.redeemAgentIntegrationPairing", priority: "user" },
   { name: "devices.cleanupExpiredPairings", priority: "background" },
@@ -445,7 +452,7 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   // work by construction.
   { name: "sources.markSourceCleanupDone", priority: "background" },
   { name: "sources.clearSourceRemoved", priority: "user" },
-  { name: "sources.clearSourceRemovedIfCleanupDone", priority: "user" },
+  { name: "sources.clearRemovedSourcesHostedBy", priority: "user" },
   // Collector boot push of every source type's document-event profile. One
   // small transaction over a table with one row per installed source type.
   { name: "sources.upsertDocumentProfiles", priority: "realtime" },
@@ -704,14 +711,13 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   // hot path.
   { name: "nearDup.bumpAlgo", priority: "background", latencyBudgetMs: HEAVY_BUDGET_MS },
   // One pass over the four near-dup tables clearing rows for non-active
-  // algo versions. Bounded by `algoSweepChunkSize` per table per call, and
-  // skipped for `near_dup_df` when a primary-key seek shows no such rows —
-  // proving their absence any other way reads the whole table.
+  // algo versions. Bounded by `algoSweepChunkSize` per table per call; each
+  // delete seeks an index on the version, so a pass with nothing to clear
+  // reads no table, and the preempt token is checked between deletes.
   { name: "nearDup.algoSweepStep", priority: "background", latencyBudgetMs: HEAVY_BUDGET_MS },
   // One chunk of a superseded DF generation. A range on the primary key's
-  // own prefix, so unlike the stale-algo pass above it costs no table read
-  // — which is what lets the tick repeat it enough to keep up with
-  // rebuilds.
+  // own prefix, so it costs no table read — which is what lets the tick
+  // repeat it enough to keep up with rebuilds.
   {
     name: "nearDup.generationSweepStep",
     priority: "background",

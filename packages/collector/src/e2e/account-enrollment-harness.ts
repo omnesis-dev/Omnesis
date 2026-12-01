@@ -2079,20 +2079,17 @@ export async function approveHeld(
 }
 
 /**
- * A CLI or collector that signs in with a passkey on the gateway's own page, as a device of the
- * owner's would through the relay: it asks the gateway for the ceremony, the owner's browser
+ * A device that signs in with a passkey on the gateway's own page, as a device of the owner's
+ * would through the relay: it asks the gateway for the ceremony, the owner's browser
  * (`session`) makes the assertion on the gateway's origin, and the device signs for the same
  * challenge and sends its request. When the gateway joins it at once, the device redeems its
- * pairing code; otherwise it returns the gateway's answer for a held request.
+ * pairing code with `capabilities` added to what it always sends; otherwise it returns the
+ * gateway's answer for a held request.
  */
 export async function gatewayPasskeyJoin(
   gateway: EnrollmentGateway,
   session: PasskeySession,
-  device: {
-    kind: "cli" | "collector";
-    name: string;
-    key?: { privateKey: KeyObject; publicKey: KeyObject };
-  },
+  device: SignInDevice & { key?: { privateKey: KeyObject; publicKey: KeyObject } },
 ): Promise<{
   reply: { status: string; verificationCode: string; pairingCode?: string };
   requestId: string;
@@ -2148,16 +2145,23 @@ export async function gatewayPasskeyJoin(
   };
 }
 
+/** A device signing in: its kind and name, and anything it adds to the capabilities it pairs with. */
+export interface SignInDevice {
+  kind: "cli" | "collector" | "ios" | "android";
+  name: string;
+  capabilities?: Record<string, unknown>;
+}
+
 /** Redeems a pairing code the way the device does, over its pinned connection. */
 async function redeemPairing(
   gateway: EnrollmentGateway,
-  device: { kind: "cli" | "collector"; name: string },
+  device: SignInDevice,
   pairingCode: string,
 ): Promise<{ deviceId: string; token: string }> {
   const target = { publicOrigin: gateway.publicOrigin, certificate: gateway.leaf.cert };
   const paired = (await devicePinnedJson(target, "/devices/pair", {
     pairingCode,
-    capabilities: { platform: device.kind, suggestedName: device.name },
+    capabilities: { platform: device.kind, suggestedName: device.name, ...device.capabilities },
   })) as { token: string; device: { id: string } };
   return { deviceId: paired.device.id, token: paired.token };
 }
@@ -2165,7 +2169,7 @@ async function redeemPairing(
 /** Once the owner approved a held request, the device polls for its code and redeems it. */
 export async function joinAfterApproval(
   gateway: EnrollmentGateway,
-  device: { kind: "cli" | "collector"; name: string },
+  device: SignInDevice,
   request: { requestId: string; secret: string },
 ): Promise<{ deviceId: string; token: string }> {
   const target = { publicOrigin: gateway.publicOrigin, certificate: gateway.leaf.cert };

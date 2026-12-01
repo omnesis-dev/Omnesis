@@ -12,6 +12,7 @@
 
 import dns from "node:dns/promises";
 import net from "node:net";
+import { fetchConfidentially, type ConfidentialInferenceConfig } from "./confidential-inference.js";
 import type { LookupAddress } from "node:dns";
 
 const MAX_REDIRECTS = 5;
@@ -32,6 +33,12 @@ export interface InferenceUrlPolicy {
 export interface InferenceFetchPolicy extends InferenceUrlPolicy {
   /** Test seam for HTTP callers that already inject fetch. Defaults to global fetch. */
   fetchFn?: typeof fetch;
+  /**
+   * The backend runs in attested enclaves: the request is sent only to the
+   * verified enclave, with its body sealed to it (see `confidential-inference.ts`).
+   * The sealed request goes out through this same policy and `fetchFn`.
+   */
+  confidential?: ConfidentialInferenceConfig;
 }
 
 export class InferenceUrlPolicyError extends Error {
@@ -248,6 +255,20 @@ export async function fetchWithInferenceUrlPolicy(
   init: RequestInit = {},
   policy: InferenceFetchPolicy = {},
 ): Promise<Response> {
+  if (policy.confidential) {
+    const { confidential, ...plain } = policy;
+    // Verifying the enclave reaches the provider's attestation services
+    // whatever the configured address, so it needs the remote opt-in too.
+    if (plain.allowRemoteInference !== true) {
+      throw new InferenceUrlPolicyError(
+        rawUrl,
+        "confidential backends verify their enclave with the provider; set inference.allowRemoteInference=true to use one",
+        "remote_inference_disabled",
+      );
+    }
+    await assertInferenceUrlAllowed(rawUrl, plain);
+    return fetchConfidentially(confidential, rawUrl, init, sealedRequestFetch(plain));
+  }
   const fetchFn = policy.fetchFn ?? fetch;
   let currentUrl = rawUrl;
 
@@ -273,4 +294,25 @@ export async function fetchWithInferenceUrlPolicy(
   }
 
   throw new InferenceUrlPolicyError(rawUrl, `too many redirects (>${MAX_REDIRECTS})`);
+}
+
+/**
+ * The network fetch under a confidential channel: the provider hands it each
+ * sealed request (a `Request`, or a URL and init), and it goes out under the
+ * caller's own policy, without the confidential flag.
+ */
+export function sealedRequestFetch(policy: InferenceFetchPolicy): typeof fetch {
+  return (input, init) => {
+    if (input instanceof Request) {
+      const requestInit: RequestInit & { duplex?: "half" } = {
+        method: input.method,
+        headers: input.headers,
+        signal: input.signal,
+        ...(input.body ? { body: input.body, duplex: "half" } : {}),
+        ...init,
+      };
+      return fetchWithInferenceUrlPolicy(input.url, requestInit, policy);
+    }
+    return fetchWithInferenceUrlPolicy(String(input), init ?? {}, policy);
+  };
 }

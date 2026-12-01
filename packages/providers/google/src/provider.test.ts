@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createLogger, isMissingCredentialsError } from "@omnesis/core";
 import { AuthFailure } from "@omnesis/source-sdk";
+import { withLoopbackCallbackPort } from "@omnesis/source-sdk/testing";
 
 /**
  * The googleapis SDK, replaced wholesale.
@@ -79,15 +80,6 @@ async function configDirWithClient(port: number): Promise<string> {
     }),
   );
   return dir;
-}
-
-/** A port nothing is listening on. */
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((ready) => probe.listen(0, "127.0.0.1", ready));
-  const { port } = probe.address() as AddressInfo;
-  await new Promise<void>((closed) => probe.close(() => closed()));
-  return port;
 }
 
 /** A port something else already holds, and the way to give it back. */
@@ -271,21 +263,24 @@ describe("Google authenticate", () => {
     "the browser redirect reaches the held listener (bind override: %s)",
     async (bindHost) => {
       vi.stubEnv("OMNESIS_OAUTH_CALLBACK_HOST", bindHost);
-      const port = await freePort();
-      const configDir = await configDirWithClient(port);
-      let browserSaw = "";
-      const { session, shown, asked } = scriptedSession({
-        configDir,
-        // Answering the instant the redirect is shown is the whole point: an
-        // operator already signed in completes Google's consent in under a
-        // second, and a listener bound afterwards would never see it.
-        answer: async (challenge) => {
-          browserSaw = await completeInBrowser(challenge, port, { code: "browser-code" });
-          return await new Promise<never>(() => {});
+      const { configDir, browserSaw, shown, asked, result } = await withLoopbackCallbackPort(
+        async (port) => {
+          const configDir = await configDirWithClient(port);
+          let browserSaw = "";
+          const { session, shown, asked } = scriptedSession({
+            configDir,
+            // Answering the instant the redirect is shown is the whole point: an
+            // operator already signed in completes Google's consent in under a
+            // second, and a listener bound afterwards would never see it.
+            answer: async (challenge) => {
+              browserSaw = await completeInBrowser(challenge, port, { code: "browser-code" });
+              return await new Promise<never>(() => {});
+            },
+          });
+          const result = await authenticateWith(session, {});
+          return { configDir, browserSaw, shown, asked, result };
         },
-      });
-
-      const result = await authenticateWith(session, {});
+      );
 
       expect(browserSaw).toBe("Authentication successful! You can close this tab.");
       expect(asked).toHaveLength(1);
@@ -307,14 +302,13 @@ describe("Google authenticate", () => {
   test("a code brought back by hand finishes the same flow", async () => {
     // The browser is on another machine, so nothing reaches the loopback
     // listener and the operator pastes the code out of the address bar.
-    const port = await freePort();
-    const configDir = await configDirWithClient(port);
-    const { session } = scriptedSession({
-      configDir,
-      answer: async () => ({ code: "pasted-code" }),
+    const result = await withLoopbackCallbackPort(async (port) => {
+      const { session } = scriptedSession({
+        configDir: await configDirWithClient(port),
+        answer: async () => ({ code: "pasted-code" }),
+      });
+      return await authenticateWith(session, {});
     });
-
-    const result = await authenticateWith(session, {});
 
     expect(gapi.getToken).toHaveBeenCalledWith("pasted-code");
     expect(result.accounts[0].accountId).toBe(ACCOUNT);
@@ -324,11 +318,13 @@ describe("Google authenticate", () => {
   // browser silently re-authorizes that account — so adding a second mailbox
   // overwrote the first account's tokens and registered no new source.
   test("a first-time add forces the account chooser", async () => {
-    const configDir = await configDirWithClient(await freePort());
-    await authenticateWith(
-      scriptedSession({ configDir, answer: async () => ({ code: "c" }) }).session,
-      {},
-    );
+    await withLoopbackCallbackPort(async (port) => {
+      const configDir = await configDirWithClient(port);
+      await authenticateWith(
+        scriptedSession({ configDir, answer: async () => ({ code: "c" }) }).session,
+        {},
+      );
+    });
     expect(gapi.generateAuthUrl.mock.calls[0][0]).toMatchObject({
       prompt: "select_account consent",
       access_type: "offline",
@@ -337,12 +333,14 @@ describe("Google authenticate", () => {
   });
 
   test("a renewal pins the account it is refreshing and skips the chooser", async () => {
-    const configDir = await configDirWithClient(await freePort());
-    await authenticateWith(
-      scriptedSession({ configDir, accountId: ACCOUNT, answer: async () => ({ code: "c" }) })
-        .session,
-      {},
-    );
+    await withLoopbackCallbackPort(async (port) => {
+      const configDir = await configDirWithClient(port);
+      await authenticateWith(
+        scriptedSession({ configDir, accountId: ACCOUNT, answer: async () => ({ code: "c" }) })
+          .session,
+        {},
+      );
+    });
     expect(gapi.generateAuthUrl.mock.calls[0][0]).toMatchObject({
       prompt: "consent",
       login_hint: ACCOUNT,
@@ -350,15 +348,16 @@ describe("Google authenticate", () => {
   });
 
   test("a renewal that authorized somebody else is refused before anything is written", async () => {
-    const port = await freePort();
-    const configDir = await configDirWithClient(port);
-    const { session } = scriptedSession({
-      configDir,
-      accountId: "jamie.lopez@example.com",
-      answer: async () => ({ code: "code" }),
-    });
-
-    const failure = await authenticateWith(session, {}).catch((err: unknown) => err);
+    let configDir = "";
+    const failure = await withLoopbackCallbackPort(async (port) => {
+      configDir = await configDirWithClient(port);
+      const { session } = scriptedSession({
+        configDir,
+        accountId: "jamie.lopez@example.com",
+        answer: async () => ({ code: "code" }),
+      });
+      return await authenticateWith(session, {});
+    }).catch((err: unknown) => err);
 
     expect(failure).toBeInstanceOf(AuthFailure);
     expect((failure as AuthFailure).code).toBe("identity-mismatch");
@@ -367,30 +366,32 @@ describe("Google authenticate", () => {
   });
 
   test("the token file that predates per-account storage is removed", async () => {
-    const port = await freePort();
-    const configDir = await configDirWithClient(port);
-    const legacy = join(configDir, "google-tokens.json");
-    await writeFile(legacy, JSON.stringify({ refresh_token: "old" }));
-
-    await authenticateWith(
-      scriptedSession({ configDir, answer: async () => ({ code: "c" }) }).session,
-      {},
-    );
+    const legacy = await withLoopbackCallbackPort(async (port) => {
+      const configDir = await configDirWithClient(port);
+      const legacy = join(configDir, "google-tokens.json");
+      await writeFile(legacy, JSON.stringify({ refresh_token: "old" }));
+      await authenticateWith(
+        scriptedSession({ configDir, answer: async () => ({ code: "c" }) }).session,
+        {},
+      );
+      return legacy;
+    });
 
     expect(existsSync(legacy)).toBe(false);
   });
 
   test("a grant missing some of what was asked for connects, and says so", async () => {
-    const port = await freePort();
-    const configDir = await configDirWithClient(port);
     gapi.getToken.mockResolvedValue({
       tokens: { refresh_token: "refresh-token", scope: SCOPES[0] },
     });
 
-    const result = await authenticateWith(
-      scriptedSession({ configDir, answer: async () => ({ code: "c" }) }).session,
-      {},
-    );
+    const result = await withLoopbackCallbackPort(async (port) => {
+      const configDir = await configDirWithClient(port);
+      return await authenticateWith(
+        scriptedSession({ configDir, answer: async () => ({ code: "c" }) }).session,
+        {},
+      );
+    });
 
     expect(result.accounts[0].state).toEqual({ status: "connected", scopes: [SCOPES[0]] });
     expect(result.notices?.[0].detail).toContain(SCOPES[1]);
@@ -412,17 +413,17 @@ describe("Google authenticate failure vocabulary", () => {
     params: Record<string, string>,
     options: { accountId?: string } = {},
   ): Promise<AuthFailure> {
-    const port = await freePort();
-    const configDir = await configDirWithClient(port);
-    const { session } = scriptedSession({
-      configDir,
-      accountId: options.accountId,
-      answer: async (challenge) => {
-        await completeInBrowser(challenge, port, params);
-        return await new Promise<never>(() => {});
-      },
-    });
-    const err = await authenticateWith(session, {}).catch((e: unknown) => e);
+    const err = await withLoopbackCallbackPort(async (port) => {
+      const { session } = scriptedSession({
+        configDir: await configDirWithClient(port),
+        accountId: options.accountId,
+        answer: async (challenge) => {
+          await completeInBrowser(challenge, port, params);
+          return await new Promise<never>(() => {});
+        },
+      });
+      return await authenticateWith(session, {});
+    }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AuthFailure);
     return err as AuthFailure;
   }
@@ -441,20 +442,17 @@ describe("Google authenticate failure vocabulary", () => {
   });
 
   test("an authorization for another sign-in attempt is refused", async () => {
-    const port = await freePort();
-    const configDir = await configDirWithClient(port);
-    const { session } = scriptedSession({
-      configDir,
-      answer: async (challenge) => {
-        const query = new URLSearchParams({ code: "abc", state: "some-other-attempt" });
-        await fetch(`http://127.0.0.1:${port}/oauth2callback?${query.toString()}`);
-        return await new Promise<never>(() => {});
-      },
-    });
-
-    const failure = (await authenticateWith(session, {}).catch(
-      (err: unknown) => err,
-    )) as AuthFailure;
+    const failure = (await withLoopbackCallbackPort(async (port) => {
+      const { session } = scriptedSession({
+        configDir: await configDirWithClient(port),
+        answer: async () => {
+          const query = new URLSearchParams({ code: "abc", state: "some-other-attempt" });
+          await fetch(`http://127.0.0.1:${port}/oauth2callback?${query.toString()}`);
+          return await new Promise<never>(() => {});
+        },
+      });
+      return await authenticateWith(session, {});
+    }).catch((err: unknown) => err)) as AuthFailure;
 
     expect(failure).toBeInstanceOf(AuthFailure);
     expect(failure.code).toBe("unknown");
@@ -464,16 +462,13 @@ describe("Google authenticate failure vocabulary", () => {
   test("a state that does not match the one this attempt minted is refused", async () => {
     // The pasted-code path: the answer carries a state of its own, and it
     // belongs to a different sign-in.
-    const port = await freePort();
-    const configDir = await configDirWithClient(port);
-    const { session } = scriptedSession({
-      configDir,
-      answer: async () => ({ code: "abc", state: "some-other-attempt" }),
-    });
-
-    const failure = (await authenticateWith(session, {}).catch(
-      (err: unknown) => err,
-    )) as AuthFailure;
+    const failure = (await withLoopbackCallbackPort(async (port) => {
+      const { session } = scriptedSession({
+        configDir: await configDirWithClient(port),
+        answer: async () => ({ code: "abc", state: "some-other-attempt" }),
+      });
+      return await authenticateWith(session, {});
+    }).catch((err: unknown) => err)) as AuthFailure;
 
     expect(failure.code).toBe("unknown");
     expect(gapi.getToken).not.toHaveBeenCalled();
@@ -498,13 +493,10 @@ describe("Google authenticate failure vocabulary", () => {
   });
 
   test("nobody finishing the sign-in is a timeout, not an expired challenge", async () => {
-    const port = await freePort();
-    const configDir = await configDirWithClient(port);
-    const { session } = scriptedSession({ configDir });
-
-    const failure = (await authenticateWith(session, { timeoutMs: 25 }).catch(
-      (err: unknown) => err,
-    )) as AuthFailure;
+    const failure = (await withLoopbackCallbackPort(async (port) => {
+      const { session } = scriptedSession({ configDir: await configDirWithClient(port) });
+      return await authenticateWith(session, { timeoutMs: 25 });
+    }).catch((err: unknown) => err)) as AuthFailure;
 
     expect(failure).toBeInstanceOf(AuthFailure);
     expect(failure.code).toBe("timeout");
@@ -569,16 +561,16 @@ describe("Google authenticate failure vocabulary", () => {
   });
 
   test("tokens that cannot be stored are reported as such, by their own class", async () => {
-    const port = await freePort();
-    const configDir = await configDirWithClient(port);
-    // A directory where the token file belongs makes the write fail.
-    await mkdir(join(configDir, "google", ACCOUNT, "tokens.json"), { recursive: true });
-    const { session } = scriptedSession({
-      configDir,
-      answer: async () => ({ code: "abc" }),
-    });
-
-    const failure = (await authenticateWith(session, {}).catch((err: unknown) => err)) as {
+    const failure = (await withLoopbackCallbackPort(async (port) => {
+      const configDir = await configDirWithClient(port);
+      // A directory where the token file belongs makes the write fail.
+      await mkdir(join(configDir, "google", ACCOUNT, "tokens.json"), { recursive: true });
+      const { session } = scriptedSession({
+        configDir,
+        answer: async () => ({ code: "abc" }),
+      });
+      return await authenticateWith(session, {});
+    }).catch((err: unknown) => err)) as {
       name?: string;
       accountId?: string;
     };

@@ -3,6 +3,7 @@
 
 import { html } from "htm/preact";
 import { navigate } from "../lib/router.js";
+import { ConfidentialShield } from "./confidential-shield.js";
 
 /** Shared navigation marker; diagnostic details belong on Models. */
 export function WarningTriangle({ label }) {
@@ -28,7 +29,7 @@ export function ModelHealthWarnings({ overview, role = null }) {
         <${WarningTriangle} label="Repeated model failures" />
         <div class="model-health-warning-content">
           <h3>${capability.title}: repeated model failures</h3>
-          <p>${display?.modelName ? [display.providerLabel, display.modelName].filter(Boolean).join(" · ") : warning.assignment}</p>
+          <p>${display?.modelName ? [display.providerLabel, display.modelName].filter(Boolean).join(" · ") : warning.assignment}${display?.confidential ? html` <${ConfidentialShield} focusable />` : null}</p>
           <p>${warning.message}</p>
           <p class="model-health-warning-meta">At least ${warning.consecutiveFailures} consecutive failed requests.
             Last failure: <time datetime=${new Date(warning.lastFailedAt).toISOString()}>${new Date(warning.lastFailedAt).toLocaleString()}</time>.

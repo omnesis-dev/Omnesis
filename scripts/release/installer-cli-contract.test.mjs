@@ -80,7 +80,9 @@ describe("the installer served from main", () => {
         .join(" "),
     );
     // The collector's pairing, with every flag its `set --` lines add.
-    expect(said).toContainEqual(expect.stringMatching(/^pair --gateway-url .*--save --name$/));
+    expect(said).toContainEqual(
+      expect.stringMatching(/^pair --code-file --gateway-url .*--save --name$/),
+    );
     // The beside-Docker shim's uninstall, and the Docker launcher's calls
     // into the container.
     expect(said).toContain("keyring purge --yes");
@@ -112,6 +114,23 @@ describe("the installer served from main", () => {
       violations.every((v) => v.problem.kind === "flag" && v.problem.missing === "--name"),
     ).toBe(true);
     expect(violations.every((v) => v.problem.parent === "pair")).toBe(true);
+  });
+});
+
+describe("the pairing code from a file", () => {
+  test("is handed over only once a probe has found `pair --code-file`", () => {
+    const withoutCodeFile = structuredClone(released);
+    delete withoutCodeFile.commands.pair.flags["code-file"];
+    expect(checkInstaller(installer, withoutCodeFile)).toEqual([]);
+
+    const probe = `"$OMNESIS_BIN" pair --help 2>/dev/null | grep -q -- '--code-file'`;
+    expect(installer.split(probe).length - 1).toBe(2);
+    const unguarded = installer.replaceAll(`if ${probe}; then`, "if true; then");
+    const violations = checkInstaller(unguarded, withoutCodeFile);
+    expect(violations.length).toBeGreaterThan(0);
+    expect(
+      violations.every((v) => v.problem.kind === "flag" && v.problem.missing === "--code-file"),
+    ).toBe(true);
   });
 });
 

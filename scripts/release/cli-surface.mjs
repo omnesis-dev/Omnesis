@@ -192,7 +192,10 @@ if (import.meta.main) {
       `Wrote the CLI surface of v${surface.version} (${Object.keys(surface.commands).length} commands) to ${flags.write}\n`,
     );
   } else {
-    process.stdout.write(await formatSurface(surface));
+    const text = await formatSurface(surface);
+    // A reader on a pipe takes the surface in pieces once it outgrows the
+    // pipe's buffer, so the exit waits for the last of it to be handed over.
+    await new Promise((written) => process.stdout.write(text, written));
   }
   // Flush the complete surface before exiting despite handles opened by command
   // imports. A pipe may buffer a large surface after stdout.write returns.

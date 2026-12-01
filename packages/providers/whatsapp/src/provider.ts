@@ -5,8 +5,6 @@ import { join } from "node:path";
 import { existsSync, readFileSync, readdirSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import makeWASocket, {
-  DisconnectReason,
-  fetchLatestBaileysVersion,
   makeCacheableSignalKeyStore,
   downloadMediaMessage,
   Browsers,
@@ -49,7 +47,19 @@ import {
   sealOmnesisMultiFileAuthState,
   useOmnesisMultiFileAuthState,
   isOmnesisAuthUnlinked,
+  readOmnesisAuthRefusal,
 } from "./baileys-auth-state.js";
+import {
+  classifyAccountRefusal,
+  persistedRefusalMessage,
+  type AccountRefusal,
+} from "./account-refusal.js";
+import {
+  CLIENT_VERSION_REJECTED_STATUS,
+  WaWebVersionResolver,
+  clientVersionRejectedMessage,
+  formatWaWebVersion,
+} from "./wa-web-version.js";
 import type { Boom } from "@hapi/boom";
 import type {
   SocketFactory,
@@ -423,7 +433,11 @@ export class WhatsAppProvider implements Provider {
    * Closes the dangling-timer half of cli-remove-toctou-leaves-orphan-state.
    */
   private shuttingDown = false;
-  private unlinked = false;
+  /**
+   * WhatsApp refused this account or link (see `classifyAccountRefusal`).
+   * While set, the provider makes no connection attempt of its own.
+   */
+  private refusal: AccountRefusal | null = null;
 
   get id(): ProviderId {
     return ProviderId(`whatsapp:${this._accountId}`);
@@ -468,7 +482,7 @@ export class WhatsAppProvider implements Provider {
   }
 
   async isAuthenticated(): Promise<boolean> {
-    if (this.unlinked || (await isOmnesisAuthUnlinked(this.authDir))) return false;
+    if (this.refusal?.persistent || (await isOmnesisAuthUnlinked(this.authDir))) return false;
     const credsPath = join(this.authDir, "creds.json");
     if (!existsSync(credsPath)) return false;
 
@@ -483,11 +497,20 @@ export class WhatsAppProvider implements Provider {
     }
   }
 
+  /**
+   * Why WhatsApp refused this link, when it is recorded as refused (a logout
+   * or a refused account), or null when it is not. Survives a restart.
+   */
+  async persistedRefusal(): Promise<string | null> {
+    if (this.refusal?.persistent) return this.refusal.message;
+    if (!(await isOmnesisAuthUnlinked(this.authDir))) return null;
+    return persistedRefusalMessage(await readOmnesisAuthRefusal(this.authDir), this._accountId);
+  }
+
   credentialState(): Promise<CredentialState> {
     return readConnectionState(async () => {
-      if (this.unlinked || (await isOmnesisAuthUnlinked(this.authDir))) {
-        return { status: "unlinked", detail: "This linked device was removed; pair it again." };
-      }
+      const refusal = await this.persistedRefusal();
+      if (refusal) return { status: "unlinked", detail: refusal };
       const raw = readSecretTextFileSync(join(this.authDir, "creds.json"), {
         configDir: this.configDir,
       });
@@ -634,6 +657,9 @@ export class WhatsAppProvider implements Provider {
     } finally {
       this.connected = false;
       this.surfacedConnectionError = null;
+      // Turning the source off and on again is how the owner clears a refusal
+      // that does not need a new link.
+      if (this.refusal && !this.refusal.persistent) this.refusal = null;
       const authDir = this.activeAuthDir;
       this.activeAuthDir = null;
       if (authDir) await quiesceOmnesisMultiFileAuthState(authDir);
@@ -649,6 +675,12 @@ export class WhatsAppProvider implements Provider {
    */
   async resume(): Promise<void> {
     if (this.connected) return;
+    // A refused link stays down until it is linked again; re-enabling the
+    // source must not repeat the login WhatsApp refused.
+    if (this.refusal?.persistent || (await isOmnesisAuthUnlinked(this.authDir))) {
+      log.warn("WhatsApp source re-enabled while its link is refused; not connecting");
+      return;
+    }
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -677,7 +709,7 @@ export class WhatsAppProvider implements Provider {
    * shown while WhatsApp is still unreachable.
    */
   connectionFailure(): WhatsAppConnectionFailure | null {
-    if (this.unlinked) return { kind: "auth", message: WhatsAppProvider.UNLINKED_MESSAGE };
+    if (this.refusal) return { kind: "auth", message: this.refusal.message };
     if (this.surfacedConnectionError === null) return null;
     return { kind: "network", message: this.surfacedConnectionError };
   }
@@ -899,10 +931,9 @@ export class WhatsAppProvider implements Provider {
   // enough not to hammer WhatsApp during a sustained outage, short enough that
   // the source self-heals within minutes of the link coming back.
   private static readonly RECONNECT_COOLDOWN_MS = 5 * 60_000;
-  private static readonly UNLINKED_MESSAGE =
-    "WhatsApp logged out — device was unlinked. Run 'add whatsapp' to re-pair.";
 
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly waWebVersion = new WaWebVersionResolver();
 
   private static computeReconnectDelay(attempt: number): number {
     const exp = Math.min(
@@ -916,13 +947,13 @@ export class WhatsAppProvider implements Provider {
 
   /**
    * Build the production socket factory: per-attempt `useMultiFileAuthState`
-   * read + `makeWASocket`. The version fetch happens once outside the
-   * factory so a reconnect storm doesn't hammer Baileys's version endpoint.
+   * read + `makeWASocket`. Each attempt asks `waWebVersion` which WhatsApp
+   * Web version to advertise; the resolver caches its answer, so a reconnect
+   * storm does not repeat the lookup, and looks again once WhatsApp refuses
+   * the version as too old.
    */
-  private async createDefaultSocketFactory(): Promise<SocketFactory> {
-    const { version } = await fetchLatestBaileysVersion();
+  private createDefaultSocketFactory(): SocketFactory {
     log.info("Connecting to WhatsApp");
-    log.debug("WhatsApp Web version", { version });
 
     // Pair as a macOS desktop companion. Baileys only unlocks full-history
     // sync when the `browser` tuple is "Mac OS"/"Desktop" (upstream maps that
@@ -934,8 +965,18 @@ export class WhatsAppProvider implements Provider {
     // WhiskeySockets/Baileys#2693). Keep the patch until that ships.
     const browser = Browsers.macOS("Desktop");
 
+    let advertised: string | null = null;
     return {
+      clientVersionRejected: (clientVersion) => {
+        if (clientVersion) this.waWebVersion.markRejected(clientVersion);
+      },
       createSocket: async (): Promise<SocketFactoryResult> => {
+        const { version, source } = await this.waWebVersion.resolve();
+        const clientVersion = formatWaWebVersion(version);
+        if (clientVersion !== advertised) {
+          advertised = clientVersion;
+          log.info(`Advertising WhatsApp Web ${clientVersion} (from ${source})`);
+        }
         const authDir = this.authDir;
         const { state, saveCreds, setLinkedState } = await useOmnesisMultiFileAuthState(
           authDir,
@@ -962,7 +1003,7 @@ export class WhatsAppProvider implements Provider {
           logger: this.pinoLogger,
           getMessage: async (key) => this.lookupMessageForBaileys(key),
         });
-        return { sock, saveCreds, setLinkedState, creds: state.creds, authDir };
+        return { sock, saveCreds, setLinkedState, creds: state.creds, authDir, clientVersion };
       },
     };
   }
@@ -976,7 +1017,7 @@ export class WhatsAppProvider implements Provider {
     // Bump synchronously, before any await, so a concurrent suspend/resume can't
     // race a stale closure in via the factory-creation await window.
     const generation = ++this.connectionGeneration;
-    const factory = this.socketFactory ?? (await this.createDefaultSocketFactory());
+    const factory = this.socketFactory ?? this.createDefaultSocketFactory();
     if (this.shuttingDown || generation !== this.connectionGeneration) {
       throw new Error("WhatsApp connection was cancelled");
     }
@@ -1104,7 +1145,7 @@ export class WhatsAppProvider implements Provider {
           }
 
           if (connection === "open") {
-            this.unlinked = false;
+            this.refusal = null;
             // A pairing attempt must not be the connection WhatsApp delivers
             // the once-per-link bootstrap to. Everything that arrives after
             // this point on a pairing socket is acknowledged to WhatsApp and
@@ -1227,7 +1268,9 @@ export class WhatsAppProvider implements Provider {
             // un-classified termination). Surface the server's own reason so a
             // recurring failure is diagnosable from the logs alone.
             const reason = boom?.output?.payload?.message ?? boom?.message;
-            const shouldReconnect = statusCode !== DisconnectReason.loggedOut || !creds.me?.id;
+            const refusal = classifyAccountRefusal(statusCode, !!creds.me?.id, this._accountId);
+            const clientVersionRejected = statusCode === CLIENT_VERSION_REJECTED_STATUS;
+            if (clientVersionRejected) factory.clientVersionRejected?.(result.clientVersion);
 
             // `disconnect()` flipped `shuttingDown` before calling
             // `sock.end()`. Honour it — every reconnect after that point
@@ -1238,28 +1281,36 @@ export class WhatsAppProvider implements Provider {
               return;
             }
 
-            if (!shouldReconnect) {
-              this.unlinked = true;
-              try {
-                await result.setLinkedState?.(false);
-              } catch {
-                log.warn("Could not persist the linked-device status marker");
+            if (refusal) {
+              // No retry and no cool-down: another attempt would repeat the
+              // login WhatsApp just refused.
+              this.refusal = refusal;
+              if (refusal.persistent) {
+                try {
+                  await result.setLinkedState?.(false, refusal.statusCode);
+                } catch {
+                  log.warn("Could not persist the linked-device status marker");
+                }
               }
               if (this.shuttingDown || isStale()) return;
-              log.error("WhatsApp logged out — need to re-pair");
+              log.error(`${refusal.message}${reason ? ` (${reason})` : ""}`);
               this.connected = false;
-              this.connectionErrorHandler?.(WhatsAppProvider.UNLINKED_MESSAGE);
+              this.connectionErrorHandler?.(refusal.message);
               clearTimeout(handshakeTimeout);
-              reject(new Error("WhatsApp logged out"));
+              reject(new Error(refusal.message));
               return;
             }
 
             this.connected = false;
             reconnectAttempts++;
             if (reconnectAttempts > WhatsAppProvider.MAX_RECONNECT_ATTEMPTS) {
-              const msg =
-                `WhatsApp reconnect failed after ${WhatsAppProvider.MAX_RECONNECT_ATTEMPTS} attempts ` +
-                `(lastStatusCode=${statusCode ?? "unknown"}${reason ? `: ${reason}` : ""})`;
+              const msg = clientVersionRejected
+                ? clientVersionRejectedMessage(
+                    WhatsAppProvider.MAX_RECONNECT_ATTEMPTS,
+                    result.clientVersion,
+                  )
+                : `WhatsApp reconnect failed after ${WhatsAppProvider.MAX_RECONNECT_ATTEMPTS} attempts ` +
+                  `(lastStatusCode=${statusCode ?? "unknown"}${reason ? `: ${reason}` : ""})`;
               log.error(msg);
               // The create-time connection can't hang `create()`, so surface the
               // failure and reject — setup fails loudly and the operator sees it.

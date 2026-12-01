@@ -568,6 +568,20 @@ enum PreviewMocks {
         multiDeviceMode: "replicated",
         resyncModes: resyncModesBoth
     )
+    /// This phone's Photos source, as the sources list shows it.
+    static let sourceLocalPhotos = SourceRecord(
+        id: "photos:local",
+        type: "photos",
+        accountId: "local",
+        deviceId: "dev_iphone",
+        config: [:],
+        enabled: true,
+        createdAt: 0,
+        updatedAt: 0,
+        members: ["dev_iphone"],
+        multiDeviceMode: "partitioned",
+        resyncModes: resyncModesBoth
+    )
     static let sourceWhatsApp = SourceRecord(
         id: "whatsapp-messages:+15550100000",
         type: "whatsapp-messages",
@@ -638,6 +652,41 @@ enum PreviewMocks {
         sourceGmail, sourceAppleNotes, sourceAppleHealth,
         sourceWhatsApp, sourceStrava, sourceExpiring, sourceStale, sourceSharedVault,
     ]
+
+    // MARK: - Search source chips
+
+    /// A second invented Gmail account, so the chip row shows two accounts
+    /// folding into one "Gmail" chip.
+    static let sourceGmailSecond = SourceRecord(
+        id: "gmail:second@example.com",
+        type: "gmail",
+        accountId: "second@example.com",
+        deviceId: "dev_mac_mini"
+    )
+    static let searchChipSources: [SourceRecord] = sources + [sourceGmailSecond]
+    /// Display names as the fixture sources' descriptors would declare them;
+    /// `apple-notes` is left out to show the title-cased fallback.
+    static let searchChipLabelByType: [String: String] = [
+        "gmail": "Gmail",
+        "apple-health": "Apple Health",
+        "whatsapp-messages": "WhatsApp",
+        "strava-activities": "Strava",
+        "plaid": "Plaid",
+        "obsidian": "Obsidian",
+    ]
+    /// Invented counts: the second Gmail account lifts Gmail past Strava.
+    static let searchChipStatusSnapshot = StatusSnapshot(
+        documents: StatusSnapshot.Documents(
+            total: statusSnapshot.documents.total + 2400,
+            bySource: statusSnapshot.documents.bySource.merging(
+                [sourceGmailSecond.id: 2400], uniquingKeysWith: +
+            ),
+            unitCountBySource: nil
+        ),
+        dbSizeBytes: statusSnapshot.dbSizeBytes,
+        latestActivityBySource: statusSnapshot.latestActivityBySource,
+        experimental: false
+    )
 
     static let deviceNames: [String: String] = [
         "dev_mac_mini": "mac-mini",
@@ -866,6 +915,53 @@ enum PreviewMocks {
         progress: nil,
         startedAt: nil,
         lastSyncAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-300)),
+        errorMessage: nil,
+        erroredAt: nil,
+        lastUpdated: Int64(Date().timeIntervalSince1970 * 1000)
+    )
+    /// A phone source walking a library it mostly sent already: every
+    /// photo it checks counts, against the library's size.
+    static let syncProgressDeterminate = SourceSyncStatus.Progress(
+        phase: "Checking your library", total: 5787, processed: 2340,
+        percentComplete: nil, message: nil
+    )
+    /// A list whose length the source cannot know: a running count.
+    static let syncProgressIndeterminate = SourceSyncStatus.Progress(
+        phase: "Reading motion activity", total: nil, processed: 1284,
+        percentComplete: nil, message: nil
+    )
+    /// A phase that has started and counted nothing yet.
+    static let syncProgressStarting = SourceSyncStatus.Progress(
+        phase: "Analysing new photos", total: 46, processed: 0,
+        percentComplete: nil, message: nil
+    )
+    /// The last item of a phase, just before the pass moves on or ends.
+    static let syncProgressFinishedPhase = SourceSyncStatus.Progress(
+        phase: "Reading health history", total: 84, processed: 84,
+        percentComplete: nil, message: nil
+    )
+    /// This phone's Photos source mid-walk.
+    static let syncStatusLocalPhotosWalking = SourceSyncStatus(
+        sourceId: "photos:local",
+        deviceId: "dev_iphone",
+        state: "syncing",
+        unitName: nil,
+        progress: syncProgressDeterminate,
+        startedAt: Int64(Date().addingTimeInterval(-90).timeIntervalSince1970 * 1000),
+        lastSyncAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-600)),
+        errorMessage: nil,
+        erroredAt: nil,
+        lastUpdated: Int64(Date().timeIntervalSince1970 * 1000)
+    )
+    /// A phone motion-activity source with a running count only.
+    static let syncStatusLocalActivityCounting = SourceSyncStatus(
+        sourceId: "activity-segments:local",
+        deviceId: "dev_iphone",
+        state: "syncing",
+        unitName: nil,
+        progress: syncProgressIndeterminate,
+        startedAt: Int64(Date().addingTimeInterval(-5).timeIntervalSince1970 * 1000),
+        lastSyncAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3600)),
         errorMessage: nil,
         erroredAt: nil,
         lastUpdated: Int64(Date().timeIntervalSince1970 * 1000)
@@ -1627,6 +1723,25 @@ enum PreviewMocks {
     )
 
     // MARK: - Search
+
+    /// A source type the app has no built-in name for; only the gateway's
+    /// published label can name it.
+    static let gatewayNamedSourceLabels: [String: String] = ["quo-messages": "Quo"]
+
+    static let searchResultFromGatewayNamedSource = SearchResultItem(
+        documentId: "quo-text-0101",
+        sourceId: "quo-messages:OR0100example",
+        documentType: "message",
+        title: "Maya Reeves",
+        sourceUrl: nil,
+        appUrl: nil,
+        sourceCreatedAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3600 * 2)),
+        author: "Maya Reeves",
+        chunkText: "Running ten minutes late for the studio walkthrough. Start without me and I'll catch up on the floor plan.",
+        score: 0.84,
+        refCount: nil,
+        scoreBreakdown: nil
+    )
 
     static let searchResults: [SearchResultItem] = [
         SearchResultItem(
@@ -5115,6 +5230,14 @@ enum PreviewMocks {
         return seed
     }()
 
+    /// The connected rich transcript with Timeline content, so the closed
+    /// panel and its sticky tabs are live (`DEMO_AGENT_PREVIEW=timeline`).
+    static let agentTimelineTranscript: AppStore.AgentPreviewSeed = {
+        var seed = agentStoreTranscript
+        seed.trailAnnotations = trailVoucherAnnotations
+        return seed
+    }()
+
     /// Existing pinned chat used to verify the top-right actions beside the
     /// new-chat button. The transcript content stays shared with the rich seed.
     static let agentPinnedTranscript: AppStore.AgentPreviewSeed = {
@@ -7830,6 +7953,543 @@ extension PreviewMocks {
         let session = realtimeListening
         session.replyFailure = RealtimeCallFailure(code: "rate_limited", fatal: false, retryable: true)
         return session
+    }
+
+    // MARK: - Document previews
+
+    /// A desktop-browser viewport capture of an invented workshop page.
+    static let webPagePreview = DocumentPreview(
+        url: "/documents/web-ceramics/preview",
+        contentType: "image/jpeg",
+        width: 1440,
+        height: 900,
+        capturedAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3600 * 5))
+    )
+
+    /// A phone-shaped capture, taller than it is wide, of an invented trail guide.
+    static let tallPagePreview = DocumentPreview(
+        url: "/documents/web-trail/preview",
+        contentType: "image/jpeg",
+        width: 780,
+        height: 1688,
+        capturedAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-86400 * 2))
+    )
+
+    /// A preview the gateway describes but no longer serves (the source answers 404).
+    static let missingPagePreview = DocumentPreview(
+        url: "/documents/web-soup/preview",
+        contentType: "image/webp",
+        width: 1280,
+        height: 800,
+        capturedAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-86400 * 6))
+    )
+
+    // Attachment previews: small generated images, drawn in code, of
+    // invented subjects.
+
+    /// A landscape photo's thumbnail.
+    static let harbourPhotoPreview = DocumentPreview(
+        url: "/documents/att-harbour/preview",
+        contentType: "image/jpeg",
+        width: 320,
+        height: 240,
+        capturedAt: "2026-11-18T09:12:00Z"
+    )
+
+    /// A portrait photo's thumbnail.
+    static let ferrisPhotoPreview = DocumentPreview(
+        url: "/documents/att-ferris/preview",
+        contentType: "image/jpeg",
+        width: 240,
+        height: 320,
+        capturedAt: "2026-11-18T09:14:00Z"
+    )
+
+    /// A video's poster frame.
+    static let kiteVideoPreview = DocumentPreview(
+        url: "/documents/att-kite/preview",
+        contentType: "image/jpeg",
+        width: 320,
+        height: 180,
+        capturedAt: "2026-11-18T09:20:00Z"
+    )
+
+    /// A PDF's first page.
+    static let menuPDFPreview = DocumentPreview(
+        url: "/documents/att-menu/preview",
+        contentType: "image/jpeg",
+        width: 204,
+        height: 264,
+        capturedAt: "2026-11-18T09:25:00Z"
+    )
+
+    /// An attachment preview the gateway describes but no longer serves.
+    static let missingAttachmentPreview = DocumentPreview(
+        url: "/documents/att-gone/preview",
+        contentType: "image/jpeg",
+        width: 320,
+        height: 240,
+        capturedAt: "2026-11-18T09:30:00Z"
+    )
+
+    /// Encoded placeholder images for the fixtures above, drawn in code.
+    static let documentPreviewImageData: [String: Data] = [
+        webPagePreview.url: PreviewPageArt.landscape.jpeg(width: webPagePreview.width, height: webPagePreview.height),
+        tallPagePreview.url: PreviewPageArt.tall.jpeg(width: tallPagePreview.width, height: tallPagePreview.height),
+        harbourPhotoPreview.url: PreviewAttachmentArt.harbour.jpeg(size: harbourPhotoPreview),
+        ferrisPhotoPreview.url: PreviewAttachmentArt.ferrisWheel.jpeg(size: ferrisPhotoPreview),
+        kiteVideoPreview.url: PreviewAttachmentArt.kite.jpeg(size: kiteVideoPreview),
+        menuPDFPreview.url: PreviewAttachmentArt.menuPage.jpeg(size: menuPDFPreview),
+    ]
+
+    /// Serves `documentPreviewImageData` and answers 404 for anything else.
+    static let documentPreviewSource: any DocumentPreviewImageSource = PreviewDocumentPreviewSource()
+
+    /// Decode every fixture image into the shared decoded-image cache at each
+    /// surface's size, so a synchronous snapshot render shows them on its
+    /// first frame.
+    static func primeDocumentPreviewImages() {
+        for preview in [
+            webPagePreview, tallPagePreview,
+            harbourPhotoPreview, ferrisPhotoPreview, kiteVideoPreview, menuPDFPreview,
+        ] {
+            guard let data = documentPreviewImageData[preview.url] else { continue }
+            for size in [
+                DocumentPreviewPixelSize.thumbnail,
+                DocumentPreviewPixelSize.banner,
+                DocumentPreviewPixelSize.full,
+            ] {
+                if let image = DocumentPreviewDecoder.image(from: data, maxPixelSize: size) {
+                    DocumentPreviewImageCache.shared.insert(image, for: preview, maxPixelSize: size)
+                }
+            }
+        }
+    }
+
+    /// Search hits with and without previews: a landscape capture, a tall
+    /// capture, one whose image is gone, and a document with none.
+    static let searchResultsWithPreviews: [SearchResultItem] = [
+        SearchResultItem(
+            documentId: "web-ceramics",
+            sourceId: "web",
+            documentType: "page",
+            title: "Spring ceramics workshops — Studio Northstar",
+            sourceUrl: "https://studio-northstar.example.com/workshops",
+            appUrl: nil,
+            sourceCreatedAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3600 * 5)),
+            author: nil,
+            chunkText: "Six evening sessions on the wheel, from centring clay to glazing. Beginners welcome; tools and firing included.",
+            score: 0.88,
+            refCount: nil,
+            scoreBreakdown: nil,
+            preview: webPagePreview
+        ),
+        SearchResultItem(
+            documentId: "web-trail",
+            sourceId: "web",
+            documentType: "page",
+            title: "Riverside Estate trail guide",
+            sourceUrl: "https://riverside-estate.example.org/trails",
+            appUrl: nil,
+            sourceCreatedAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-86400 * 2)),
+            author: nil,
+            chunkText: "The lakeside loop is 6.4 km and mostly flat. Dogs on leads past the boathouse.",
+            score: 0.81,
+            refCount: nil,
+            scoreBreakdown: nil,
+            preview: tallPagePreview
+        ),
+        SearchResultItem(
+            documentId: "web-soup",
+            sourceId: "web",
+            documentType: "page",
+            title: "Weeknight lentil soup",
+            sourceUrl: "https://kitchen-notes.example.com/lentil-soup",
+            appUrl: nil,
+            sourceCreatedAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-86400 * 6)),
+            author: nil,
+            chunkText: "Red lentils, one onion, cumin and a squeeze of lemon. Ready in thirty minutes.",
+            score: 0.74,
+            refCount: nil,
+            scoreBreakdown: nil,
+            preview: missingPagePreview
+        ),
+        searchResults[0],
+    ]
+
+    static let recentDocumentsWithPreviews: [RecentDocument] = [
+        RecentDocument(
+            id: "web-ceramics",
+            sourceId: "web",
+            externalId: "https://studio-northstar.example.com/workshops",
+            title: "Spring ceramics workshops — Studio Northstar",
+            contentPreview: "Six evening sessions on the wheel, from centring clay to glazing.",
+            documentType: "page",
+            relevanceScore: nil,
+            sourceCreatedAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3600 * 5)),
+            sourceUpdatedAt: nil,
+            preview: webPagePreview
+        ),
+        RecentDocument(
+            id: "web-trail",
+            sourceId: "web",
+            externalId: "https://riverside-estate.example.org/trails",
+            title: "Riverside Estate trail guide",
+            contentPreview: "The lakeside loop is 6.4 km and mostly flat.",
+            documentType: "page",
+            relevanceScore: nil,
+            sourceCreatedAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-86400 * 2)),
+            sourceUpdatedAt: nil,
+            preview: tallPagePreview
+        ),
+        RecentDocument(
+            id: "web-notes",
+            sourceId: "web",
+            externalId: "https://kitchen-notes.example.com/",
+            title: "Kitchen notes",
+            contentPreview: "Recipes for busy weeknights.",
+            documentType: "page",
+            relevanceScore: nil,
+            sourceCreatedAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-86400 * 4)),
+            sourceUpdatedAt: nil
+        ),
+    ]
+
+    /// Attachments whose sources captured a preview for each: two photos,
+    /// a video and a PDF.
+    static let attachmentsWithPreviews: [DocumentAttachment] = [
+        attachment("att-harbour", "harbour-morning.jpg", mime: "image/jpeg", bytes: 2_400_000, preview: harbourPhotoPreview),
+        attachment("att-ferris", "pier-wheel.heic", mime: "image/heic", bytes: 1_850_000, preview: ferrisPhotoPreview),
+        attachment("att-kite", "kite-launch.mov", mime: "video/quicktime", bytes: 18_200_000, preview: kiteVideoPreview),
+        attachment("att-menu", "harvest-supper-menu.pdf", mime: "application/pdf", pages: 2, preview: menuPDFPreview),
+    ]
+
+    /// A photo and a video with previews, a PDF and an audio note without,
+    /// and a photo whose preview the gateway no longer serves.
+    static let attachmentsMixed: [DocumentAttachment] = [
+        attachment("att-harbour", "harbour-morning.jpg", mime: "image/jpeg", bytes: 2_400_000, preview: harbourPhotoPreview),
+        attachment("att-tickets", "ferry-tickets.pdf", mime: "application/pdf", pages: 1),
+        attachment("att-kite", "kite-launch.mov", mime: "video/quicktime", bytes: 18_200_000, preview: kiteVideoPreview),
+        attachment("att-gone", "IMG_0412.jpg", mime: "image/jpeg", bytes: 3_100_000, preview: missingAttachmentPreview),
+        attachment("att-voice", "voice-note.m4a", mime: "audio/mp4", bytes: 412_000),
+    ]
+
+    /// Attachments with no previews, so every tile is its type's placeholder.
+    static let attachmentsWithoutPreviews: [DocumentAttachment] = [
+        attachment("att-p1", "IMG_0398.heic", mime: "image/heic", bytes: 2_050_000),
+        attachment("att-p2", "boat-ride.mp4", mime: "video/mp4", bytes: 9_600_000),
+        attachment("att-p3", "rental-agreement.pdf", mime: "application/pdf", pages: 6),
+        attachment("att-p4", "packing-list.docx", mime: nil, bytes: 24000),
+    ]
+
+    /// Filenames far wider than a tile, with and without a preview.
+    static let attachmentsLongFilename: [DocumentAttachment] = [
+        attachment(
+            "att-long-1",
+            "community-garden-planting-day-group-photo-final-edit-v3.jpg",
+            mime: "image/jpeg",
+            bytes: 4_700_000,
+            preview: harbourPhotoPreview
+        ),
+        attachment(
+            "att-long-2",
+            "neighbourhood-association-autumn-meeting-minutes-and-budget.pdf",
+            mime: "application/pdf",
+            pages: 12
+        ),
+        attachment("att-short", "map.png", mime: "image/png", bytes: 88000),
+    ]
+
+    private static func attachment(
+        _ id: String,
+        _ title: String,
+        mime: String?,
+        bytes: Int64? = nil,
+        pages: Int? = nil,
+        preview: DocumentPreview? = nil
+    )
+        -> DocumentAttachment {
+        DocumentAttachment(
+            id: id,
+            externalId: "chat-thread-0042/att/\(id)",
+            title: title,
+            attachmentId: id,
+            mimeType: mime,
+            sizeBytes: bytes,
+            pages: pages,
+            truncated: false,
+            sourceUrl: "https://files.example.com/open/\(id)",
+            appUrl: nil,
+            preview: preview
+        )
+    }
+
+    /// A conversation with attachments, decoded from the wire shape.
+    static let documentDetailWithAttachments: DocumentDetail = {
+        let json = """
+        {
+          "id": "chat-thread-0042",
+          "provider_id": "chat",
+          "source_id": "\(sourceWhatsApp.id)",
+          "external_id": "chat-thread-0042",
+          "title": "Maya Reeves",
+          "content": "**Maya Reeves:** Made it to the harbour — photos attached!\\n\\n**Me:** The kite video is great. Is that the menu for Saturday?\\n\\n**Maya Reeves:** Yes, and the ferry tickets too.",
+          "content_hash": "sha256:preview-chat",
+          "metadata": "{\\"documentType\\":\\"conversation\\"}",
+          "source_created_at": "2026-11-18T09:30:00Z",
+          "source_updated_at": "2026-11-18T09:30:00Z",
+          "ingested_at": "2026-11-18T09:30:05Z",
+          "updated_at": "2026-11-18T09:30:05Z"
+        }
+        """
+        return try! JSONDecoder().decode(DocumentDetail.self, from: Data(json.utf8))
+    }()
+
+    /// A captured web page decoded from the wire shape, `preview` block included.
+    static let documentDetailWithPreview: DocumentDetail = {
+        let json = """
+        {
+          "id": "web-ceramics",
+          "provider_id": "web",
+          "source_id": "web",
+          "external_id": "https://studio-northstar.example.com/workshops",
+          "title": "Spring ceramics workshops — Studio Northstar",
+          "content": "# Spring ceramics workshops\\n\\nSix evening sessions on the wheel, from centring clay to glazing.\\n\\n- Tuesdays, 7–9 pm\\n- Beginners welcome\\n- Tools and firing included",
+          "content_hash": "sha256:preview-web",
+          "metadata": "{\\"documentType\\":\\"page\\",\\"sourceUrl\\":\\"https://studio-northstar.example.com/workshops\\"}",
+          "source_created_at": "2026-11-14T08:00:00Z",
+          "source_updated_at": "2026-11-14T08:00:00Z",
+          "ingested_at": "2026-11-14T08:00:05Z",
+          "updated_at": "2026-11-14T08:00:05Z",
+          "preview": {
+            "url": "\(webPagePreview.url)",
+            "contentType": "image/jpeg",
+            "width": 1440,
+            "height": 900,
+            "capturedAt": "\(webPagePreview.capturedAt)"
+          }
+        }
+        """
+        return try! JSONDecoder().decode(DocumentDetail.self, from: Data(json.utf8))
+    }()
+}
+
+@available(iOS 17.0, *)
+private struct PreviewDocumentPreviewSource: DocumentPreviewImageSource {
+    func imageData(for preview: DocumentPreview) async throws -> Data {
+        guard let data = PreviewMocks.documentPreviewImageData[preview.url] else {
+            throw GatewayClient.Error.notFound
+        }
+        return data
+    }
+}
+
+/// Placeholder attachment art for preview fixtures: simple invented
+/// scenes and a page, drawn with plain shapes at thumbnail size.
+enum PreviewAttachmentArt {
+    case harbour
+    case ferrisWheel
+    case kite
+    case menuPage
+
+    func jpeg(size preview: DocumentPreview) -> Data {
+        let size = CGSize(width: preview.width, height: preview.height)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            draw(in: context.cgContext, size: size)
+        }
+        return image.jpegData(compressionQuality: 0.85) ?? Data()
+    }
+
+    private func draw(in cg: CGContext, size: CGSize) {
+        let w = size.width
+        let h = size.height
+        switch self {
+        case .harbour:
+            sky(
+                cg,
+                size: size,
+                top: UIColor(red: 0.98, green: 0.72, blue: 0.5, alpha: 1),
+                bottom: UIColor(red: 0.99, green: 0.88, blue: 0.7, alpha: 1)
+            )
+            UIColor(red: 1, green: 0.95, blue: 0.75, alpha: 1).setFill()
+            cg.fillEllipse(in: CGRect(x: w * 0.62, y: h * 0.22, width: w * 0.16, height: w * 0.16))
+            UIColor(red: 0.2, green: 0.38, blue: 0.55, alpha: 1).setFill()
+            cg.fill(CGRect(x: 0, y: h * 0.6, width: w, height: h * 0.4))
+            UIColor(red: 0.15, green: 0.18, blue: 0.24, alpha: 1).setFill()
+            cg.fill(CGRect(x: w * 0.18, y: h * 0.55, width: w * 0.22, height: h * 0.07))
+            cg.fill(CGRect(x: w * 0.28, y: h * 0.3, width: w * 0.012, height: h * 0.25))
+            UIColor.white.setFill()
+            cg.move(to: CGPoint(x: w * 0.295, y: h * 0.32))
+            cg.addLine(to: CGPoint(x: w * 0.4, y: h * 0.52))
+            cg.addLine(to: CGPoint(x: w * 0.295, y: h * 0.52))
+            cg.fillPath()
+        case .ferrisWheel:
+            sky(
+                cg,
+                size: size,
+                top: UIColor(red: 0.36, green: 0.55, blue: 0.85, alpha: 1),
+                bottom: UIColor(red: 0.75, green: 0.86, blue: 0.97, alpha: 1)
+            )
+            let center = CGPoint(x: w * 0.5, y: h * 0.42)
+            let radius = w * 0.32
+            cg.setStrokeColor(UIColor(red: 0.95, green: 0.95, blue: 0.97, alpha: 1).cgColor)
+            cg.setLineWidth(w * 0.02)
+            cg.strokeEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+            for spoke in 0 ..< 8 {
+                let angle = CGFloat(spoke) * .pi / 4
+                let end = CGPoint(x: center.x + cos(angle) * radius, y: center.y + sin(angle) * radius)
+                cg.move(to: center)
+                cg.addLine(to: end)
+                cg.strokePath()
+                UIColor(red: 0.93, green: 0.36, blue: 0.36, alpha: 1).setFill()
+                cg.fillEllipse(in: CGRect(x: end.x - w * 0.035, y: end.y - w * 0.035, width: w * 0.07, height: w * 0.07))
+            }
+            UIColor(red: 0.42, green: 0.3, blue: 0.22, alpha: 1).setFill()
+            cg.fill(CGRect(x: 0, y: h * 0.82, width: w, height: h * 0.18))
+        case .kite:
+            sky(
+                cg,
+                size: size,
+                top: UIColor(red: 0.3, green: 0.62, blue: 0.86, alpha: 1),
+                bottom: UIColor(red: 0.68, green: 0.85, blue: 0.95, alpha: 1)
+            )
+            UIColor(red: 0.45, green: 0.7, blue: 0.35, alpha: 1).setFill()
+            cg.fill(CGRect(x: 0, y: h * 0.75, width: w, height: h * 0.25))
+            UIColor(red: 0.98, green: 0.78, blue: 0.2, alpha: 1).setFill()
+            cg.move(to: CGPoint(x: w * 0.62, y: h * 0.12))
+            cg.addLine(to: CGPoint(x: w * 0.7, y: h * 0.3))
+            cg.addLine(to: CGPoint(x: w * 0.62, y: h * 0.52))
+            cg.addLine(to: CGPoint(x: w * 0.54, y: h * 0.3))
+            cg.fillPath()
+            cg.setStrokeColor(UIColor(white: 1, alpha: 0.9).cgColor)
+            cg.setLineWidth(1.5)
+            cg.move(to: CGPoint(x: w * 0.62, y: h * 0.52))
+            cg.addQuadCurve(to: CGPoint(x: w * 0.3, y: h * 0.8), control: CGPoint(x: w * 0.5, y: h * 0.75))
+            cg.strokePath()
+        case .menuPage:
+            UIColor(red: 0.99, green: 0.98, blue: 0.95, alpha: 1).setFill()
+            cg.fill(CGRect(origin: .zero, size: size))
+            let ink = UIColor(red: 0.25, green: 0.2, blue: 0.18, alpha: 1)
+            let rule = UIColor(red: 0.8, green: 0.76, blue: 0.7, alpha: 1)
+            ink.setFill()
+            cg.fill(CGRect(x: w * 0.22, y: h * 0.08, width: w * 0.56, height: h * 0.05))
+            UIColor(red: 0.7, green: 0.42, blue: 0.22, alpha: 1).setFill()
+            cg.fill(CGRect(x: w * 0.4, y: h * 0.16, width: w * 0.2, height: h * 0.008))
+            for row in 0 ..< 6 {
+                let y = h * (0.24 + CGFloat(row) * 0.11)
+                ink.withAlphaComponent(0.8).setFill()
+                cg.fill(CGRect(x: w * 0.12, y: y, width: w * 0.45, height: h * 0.022))
+                rule.setFill()
+                cg.fill(CGRect(x: w * 0.12, y: y + h * 0.04, width: w * 0.7, height: h * 0.014))
+                ink.withAlphaComponent(0.6).setFill()
+                cg.fill(CGRect(x: w * 0.78, y: y, width: w * 0.1, height: h * 0.022))
+            }
+        }
+    }
+
+    private func sky(_ cg: CGContext, size: CGSize, top: UIColor, bottom: UIColor) {
+        let colors = [top.cgColor, bottom.cgColor] as CFArray
+        guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) else { return }
+        cg.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
+    }
+}
+
+/// Placeholder "web page" art for preview fixtures: an invented site drawn
+/// with plain shapes and text, never a real page.
+enum PreviewPageArt {
+    case landscape
+    case tall
+
+    func jpeg(width: Int, height: Int) -> Data {
+        let size = CGSize(width: width, height: height)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            draw(in: context.cgContext, size: size)
+        }
+        return image.jpegData(compressionQuality: 0.8) ?? Data()
+    }
+
+    private func draw(in cg: CGContext, size: CGSize) {
+        let ink = UIColor(red: 0.12, green: 0.14, blue: 0.2, alpha: 1)
+        let clay = UIColor(red: 0.85, green: 0.45, blue: 0.28, alpha: 1)
+        let paper = UIColor(red: 0.98, green: 0.96, blue: 0.93, alpha: 1)
+        let rule = UIColor(red: 0.86, green: 0.83, blue: 0.79, alpha: 1)
+        paper.setFill()
+        cg.fill(CGRect(origin: .zero, size: size))
+        let unit = self == .landscape ? size.width / 24 : size.width / 12
+        let bar = unit * (self == .landscape ? 1.2 : 2.2)
+        ink.setFill()
+        cg.fill(CGRect(x: 0, y: 0, width: size.width, height: bar))
+        clay.setFill()
+        cg.fillEllipse(in: CGRect(x: unit * 0.6, y: bar * 0.25, width: bar * 0.5, height: bar * 0.5))
+        let brand = self == .landscape ? "Studio Northstar" : "Riverside Estate"
+        text(brand, at: CGPoint(x: unit * 0.6 + bar * 0.7, y: bar * 0.3), size: bar * 0.32, color: .white, bold: true)
+        if self == .landscape {
+            for (index, item) in ["Workshops", "Gallery", "Visit"].enumerated() {
+                text(item, at: CGPoint(x: size.width - unit * (8 - CGFloat(index) * 2.4), y: bar * 0.34), size: bar * 0.26, color: .white)
+            }
+        }
+        let column = self == .landscape ? size.width * 0.5 : size.width
+        let headline = self == .landscape ? "Spring ceramics\nworkshops" : "Trail guide"
+        let headlineSize = unit * (self == .landscape ? 1.5 : 1.3)
+        text(headline, at: CGPoint(x: unit, y: bar + unit * 1.4), size: headlineSize, color: ink, bold: true)
+        let lines = self == .landscape ? 2 : 1
+        let subY = bar + unit * 1.6 + headlineSize * 1.25 * CGFloat(lines)
+        let sub = self == .landscape ? "Six evening sessions · Beginners welcome" : "Lakeside loop · 6.4 km · Mostly flat"
+        text(sub, at: CGPoint(x: unit, y: subY), size: unit * 0.55, color: ink.withAlphaComponent(0.7))
+        clay.setFill()
+        let button = CGRect(x: unit, y: subY + unit * 1.3, width: unit * 5, height: unit * 1.3)
+        cg.addPath(UIBezierPath(roundedRect: button, cornerRadius: unit * 0.3).cgPath)
+        cg.fillPath()
+        text(
+            self == .landscape ? "Book a place" : "Download map",
+            at: CGPoint(x: button.minX + unit * 0.7, y: button.minY + unit * 0.35),
+            size: unit * 0.5,
+            color: .white,
+            bold: true
+        )
+        let art = self == .landscape
+            ? CGRect(x: column + unit, y: bar + unit, width: column - unit * 2, height: size.height * 0.5)
+            : CGRect(x: unit, y: button.maxY + unit, width: size.width - unit * 2, height: size.width * 0.75)
+        let colors = [clay.cgColor, UIColor(red: 0.95, green: 0.78, blue: 0.55, alpha: 1).cgColor] as CFArray
+        if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+            cg.saveGState()
+            cg.addPath(UIBezierPath(roundedRect: art, cornerRadius: unit * 0.4).cgPath)
+            cg.clip()
+            cg.drawLinearGradient(gradient, start: art.origin, end: CGPoint(x: art.maxX, y: art.maxY), options: [])
+            cg.restoreGState()
+        }
+        let cardTop = max(art.maxY, button.maxY) + unit
+        let cards = self == .landscape ? 3 : 1
+        let gap = unit * 0.6
+        let cardWidth = (size.width - unit * 2 - gap * CGFloat(cards - 1)) / CGFloat(cards)
+        var rowTop = cardTop
+        while rowTop < size.height {
+            for index in 0 ..< cards {
+                let card = CGRect(x: unit + CGFloat(index) * (cardWidth + gap), y: rowTop, width: cardWidth, height: unit * 3)
+                UIColor.white.setFill()
+                cg.addPath(UIBezierPath(roundedRect: card, cornerRadius: unit * 0.3).cgPath)
+                cg.fillPath()
+                rule.setFill()
+                cg.fill(CGRect(x: card.minX + unit * 0.5, y: card.minY + unit * 0.6, width: card.width * 0.6, height: unit * 0.35))
+                cg.fill(CGRect(x: card.minX + unit * 0.5, y: card.minY + unit * 1.3, width: card.width * 0.8, height: unit * 0.25))
+                cg.fill(CGRect(x: card.minX + unit * 0.5, y: card.minY + unit * 1.8, width: card.width * 0.7, height: unit * 0.25))
+            }
+            rowTop += unit * 3 + gap
+        }
+    }
+
+    private func text(_ string: String, at point: CGPoint, size: CGFloat, color: UIColor, bold: Bool = false) {
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: size, weight: bold ? .bold : .regular),
+            .foregroundColor: color,
+        ]
+        NSAttributedString(string: string, attributes: attributes).draw(at: point)
     }
 }
 #endif

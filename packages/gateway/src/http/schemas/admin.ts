@@ -142,7 +142,8 @@ export const createPairingBody = z.object({
   repairDeviceId: z.string().uuid().optional(),
   kind: deviceKindSchema,
   scopes: scopeArraySchema.optional(),
-  ttlMs: z.number().positive().optional(),
+  /** A pairing code lives 1 minute to 2 hours, the same bounds `devices pair --ttl` enforces. */
+  ttlMs: z.number().int().min(60_000).max(7_200_000).optional(),
   selfEmails: z.array(z.string()).optional(),
   selfPhones: z.array(z.string()).optional(),
   /** Access level an integration paired with this code is put on (portal sessions only). */
@@ -331,6 +332,18 @@ export const sourceResyncBody = z.object({
   mode: z.enum(RESYNC_MODES).optional(),
 });
 export type SourceResyncBody = z.infer<typeof sourceResyncBody>;
+
+// POST /admin/sync-now — a targeted, bounded sync of named sources or one type.
+export const syncNowBody = z
+  .object({
+    sourceIds: z.array(z.string().min(1)).max(50).optional(),
+    sourceType: z.string().min(1).optional(),
+    timeoutMs: z.number().int().positive().optional(),
+  })
+  .refine((b) => (b.sourceIds?.length ?? 0) > 0 || b.sourceType !== undefined, {
+    message: "pass sourceIds or sourceType",
+  });
+export type SyncNowBody = z.infer<typeof syncNowBody>;
 
 // POST /admin/sources/:id/legacy-rows
 export const sourceLegacyRowsBody = z.object({

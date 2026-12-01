@@ -263,6 +263,11 @@ public protocol OmnesisSource: Sendable {
     /// as soon as they have no more data for the current cycle.
     func sync(cursor: SyncCursor?) async throws -> SyncResult
 
+    /// Fetch one page, reporting how far the pass has gone through the list
+    /// it is working on (see `SourceProgress`). The collector calls this one;
+    /// a source that reports nothing need not implement it.
+    func sync(cursor: SyncCursor?, progress: SourceProgressReporter) async throws -> SyncResult
+
     /// Called only after a page's upload payload is durably buffered, before
     /// its cursor advances. Source-local delivery marks must not advance in
     /// `sync` itself: a buffer failure must leave that page replayable.
@@ -277,6 +282,10 @@ public protocol OmnesisSource: Sendable {
 }
 
 extension OmnesisSource {
+    public func sync(cursor: SyncCursor?, progress _: SourceProgressReporter) async throws -> SyncResult {
+        try await sync(cursor: cursor)
+    }
+
     public func didBuffer(_: SyncResult) async throws {}
 
     public func beginPass(cursor: SyncCursor?) -> SyncCursor? {

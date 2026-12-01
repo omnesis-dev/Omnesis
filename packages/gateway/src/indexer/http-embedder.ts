@@ -8,6 +8,7 @@ import {
   extractModelIds,
   fetchWithInferenceUrlPolicy,
   retryRateLimitedRequest,
+  type ConfidentialInferenceConfig,
 } from "@omnesis/core";
 import { NO_ENCODING, type EmbedderEncoding, type EmbedderPrefixes } from "./embedder-prefixes.js";
 import { embedErrorMarkerFromBody } from "./embed-failures.js";
@@ -88,6 +89,7 @@ export class HttpEmbedder implements Embedder {
   private encoding: EmbedderEncoding;
   private apiKey?: string;
   private allowRemoteInference: boolean;
+  private readonly confidential?: ConfidentialInferenceConfig;
 
   /** Background requests allowed in flight at once (Infinity = unbounded). */
   private readonly maxBackgroundRequests: number;
@@ -116,6 +118,8 @@ export class HttpEmbedder implements Embedder {
     apiKey?: string;
     /** Permit non-loopback HTTP inference. Defaults off. */
     allowRemoteInference?: boolean;
+    /** Set when the backend is confidential: requests go only to its verified enclave, sealed. */
+    confidential?: ConfidentialInferenceConfig;
     /**
      * Cap on background (`embed`) requests in flight at the embedding server.
      * Query embeds are never counted or held.
@@ -136,6 +140,7 @@ export class HttpEmbedder implements Embedder {
         : NO_ENCODING);
     this.apiKey = opts.apiKey;
     this.allowRemoteInference = opts.allowRemoteInference === true;
+    this.confidential = opts.confidential;
     this.maxBackgroundRequests = opts.maxBackgroundRequests ?? DEFAULT_MAX_BACKGROUND_REQUESTS;
   }
 
@@ -246,7 +251,10 @@ export class HttpEmbedder implements Embedder {
                   body: JSON.stringify(body),
                   signal: deadline,
                 },
-                { allowRemoteInference: this.allowRemoteInference },
+                {
+                  allowRemoteInference: this.allowRemoteInference,
+                  confidential: this.confidential,
+                },
               ),
             deadline,
           ),
@@ -306,7 +314,11 @@ export async function probeHttpEmbedder(
   apiKey?: string,
   apiPathPrefix?: string,
   allowRemoteInference = false,
-  opts: { signal?: AbortSignal; timeoutMs?: number } = {},
+  opts: {
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    confidential?: ConfidentialInferenceConfig;
+  } = {},
 ): Promise<{ model: string; dim: number }> {
   const base = baseUrl.replace(/\/+$/, "");
   const prefix = normalizeApiPathPrefix(apiPathPrefix);
@@ -326,7 +338,7 @@ export async function probeHttpEmbedder(
         signal: requestSignal(Math.min(timeoutMs, 10_000)),
         headers: authHeaders,
       },
-      { allowRemoteInference },
+      { allowRemoteInference, confidential: opts.confidential },
     );
     if (!res.ok)
       throw new Error(`Failed to list models at ${base}${prefix}/models: HTTP ${res.status}`);
@@ -360,7 +372,7 @@ export async function probeHttpEmbedder(
       body: JSON.stringify({ model, input: ["dimension probe"] }),
       signal: requestSignal(timeoutMs),
     },
-    { allowRemoteInference },
+    { allowRemoteInference, confidential: opts.confidential },
   );
   if (!probeRes.ok) {
     const body = await probeRes.text().catch(() => "");

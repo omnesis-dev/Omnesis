@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 const api = vi.hoisted(() => ({ getTelemetryStatus: vi.fn(), patchAdminConfig: vi.fn() }));
 vi.mock("../api.js", () => api);
 // @ts-expect-error — portal modules are plain JS without sibling declarations.
-import { TelemetryNotice, TelemetrySettings } from "./telemetry.js";
+import { TelemetryNotice } from "./telemetry.js";
 
 describe("installation telemetry notice", () => {
   let host: HTMLElement;
@@ -127,69 +127,5 @@ describe("installation telemetry notice", () => {
     expect(host.querySelector(".telemetry-notice")).not.toBeNull();
     await act(async () => { (host.querySelector(".btn-primary") as HTMLButtonElement).click(); });
     expect(host.querySelector(".telemetry-notice")).toBeNull();
-  });
-
-  test("Settings explains environment precedence and links telemetry documentation", async () => {
-    api.getTelemetryStatus.mockResolvedValue({ ...enabled, enabled: false, forcedDisabled: true });
-    await mount(TelemetrySettings);
-    expect(host.textContent).toContain("takes precedence over configuration");
-    expect(host.querySelector('a[href$="/TELEMETRY.md"]')).not.toBeNull();
-    expect((host.querySelector("button") as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  test("Settings disables and re-enables the persisted preference with an intentional acknowledgement", async () => {
-    await mount(TelemetrySettings);
-    await act(async () => { (host.querySelector("button") as HTMLButtonElement).click(); });
-    expect(api.patchAdminConfig).toHaveBeenLastCalledWith({ telemetry: { enabled: false, acknowledged: true } });
-    expect(host.querySelector("button")?.textContent).toBe("Enable telemetry");
-    await act(async () => { (host.querySelector("button") as HTMLButtonElement).click(); });
-    expect(api.patchAdminConfig).toHaveBeenLastCalledWith({ telemetry: { enabled: true, acknowledged: true } });
-    expect(host.querySelector("button")?.textContent).toBe("Disable telemetry");
-  });
-
-  test("acknowledgement hides the explanatory Settings card while preserving preference controls", async () => {
-    api.getTelemetryStatus.mockResolvedValue({ ...enabled, acknowledged: true });
-    await mount(TelemetrySettings);
-    expect(host.querySelector(".telemetry-settings")).toBeNull();
-    expect(host.textContent).not.toContain("Minimal installation statistics");
-    expect(host.querySelector("button")?.textContent).toBe("Disable telemetry");
-    expect(host.querySelector('a[href$="/TELEMETRY.md"]')).not.toBeNull();
-  });
-
-  test("Agree dismisses both the notice and Settings explanation when gateway acknowledgement refreshes", async () => {
-    const streams: Array<{ onmessage: (() => void) | null }> = [];
-    vi.stubGlobal("EventSource", class {
-      onmessage: (() => void) | null = null;
-      constructor() { streams.push(this); }
-      close() {}
-    });
-    await mount(() => h("div", {}, h(TelemetryNotice, {}), h(TelemetrySettings, {})));
-    expect(host.querySelector(".telemetry-settings")).not.toBeNull();
-    api.getTelemetryStatus.mockResolvedValue({ ...enabled, acknowledged: true });
-    await act(async () => { (host.querySelector(".telemetry-notice .btn-primary") as HTMLButtonElement).click(); });
-    await act(async () => { for (const stream of streams) stream.onmessage?.(); });
-    expect(host.querySelector(".telemetry-notice")).toBeNull();
-    expect(host.querySelector(".telemetry-settings")).toBeNull();
-    expect(host.querySelector(".telemetry-preference button")?.textContent).toBe("Disable telemetry");
-  });
-
-  test.each(["missing", "unavailable"])("Agree immediately hides the Settings card when live events are %s", async (events) => {
-    if (events === "unavailable") vi.stubGlobal("EventSource", class { constructor() { throw new Error("Unavailable"); } });
-    await mount(() => h("div", {}, h(TelemetryNotice, {}), h(TelemetrySettings, {})));
-    expect(host.querySelector(".telemetry-settings")).not.toBeNull();
-    await act(async () => { (host.querySelector(".telemetry-notice .btn-primary") as HTMLButtonElement).click(); });
-    await vi.waitFor(() => {
-      expect(host.querySelector(".telemetry-notice")).toBeNull();
-      expect(host.querySelector(".telemetry-settings")).toBeNull();
-      expect(host.querySelector(".telemetry-preference button")?.textContent).toBe("Disable telemetry");
-    });
-  });
-
-  test("Settings cannot overwrite telemetry under an unsaved configuration draft", async () => {
-    await act(async () => { render(h(TelemetrySettings, { draftPending: true }), host); });
-    await vi.waitFor(() => expect(host.querySelector("button")).not.toBeNull());
-    expect((host.querySelector("button") as HTMLButtonElement).disabled).toBe(true);
-    expect(host.textContent).toContain("Save or discard");
-    expect(api.patchAdminConfig).not.toHaveBeenCalled();
   });
 });

@@ -369,6 +369,13 @@ export const getStatus = () => request("GET", "/status");
 
 export const getDocument = (id) => request("GET", `/documents/${encodeURIComponent(id)}`);
 
+// The browser capture policy every paired browser enforces. The portal reads
+// it and flips the shared page-screenshot switch; the rest is edited from the
+// extension.
+export const getWebCapturePolicy = () => request("GET", "/web-capture-policy", { cache: "no-store" });
+export const setWebCaptureScreenshots = (enabled) =>
+  request("PUT", "/web-capture-policy/screenshots", { body: { enabled } });
+
 // Delete a single document from the corpus for privacy. The gateway
 // also removes its attachment children. By default it writes a durable
 // tombstone so a re-sync / re-capture can't bring the document back; with
@@ -711,6 +718,10 @@ export const listMergeCandidates = ({
       ...(q ? { q } : {}),
     },
   });
+
+/** The request and answer behind one merge-judge verdict (its decision card's inspection). */
+export const getMergeJudgeDecision = (id) =>
+  request("GET", `/people/merge-judge/decisions/${encodeURIComponent(id)}`);
 
 /** Deny a candidate. Idempotent. */
 export const denyMergeCandidate = (id) =>
@@ -1112,6 +1123,58 @@ export const deleteAccessLevel = (levelId) =>
 export const moveConnectionLevel = (connectionId, target, expectedGrantRevision) =>
   request("PUT", `/admin/access/connections/${encodeURIComponent(connectionId)}/level`, {
     body: { ...target, expectedGrantRevision },
+  });
+
+/** Every connection bound to an agent host, with its agents' levels and each person's default. */
+export const getHostIdentity = () =>
+  request("GET", "/admin/access/host-identity", { cache: "no-store" });
+
+/**
+ * Bind a connection to the agent host that calls through it: `issuer` is the
+ * host's address, whose published keys check each call, and `audience` the
+ * gateway address the host saved. Changing either removes the agents' levels.
+ */
+export const bindHostIdentity = (connectionId, issuer, audience) =>
+  request("PUT", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-identity`, {
+    body: { issuer, audience },
+  });
+
+/** Unbind a connection from its agent host, removing every agent level and default on it. */
+export const unbindHostIdentity = (connectionId) =>
+  request("DELETE", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-identity`);
+
+/** Ask the gateway to fetch the keys an agent host publishes and count the usable ones. */
+export const checkHostKeys = (issuer) =>
+  request("POST", "/admin/access/host-identity/check", { body: { issuer } });
+
+/** Give every agent of a bound host that no grant names, acting for `person`, an access level. */
+export const setHostAgentDefault = (connectionId, person, levelId) =>
+  request("PUT", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-agent-default`, {
+    body: { person, levelId },
+  });
+
+/**
+ * Give one agent of a bound host, acting for `person`, an access level, or
+ * deny it any access with `levelId: null`, replacing the grant it has.
+ */
+export const setHostAgentLevel = (connectionId, person, agent, levelId) =>
+  request("PUT", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-agents`, {
+    body: { person, agent, levelId },
+  });
+
+/**
+ * Remove one agent's grant or denial. While its person has a default this is
+ * refused as `default-would-apply` unless `fallback: "default"` is passed.
+ */
+export const revokeHostAgent = (grantId, { fallback } = {}) =>
+  request("DELETE", `/admin/access/host-agents/${encodeURIComponent(grantId)}`, {
+    query: fallback ? { fallback } : undefined,
+  });
+
+/** Clear a person's default, so a host agent no grant names gets nothing again. */
+export const clearHostAgentDefault = (connectionId, person) =>
+  request("DELETE", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-agent-default`, {
+    query: { person },
   });
 
 /**
@@ -1760,6 +1823,14 @@ export const removeHttpBackend = (key) =>
 
 export const probeBackend = (key) =>
   request("POST", `/admin/inference/backends/${encodeURIComponent(key)}/probe`);
+
+/**
+ * A confidential backend's enclave evidence: what the gateway verified and
+ * the provider's own verification document. `fresh` verifies the enclave
+ * again first.
+ */
+export const getBackendAttestation = (key, { fresh = false } = {}) =>
+  request(fresh ? "POST" : "GET", `/admin/inference/backends/${encodeURIComponent(key)}/attestation`);
 
 // Behavioral check that `model` on backend `key` can serve `role` — the
 // gateway issues one minimal call for the role (a transcription of a

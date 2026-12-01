@@ -254,9 +254,14 @@ export async function planScope(event = process.env.EVENT, lanes = process.env.L
     return scope;
   }
   try {
-    const { buildPlan, workspaceProjects } = await import("./checks.mjs");
+    const { buildPlan, releasePlanning, workspaceProjects } = await import("./checks.mjs");
     const { bundleTestArgs } = await import("./bundles.mjs");
-    const plan = buildPlan({ base: "HEAD^1" });
+    let plan;
+    try {
+      plan = await buildPlan({ base: "HEAD^1" });
+    } finally {
+      releasePlanning();
+    }
     if (plan.files.length === 0) return fullScope("no changed files were found against the base");
     return pullRequestScope(
       plan.files,

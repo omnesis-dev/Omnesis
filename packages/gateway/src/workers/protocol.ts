@@ -22,6 +22,7 @@ import type { EmbedderEncoding } from "../indexer/embedder-prefixes.js";
 import type { WalCheckpointRun } from "./wal-checkpoint.js";
 import type { SemanticSearchStatus } from "@omnesis/source-sdk";
 import type { MemoryBudget } from "../memory-budget.js";
+import type { ConfidentialInferenceConfig } from "@omnesis/core";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -172,6 +173,8 @@ export type IndexerInit = {
   httpEmbedderApiPathPrefix?: string;
   /** Permit non-loopback HTTP inference for the HTTP embedder. */
   httpEmbedderAllowRemoteInference?: boolean;
+  /** Set when the embedder's backend is confidential; the worker verifies the enclave itself. */
+  httpEmbedderConfidential?: ConfidentialInferenceConfig;
 };
 
 export type MainToIndexer =

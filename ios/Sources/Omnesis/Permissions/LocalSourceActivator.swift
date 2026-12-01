@@ -191,7 +191,7 @@ public final class LocalSourceActivator {
     }
 
     /// Forgets every issue, pending registration and background work, as
-    /// unpairing does.
+    /// unpairing and pairing another device do.
     public func reset() {
         generation &+= 1
         for sourceId in Array(completions.keys) {

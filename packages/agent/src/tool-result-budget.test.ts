@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { describe, expect, it } from "vitest";
+
+import { toolResultSchema, type ToolResult } from "@omnesis/core";
+
+import { fitToolResultForModel } from "./tool-result-budget.js";
+import { serializeToolResultForModel } from "./tool-result-text.js";
+
+function searchResults(query: string, hits: number, snippetChars: number): ToolResult {
+  return {
+    kind: "search.results",
+    query,
+    durationMs: 12,
+    results: Array.from({ length: hits }, (_, i) => ({
+      documentId: `doc_${query.replace(/\W/g, "_")}_${i}`,
+      sourceType: "notes",
+      sourceId: "notes_synthetic",
+      title: `Synthetic note ${i} for ${query}`,
+      snippet: "Q4 budget review line item. "
+        .repeat(Math.ceil(snippetChars / 28))
+        .slice(0, snippetChars),
+    })),
+  };
+}
+
+function searchBatch(queries: number, hits: number, snippetChars: number): ToolResult {
+  return {
+    kind: "search.batch",
+    items: Array.from({ length: queries }, (_, i) =>
+      searchResults(`synthetic query ${i}`, hits, snippetChars),
+    ),
+  } as ToolResult;
+}
+
+describe("fitToolResultForModel", () => {
+  it("hands a result that fits to the model unchanged", () => {
+    const result = searchBatch(3, 4, 200);
+    const fitted = fitToolResultForModel(result, 45_000);
+    expect(fitted.result).toBe(result);
+    expect(fitted.text).toBe(serializeToolResultForModel(result));
+    expect(fitted.shrink).toBeUndefined();
+  });
+
+  it("drops whole trailing batch items, each replaced by an error in its slot", () => {
+    const result = searchBatch(16, 8, 480);
+    const full = serializeToolResultForModel(result);
+    expect(full.length).toBeGreaterThan(60_000);
+
+    const fitted = fitToolResultForModel(result, 45_000);
+    expect(fitted.text.length).toBeLessThanOrEqual(45_000);
+    expect(JSON.parse(fitted.text)).toEqual(JSON.parse(serializeToolResultForModel(fitted.result)));
+    expect(toolResultSchema.safeParse(fitted.result).success).toBe(true);
+
+    const original = (result as Extract<ToolResult, { kind: "search.batch" }>).items;
+    const items = (fitted.result as Extract<ToolResult, { kind: "search.batch" }>).items;
+    expect(items).toHaveLength(16);
+    const kept = items.findIndex((item) => item.kind === "error");
+    expect(kept).toBeGreaterThan(0);
+    expect(items.slice(0, kept)).toEqual(original.slice(0, kept));
+    for (const item of items.slice(kept)) {
+      expect(item).toMatchObject({ kind: "error", code: "result_too_large" });
+      expect((item as { message: string }).message).toContain(
+        `Call search_many again with only the queries from position ${kept + 1} on`,
+      );
+    }
+    expect(fitted.shrink).toEqual({
+      originalCharacters: full.length,
+      deliveredCharacters: fitted.text.length,
+      omittedItems: 16 - kept,
+      cut: false,
+    });
+  });
+
+  it("keeps as many leading items as fit, not fewer", () => {
+    const result = searchBatch(16, 8, 480);
+    const fitted = fitToolResultForModel(result, 45_000);
+    const items = (fitted.result as Extract<ToolResult, { kind: "search.batch" }>).items;
+    const kept = items.findIndex((item) => item.kind === "error");
+    const original = (result as Extract<ToolResult, { kind: "search.batch" }>).items;
+    const withOneMore = {
+      ...result,
+      items: [...original.slice(0, kept + 1), ...items.slice(kept + 1)],
+    } as ToolResult;
+    expect(serializeToolResultForModel(withOneMore).length).toBeGreaterThan(45_000);
+  });
+
+  it("names the tool and entries of each batch kind", () => {
+    const body = "Synthetic heart-rate trend summary. ".repeat(400);
+    const documents = {
+      kind: "document.batch",
+      items: Array.from({ length: 4 }, (_, i) => ({
+        kind: "document",
+        ref: { documentId: `doc_${i}`, sourceType: "notes", sourceId: "notes_synthetic" },
+        document: { id: `doc_${i}`, content: body },
+      })),
+    } as ToolResult;
+    const fitted = fitToolResultForModel(documents, 30_000);
+    expect(fitted.text.length).toBeLessThanOrEqual(30_000);
+    expect(fitted.text).toContain("Call fetch_many again with only the documents from position");
+    expect(fitted.shrink?.cut).toBe(false);
+  });
+
+  it("cuts the text of a result that is not a batch, ending in a truncation note", () => {
+    const result: ToolResult = searchResults("synthetic marathon entry form", 200, 400);
+    const full = serializeToolResultForModel(result);
+    const fitted = fitToolResultForModel(result, 45_000);
+
+    expect(fitted.text.length).toBeLessThanOrEqual(45_000);
+    expect(fitted.result).toBe(result);
+    expect(full.startsWith(fitted.text.slice(0, fitted.text.indexOf("\n…\n")))).toBe(true);
+    const note = JSON.parse(fitted.text.slice(fitted.text.indexOf("\n…\n") + 3)) as {
+      truncated: { returnedCharacters: number; totalCharacters: number; note: string };
+    };
+    expect(note.truncated.totalCharacters).toBe(full.length);
+    expect(note.truncated.returnedCharacters).toBe(fitted.text.indexOf("\n…\n"));
+    expect(note.truncated.note).toContain("Narrow the call");
+    expect(fitted.shrink).toMatchObject({ omittedItems: 0, cut: true });
+  });
+
+  it("cuts a batch whose first item alone is over the budget", () => {
+    const result = {
+      kind: "search.batch",
+      items: [searchResults("q", 200, 400), searchResults("r", 2, 10)],
+    } as ToolResult;
+    const fitted = fitToolResultForModel(result, 45_000);
+    expect(fitted.text.length).toBeLessThanOrEqual(45_000);
+    expect(fitted.shrink).toMatchObject({ cut: true });
+    expect(fitted.text).toContain("Call search_many with fewer queries per call");
+  });
+
+  it("never ends a cut inside a surrogate pair", () => {
+    const result: ToolResult = { kind: "error", code: "synthetic", message: "😀".repeat(30_000) };
+    for (const budget of [10_000, 10_001]) {
+      const fitted = fitToolResultForModel(result, budget);
+      const head = fitted.text.slice(0, fitted.text.indexOf("\n…\n"));
+      expect(head).not.toMatch(/[\ud800-\udbff]$/u);
+      expect(fitted.text.length).toBeLessThanOrEqual(budget);
+    }
+  });
+
+  it("measures the text with the caller's local times annotated", () => {
+    const result = searchBatch(16, 8, 480);
+    const stamped = {
+      ...result,
+      items: (result as Extract<ToolResult, { kind: "search.batch" }>).items.map((item) =>
+        item.kind === "search.results"
+          ? { ...item, results: item.results.map((hit) => ({ ...hit, ts: 1_792_344_480_000 })) }
+          : item,
+      ),
+    } as ToolResult;
+    const fitted = fitToolResultForModel(stamped, 45_000, { timeZone: "America/New_York" });
+    expect(fitted.text.length).toBeLessThanOrEqual(45_000);
+    expect(fitted.text).toBe(
+      serializeToolResultForModel(fitted.result, { timeZone: "America/New_York" }),
+    );
+  });
+});

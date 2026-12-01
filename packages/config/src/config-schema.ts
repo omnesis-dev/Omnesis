@@ -1256,6 +1256,55 @@ const backfillAutoDetect = z
   })
   .strict();
 
+/**
+ * The merge judge's cut points. The same-person answer is on the judge's 0–4
+ * scale, the both-individuals answer a probability (0–1). A merge needs both
+ * of its cuts; either dismissal cut dismisses. Each dismissal cut must sit
+ * below its merge cut, or one answer could both merge and dismiss.
+ */
+const mergeJudgeThresholds = z
+  .object({
+    samePersonMergeAt: z
+      .number()
+      .min(0)
+      .max(4)
+      .describe(
+        "Same-person score (0–4) at or above which two individuals are merged, as an undoable rule. Default 3.",
+      )
+      .optional(),
+    samePersonDismissAt: z
+      .number()
+      .min(0)
+      .max(4)
+      .describe(
+        "Same-person score (0–4) at or below which the suggestion is dismissed for good. Default 0.5.",
+      )
+      .optional(),
+    individualsMergeAt: z
+      .number()
+      .min(0)
+      .max(1)
+      .describe(
+        "Probability (0–1) that both sides are individual people, at or above which a merge is allowed. Default 0.8.",
+      )
+      .optional(),
+    individualsDismissAt: z
+      .number()
+      .min(0)
+      .max(1)
+      .describe(
+        "Probability (0–1) that both sides are individual people, at or below which the suggestion is dismissed as not two people (a meeting room, a list, a newsletter sender). Default 0.1.",
+      )
+      .optional(),
+  })
+  .strict()
+  .refine(
+    (t) =>
+      (t.samePersonMergeAt ?? 3) > (t.samePersonDismissAt ?? 0.5) &&
+      (t.individualsMergeAt ?? 0.8) > (t.individualsDismissAt ?? 0.1),
+    { message: "Each dismissal threshold must be below its merge threshold." },
+  );
+
 const backfillMergeCandidates = z
   .object({
     /** Active cadence for the fuzzy merge-candidate detector. Default `"5m"`. */
@@ -1265,6 +1314,17 @@ const backfillMergeCandidates = z
     /** Idle backoff once the graph stabilises. Default `"30m"`. */
     idleDelay: duration
       .describe("Idle backoff once the merge-candidate graph stabilises. Default 30m.")
+      .optional(),
+    judge: z
+      .enum(["off", "shadow", "enforce"])
+      .describe(
+        "Ask the decision model whether each suggested merge is the same person. 'shadow' logs its verdict without acting on it; 'enforce' merges the ones it judges the same person (reversibly), dismisses the ones it judges different people, and leaves the rest for you. While enforced, name matching alone no longer merges anyone. Needs the decision model assigned. Default off.",
+      )
+      .optional(),
+    judgeThresholds: mergeJudgeThresholds
+      .describe(
+        "Where the merge judge's two answers turn into a merge or a dismissal. Everything between is left for you.",
+      )
       .optional(),
   })
   .strict();
@@ -3557,6 +3617,9 @@ const backendDecisionConfig = z
     // Fastino puts the most likely level in `score` and the weighted one in
     // `expected_level`.
     scoreField: z.enum(["score", "expected_level"]).optional(),
+    // How the OpenAI Decisions format carries a structured item: an
+    // `input_json` part (`json`, the default) or JSON text in `input` (`text`).
+    inputFormat: z.enum(["json", "text"]).optional(),
     // Whether the provider refuses requests without a key, so a missing key
     // shows as unavailable instead of as failed requests.
     keyRequired: z.boolean().optional(),
@@ -3565,13 +3628,37 @@ const backendDecisionConfig = z
   })
   .strict();
 
+// A backend that runs its models in attested enclaves. A backend on Tinfoil's
+// API is confidential without this; it names a specific enclave and the
+// repository whose signed releases its code must match.
+const backendConfidentialConfig = z
+  .object({
+    provider: z.literal("tinfoil"),
+    enclaveUrl: z
+      .string()
+      .url()
+      .refine((url) => url.startsWith("https://"), "enclaveUrl must use https://")
+      .optional(),
+    configRepo: z
+      .string()
+      .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, "configRepo must be a GitHub owner/name")
+      .optional(),
+  })
+  .strict()
+  .refine((c) => (c.enclaveUrl === undefined) === (c.configRepo === undefined), {
+    message: "enclaveUrl and configRepo are set together",
+    path: ["configRepo"],
+  });
+
 // A provider account: an OpenAI-compatible API (`url`), a decision API
 // (`decision`), or both, reached with one API key.
 const httpBackendConfig = z
   .object({
     type: z.literal("http"),
     // The preset the backend was made from (e.g. "fireworks", "ollaya"): its
-    // brand and model suggestions. Never changes how requests are sent.
+    // brand and model suggestions. It changes how requests are sent only for a
+    // confidential provider (Tinfoil), whose backends are always verified and
+    // sealed.
     preset: z.string().min(1).max(64).optional(),
     // OpenAI-compatible base URL; absent on a backend that serves only
     // decision models.
@@ -3623,8 +3710,25 @@ const httpBackendConfig = z
       .strict()
       .optional(),
     decision: backendDecisionConfig.optional(),
+    confidential: backendConfidentialConfig
+      .describe(
+        "Run every request through a verified enclave: the gateway checks the provider's hardware attestation and the signed release of its code before sending anything, and encrypts each request to that enclave. Backends on Tinfoil's API are confidential without this; set it to name a specific enclave.",
+      )
+      .optional(),
   })
   .strict()
+  .refine(
+    (backend) =>
+      backend.confidential === undefined ||
+      backend.decision === undefined ||
+      (backend.url !== undefined &&
+        new URL(backend.decision.url).origin === new URL(backend.url).origin),
+    {
+      message:
+        "A confidential backend's decision API must be on the backend's own address, so decisions are sealed too",
+      path: ["decision"],
+    },
+  )
   .refine((backend) => backend.url !== undefined || backend.decision !== undefined, {
     message: "A backend needs a url, a decision endpoint, or both",
     path: ["url"],

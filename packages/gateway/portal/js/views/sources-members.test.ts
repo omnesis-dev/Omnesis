@@ -13,6 +13,7 @@ import {
   wholeSourceRemovalBody,
   resyncNote,
   syncNotesReducer,
+  sourceRowProgress,
   syncTargetNote,
   // @ts-expect-error — sibling .js module, no .d.ts in the portal tree.
 } from "./sources.js";
@@ -35,6 +36,7 @@ interface MemberLine {
   label: string;
   tone: string;
   notices: Array<{ severity: string; title: string }>;
+  progress: { kind: string; label: string } | null;
 }
 interface Candidate {
   id: string;
@@ -167,6 +169,66 @@ describe("buildMemberLines", () => {
     );
     expect(lines).toHaveLength(1);
     expect(lines[0].name).toBe("Studio-Mini");
+  });
+});
+
+describe("per-device sync progress", () => {
+  // Two phones partitioning one Health source, each syncing its own pass.
+  const source = {
+    id: "health:local",
+    type: "health",
+    deviceId: phone.id,
+    members: [phone.id, mini.id, laptop.id],
+    multiDeviceMode: "partitioned",
+    leaseHolder: null,
+  };
+  const syncStatus = {
+    sourceId: source.id,
+    state: "syncing",
+    lastSyncAt: ago(60_000),
+    progress: { phase: "Reading workouts", processed: 2340, total: 5787 },
+    members: [
+      {
+        sourceId: source.id,
+        deviceId: phone.id,
+        state: "syncing",
+        lastSyncAt: ago(60_000),
+        progress: { phase: "Reading workouts", processed: 2340, total: 5787 },
+      },
+      { sourceId: source.id, deviceId: mini.id, state: "syncing", lastSyncAt: ago(60_000) },
+      { sourceId: source.id, deviceId: laptop.id, state: "synced", lastSyncAt: ago(60_000) },
+    ],
+  };
+
+  test("each syncing member carries its own pass; the others carry none", () => {
+    const lines = buildMemberLines(source, deviceById, syncStatus, NOW);
+    expect(lines.map((l: MemberLine) => [l.name, l.label, l.progress?.kind ?? null, l.progress?.label ?? null])).toEqual([
+      ["Jamie-Phone", "syncing now", "determinate", "Reading workouts · 2,340 of 5,787"],
+      ["Studio-Mini", "syncing now", "starting", "Starting…"],
+      ["Maya-Laptop", "synced 1m ago", null, null],
+    ]);
+  });
+
+  test("member lines that show their passes leave the row's state cell without one", () => {
+    const lines = buildMemberLines(source, deviceById, syncStatus, NOW);
+    expect(sourceRowProgress("syncing", syncStatus, lines)).toBeNull();
+  });
+
+  test("a single host's pass shows under the state pill", () => {
+    const status = { sourceId: "mail:maya@example.com", state: "syncing", progress: { processed: 1204 } };
+    expect(sourceRowProgress("syncing", status, [])).toMatchObject({ kind: "count", label: "1,204 so far" });
+  });
+
+  test("a source-wide pass no member line claims still shows under the state pill", () => {
+    // Two members, but the only report names no device: no line carries it.
+    const status = { sourceId: source.id, state: "syncing", progress: { processed: 10, total: 146246 } };
+    const lines = buildMemberLines({ ...source, members: [phone.id, mini.id] }, deviceById, status, NOW);
+    expect(lines.every((l: MemberLine) => l.progress === null)).toBe(true);
+    expect(sourceRowProgress("syncing", status, lines)).toMatchObject({ label: "10 of 146,246" });
+  });
+
+  test("a row that is not syncing shows no pass", () => {
+    expect(sourceRowProgress("synced", { state: "synced", progress: { processed: 1, total: 2 } }, [])).toBeNull();
   });
 });
 

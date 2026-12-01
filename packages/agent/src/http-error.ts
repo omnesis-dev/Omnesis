@@ -342,8 +342,11 @@ const REQUEST_SCOPED_STATUSES = new Set([
  * - `output_truncated` — the model answered and ran into its output ceiling.
  * - `tool_iteration_cap` — the model answered, repeatedly, until our own
  *   tool-use loop cap stopped it.
+ * - `claude_code_unknown_tool_loop` — the model answered, repeatedly, with
+ *   calls to tools its session does not offer, until our cap on those stopped
+ *   it.
  *
- * The last two are proof the backend is reachable and serving, which is
+ * The last three are proof the backend is reachable and serving, which is
  * exactly the question the caller-side outage guards ask. Classifying them as
  * environment faults would let a run of over-long or loop-prone payloads read
  * as a dead backend.
@@ -352,6 +355,7 @@ const REQUEST_SCOPED_CODES = new Set([
   "context_window_exceeded",
   "output_truncated",
   "tool_iteration_cap",
+  "claude_code_unknown_tool_loop",
 ]);
 
 /**

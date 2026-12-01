@@ -377,6 +377,14 @@
           unchanged. An older gateway, or one with graph context disabled, continues to serve
           ordinary search results; older apps continue to search an upgraded gateway.
         </p>
+        <p>
+          In the portal, a result whose document has a preview image — a page screenshot, a
+          thumbnail of a photo, video or PDF — shows it as a thumbnail, as does the source's recent
+          list. A document page shows the files the document carries as a row of tiles above its
+          text, each with its thumbnail or a placeholder for its file type and its filename.
+          Selecting a tile opens the original where the source keeps it; the small button on the
+          tile opens the attachment's own document page.
+        </p>
 
         <h2 id="query-syntax">Query syntax</h2>
         <p>
@@ -436,6 +444,12 @@
             </tbody>
           </table>
         </div>
+        <p>
+          In the portal and the iPhone app, a row of chips under the search box names each source
+          type you have. Selecting a chip adds its <code>source:</code> filter to the query and
+          selecting it again removes it, so a chip is lit whenever the query holds its filter, typed
+          or not. Several chips together match any of their sources.
+        </p>
         <p>
           Values with spaces take quotes (<code>with:"Maya Reeves"</code>). Dates are ISO
           <code>YYYY-MM-DD</code> or a relative keyword: <code>today</code>, <code>yesterday</code>,

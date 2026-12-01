@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createLogger } from "@omnesis/core";
+import { readRetainedDecisionInput } from "../../brain/decision-read-privacy.js";
 import {
   getDocumentPeople,
   getDocumentsPeopleSummary,
@@ -320,6 +321,26 @@ export class PersonService {
     return this.ioGate
       ? this.ioGate.browsePeople(q, limit, opts)
       : searchPeople(this.db, q, limit, opts);
+  }
+
+  /**
+   * The request and answer behind one merge-judge verdict, as the decision
+   * card's inspection reads them: the row's retained copy, which activity
+   * retention clears. Null when no merge-judge row has this id, so the route
+   * never serves another purpose's decision.
+   */
+  mergeJudgeDecisionInput(id: string) {
+    const row = this.db
+      .prepare<[string], { id: string }>(
+        "SELECT id FROM cognition_decisions WHERE id = ? AND purpose = 'merge-judge'",
+      )
+      .get(id);
+    if (!row) return null;
+    const retained = readRetainedDecisionInput(this.db, id);
+    return {
+      input: { availability: "unavailable" as const, request: null, response: null, error: null },
+      ...(retained ? { retained } : {}),
+    };
   }
 
   getById(id: string) {

@@ -423,9 +423,61 @@ describe("updateNpmGlobal", () => {
     expect(runner.calls[1].spec).toEqual({
       command: "npm",
       args: ["install", "-g", "omnesis@0.3.0"],
+      retriesNpmPublishLag: true,
+      env: { npm_config_logs_dir: expect.any(String) },
     });
     expect(runner.calls[1].mode).toBe("inherit");
     expect(output()).toContain("Updated to 0.3.0.");
+  });
+
+  test("installs again while npm catches up with a publish, then reports success", async () => {
+    const calls: RecordedCall[] = [];
+    let installs = 0;
+    const run: CommandRunner = async (spec, mode) => {
+      calls.push({ spec, mode });
+      if (spec.args[0] === "view") return { code: 0, stdout: "0.3.0\n" };
+      installs += 1;
+      if (installs > 1) return { code: 0, stdout: "" };
+      const logsDir = spec.env?.npm_config_logs_dir;
+      if (!logsDir) throw new Error("the install names no npm logs directory");
+      mkdirSync(logsDir, { recursive: true });
+      writeFileSync(
+        join(logsDir, "debug-0.log"),
+        "25 error code E404\n26 error 404 Not Found - GET https://registry.example.org/fake-dep/-/fake-dep-7.66.0.tgz - Not found\n",
+      );
+      return { code: 1, stdout: "" };
+    };
+    const sleep = vi.fn(async (_ms: number) => {});
+    await updateNpmGlobal(
+      { channel: "stable", dryRun: false },
+      makeDeps({ run, calls }, { sleep }),
+    );
+    expect(executed({ calls })).toEqual([
+      "npm install -g omnesis@0.3.0",
+      "npm install -g omnesis@0.3.0",
+    ]);
+    expect(sleep).toHaveBeenCalledOnce();
+    expect(sleep.mock.calls[0]![0]).toBe(30_000);
+    expect(output()).toContain("npm lists a version it does not serve yet");
+    expect(output()).toContain("Updated to 0.3.0.");
+  });
+
+  test("a failed install npm does not blame on a publish fails without waiting", async () => {
+    const runner = fakeRunner([
+      { code: 0, stdout: "0.3.0\n" },
+      { code: 1, stdout: "" },
+      { code: 0, stdout: "" },
+    ]);
+    const sleep = vi.fn(async (_ms: number) => {});
+    await expect(
+      updateNpmGlobal({ channel: "stable", dryRun: false }, makeDeps(runner, { sleep })),
+    ).rejects.toThrow();
+    // The failed install goes straight to the rollback, with no pause.
+    expect(executed(runner)).toEqual([
+      "npm install -g omnesis@0.3.0",
+      "npm install -g omnesis@0.2.0",
+    ]);
+    expect(sleep).not.toHaveBeenCalled();
   });
 
   describe("when the update's install lost ffmpeg-static", () => {

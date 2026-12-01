@@ -226,8 +226,10 @@ function isExperimentalSourceType(
   for (const def of definitions) {
     if (def.type === "source") {
       if (def.id === String(sourceType)) return def.experimental === true;
-    } else if (def.sources.some((entry) => entry.id === String(sourceType))) {
-      return def.experimental === true;
+    } else {
+      // An entry may be experimental within a provider that is not.
+      const entry = def.sources.find((e) => e.id === String(sourceType));
+      if (entry) return (entry.experimental ?? def.experimental) === true;
     }
   }
   return false;
@@ -636,6 +638,9 @@ async function setupSourceDefinition(
         sourceType: def.id,
         gateway: ctx.gateway,
         declaresAnalytics: Array.isArray(def.analyticsSchemas),
+        providerId: String(providerId),
+        previewOutbox: ctx.engine?.previews,
+        declaresPreviews: def.documentPreviews === true,
       });
       const options: CreateOptions = {
         accountId,
@@ -974,6 +979,9 @@ async function setupProviderDefinition(
                   sourceType: sourceDef.id,
                   gateway: ctx.gateway,
                   declaresAnalytics: Array.isArray(sourceDef.analyticsSchemas),
+                  providerId: String(providerId),
+                  previewOutbox: ctx.engine?.previews,
+                  declaresPreviews: sourceDef.documentPreviews === true,
                 }),
               },
               context,

@@ -64,6 +64,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import dev.omnesis.android.transport.LiveSyncPass
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import okhttp3.mockwebserver.SocketPolicy
 
 /**
  * The health settings view model against real collaborators: a real
@@ -127,7 +131,7 @@ class HealthViewModelTest {
         server.shutdown()
     }
 
-    private fun coordinator(): HealthSyncCoordinator {
+    private fun coordinator(livePass: LiveSyncPass = LiveSyncPass()): HealthSyncCoordinator {
         val http = GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")
         val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
         return HealthSyncCoordinator(
@@ -143,6 +147,7 @@ class HealthViewModelTest {
             settings = settings,
             availability = { HealthConnectAvailability.Available },
             sendEvent = { _, _ -> },
+            livePass = livePass,
         )
     }
 
@@ -468,5 +473,22 @@ class HealthViewModelTest {
             HealthTypeCatalog.allPermissionsToRequest.size,
             vm.state.value.grantedPermissions,
         )
+    }
+
+    @Test
+    fun a_pass_started_elsewhere_shows_in_the_section_and_clears_when_it_ends() = runBlocking {
+        settings.healthConnectEnabled = true
+        val vm = vm()
+        // The pass waits on the gateway until it is cancelled.
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+
+        // A background worker's pass, reporting to the integration the screen watches.
+        val pass = launch(Dispatchers.IO) { coordinator(integration.livePass).syncNow() }
+        withTimeout(10_000) { vm.state.first { it.pass != null } }
+        assertFalse("the section's own Sync now did not start it", vm.state.value.syncing)
+
+        pass.cancelAndJoin()
+        withTimeout(10_000) { vm.state.first { it.pass == null } }
+        Unit
     }
 }

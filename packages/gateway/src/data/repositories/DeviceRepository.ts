@@ -217,12 +217,20 @@ export function createDevice(
  * and `sources.device_id` are kept as well: the sources go dormant, and a
  * re-pair finds them still attached. Principal credentials whose execution
  * identity is this device are revoked in the same transaction, so an agent
- * unpair also ends that installation's corpus access. The device key it
- * signed in with, if any, is remembered as revoked: signing in with it again
- * waits for the owner, whatever the enrollment policy. Returns false when the
+ * unpair also ends that installation's corpus access. Returns false when the
  * device doesn't exist.
+ *
+ * `revokedBy` says who asked. When the owner revokes a device, its device key,
+ * if it has one, is remembered as revoked: signing in with it again waits for
+ * the owner, whatever the enrollment policy. A device that unpairs itself left
+ * on its own, so its key is not held: signing in with it again lands back on
+ * this row under the ordinary enrollment policy, as a new device would join.
  */
-export function revokeDevice(db: Db, id: DeviceId): boolean {
+export function revokeDevice(
+  db: Db,
+  id: DeviceId,
+  revokedBy: DeviceRevocationInitiator = "owner",
+): boolean {
   const tx = db.transaction(() => {
     const exists =
       db.prepare<[string], { id: string }>("SELECT id FROM devices WHERE id = ?").get(id) !==
@@ -247,7 +255,7 @@ export function revokeDevice(db: Db, id: DeviceId): boolean {
               update_detail = NULL, update_state_at = NULL
         WHERE id = ?`,
     ).run(revokedAt, id);
-    holdDeviceKey(db, id, revokedAt);
+    if (revokedBy === "owner") holdDeviceKey(db, id, revokedAt);
     // An integration-bound principal credential is meaningful only while its
     // operational device is trusted. Revocation and deletion must therefore
     // have the same effect on corpus authority.
@@ -261,6 +269,9 @@ export function revokeDevice(db: Db, id: DeviceId): boolean {
   });
   return tx.immediate();
 }
+
+/** Who revoked a device: its owner, or the device itself when it unpaired. */
+export type DeviceRevocationInitiator = "owner" | "device";
 
 /**
  * Remember the device key a row signed in with as revoked. Only an approval by
@@ -289,11 +300,19 @@ export function isRevokedDeviceKey(db: Db, devicePublicKey: string): boolean {
   );
 }
 
-/** The live devices that joined by signing in with this trusted sign-in. */
+/**
+ * The devices that joined by signing in with this trusted sign-in and could
+ * come back without the owner: the live ones, and the ones that unpaired
+ * themselves, whose keys are not held.
+ */
 export function devicesJoinedWithSignIn(db: Db, signInId: string): DeviceId[] {
   return db
     .prepare<[string], { id: string }>(
-      "SELECT id FROM devices WHERE enrollment_sign_in_id = ? AND revoked_at IS NULL ORDER BY id",
+      `SELECT id FROM devices
+        WHERE enrollment_sign_in_id = ?
+          AND (revoked_at IS NULL
+               OR enrollment_public_key NOT IN (SELECT public_key FROM revoked_device_keys))
+        ORDER BY id`,
     )
     .all(signInId)
     .map((row) => DeviceId(row.id));
@@ -1477,7 +1496,56 @@ function findDeviceByEnrollmentPublicKey(
   return row ? rowToDevice(row) : null;
 }
 
-/** The device key a row stored when it enrolled, or null for a row that never did. */
+/** What {@link bindDeviceKey} did. */
+export type DeviceKeyBinding =
+  /** The row now holds the key. */
+  | "bound"
+  /** The row already held this key. */
+  | "already"
+  /** The row holds another key, or a Tailscale machine identity. */
+  | "differs"
+  /** Another device of the same kind holds this key. */
+  | "held-elsewhere"
+  /** No live row has this id. */
+  | "missing";
+
+/**
+ * Put a paired device's key on its own row, so a later sign-in with that key
+ * lands on this row instead of making a new one. The caller has checked the
+ * device's token and its signature with the key. Only an empty slot is
+ * filled: a row that already holds another key keeps it, and a key another
+ * row holds stays there.
+ *
+ * The row stays a code pairing: no enrollment method or sign-in is recorded,
+ * so it reads as it did. A hold on the key from an earlier revocation is
+ * released, because the owner paired this device again with a code it
+ * redeemed, which is a person's approval.
+ */
+export function bindDeviceKey(db: Db, id: DeviceId, devicePublicKey: string): DeviceKeyBinding {
+  return db
+    .transaction((): DeviceKeyBinding => {
+      const row = db
+        .prepare<
+          [string],
+          { kind: string; enrollment_public_key: string | null; revoked_at: number | null }
+        >("SELECT kind, enrollment_public_key, revoked_at FROM devices WHERE id = ?")
+        .get(id);
+      if (!row || row.revoked_at !== null) return "missing";
+      if (row.enrollment_public_key === devicePublicKey) return "already";
+      if (row.enrollment_public_key !== null) return "differs";
+      const holder = findDeviceByEnrollmentPublicKey(db, row.kind as DeviceKind, devicePublicKey);
+      if (holder) return "held-elsewhere";
+      db.prepare("UPDATE devices SET enrollment_public_key = ? WHERE id = ?").run(
+        devicePublicKey,
+        id,
+      );
+      db.prepare("DELETE FROM revoked_device_keys WHERE public_key = ?").run(devicePublicKey);
+      return "bound";
+    })
+    .immediate();
+}
+
+/** The device key a row holds, from signing in or from binding it, or null. */
 export function getDeviceEnrollmentPublicKey(db: Db, id: DeviceId): string | null {
   return (
     db
@@ -1491,15 +1559,17 @@ export function getDeviceEnrollmentPublicKey(db: Db, id: DeviceId): string | nul
 /**
  * Land a sign-in pairing on its row. The only row it may adopt
  * is one of the same kind holding the same device key, which the holder has
- * proven by signature: that is a reinstall. Everything else in the request is an
+ * proven by signature: a reinstall, a device signing in again after it
+ * unpaired itself, or one that was paired with a code and then put its key on
+ * its row (`bindDeviceKey`). Everything else in the request is an
  * unproven claim, so a name collision makes a fresh suffixed row, and an install
  * id another row holds is dropped rather than taken from it.
  *
- * Revocation sticks: a key the owner revoked or forgot lands only through a
- * person's approval, which restores its row and releases the key. Joining
- * automatically never clears `revoked_at`; the gateway already holds such a
- * request, and this refuses one that was approved automatically as the owner
- * revoked the device.
+ * Revocation by the owner sticks: a key the owner revoked or forgot lands only
+ * through a person's approval, which restores its row and releases the key; the
+ * gateway already holds such a request, and this refuses one that was approved
+ * automatically as the owner revoked the device. A device that unpaired itself
+ * left its key unheld, so it lands back on its row like any device joining.
  */
 function writeEnrolledDevice(
   db: Db,
@@ -1508,11 +1578,7 @@ function writeEnrolledDevice(
   input: { capabilities: DeviceCapability; onlineDeviceIds?: readonly DeviceId[] },
 ): { device: DeviceRecord; replacedDeviceId?: DeviceId } {
   const candidate = findDeviceByEnrollmentPublicKey(db, pending.kind, enrollment.devicePublicKey);
-  if (
-    enrollment.method !== "approved" &&
-    ((candidate && candidate.revokedAt !== null) ||
-      isRevokedDeviceKey(db, enrollment.devicePublicKey))
-  ) {
+  if (enrollment.method !== "approved" && isRevokedDeviceKey(db, enrollment.devicePublicKey)) {
     throw new DevicePairingConflict(
       "This device was revoked. It can join again once the gateway's owner approves it.",
     );

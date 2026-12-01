@@ -182,7 +182,10 @@ wait_gateway "$V_N"
 endgroup
 
 group "Collector: install v$V_N under this account's service manager, paired to it"
-CODE="$(gw "$GW_OMNESIS" devices pair --kind collector --json | node -e '
+# An hour, not the gateway's default ten minutes: the installer redeems the
+# code only after it has cloned and built the release, Go helper and its
+# module downloads included, which can take longer than ten minutes here.
+CODE="$(gw "$GW_OMNESIS" devices pair --kind collector --ttl 1h --json | node -e '
   let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
     const match = s.match(/"pairingCode"\s*:\s*"([A-F0-9]+)"/i);
     if (!match) process.exit(1);

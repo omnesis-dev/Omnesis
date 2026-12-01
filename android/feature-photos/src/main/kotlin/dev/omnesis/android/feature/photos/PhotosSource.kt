@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
 import android.util.Log
+import dev.omnesis.android.transport.SyncProgressSink
 import dev.omnesis.android.transport.dto.DocumentInputDto
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -64,16 +65,23 @@ class PhotosSource(
         }
     }
 
-    /** One bounded sync pass: a page of the current backfill phase, or a page of new arrivals once STEADY. */
+    /**
+     * One bounded sync pass: a page of the current backfill phase, or a page
+     * of new arrivals once STEADY. [progress] hears one step, counted per
+     * photo analysed: during the backfill against every photo the backfill
+     * covers, starting from how many earlier passes went through; once
+     * steady, against the new arrivals in the page.
+     */
     suspend fun sync(
         cursor: PhotosCursor,
         pageLimit: Int = 200,
         clock: () -> Instant = Instant::now,
+        progress: SyncProgressSink = SyncProgressSink.None,
     ): PhotosSyncResult = withContext(Dispatchers.IO) {
         if (cursor.phase == PhotosPhase.STEADY) {
-            return@withContext syncNewArrivals(cursor, pageLimit)
+            return@withContext syncNewArrivals(cursor, pageLimit, progress)
         }
-        syncBackfillPage(cursor, pageLimit, clock)
+        syncBackfillPage(cursor, pageLimit, clock, progress)
     }
 
     /**
@@ -90,7 +98,9 @@ class PhotosSource(
      * spaced, repeated, self-corroborating snapshots the gateway's absence
      * policy is built to act on.
      */
-    suspend fun fetchAllExternalIds(): List<String>? = withContext(Dispatchers.IO) {
+    suspend fun fetchAllExternalIds(
+        progress: SyncProgressSink = SyncProgressSink.None,
+    ): List<String>? = withContext(Dispatchers.IO) {
         val ids = mutableListOf<String>()
         val cursor = resolver.query(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
@@ -100,13 +110,21 @@ class PhotosSource(
             null,
         ) ?: return@withContext null
         cursor.use { c ->
+            progress.phase("checking-library", "Checking your photo library", c.count)
             val idIdx = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
-            while (c.moveToNext()) ids += c.getLong(idIdx).toString()
+            while (c.moveToNext()) {
+                ids += c.getLong(idIdx).toString()
+                progress.advance()
+            }
         }
         ids
     }
 
-    private suspend fun syncNewArrivals(cursor: PhotosCursor, pageLimit: Int): PhotosSyncResult {
+    private suspend fun syncNewArrivals(
+        cursor: PhotosCursor,
+        pageLimit: Int,
+        progress: SyncProgressSink,
+    ): PhotosSyncResult {
         val after = resumePoint(cursor)
         val assets = query(
             selection = afterSelection(after),
@@ -114,13 +132,14 @@ class PhotosSource(
             sortOrder = "${MediaStore.Images.Media.DATE_ADDED} ASC, ${MediaStore.Images.Media._ID} ASC",
             limit = pageLimit,
         )
+        if (assets.isNotEmpty()) progress.phase("analysing", "Analysing new photos", assets.size)
         val documents = assets.map { asset ->
             PhotosDocumentBuilder.build(
                 asset = asset,
                 providerId = PROVIDER_ID,
                 sourceId = "$SOURCE_TYPE:$ACCOUNT_ID_LOCAL",
                 fragment = analyze(asset, AnalysisTier.NEW),
-            )
+            ).also { progress.advance() }
         }
         if (documents.isNotEmpty()) {
             Log.i(TAG, "Synced ${documents.size} new arrival(s)")
@@ -134,7 +153,12 @@ class PhotosSource(
         return PhotosSyncResult(documents, nextCursor)
     }
 
-    private suspend fun syncBackfillPage(cursor: PhotosCursor, pageLimit: Int, clock: () -> Instant): PhotosSyncResult {
+    private suspend fun syncBackfillPage(
+        cursor: PhotosCursor,
+        pageLimit: Int,
+        clock: () -> Instant,
+        progress: SyncProgressSink,
+    ): PhotosSyncResult {
         // The RECENT/BACKFILL boundary is fixed the moment RECENT first
         // runs — see PhotosCursor.recentCutoffSec's doc comment.
         val recentCutoffSec = cursor.recentCutoffSec
@@ -169,6 +193,10 @@ class PhotosSource(
             sortOrder = "${MediaStore.Images.Media.DATE_ADDED} ASC, ${MediaStore.Images.Media._ID} ASC",
             limit = pageLimit,
         )
+        if (assets.isNotEmpty()) {
+            val position = backfillPosition(effectiveCursor.phase, recentCutoffSec, after)
+            progress.phase("analysing", backfillLabel(effectiveCursor.phase), position.total, position.done)
+        }
         val tier = if (effectiveCursor.preserveRichAnalysis) AnalysisTier.NEW else AnalysisTier.BACKFILL
         val documents = assets.map { asset ->
             PhotosDocumentBuilder.build(
@@ -176,7 +204,7 @@ class PhotosSource(
                 providerId = PROVIDER_ID,
                 sourceId = "$SOURCE_TYPE:$ACCOUNT_ID_LOCAL",
                 fragment = analyze(asset, tier),
-            )
+            ).also { progress.advance() }
         }
         if (documents.isNotEmpty()) {
             Log.i(TAG, "Backfilled ${documents.size} asset(s) in phase ${effectiveCursor.phase}")
@@ -212,6 +240,58 @@ class PhotosSource(
             )
         }
         return PhotosSyncResult(documents, nextCursor)
+    }
+
+    private data class BackfillPosition(val done: Int, val total: Int)
+
+    /**
+     * Where the backfill stands across the whole library: [BackfillPosition.total]
+     * is every photo its three phases cover, [BackfillPosition.done] those in
+     * phases already finished plus those in [phase] at or before [after].
+     * Each figure is a count of a filtered `_ID` query, which MediaStore
+     * answers without reading the photos.
+     */
+    private fun backfillPosition(phase: PhotosPhase, recentCutoffSec: Long, after: Pair<Long, String>?): BackfillPosition {
+        val phases = listOf(PhotosPhase.SCREENSHOTS, PhotosPhase.RECENT, PhotosPhase.BACKFILL)
+        val counts = phases.associateWith { phaseFilter(it, recentCutoffSec).let { (sel, args) -> count(sel, args) } }
+        val earlier = phases.takeWhile { it != phase }.sumOf { counts.getValue(it) }
+        val withinPhase = if (after == null) {
+            0
+        } else {
+            val (sel, args) = phaseFilter(phase, recentCutoffSec)
+            count("NOT ${afterSelection(after)} AND $sel", afterArgs(after) + args)
+        }
+        return BackfillPosition(done = earlier + withinPhase, total = counts.values.sum())
+    }
+
+    /** The photos one backfill phase covers, as a selection and its arguments. */
+    private fun phaseFilter(phase: PhotosPhase, recentCutoffSec: Long): Pair<String, List<String>> = when (phase) {
+        PhotosPhase.SCREENSHOTS -> screenshotClause(true) to emptyList()
+        PhotosPhase.RECENT ->
+            "${screenshotClause(false)} AND ${MediaStore.Images.Media.DATE_ADDED} >= ?" to listOf(recentCutoffSec.toString())
+        PhotosPhase.BACKFILL ->
+            "${screenshotClause(false)} AND ${MediaStore.Images.Media.DATE_ADDED} < ?" to listOf(recentCutoffSec.toString())
+        PhotosPhase.STEADY -> error("steady has no backfill filter")
+    }
+
+    private fun backfillLabel(phase: PhotosPhase): String = when (phase) {
+        PhotosPhase.SCREENSHOTS -> "Analysing screenshots"
+        PhotosPhase.RECENT -> "Analysing recent photos"
+        PhotosPhase.BACKFILL -> "Analysing older photos"
+        PhotosPhase.STEADY -> "Analysing new photos"
+    }
+
+    private fun count(selection: String, selectionArgs: List<String>): Int {
+        val queryArgs = Bundle().apply {
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, selectionArgs.toTypedArray())
+        }
+        return resolver.query(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.Images.Media._ID),
+            queryArgs,
+            null,
+        )?.use { it.count } ?: 0
     }
 
     /** The running `(DATE_ADDED, _ID)` maximum across [cursor]'s prior phases and this page. */

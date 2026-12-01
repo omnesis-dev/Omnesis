@@ -24,9 +24,18 @@ import {
   parseConfigSecretRef,
   readConfigSecretRefSync,
   fetchWithInferenceUrlPolicy,
+  sealedRequestFetch,
   InferenceUrlPolicyError,
   isLoopbackInferenceUrl,
   CAPABILITY_ROLES,
+  backendConfidential,
+  sameConfidentialConfig,
+  confidentialAttestation,
+  verifyConfidentialChannel,
+  type ConfidentialAttestation,
+  type ConfidentialAttestationReport,
+  type ConfidentialInferenceConfig,
+  type InferenceFetchPolicy,
   type Manifest,
   type CapabilityRole,
   type DegradedRole,
@@ -180,6 +189,8 @@ export interface ProbeOutcome {
 export type DecisionEndpointConfig = HttpBackendDecisionConfig & {
   /** The backend's preset: its recorded id, or the one whose URL it uses. */
   preset?: string;
+  /** Set when the backend is confidential: decisions go only to its verified enclave, sealed. */
+  confidential?: ConfidentialInferenceConfig;
   apiKey?: string;
   apiKeySecretError?: string;
 };
@@ -266,6 +277,18 @@ const DECISION_REFUSED_PREFIXES: ReadonlySet<string> = new Set([
  * so the request builders don't append a second `/v1`. Idempotent and
  * self-healing — runs on every config load, no persisted migration needed.
  */
+const trimTrailingSlashes = (url: string) => url.replace(/\/+$/, "");
+
+/** Whether two URLs share an origin; false when either is missing or invalid. */
+function sameOrigin(a: string | undefined, b: string | undefined): boolean {
+  if (!a || !b) return false;
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
+}
+
 function normalizeBackendConfig(cfg: ChatBackendConfig): ChatBackendConfig {
   if (cfg.apiPathPrefix) return cfg;
   let parsed: URL;
@@ -441,16 +464,48 @@ export class InferenceRegistry {
 
     if (config.inference?.backends) {
       for (const [key, cfg] of Object.entries(config.inference.backends)) {
-        const backend = this.resolveBackendSecrets(key, cfg as HttpBackendConfig);
+        const withSecrets = this.resolveBackendSecrets(key, cfg as HttpBackendConfig);
+        const confidential = backendConfidential(withSecrets);
+        // A confidential backend's decision API is used only when it is
+        // served by the same enclave, so decisions travel sealed like every
+        // other request; one anywhere else would not be.
+        const sealedDecision =
+          !confidential ||
+          !withSecrets.decision ||
+          sameConfidentialConfig(
+            backendConfidential({ url: withSecrets.decision.url }) ??
+              (sameOrigin(withSecrets.decision.url, withSecrets.url) ? confidential : undefined),
+            confidential,
+          );
+        if (!sealedDecision) {
+          log.warn(
+            `Backend "${key}" is confidential and its decision API is elsewhere; the decision API is ignored`,
+          );
+        }
+        const backend = confidential
+          ? {
+              ...withSecrets,
+              ...(sealedDecision ? {} : { decision: undefined }),
+              confidential,
+            }
+          : withSecrets;
         this.backendConfigs.set(key, backend);
         if (backend.decision) {
           const preset = findPreset(backend.preset, {
             url: backend.url,
             decisionUrl: backend.decision.url,
           });
+          const presetInputFormat =
+            preset?.decision?.inputFormat &&
+            trimTrailingSlashes(preset.decision.url) === trimTrailingSlashes(backend.decision.url)
+              ? preset.decision.inputFormat
+              : undefined;
+          const inputFormat = backend.decision.inputFormat ?? presetInputFormat;
           this.decisionEndpoints.set(key, {
             ...backend.decision,
+            ...(inputFormat ? { inputFormat } : {}),
             ...(preset ? { preset: preset.id } : {}),
+            ...(backend.confidential ? { confidential: backend.confidential } : {}),
             ...(backend.apiKey ? { apiKey: backend.apiKey } : {}),
             ...(backend.apiKeySecretError ? { apiKeySecretError: backend.apiKeySecretError } : {}),
           });
@@ -468,6 +523,7 @@ export class InferenceRegistry {
           prev.config.apiKeySecret === typedCfg.apiKeySecret &&
           prev.config.apiKeySecretError === typedCfg.apiKeySecretError &&
           prev.config.apiPathPrefix === typedCfg.apiPathPrefix &&
+          sameConfidentialConfig(prev.config.confidential, typedCfg.confidential) &&
           previousAllowRemoteInference === this.allowRemoteInference;
         if (secretError) {
           this.httpBackends.set(key, {
@@ -829,17 +885,26 @@ export class InferenceRegistry {
       if (entry.config.apiKey) {
         headers["Authorization"] = `Bearer ${entry.config.apiKey}`;
       }
+      // On a confidential backend the first request verifies the enclave;
+      // a failed verification throws here and the backend is unreachable.
       const res = await fetchWithInferenceUrlPolicy(
         `${url}${prefix}/models`,
         {
           signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
           headers,
         },
-        { allowRemoteInference: this.allowRemoteInference },
+        this.backendFetchPolicy(entry.config),
       );
       if (res.ok) {
         const models = extractModelIds(await res.json());
-        entry.status = { type: "http", url: entry.config.url, status: "ok", models, hasApiKey };
+        entry.status = {
+          type: "http",
+          url: entry.config.url,
+          status: "ok",
+          models,
+          hasApiKey,
+          ...this.attestationStatus(entry.config),
+        };
         this.consecutiveHolds.delete(key);
         log.info(`HTTP backend "${key}" probed OK: ${models.length} model(s)`);
         return { status: "ok", models };
@@ -854,7 +919,14 @@ export class InferenceRegistry {
       // `unreachable` to surface the misconfiguration loudly.
       const authFailure = res.status === 401 || res.status === 403;
       const status = authFailure ? "unreachable" : "reachable";
-      entry.status = { type: "http", url: entry.config.url, status, hasApiKey, reason };
+      entry.status = {
+        type: "http",
+        url: entry.config.url,
+        status,
+        hasApiKey,
+        reason,
+        ...this.attestationStatus(entry.config),
+      };
       this.consecutiveHolds.delete(key);
       log.warn(`HTTP backend "${key}" probe ${status}: ${reason}`);
       return { status, models: [], reason };
@@ -881,6 +953,7 @@ export class InferenceRegistry {
           ...entry.status,
           status: held,
           reason: `${STARVED_PROBE_REASON} (${reason})`,
+          ...this.attestationStatus(entry.config),
         };
         log.warn(
           `HTTP backend "${key}" probe inconclusive: event loop fell ${Math.round(lagMs)}ms ` +
@@ -896,6 +969,7 @@ export class InferenceRegistry {
         hasApiKey,
         reason,
         reasonCode,
+        ...this.attestationStatus(entry.config),
       };
       log.warn(`HTTP backend "${key}" unreachable: ${reason}`);
       return { status: "unreachable", models: [], reason };
@@ -903,6 +977,53 @@ export class InferenceRegistry {
       lag.stop();
       this.stateRevision += 1;
     }
+  }
+
+  /** The fetch policy for a request to a backend's OpenAI-compatible API. */
+  private backendFetchPolicy(config: ChatBackendConfig): InferenceFetchPolicy {
+    return {
+      allowRemoteInference: this.allowRemoteInference,
+      ...(config.confidential ? { confidential: config.confidential } : {}),
+    };
+  }
+
+  /** A confidential backend's verification so far, for its status row. */
+  private attestationStatus(config: ChatBackendConfig): { confidential?: ConfidentialAttestation } {
+    if (!config.confidential) return {};
+    const { report: _report, ...summary } = confidentialAttestation(config.confidential);
+    return { confidential: summary };
+  }
+
+  /**
+   * The full evidence of a confidential backend's enclave: the summary and
+   * the provider's verification document. With `fresh`, the enclave is
+   * verified again first and the backend's status follows the new result.
+   * Undefined for a backend that is not confidential or does not exist.
+   */
+  async backendAttestation(
+    key: string,
+    opts: { fresh?: boolean } = {},
+  ): Promise<ConfidentialAttestationReport | undefined> {
+    const entry = this.httpBackends.get(key);
+    const confidential = entry?.config.confidential;
+    if (!entry || !confidential) return undefined;
+    if (opts.fresh) {
+      if (!this.allowRemoteInference) {
+        return {
+          ...confidentialAttestation(confidential),
+          state: "failed",
+          error: CLOUD_EGRESS_DISABLED_REASON,
+        };
+      }
+      const report = await verifyConfidentialChannel(
+        confidential,
+        sealedRequestFetch({ allowRemoteInference: this.allowRemoteInference }),
+        { fresh: true },
+      );
+      await this.probeBackend(key);
+      return report;
+    }
+    return confidentialAttestation(confidential);
   }
 
   /** Why a backend cannot be probed or verified on an OpenAI-compatible API. */
@@ -997,7 +1118,7 @@ export class InferenceRegistry {
           body: init.body,
           signal: AbortSignal.timeout(init.timeoutMs),
         },
-        { allowRemoteInference: this.allowRemoteInference },
+        this.backendFetchPolicy(entry.config),
       );
 
     const verdict = await this.runCapabilityProbe(
@@ -1644,6 +1765,7 @@ export class InferenceRegistry {
         : {}),
       modelLimits: entry.config.modelLimits?.[resolvedModel],
       agentTimeoutMs: entry.config.agentTimeoutMs,
+      ...(entry.config.confidential ? { confidential: entry.config.confidential } : {}),
       allowRemoteInference: this.allowRemoteInference,
       available,
       reason,
@@ -1714,6 +1836,7 @@ export class InferenceRegistry {
       onHost,
       allowRemoteInference: this.allowRemoteInference,
       hasApiKey: !!cfg.apiKey,
+      ...(cfg.confidential ? { confidential: cfg.confidential } : {}),
     };
     if (!model.trim()) {
       return {

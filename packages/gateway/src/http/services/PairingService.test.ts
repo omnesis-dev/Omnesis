@@ -72,7 +72,7 @@ function makeService(overrides: Partial<PairingServiceDeps> = {}): PairingServic
     db,
     writeGate: directWriteGate(db),
     statusCache: { bump: vi.fn() },
-    sourceService: { clearRemovedForDeviceTypes: vi.fn().mockResolvedValue(undefined) },
+    sourceService: { clearRemovedForPairedDevice: vi.fn().mockResolvedValue(undefined) },
     ...overrides,
   });
 }
@@ -107,7 +107,7 @@ describe("PairingService", () => {
     const cleanup = vi.fn().mockRejectedValue(new Error("fictional cleanup failure"));
     const service = makeService({
       writeGate,
-      sourceService: { clearRemovedForDeviceTypes: cleanup },
+      sourceService: { clearRemovedForPairedDevice: cleanup },
     });
 
     const result = await service.redeem({ pairingCode: pairing.pairingCode });
@@ -120,7 +120,7 @@ describe("PairingService", () => {
       scopes: [SCOPE_READ],
     });
     expect(peekPairing(db, pairing.pairingCode)).toBeNull();
-    expect(cleanup).toHaveBeenCalledWith([]);
+    expect(cleanup).toHaveBeenCalledWith(result.device.id, []);
   });
 
   test("returns committed credentials when post-pair source cleanup fails", async () => {
@@ -131,7 +131,7 @@ describe("PairingService", () => {
     });
     const cleanup = vi.fn().mockRejectedValue(new Error("fictional cleanup failure"));
     const service = makeService({
-      sourceService: { clearRemovedForDeviceTypes: cleanup },
+      sourceService: { clearRemovedForPairedDevice: cleanup },
     });
 
     const result = await service.redeem({
@@ -149,7 +149,7 @@ describe("PairingService", () => {
     expect(result.credentials.management.scopes).toEqual([SCOPE_SUBSCRIPTIONS_MANAGE]);
     expect(listTokens(db, result.device.id)).toHaveLength(3);
     expect(peekPairing(db, pairing.pairingCode)).toBeNull();
-    expect(cleanup).toHaveBeenCalledWith(["openclaw"]);
+    expect(cleanup).toHaveBeenCalledWith(result.device.id, ["openclaw"]);
   });
 
   test("recovers the same committed agent credentials after the pairing code is consumed", async () => {
@@ -162,7 +162,7 @@ describe("PairingService", () => {
     const bump = vi.fn();
     const service = makeService({
       statusCache: { bump },
-      sourceService: { clearRemovedForDeviceTypes: cleanup },
+      sourceService: { clearRemovedForPairedDevice: cleanup },
     });
     const request = {
       pairingCode: pairing.pairingCode,
@@ -190,7 +190,7 @@ describe("PairingService", () => {
     const bump = vi.fn();
     const service = makeService({
       statusCache: { bump },
-      sourceService: { clearRemovedForDeviceTypes: cleanup },
+      sourceService: { clearRemovedForPairedDevice: cleanup },
     });
     const request = {
       pairingCode: pairing.pairingCode,

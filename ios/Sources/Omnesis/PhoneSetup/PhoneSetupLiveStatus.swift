@@ -33,13 +33,11 @@ public enum LocalSyncStatusText {
         }
     }
 
-    /// "1,284 processed" while a sync runs and reports a count above zero, otherwise nil.
-    public static func processed(_ status: SourceSyncStatus?) -> String? {
-        guard status?.state == "syncing", let processed = status?.progress?.processed, processed > 0 else { return nil }
-        if let unit = status?.unitName {
-            return "\(processed.formatted()) \(unit) processed"
-        }
-        return "\(processed.formatted()) processed"
+    /// What a running sync is doing and how far it got ("Checking your
+    /// library · 2,340 of 5,787"), or nil when no sync is running or it has
+    /// reported nothing yet. See `SourceSyncStatus.Progress.line`.
+    public static func progress(_ status: SourceSyncStatus?) -> String? {
+        status?.runningProgress?.line(unitName: status?.unitName)
     }
 }
 
@@ -55,7 +53,7 @@ public struct PhoneSetupLiveStatus: Equatable, Sendable {
     }
 
     public let headline: String
-    /// A count of what has been processed, when the sync reports one.
+    /// What the running sync is doing and how far it got, when it says.
     public let count: String?
     public let kind: Kind
     /// Completed share of the current sync, 0…1, when the source reports one.
@@ -79,24 +77,14 @@ public struct PhoneSetupLiveStatus: Equatable, Sendable {
         let kind = LocalSyncStatusText.kind(status)
         self.init(
             headline: LocalSyncStatusText.headline(status),
-            count: LocalSyncStatusText.processed(status),
+            count: LocalSyncStatusText.progress(status),
             kind: kind,
-            fraction: kind == .syncing ? status?.progress.flatMap(Self.fraction(of:)) : nil
+            fraction: kind == .syncing ? status?.runningProgress?.fraction : nil
         )
     }
 
     /// The count when there is one, otherwise the headline.
     public var line: String {
         count ?? headline
-    }
-
-    private static func fraction(of progress: SourceSyncStatus.Progress) -> Double? {
-        if let percent = progress.percentComplete {
-            return min(1, max(0, percent / 100))
-        }
-        if let total = progress.total, total > 0, let done = progress.processed {
-            return min(1, max(0, Double(done) / Double(total)))
-        }
-        return nil
     }
 }

@@ -180,6 +180,12 @@
           offers encryption on a fresh install; this section covers turning it on later, headless
           machines, and recovery.
         </p>
+        <p>
+          Document previews — the page screenshots a browser sends and the thumbnails a Mac
+          collector makes of iMessage photos, videos and PDFs — live in the gateway's preview store
+          (<code>previews.db</code>), which is encrypted under its own key like the other databases.
+          A thumbnail is served only while its document is readable, and is deleted with it.
+        </p>
 
         <p>
           With a root key available, document exports, analytics CSV, backup configuration copies
@@ -399,7 +405,11 @@
           recording (such as an <code>.m4a</code> voice memo) from a copy in an owner-only temporary
           folder, removed after the decoder has stopped; uncertain cleanup leaves it for review.
           Private OCR working folders whose process completion was not confirmed are retained across
-          restarts for review. Deleting a file is not secure erasure.
+          restarts for review. A Mac collector writes each iMessage thumbnail it makes to an
+          owner-only temporary folder that is removed once the image is read back. Its thumbnail
+          record (<code>imessage-previews.db</code>, in the source's state folder, owner-only) is
+          not encrypted: it holds no images, but it names each attachment and the conversation and
+          day it belongs to. Deleting a file is not secure erasure.
         </p>
         <p>
           The source originals Omnesis reads, logs, filesystem snapshots and swap are outside

@@ -20,6 +20,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -56,6 +57,10 @@ const pathWithoutAgentClis = (process.env.PATH ?? "")
  * `prefix -g` names a writable prefix, and `install -g` drops an `omnesis`
  * binary there and records the exact spec it was asked for. `ci` is the source
  * path's build step.
+ *
+ * `FAKE_NPM_INSTALL_ERROR` makes the first `FAKE_NPM_INSTALL_ERROR_TIMES` global
+ * installs fail the way npm does: the error on stderr and in the debug log it
+ * writes under `--logs-dir`, with each line prefixed as npm prefixes it there.
  */
 const FAKE_NPM = `#!/bin/sh
 FAKE_EFFECTIVE_PREFIX="\${NPM_CONFIG_PREFIX:-$FAKE_NPM_PREFIX}"
@@ -76,6 +81,35 @@ case "$1" in
   install)
     if [ "$2" = "-g" ]; then
       if [ "\${FAKE_NPM_FAIL_INSTALL:-0}" = 1 ]; then exit 42; fi
+      fake_logs_dir=""
+      fake_previous=""
+      for fake_arg in "$@"; do
+        if [ "$fake_previous" = --logs-dir ]; then fake_logs_dir="$fake_arg"; fi
+        fake_previous="$fake_arg"
+      done
+      mkdir -p "$FAKE_EFFECTIVE_PREFIX"
+      fake_attempt=1
+      if [ -f "$FAKE_EFFECTIVE_PREFIX/install-attempts" ]; then
+        fake_attempt=$(( $(cat "$FAKE_EFFECTIVE_PREFIX/install-attempts") + 1 ))
+      fi
+      printf '%s\n' "$fake_attempt" > "$FAKE_EFFECTIVE_PREFIX/install-attempts"
+      fake_error=""
+      case "\${FAKE_NPM_INSTALL_ERROR:-}" in
+        tarball-404) fake_error="code E404
+404 Not Found - GET http://registry.example.org/fake-dep/-/fake-dep-7.66.0.tgz - file doesn't exist on uplink" ;;
+        etarget) fake_error="code ETARGET
+notarget No matching version found for fake-dep@^7.66.0." ;;
+        missing-package) fake_error="code E404
+404 Not Found - GET http://registry.example.org/fake-missing - Not found" ;;
+      esac
+      if [ -n "$fake_error" ] && [ "$fake_attempt" -le "\${FAKE_NPM_INSTALL_ERROR_TIMES:-99}" ]; then
+        printf '%s\n' "$fake_error" | sed 's/^/npm error /' >&2
+        if [ -n "$fake_logs_dir" ]; then
+          mkdir -p "$fake_logs_dir"
+          printf '%s\n' "$fake_error" | sed 's/^/25 error /' > "$fake_logs_dir/2026-01-01T00_00_00_000Z-debug-0.log"
+        fi
+        exit 1
+      fi
       mkdir -p "$FAKE_EFFECTIVE_PREFIX/bin"
       mkdir -p "$FAKE_EFFECTIVE_PREFIX/lib/node_modules/omnesis/dist"
       if [ "\${FAKE_NPM_DROP_FFMPEG:-0}" != 1 ]; then
@@ -160,6 +194,9 @@ function install(
     hasPackage = true,
     clientOnly = true,
     failPackageInstall = false,
+    npmInstallError = "",
+    npmInstallErrorTimes = 99,
+    tmpDir = null,
     dropFfmpeg = false,
     failGit = false,
     failHealth = false,
@@ -253,6 +290,10 @@ function install(
     FAKE_NPM_PREFIX: prefix,
     FAKE_NPM_HAS_PACKAGE: hasPackage ? "1" : "0",
     FAKE_NPM_FAIL_INSTALL: failPackageInstall ? "1" : "0",
+    FAKE_NPM_INSTALL_ERROR: npmInstallError,
+    FAKE_NPM_INSTALL_ERROR_TIMES: String(npmInstallErrorTimes),
+    FAKE_SLEEP_LOG: join(home, "sleep-log"),
+    ...(tmpDir === null ? {} : { TMPDIR: tmpDir }),
     FAKE_NPM_DROP_FFMPEG: dropFfmpeg ? "1" : "0",
     FAKE_GIT_FAIL: failGit ? "1" : "0",
     FAKE_GIT_CALLED_FILE: join(home, "git-called"),
@@ -346,7 +387,10 @@ beforeEach(() => {
     '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$FAKE_CURL_LOG"\n[ "${FAKE_HEALTH_FAIL:-0}" != 1 ] || exit 1\nprintf \'{"version":"%s"}\\n\' "${FAKE_HEALTH_VERSION:-0.10.0}"\n',
   );
   chmodSync(join(fakeBin, "curl"), 0o755);
-  writeFileSync(join(fakeBin, "sleep"), "#!/bin/sh\nexit 0\n");
+  writeFileSync(
+    join(fakeBin, "sleep"),
+    '#!/bin/sh\n[ -z "${FAKE_SLEEP_LOG:-}" ] || printf \'%s\\n\' "$*" >> "$FAKE_SLEEP_LOG"\nexit 0\n',
+  );
   chmodSync(join(fakeBin, "sleep"), 0o755);
   // A host systemd does not supervise, so a terminal run is never offered the
   // dedicated gateway account whatever machine runs this suite.
@@ -509,8 +553,9 @@ describe("install.sh package channel", () => {
     expect(read(join(result.prefix, "viewed-argv"))).toBe(
       `view omnesis@latest version --fetch-retries 0 --fetch-timeout 10000 --registry ${registry}`,
     );
-    expect(read(join(result.prefix, "installed-argv"))).toBe(
-      `install -g omnesis@latest --registry ${registry}`,
+    // The installer adds its own --logs-dir after the arguments it was given.
+    expect(read(join(result.prefix, "installed-argv"))).toMatch(
+      new RegExp(`^install -g omnesis@latest --registry ${registry} --logs-dir \\S+$`, "u"),
     );
   });
 
@@ -933,5 +978,83 @@ describe("install.sh package launcher transition", () => {
     expect(packaged.output).toContain("did not verify a replacement service");
     expect(packaged.output).toContain("migrate-to-package");
     expect(packaged.output).toContain("--replace-source-wrapper was requested");
+  });
+});
+
+describe("install.sh package channel while npm catches up with a publish", () => {
+  const tarball404 =
+    "npm error 404 Not Found - GET http://registry.example.org/fake-dep/-/fake-dep-7.66.0.tgz - file doesn't exist on uplink";
+  const attempts = (result) => Number(read(join(result.prefix, "install-attempts")));
+  const sleeps = (name) => read(join(fixture, `home-${name}`, "sleep-log"))?.split("\n") ?? [];
+  /** A private TMPDIR, so the npm logs the installer keeps or removes can be seen. */
+  const tmpFor = (name) => {
+    const dir = join(fixture, `tmp-${name}`);
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  };
+  const npmLogs = (name) =>
+    readdirSync(tmpFor(name)).filter((entry) => entry.startsWith("omnesis-npm-logs."));
+
+  test("a tarball npm lists but does not serve yet is fetched again, and the install succeeds", () => {
+    const name = "publish-lag-once";
+    const result = install(["--method", "package"], name, {
+      npmInstallError: "tarball-404",
+      npmInstallErrorTimes: 1,
+      tmpDir: tmpFor(name),
+    });
+    expect(result.status, result.output).toBe(0);
+    expect(attempts(result)).toBe(2);
+    expect(sleeps(name)).toContain("30");
+    expect(result.output).toContain(tarball404);
+    expect(result.output).toContain("npm lists a version it does not serve yet");
+    expect(read(join(result.prefix, "installed-spec"))).toBe("omnesis@latest");
+    expect(npmLogs(name)).toEqual([]);
+  });
+
+  test("a dependency version its metadata does not list yet is retried too", () => {
+    const result = install(["--method", "package"], "publish-lag-etarget", {
+      npmInstallError: "etarget",
+      npmInstallErrorTimes: 1,
+    });
+    expect(result.status, result.output).toBe(0);
+    expect(attempts(result)).toBe(2);
+  });
+
+  test("a tarball that never arrives stops after three attempts with npm's error", () => {
+    const name = "publish-lag-always";
+    const result = install(["--method", "package"], name, {
+      npmInstallError: "tarball-404",
+      tmpDir: tmpFor(name),
+    });
+    expect(result.status).not.toBe(0);
+    expect(attempts(result)).toBe(3);
+    const waits = sleeps(name);
+    expect(waits.indexOf("30")).toBeGreaterThanOrEqual(0);
+    expect(waits.indexOf("60")).toBeGreaterThan(waits.indexOf("30"));
+    expect(result.output).toContain(tarball404);
+    expect(result.output).toContain("after 3 attempts");
+    expect(existsSync(join(result.prefix, "installed-spec"))).toBe(false);
+    // npm's error points at its debug log, so the logs outlive the failure.
+    const [logs] = npmLogs(name);
+    expect(readdirSync(join(tmpFor(name), logs)).sort()).toEqual([
+      "attempt-1",
+      "attempt-2",
+      "attempt-3",
+    ]);
+  });
+
+  test("a package the registry does not have fails at once", () => {
+    const name = "publish-lag-missing";
+    const result = install(["--method", "package"], name, {
+      npmInstallError: "missing-package",
+      tmpDir: tmpFor(name),
+    });
+    expect(result.status).not.toBe(0);
+    expect(attempts(result)).toBe(1);
+    expect(sleeps(name)).not.toContain("30");
+    expect(result.output).toContain(
+      "npm error 404 Not Found - GET http://registry.example.org/fake-missing - Not found",
+    );
+    expect(result.output).not.toContain("npm lists a version it does not serve yet");
   });
 });

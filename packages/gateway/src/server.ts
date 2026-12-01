@@ -125,7 +125,6 @@ import { EventService } from "./http/services/EventService.js";
 import { DocumentService } from "./http/services/DocumentService.js";
 import { SourceDataRemovalService } from "./http/services/SourceDataRemovalService.js";
 import { AnalyticsSourceModeTransitionAdoption } from "./http/services/AnalyticsSourceModeTransitionAdoption.js";
-import { cascadeCognitiveStateThroughGate } from "./brain/cognitive-state-cascade.js";
 import { PersonService } from "./http/services/PersonService.js";
 import { AnalyticsService } from "./http/services/AnalyticsService.js";
 import { StatusCache } from "./http/services/StatusCache.js";
@@ -169,6 +168,11 @@ import {
 import { mountDevAnnotationsRoutes } from "./http/routes/dev-annotations.js";
 import { mountWebCapturePolicyRoutes } from "./http/routes/web-capture-policy.js";
 import { WebCapturePolicyService } from "./sources/web/capture-policy.js";
+import { registerWebPreviewAdmission } from "./sources/web/preview-admission.js";
+import { DocumentPreviewService } from "./previews/service.js";
+import { cascadeDeletedDocuments } from "./document-deletion-cascade.js";
+import { createDeclaredPreviewAdmission } from "./previews/declared-admission.js";
+import { mountDocumentPreviewRoutes } from "./http/routes/document-previews.js";
 import { getOwnedWebDomains } from "./owned-web-domains.js";
 import { mountWatchV2Routes } from "./http/routes/watch.js";
 import { mountDocumentGraphRoute } from "./http/routes/document-graph.js";
@@ -206,6 +210,8 @@ import { mountMcpStreamableRoutes, type McpHttpRuntime } from "./http/routes/mcp
 import { mountOAuthAccessRoutes } from "./http/routes/oauth-access.js";
 import { mountLegacyMcpCutoverRoute } from "./http/routes/legacy-mcp-cutover.js";
 import { AccessService } from "./access/service.js";
+import { HostCallAuthorizer } from "./access/host-call-authority.js";
+import { HostIdentityVerifier } from "./access/host-identity.js";
 import { resolveDeviceAnswerScope } from "./access/device-answer-scope.js";
 import { pendingCertificateOrigins } from "./access/certificate-pending.js";
 import { resolveMcpRequestResource } from "./access/oauth-urls.js";
@@ -233,6 +239,7 @@ import type { SemanticSearchStatus } from "@omnesis/source-sdk";
 import type { DiskUsageSnapshot } from "@omnesis/core/doctor";
 import type { TlsLifecyclePort } from "./http/routes/admin/internals.js";
 import type { AgentCertificateTrust } from "./tls-lifecycle/agent-trust.js";
+import type { DocumentPreviewStore } from "./previews/store.js";
 import type { PushPlan } from "@omnesis/core/push";
 import type Database from "better-sqlite3";
 import type { BootstrapSettingsView } from "./brain/bootstrap-status.js";
@@ -314,6 +321,11 @@ export function createServer(
       quiescePeriodics(): void;
       beginUserAdmission?(): import("./scheduler/admission.js").AdmissionHold;
     };
+    /**
+     * The document preview store (`previews.db`). Without it previews are
+     * neither accepted nor served, and documents carry no `preview`.
+     */
+    previewStore?: DocumentPreviewStore;
     /**
      * Optional background-jobs registry.
      */
@@ -559,6 +571,11 @@ export function createServer(
     probeBackend?: (
       key: string,
     ) => Promise<{ status: "ok" | "reachable" | "unreachable"; models: string[]; reason?: string }>;
+    /** A confidential backend's enclave verification evidence — used by the attestation routes. */
+    backendAttestation?: (
+      key: string,
+      opts?: { fresh?: boolean },
+    ) => Promise<import("@omnesis/core").ConfidentialAttestationReport | undefined>;
     /** Behaviorally verify one (backend, model, role) — used by the verify route. */
     verifyModel?: (
       key: string,
@@ -1023,6 +1040,11 @@ export function createServer(
     !!opts?.pushTransport,
     opts?.ingestYieldBatch,
   );
+  // Every delete path below hands its deleted ids to the one deleted-documents
+  // cascade (cognitive state, then previews), including storage trimming.
+  const previewStore = opts?.previewStore;
+  const cascadeDeleted = (documentIds: readonly string[]): Promise<void> =>
+    cascadeDeletedDocuments(db, w, previewStore, documentIds);
   // One removal service for every multi-store wipe: the document routes'
   // source/provider wipes and SourceService's stream removals on detach,
   // move and per-device resync.
@@ -1032,11 +1054,12 @@ export function createServer(
     indexWriteGate,
     analyticsDb: opts?.analyticsDb,
     sourceWriteEpochFence,
-    cascadeCognitionFor: (documentIds) => cascadeCognitiveStateThroughGate(db, w, documentIds),
+    cascadeCognitionFor: cascadeDeleted,
   });
   const documentService = new DocumentService({
     db,
     writeGate: w,
+    previewStore,
     events: eventService,
     ingestYieldBatch: opts?.ingestYieldBatch,
     configStore: opts?.configStore,
@@ -1404,6 +1427,7 @@ export function createServer(
     enrollment: () => opts?.cloudRelayManagement?.accountPairingIdentity?.()?.enrollment,
     enrollmentMethod: (deviceId) =>
       getDevice(db, deviceId as DeviceId)?.enrollment?.method ?? undefined,
+    deviceName: (deviceId) => getDevice(db, deviceId as DeviceId)?.name,
   });
 
   // ── Closure helpers shared across route modules ─────────────────────
@@ -1525,6 +1549,7 @@ export function createServer(
   const sourceService = new SourceService({
     db,
     writeGate: w,
+    previewStore,
     statusCache,
     wsServer: opts?.wsServer,
     syncStatus: opts?.syncStatus,
@@ -1632,7 +1657,7 @@ export function createServer(
           deleteIndex: indexWriteGate
             ? (ids) => indexWriteGate.deleteChunksByDocuments(ids)
             : undefined,
-          cascadeCognition: (ids) => cascadeCognitiveStateThroughGate(db, w, ids),
+          cascadeCognition: cascadeDeleted,
           acknowledge: (id, part) => w.acknowledgeAbsenceCascade(id, part),
         });
       },
@@ -1719,6 +1744,7 @@ export function createServer(
       getSystemInfo: opts.getSystemInfo,
       getInferenceOverview: opts.getInferenceOverview,
       probeBackend: opts.probeBackend,
+      ...(opts.backendAttestation ? { backendAttestation: opts.backendAttestation } : {}),
       verifyModel: opts.verifyModel,
       getCodexStatus: opts.getCodexStatus,
       refreshCodexStatus: opts.refreshCodexStatus,
@@ -2082,6 +2108,21 @@ export function createServer(
     (devicePublicKey) => isRevokedDeviceKey(db, devicePublicKey),
   );
 
+  // Document previews: stored and served generically. A gateway-hosted source
+  // that keeps them registers its own admission rule; a collector's source
+  // declares them in its descriptor.
+  const previewService = previewStore
+    ? new DocumentPreviewService({
+        db,
+        store: previewStore,
+        gatePush: (sourceIds, auth) => sourceService.gatePush(sourceIds, auth),
+        cursorRowFor: (sourceId, auth) => sourceService.cursorRowFor(sourceId, auth),
+        streamFor: (sourceId, auth) => sourceService.streamFor(sourceId, auth),
+        assertDiskSpace: () => documentService.assertDiskSpace(),
+        declared: createDeclaredPreviewAdmission({ db, descriptors: collectorDescriptors }),
+      })
+    : undefined;
+
   // Documents core (CRUD, count/stats/recent, list/ids/exists).
   mountDocumentCoreRoutes(app, {
     db,
@@ -2089,21 +2130,24 @@ export function createServer(
     documentService,
     sourceService,
     indexDb: opts?.indexDb,
+    ...(previewService ? { previews: previewService } : {}),
   });
 
   // The capture policy every paired browser enforces (shared pause, excluded
   // domains, owned domains, privacy rules, pages deleted for good).
-  mountWebCapturePolicyRoutes(
-    app,
-    new WebCapturePolicyService({
-      db,
-      writeGate: w,
-      sourceService,
-      documentService,
-      ownedDomains: getOwnedWebDomains,
-      onChanged: () => statusCache.bump(),
-    }),
-  );
+  const webCapturePolicy = new WebCapturePolicyService({
+    db,
+    writeGate: w,
+    sourceService,
+    documentService,
+    ownedDomains: getOwnedWebDomains,
+    screenshotsAvailable: () => previewService !== undefined,
+    onChanged: () => statusCache.bump(),
+  });
+  mountWebCapturePolicyRoutes(app, webCapturePolicy);
+
+  if (previewService) registerWebPreviewAdmission(previewService, webCapturePolicy);
+  mountDocumentPreviewRoutes(app, previewService);
 
   // Developer annotations (OMNESIS_DEV_MODE): the operator → engineer
   // data-quality feedback channel. Each handler 404s unless dev mode is on.
@@ -2124,6 +2168,7 @@ export function createServer(
     indexerReadiness: opts?.indexerReadiness,
     // Read-worker gate — routes the legacy LIKE scan off the main event loop.
     ioGate: opts?.ioGate,
+    ...(previewService ? { previews: previewService } : {}),
   });
 
   // Canonical Direct MCP tools are built independently of the configured
@@ -2189,6 +2234,7 @@ export function createServer(
     publicAddress: opts?.publicAddress,
     additionalOAuthIssuerUrls: oauthIssuers,
     recordMcpToolInvocation: (input) => accessService.recordMcpToolInvocation(input),
+    hostCalls: new HostCallAuthorizer(db, new HostIdentityVerifier()),
     recordDirectAuditEvent: async (input) => {
       await w.appendDirectAuditEvent(input);
     },
@@ -2251,7 +2297,11 @@ export function createServer(
 
   // /documents/:id/refs + /links/stats — registered after search but
   // before people in the original.
-  mountDocumentRefsRoute(app, { db, documentService });
+  mountDocumentRefsRoute(app, {
+    db,
+    documentService,
+    ...(previewService ? { previews: previewService } : {}),
+  });
 
   // /documents/:id/graph — multi-edge-type subgraph for the portal's
   // graph-debug page. Registered before the /documents/:id catch-all so
@@ -2268,7 +2318,7 @@ export function createServer(
   // /documents/:id catch-all — registered AFTER people routes in the
   // original (line 3007), so the greedy :id matcher doesn't intercept
   // /documents/:id/refs etc.
-  mountDocumentByIdRoute(app, { db });
+  mountDocumentByIdRoute(app, { db, ...(previewService ? { previews: previewService } : {}) });
 
   // /sync-state/:sourceId GET + POST.
   mountSyncStateRoutes(app, { documentService, sourceService });

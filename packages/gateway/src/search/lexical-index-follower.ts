@@ -23,7 +23,7 @@
 
 import type Database from "better-sqlite3";
 type Db = Database.Database;
-import { LexicalIndex } from "./lexical-index.js";
+import { LexicalIndex, type LexicalIndexAlert } from "./lexical-index.js";
 import type { LexicalIndexData } from "./lexical-index-data.js";
 
 /** Longest a single slice of catching up holds the thread. */
@@ -43,6 +43,8 @@ export interface LexicalIndexFollowerOptions {
   idleMs?: number;
   /** A slice that threw; the loop carries on at its idle pace. */
   onError?: (err: unknown) => void;
+  /** A ranker's alert (see {@link LexicalIndexAlert}), from the serving ranker or the one catching up. */
+  onAlert?: (alert: LexicalIndexAlert) => void;
 }
 
 export class LexicalIndexFollower {
@@ -68,7 +70,10 @@ export class LexicalIndexFollower {
 
   /** Take a freshly built index; see the file comment for when it starts serving. */
   attach(data: LexicalIndexData): void {
-    const index = new LexicalIndex(data, { changesBudgetMs: QUERY_BUDGET_MS });
+    const index = new LexicalIndex(data, {
+      changesBudgetMs: QUERY_BUDGET_MS,
+      ...(this.opts.onAlert ? { onAlert: this.opts.onAlert } : {}),
+    });
     if (!this.current || this.current.declined) {
       this.current = index;
       this.next = undefined;

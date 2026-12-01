@@ -17,6 +17,8 @@ final class PhotosSourceTests: XCTestCase {
         var assetsByPhase: [PhotosCursor.Phase: [PhotoAssetRef]] = [:]
         var recentlyAdded: [PhotoAssetRef] = []
         var allExternalIds: [String] = []
+        /// The library's size; the distinct assets across every phase when unset.
+        var libraryCount: Int?
         private(set) var analyzeCalls: [(externalId: String, tier: AnalysisTier)] = []
         var cancelAfterAnalysis = false
 
@@ -42,6 +44,10 @@ final class PhotosSourceTests: XCTestCase {
 
         func fetchRecentlyAdded(limit: Int) async -> [PhotoAssetRef] {
             Array(recentlyAdded.prefix(limit))
+        }
+
+        func assetCount() async -> Int {
+            libraryCount ?? Set(assetsByPhase.values.flatMap { $0 }.map(\.externalId)).count
         }
 
         func fetchCompleteSnapshot() async -> PhotoLibrarySnapshot {
@@ -672,9 +678,25 @@ extension PhotosSourceTests {
         }
         library.assetsByPhase[.steady] = [buried]
         let source = try makeSource(library: library)
-        let result = try await source.syncAndBuffer(cursor: PhotosCursor(phase: .steady).encode())
-        XCTAssertTrue(result.documents.contains { $0.externalId == buried.externalId })
-        XCTAssertEqual(result.documents.count, 201, "recent sweep plus bounded discovery, not entire library")
+        let first = try await source.syncAndBuffer(cursor: PhotosCursor(phase: .steady).encode())
+        XCTAssertTrue(first.documents.contains { $0.externalId == buried.externalId }, "discovery runs on the first page")
+        XCTAssertEqual(first.documents.count, 5, "four new photos analysed, plus the buried import")
+        XCTAssertTrue(first.hasMore, "the new photos still waiting keep the pass going")
+
+        var emitted = first.documents.map(\.externalId)
+        var cursor = first.cursor
+        var pages = 1
+        while pages < 100 {
+            let result = try await source.syncAndBuffer(cursor: cursor)
+            pages += 1
+            XCTAssertLessThanOrEqual(result.documents.count, 4)
+            emitted += result.documents.map(\.externalId)
+            cursor = result.cursor
+            if !result.hasMore { break }
+        }
+        XCTAssertEqual(emitted.count, 201, "the 200 newest photos and the import, each once")
+        XCTAssertEqual(Set(emitted).count, 201)
+        XCTAssertEqual(pages, 50, "200 new photos four at a time; the last page leaves none waiting")
     }
 
     func testLimitedSteadyDiscoveryReplaysUnacknowledgedPageAndFindsOlderSelectionAfterWrap() async throws {

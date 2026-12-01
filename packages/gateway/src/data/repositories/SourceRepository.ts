@@ -6,6 +6,7 @@ import {
   AccountId,
   DeviceId,
   makeSourceId,
+  parseSourceId,
   SourceId,
   SourceType,
   hasPerDeviceCursor,
@@ -900,8 +901,10 @@ export function deleteSource(db: Db, id: SourceId): boolean {
 // ingest would auto-recreate the row (see `ensurePushSourcesRegistered`).
 // `removed_sources` is the durable marker that a source was explicitly
 // removed: ingest rejects pushes for a tombstoned id and auto-register
-// refuses to resurrect it, until an explicit re-enable (re-pair, health
-// re-opt-in, or portal "Add") clears the tombstone.
+// refuses to resurrect it, until an explicit re-enable (re-pairing a device
+// that hosted it, health re-opt-in, or portal "Add") clears the tombstone.
+// `removed_source_hosts` records which devices hosted the source when it was
+// removed, so pairing an unrelated device never lifts it.
 
 /**
  * Record that `id` was explicitly removed. Idempotent.
@@ -913,12 +916,21 @@ export function deleteSource(db: Db, id: SourceId): boolean {
  * resume it after a restart. Callers that have nothing left to sweep pass
  * nothing and get a tombstone that is complete on arrival.
  */
-export function markSourceRemoved(db: Db, id: SourceId, opts?: { cleanupPending?: boolean }): void {
+export function markSourceRemoved(
+  db: Db,
+  id: SourceId,
+  opts?: { cleanupPending?: boolean; hostDeviceIds?: readonly DeviceId[] },
+): void {
   const at = now();
   const doneAt = opts?.cleanupPending ? null : at;
   db.prepare(
     "INSERT INTO removed_sources (id, removed_at, cleanup_done_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET removed_at = excluded.removed_at, cleanup_done_at = excluded.cleanup_done_at",
   ).run(id, at, doneAt);
+  db.prepare("DELETE FROM removed_source_hosts WHERE source_id = ?").run(id);
+  const insertHost = db.prepare(
+    "INSERT OR IGNORE INTO removed_source_hosts (source_id, device_id) VALUES (?, ?)",
+  );
+  for (const deviceId of opts?.hostDeviceIds ?? []) insertHost.run(id, deviceId);
 }
 
 /** Record that the post-removal sweep for `id` has finished. Idempotent. */
@@ -966,14 +978,48 @@ export function listPendingSourceRemovals(db: Db): PendingSourceRemoval[] {
 /** Clear the removal tombstone for `id` (explicit re-enable). Idempotent. */
 export function clearSourceRemoved(db: Db, id: SourceId): void {
   db.prepare("DELETE FROM removed_sources WHERE id = ?").run(id);
+  db.prepare("DELETE FROM removed_source_hosts WHERE source_id = ?").run(id);
 }
 
-/** Clear only a completed tombstone; a concurrent pending removal wins. */
-export function clearSourceRemovedIfCleanupDone(db: Db, id: SourceId): boolean {
-  return (
-    db.prepare("DELETE FROM removed_sources WHERE id = ? AND cleanup_done_at IS NOT NULL").run(id)
-      .changes > 0
-  );
+/** The devices recorded as hosting `id` when it was removed. */
+export function listRemovedSourceHosts(db: Db, id: SourceId): DeviceId[] {
+  return db
+    .prepare<[string], { device_id: string }>(
+      "SELECT device_id FROM removed_source_hosts WHERE source_id = ? ORDER BY device_id",
+    )
+    .all(id)
+    .map((r) => DeviceId(r.device_id));
+}
+
+/**
+ * Lift the completed tombstones of sources `deviceId` hosted when they were
+ * removed, limited to `sourceTypes` (the types the device may write). Pairing
+ * a device again is its explicit resume of the push sources it served; a
+ * source another device hosted, or one still being purged, keeps its
+ * tombstone. A tombstone written before hosts were recorded names no host and
+ * is never lifted here. Returns the ids it cleared.
+ */
+export function clearRemovedSourcesHostedBy(
+  db: Db,
+  deviceId: DeviceId,
+  sourceTypes: readonly string[],
+): SourceId[] {
+  if (sourceTypes.length === 0) return [];
+  const types = new Set(sourceTypes);
+  return db.transaction(() => {
+    const hosted = db
+      .prepare<[string], { id: string }>(
+        `SELECT r.id FROM removed_sources r
+             JOIN removed_source_hosts h ON h.source_id = r.id
+            WHERE h.device_id = ? AND r.cleanup_done_at IS NOT NULL
+            ORDER BY r.removed_at ASC`,
+      )
+      .all(deviceId)
+      .map((r) => SourceId(r.id))
+      .filter((id) => types.has(parseSourceId(id).sourceType));
+    for (const id of hosted) clearSourceRemoved(db, id);
+    return hosted;
+  })();
 }
 
 /** True if `id` carries a durable removal tombstone. */

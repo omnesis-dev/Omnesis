@@ -3,7 +3,7 @@
 
 import { createServer } from "node:http";
 import { afterEach, expect, test, vi } from "vitest";
-import { closeServer, listen } from "../test/support.js";
+import { closeServer, listen, oneLoginWindow } from "../test/support.js";
 import { LoginAdmission } from "./admission.js";
 import { ConnectCodes } from "./connect-codes.js";
 import { ConnectHttp } from "./connect-http.js";
@@ -65,7 +65,11 @@ test("expired codes stop working, and live codes are bounded", () => {
 
 async function http(maxPerMinute = 60) {
   const codes = new ConnectCodes(),
-    service = new ConnectHttp({ origin, codes, admission: new LoginAdmission(8, maxPerMinute) });
+    service = new ConnectHttp({
+      origin,
+      codes,
+      admission: new LoginAdmission(8, maxPerMinute, {}, oneLoginWindow),
+    });
   const server = createServer((req, res) => {
     void service
       .handle(req, res)

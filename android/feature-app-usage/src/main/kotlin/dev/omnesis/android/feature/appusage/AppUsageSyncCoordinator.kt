@@ -7,9 +7,12 @@ import android.util.Log
 import dev.omnesis.android.transport.DeliveryEvidence
 import dev.omnesis.android.transport.DeliveryReporter
 import dev.omnesis.android.transport.GatewayFailureKind
+import dev.omnesis.android.transport.LiveSyncPass
 import dev.omnesis.android.transport.RetryOutcome
+import dev.omnesis.android.transport.SyncPassReporter
 import dev.omnesis.android.transport.classifyGatewayFailure
 import dev.omnesis.android.transport.countOf
+import dev.omnesis.android.transport.gatewayRefusalMessage
 import dev.omnesis.android.transport.readableMoment
 import dev.omnesis.android.transport.client.AnalyticsClient
 import dev.omnesis.android.transport.client.DocumentsClient
@@ -22,10 +25,6 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonObjectBuilder
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 
 /**
  * Orchestrates one device-hosted App Usage source against the gateway — the
@@ -54,6 +53,7 @@ class AppUsageSyncCoordinator(
     private val hasUsageAccess: () -> Boolean,
     private val sendEvent: (String, JsonObject) -> Unit,
     private val clock: () -> Instant = Instant::now,
+    private val livePass: LiveSyncPass = LiveSyncPass(),
 ) : DeliveryReporter {
     /** Terminal state of one [syncNow] call. */
     sealed interface SyncResult {
@@ -95,9 +95,7 @@ class AppUsageSyncCoordinator(
 
     private val inFlightLock = Any()
     private var inFlight: CompletableDeferred<SyncResult>? = null
-
-
-
+    private val reporter = SyncPassReporter(SOURCE_ID, sendEvent, livePass, clock)
 
     /**
      * Runs one full sync pass, serialized: the first caller owns the drain and
@@ -182,10 +180,7 @@ class AppUsageSyncCoordinator(
             return SyncResult.Skipped("Usage access not granted")
         }
 
-        emitStatus {
-            put("state", "syncing")
-            put("startedAt", clock().toEpochMilli())
-        }
+        reporter.begin()
 
         // The window this pass is pushing, held while the pushes are in flight
         // so the catch below can count a refusal against it.
@@ -194,10 +189,13 @@ class AppUsageSyncCoordinator(
             val existing = analytics.getSyncState(SOURCE_ID)
             val loaded = AppUsageCursor.fromJsonElement(existing?.cursor)
 
-            val outcome = sourceFactory().sync(loaded)
+            val outcome = sourceFactory().sync(loaded, reporter)
             val analyticsRowCount = outcome.sessionRows.size + outcome.dailyRows.size
             if (analyticsRowCount > 0 || outcome.documents.isNotEmpty()) {
                 pushed = WindowPush(from = loaded, to = outcome.cursor, rows = analyticsRowCount)
+            }
+            if (outcome.rebuiltDates.isNotEmpty()) {
+                reporter.phase("sending", "Sending", analyticsRowCount + outcome.documents.size)
             }
 
             var processed = 0
@@ -208,6 +206,7 @@ class AppUsageSyncCoordinator(
             for ((schema, rows) in tables) {
                 replaceDays(schema, outcome.rebuiltDates, rows)?.let { return handleRejection(it) }
                 processed += rows.size
+                reporter.advance(rows.size)
             }
             if (outcome.documents.isNotEmpty()) {
                 val resp = documents.ingest(outcome.documents)
@@ -215,6 +214,7 @@ class AppUsageSyncCoordinator(
                     return handleRejection(it.reason)
                 }
                 processed += outcome.documents.size
+                reporter.advance(outcome.documents.size)
             }
             // Both channels got through: nothing after this point is the
             // window's fault, so it stops being what a refusal is counted
@@ -228,11 +228,7 @@ class AppUsageSyncCoordinator(
             // otherwise a phone with no usage history yet reads as never synced.
             persistCursor(outcome.cursor)
 
-            emitStatus {
-                put("state", "completed")
-                put("completedAt", clock().toEpochMilli())
-                putJsonObject("progress") { put("processed", processed) }
-            }
+            reporter.completed(processed)
             return SyncResult.Success(processed)
         } catch (e: CancellationException) {
             throw e
@@ -245,6 +241,8 @@ class AppUsageSyncCoordinator(
                     .onFailure { Log.w(TAG, "Could not give up on the refused window: $it") }
             }
             return classify(e)
+        } finally {
+            reporter.end()
         }
     }
 
@@ -352,21 +350,8 @@ class AppUsageSyncCoordinator(
         )
     }
 
-    private fun emitStatus(build: JsonObjectBuilder.() -> Unit) {
-        sendEvent(
-            "sync.status",
-            buildJsonObject {
-                put("sourceId", SOURCE_ID)
-                build()
-            },
-        )
-    }
-
     private fun emitError(e: Exception) {
-        emitStatus {
-            put("state", "error")
-            put("errorMessage", e.message ?: "App Usage sync failed")
-        }
+        reporter.failed(gatewayRefusalMessage(e) ?: e.message ?: "App Usage sync failed")
     }
 
     /**

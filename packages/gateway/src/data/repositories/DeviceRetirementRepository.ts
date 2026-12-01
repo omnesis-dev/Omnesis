@@ -156,8 +156,11 @@ export function retireDeviceSources(
       bumpWipeEpoch(db, source.id, "");
     const deleteScope = impact.sources.find((entry) => entry.id === source.id)!.deleteScope;
     if (data === "delete" && deleteScope === "source") {
+      const hostDeviceIds = [
+        ...new Set([source.deviceId, ...listSourceMembers(db, source.id).map((m) => m.deviceId)]),
+      ];
       if (!deleteSource(db, source.id)) throw new Error("Source changed while forgetting device");
-      markSourceRemoved(db, source.id, { cleanupPending: true });
+      markSourceRemoved(db, source.id, { cleanupPending: true, hostDeviceIds });
       result.removedSourceIds.push(source.id);
       continue;
     }

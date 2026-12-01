@@ -1338,7 +1338,8 @@ origin remains independent of the relay service selection.
 
 Set `OMNESIS_CLOUD_RELAY_METRICS_PORT` to enable a separate plain-HTTP
 `GET /metrics` listener bound only to `127.0.0.1`. It is disabled by default;
-port zero selects an ephemeral private port for tests. The public HTTPS control
+port zero selects an ephemeral private port for tests, which the daemon names
+in its `Metrics port <n>` startup line. The public HTTPS control
 and opaque TLS data listeners never expose this endpoint. Put any remote scraper
 behind an authenticated private monitoring path; do not publish the metrics port.
 

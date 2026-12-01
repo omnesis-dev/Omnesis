@@ -37,6 +37,22 @@ class GatewayFailureTest {
     }
 
     @Test
+    fun `a refusal that waits on the operator is transient`() {
+        // The page would delete from a table another account shares; it lands
+        // unchanged once that account is removed, so giving it up costs data.
+        val refusal = GatewayException.ServerError(
+            409,
+            "Analytics table hc_activity also holds rows of another health-connect account",
+            "ANALYTICS_TABLE_NOT_SHAREABLE",
+        )
+        assertEquals(GatewayFailureKind.TRANSIENT, classifyGatewayFailure(refusal))
+        assertEquals(
+            GatewayFailureKind.PERMANENT,
+            classifyGatewayFailure(GatewayException.ServerError(409, "conflict", "CONFLICT")),
+        )
+    }
+
+    @Test
     fun `server errors are transient`() {
         for (status in listOf(500, 502, 503, 504)) {
             assertEquals("status $status", GatewayFailureKind.TRANSIENT, kindOf(status))

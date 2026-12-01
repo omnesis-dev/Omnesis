@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.setup.flow
 
+import dev.omnesis.android.designsystem.components.syncProgressCount
 import dev.omnesis.android.setup.SetupStatusKind
 import dev.omnesis.android.setup.SetupStatusLine
 import dev.omnesis.android.setup.SetupUnit
@@ -36,15 +37,20 @@ fun setupStatusKind(status: SourceSyncStatus?): SetupStatusKind = when (status?.
 }
 
 /**
- * This device's sync line for a source: while a run reports a count,
- * "{count} {unit} processed" with its fill; otherwise the headline.
+ * This device's sync line for a source. While a run names its step, the
+ * step's own words with its count ("Checking your photo library · 2,340 of
+ * 5,787"); while it reports only a count, "{count} {unit} processed";
+ * otherwise the headline. A run with a known total carries its fill.
  */
 fun setupStatusLine(status: SourceSyncStatus?, unit: SetupUnit?): SetupStatusLine {
     val kind = setupStatusKind(status)
     val progress = status?.progress
+    val step = progress?.message?.takeIf { kind == SetupStatusKind.SYNCING && it.isNotBlank() }
     // A run that has processed nothing yet reads as its headline, not "0 … processed".
     val processed = progress?.processed?.takeIf { kind == SetupStatusKind.SYNCING && it > 0 }
-    val count = processed?.let { n ->
+    val count = if (step != null) {
+        listOfNotNull(step, syncProgressCount(progress?.processed ?: 0, progress?.total, Locale.US)).joinToString(" · ")
+    } else processed?.let { n ->
         when {
             unit != null -> "${unit.count(n.toLong())} processed"
             status.unitName != null -> "${NumberFormat.getIntegerInstance(Locale.US).format(n)} ${status.unitName} processed"

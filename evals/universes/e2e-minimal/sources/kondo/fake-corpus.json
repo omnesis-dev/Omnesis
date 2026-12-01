@@ -1,0 +1,117 @@
+{
+  "owner": {
+    "fullName": "John Smith",
+    "profileUrn": "900000101",
+    "profileUrl": "https://www.linkedin.com/in/john-smith-example"
+  },
+  "labels": [
+    { "key": "lbl-hiring", "name": "Hiring" },
+    { "key": "lbl-advisors", "name": "Advisors" }
+  ],
+  "members": {
+    "sarah": {
+      "fullName": "Sarah Mendez",
+      "profileUrn": "900000102",
+      "profileUrl": "https://www.linkedin.com/in/sarah-mendez-example"
+    },
+    "nora": {
+      "fullName": "Nora Patel",
+      "profileUrn": "900000103",
+      "profileUrl": "https://www.linkedin.com/in/nora-patel-example/"
+    },
+    "leo": {
+      "fullName": "Leo Martins",
+      "profileUrn": "900000104",
+      "profileUrl": "https://www.linkedin.com/in/leo-martins-example"
+    },
+    "unnamed": { "fullName": "LinkedIn Member", "profileUrn": "900000105" }
+  },
+  "chats": [
+    {
+      "threadKey": "thread-example-sarah",
+      "participants": ["self", "sarah"],
+      "labelKeys": ["lbl-hiring"],
+      "messages": [
+        {
+          "from": "sarah",
+          "time": "2026-11-18T09:12:00.000Z",
+          "text": "Hi John, we are hiring a staff engineer for the data platform team. Would you be open to a short call?"
+        },
+        {
+          "from": "self",
+          "time": "2026-11-18T10:03:00.000Z",
+          "text": "Thanks Sarah, happy to talk. Thursday afternoon works for me."
+        },
+        {
+          "from": "sarah",
+          "time": "2026-11-19T14:30:00.000Z",
+          "text": "Great, I sent an invite for Thursday at 3pm."
+        }
+      ]
+    },
+    {
+      "threadKey": "thread-example-nora",
+      "participants": ["self", "nora"],
+      "labelKeys": ["lbl-advisors"],
+      "archived": true,
+      "messages": [
+        {
+          "from": "self",
+          "time": "2026-10-02T16:20:00.000Z",
+          "text": "Nora, thanks again for the advice on the seed round deck."
+        },
+        {
+          "from": "nora",
+          "time": "2026-10-02T17:45:00.000Z",
+          "text": "Anytime. Send me the revised pricing slide when it is ready."
+        }
+      ]
+    },
+    {
+      "threadKey": "thread-example-offsite",
+      "participants": ["self", "sarah", "nora", "leo"],
+      "messages": [
+        {
+          "from": "leo",
+          "time": "2026-11-15T08:40:00.000Z",
+          "text": "Proposing the Riverside Estate venue for the spring offsite."
+        },
+        {
+          "from": "nora",
+          "time": "2026-11-15T09:05:00.000Z",
+          "text": "Works for me if it has a quiet room for workshops."
+        },
+        {
+          "from": "self",
+          "time": "2026-11-15T09:30:00.000Z",
+          "text": "Let's book it for the second week of April."
+        }
+      ]
+    },
+    {
+      "threadKey": "thread-example-unnamed",
+      "participants": ["self", "unnamed"],
+      "messages": [
+        {
+          "from": "unnamed",
+          "time": "2026-11-10T12:00:00.000Z",
+          "text": "Saw your talk on lighthouse tiling, do you share the slides?"
+        }
+      ]
+    }
+  ],
+  "postedLater": [
+    {
+      "threadKey": "thread-example-sarah",
+      "from": "self",
+      "time": "2026-11-19T15:10:00.000Z",
+      "text": "Accepted, see you Thursday."
+    },
+    {
+      "threadKey": "thread-example-sarah",
+      "from": "sarah",
+      "time": "2026-11-20T16:40:00.000Z",
+      "text": "The panel moved to Friday morning, does 10am still work?"
+    }
+  ]
+}

@@ -24,6 +24,9 @@ import {
 import { openTranscriptDatabase } from "./imessage-transcript-storage.js";
 import { AUDIO_NOT_DOWNLOADED, IMessageTranscriptCache } from "./imessage-transcript-cache.js";
 
+/** An invented day-chat key, as the iMessage source names a chat's day. */
+const DAY = "+15550100100:2026-01-30";
+
 describe("IMessageTranscriptCache", () => {
   let tmpDir: string | undefined;
 
@@ -109,6 +112,82 @@ describe("IMessageTranscriptCache", () => {
       reopened.close();
     }
     assertUnreadable(path);
+  });
+
+  test("keeps what an attachment read found, encrypted, while the file and text limit are unchanged", async () => {
+    const path = await encryptedHome();
+    const cache = new IMessageTranscriptCache(tmpDir);
+    cache.setExtraction("scan", DAY, 2048, 1234, 50_000, {
+      text: "Invented receipt total 42.00",
+      truncated: false,
+      pages: 1,
+      extra: { ocr: true },
+    });
+    cache.setExtraction("blank", DAY, 512, 99, 50_000, {
+      text: "",
+      truncated: false,
+      noText: true,
+    });
+    assertUnreadable(path);
+    cache.close();
+    const reopened = new IMessageTranscriptCache(tmpDir);
+    try {
+      expect(reopened.getExtraction("scan", 2048, 1234, 50_000)).toEqual({
+        text: "Invented receipt total 42.00",
+        truncated: false,
+        pages: 1,
+        extra: { ocr: true },
+      });
+      expect(reopened.getExtraction("blank", 512, 99, 50_000)).toEqual({
+        text: "",
+        truncated: false,
+        noText: true,
+      });
+      // Another size, mtime or text limit is another read.
+      expect(reopened.getExtraction("scan", 2049, 1234, 50_000)).toBeUndefined();
+      expect(reopened.getExtraction("scan", 2048, 1235, 50_000)).toBeUndefined();
+      expect(reopened.getExtraction("scan", 2048, 1234, 10_000)).toBeUndefined();
+      expect(reopened.getExtraction("unknown", 2048, 1234, 50_000)).toBeUndefined();
+      // A newer read replaces the entry.
+      reopened.setExtraction("scan", DAY, 4096, 2000, 50_000, {
+        text: "Retaken",
+        truncated: false,
+      });
+      expect(reopened.getExtraction("scan", 2048, 1234, 50_000)).toBeUndefined();
+      expect(reopened.getExtraction("scan", 4096, 2000, 50_000)?.text).toBe("Retaken");
+      // Forgetting rejected clips, as a resync does, keeps every extraction.
+      reopened.forgetRejected();
+      expect(reopened.getExtraction("blank", 512, 99, 50_000)?.noText).toBe(true);
+    } finally {
+      reopened.close();
+    }
+    assertUnreadable(path);
+    for (const entry of readdirSync(join(tmpDir!, "apple-imessage"))) {
+      const bytes = readFileSync(join(tmpDir!, "apple-imessage", entry));
+      expect(bytes.includes(Buffer.from("Invented receipt"))).toBe(false);
+    }
+  });
+
+  test("drops the readings of files a day no longer holds, and of a day that is gone", () => {
+    const cache = new IMessageTranscriptCache();
+    const otherDay = "+15550100200:2026-01-31";
+    const read = { text: "Invented flyer text", truncated: false };
+    try {
+      cache.setExtraction("kept", DAY, 10, 1, 50_000, read);
+      cache.setExtraction("deleted", DAY, 20, 2, 50_000, read);
+      cache.setExtraction("elsewhere", otherDay, 30, 3, 50_000, read);
+
+      cache.retainExtractionsForDay(DAY, ["kept"]);
+      expect(cache.getExtraction("kept", 10, 1, 50_000)?.text).toBe("Invented flyer text");
+      expect(cache.getExtraction("deleted", 20, 2, 50_000)).toBeUndefined();
+      expect(cache.getExtraction("elsewhere", 30, 3, 50_000)).toBeDefined();
+
+      cache.forgetDay(otherDay);
+      expect(cache.getExtraction("elsewhere", 30, 3, 50_000)).toBeUndefined();
+      expect(cache.getExtraction("kept", 10, 1, 50_000)).toBeDefined();
+    } finally {
+      cache.close();
+    }
   });
 
   test("schedules failed clips on a backoff, keyed to their day, and settles them on a transcript", () => {

@@ -13,7 +13,7 @@ struct DeviceJoinRow: View {
     var body: some View {
         if let label = DeviceJoinPresentation.joinLabel(enrollment) {
             Text(label)
-                .font(.system(size: 12))
+                .scaledFont(size: 12)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)

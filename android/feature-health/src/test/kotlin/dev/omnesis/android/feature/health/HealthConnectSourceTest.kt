@@ -29,6 +29,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import dev.omnesis.android.transport.SyncProgressSink
 
 /**
  * Sync-engine behavior against the androidx [FakeHealthConnectClient]: baseline,
@@ -730,5 +731,48 @@ class HealthConnectSourceTest {
         assertEquals(1, bodyRows.size)
         assertEquals(JsonPrimitive(stuck), bodyRows.single()["record_id"])
         assertNotNull(outcome.cursor.tokenFor("Weight"))
+    }
+
+    @Test
+    fun progressCountsEveryCatalogTypeIncludingSkippedOnesAndNamesTheStep() = runTest {
+        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        fake.insertRecords(listOf(weight(70.0), steps(8000)))
+        val settings = HealthSettings(InMemoryKeyValueStore())
+        settings.setCategory(HealthCategory.BODY, false)
+        val catalogSize = HealthTypeCatalog.entries.size
+
+        val first = RecordingProgress()
+        val baseline = source(fake, settings).sync(HealthCursor(), first) {}
+
+        // Body types are skipped, yet still counted: the step ends at the catalog's size.
+        assertTrue(baseline.skipped.isNotEmpty())
+        assertEquals(
+            listOf(RecordingProgress.Step("reading-history", "Reading Health Connect history", catalogSize, catalogSize)),
+            first.steps,
+        )
+
+        // Every type it reads now has a token, so the next pass only checks for changes.
+        val second = RecordingProgress()
+        source(fake, settings).sync(baseline.cursor, second) {}
+        assertEquals(
+            listOf(RecordingProgress.Step("checking-changes", "Checking Health Connect for changes", catalogSize, catalogSize)),
+            second.steps,
+        )
+    }
+}
+
+/** Keeps every step a pass names, with how many items it then counted. */
+private class RecordingProgress : SyncProgressSink {
+    data class Step(val key: String, val label: String, val total: Int?, val processed: Int)
+
+    val steps = mutableListOf<Step>()
+
+    override fun phase(key: String, label: String, total: Int?, done: Int) {
+        steps += Step(key, label, total, done)
+    }
+
+    override fun advance(by: Int) {
+        val last = steps.removeAt(steps.lastIndex)
+        steps += last.copy(processed = last.processed + by)
     }
 }

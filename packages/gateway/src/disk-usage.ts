@@ -54,6 +54,8 @@ export interface DiskUsageLayout {
   indexDbPath: string;
   analyticsDbPath: string;
   watchDbPath: string;
+  /** The document preview store, when the gateway runs one. */
+  previewDbPath?: string;
   transcriptsDir: string;
   conversationsDir: string;
   modelsDir: string;
@@ -96,6 +98,15 @@ function partsFor(layout: DiskUsageLayout): Part[] {
       paths: engineFiles(layout.analyticsDbPath, DUCKDB_FILES),
     },
     { id: "watch", label: "Watches", paths: engineFiles(layout.watchDbPath, SQLITE_FILES) },
+    ...(layout.previewDbPath
+      ? [
+          {
+            id: "previews",
+            label: "Previews",
+            paths: engineFiles(layout.previewDbPath, SQLITE_FILES),
+          },
+        ]
+      : []),
     { id: "transcripts", label: "Brain run logs", paths: [{ path: layout.transcriptsDir }] },
     { id: "conversations", label: "Chat history", paths: [{ path: layout.conversationsDir }] },
     { id: "models", label: "Models", paths: [{ path: layout.modelsDir }] },

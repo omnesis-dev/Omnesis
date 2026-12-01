@@ -424,11 +424,16 @@ export class E2EHarness {
     return gatewayFetch(this.endpoint(), path, init);
   }
 
+  /** The gateway subprocess's log file: its stdio is discarded, so this is its only record. */
+  get gatewayLogPath(): string {
+    return join(this.tempDir, "gateway.log");
+  }
+
   private endpoint(): GatewayEndpoint {
     return {
       gatewayUrl: this.gatewayUrl,
       apiKey: this.apiKey,
-      gatewayLogPath: join(this.tempDir, "gateway.log"),
+      gatewayLogPath: this.gatewayLogPath,
     };
   }
 
