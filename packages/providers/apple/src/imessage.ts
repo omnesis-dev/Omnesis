@@ -1370,14 +1370,14 @@ export class AppleIMessageSource {
     rows: ReadonlyArray<RawIMessage>,
     attMap: Map<number, RawIMessageAttachment[]>,
   ): IMessageAttachmentEntry[] {
-    const entries: IMessageAttachmentEntry[] = [];
-    for (const row of rows) {
+    const carriers = rows.filter((row) => {
       const parsed = this.parseMessageRow(row, attMap);
-      if (!parsed || parsed.tapback) continue;
-      for (const raw of attMap.get(row.rowId) ?? []) {
-        const entry = this.attachmentChildEntry(raw);
-        if (entry) entries.push(entry);
-      }
+      return parsed !== null && !parsed.tapback;
+    });
+    const entries: IMessageAttachmentEntry[] = [];
+    for (const { raw } of eachAttachmentOnce(carriers, attMap)) {
+      const entry = this.attachmentChildEntry(raw);
+      if (entry) entries.push(entry);
     }
     return entries;
   }
@@ -1782,13 +1782,14 @@ export class AppleIMessageSource {
     const attachmentDocs: DocumentInput[] = [];
     /** The files this day sends to be read: their kept readings stay, the day's others go. */
     const readGuids: string[] = [];
+    const carried = eachAttachmentOnce(
+      dayParsed.filter((msg) => !msg.tapback),
+      dayAttMap,
+    );
     const eligibleEntries: IMessageAttachmentEntry[] = [];
-    for (const msg of dayParsed) {
-      if (msg.tapback) continue;
-      for (const raw of dayAttMap.get(msg.rowId) ?? []) {
-        const entry = this.attachmentChildEntry(raw);
-        if (entry) eligibleEntries.push(entry);
-      }
+    for (const { raw } of carried) {
+      const entry = this.attachmentChildEntry(raw);
+      if (entry) eligibleEntries.push(entry);
     }
     const seqByAttachmentRowId = new Map<number, number>();
     for (const { item, seq } of assignAttachmentSeqs(
@@ -1803,95 +1804,90 @@ export class AppleIMessageSource {
       seqByAttachmentRowId.set(item.raw.attachmentRowId, seq);
     }
 
-    for (const msg of dayParsed) {
-      if (msg.tapback) continue;
-      const rawAtts = dayAttMap.get(msg.rowId) ?? [];
+    for (const { message: msg, raw: att } of carried) {
+      const filename = imessageAttachmentFilename(att);
+      const mimeType = att.mimeType;
 
-      for (const att of rawAtts) {
-        const filename = imessageAttachmentFilename(att);
-        const mimeType = att.mimeType;
+      if (!mimeType) {
+        attachmentInfos.push({
+          filename,
+          mimeType: "unknown",
+          size: att.totalBytes,
+          extracted: false,
+          reason: "type-excluded",
+        });
+        continue;
+      }
 
-        if (!mimeType) {
-          attachmentInfos.push({
-            filename,
-            mimeType: "unknown",
-            size: att.totalBytes,
-            extracted: false,
-            reason: "type-excluded",
-          });
-          continue;
-        }
-
-        const check = shouldExtractAttachment(mimeType, att.totalBytes, this.attachmentConfig);
-        const media = mediaAttachmentNoun(mimeType) !== undefined;
-        if (!check.extract && !media) {
-          attachmentInfos.push({
-            filename,
-            mimeType,
-            size: att.totalBytes,
-            extracted: false,
-            reason: check.reason,
-          });
-          continue;
-        }
-
-        const seq = seqByAttachmentRowId.get(att.attachmentRowId) ?? 0;
-        const attachmentId = deriveAttachmentStableId(filename, att.totalBytes, mimeType, seq);
-        const childMeta = {
-          mimeType,
-          sizeBytes: att.totalBytes,
-          seq,
-          // The parent is a whole day of chat, so its timestamps bound the
-          // day rather than dating this file, and its link opens the day's
-          // first message. Stamp and link the message that carried it, or
-          // every attachment sent that day sorts and opens as if it arrived
-          // with the first message.
-          occurredAt: msg.date.toISOString(),
-          sourceUrl: buildIMessageSourceUrl(msg.guid),
-        };
-
-        if (check.extract && att.guid) readGuids.push(att.guid);
-        const outcome: AttachmentReadOutcome = !check.extract
-          ? { kind: "nothing-to-read", reason: check.reason }
-          : this.extractAttachment
-            ? await this.readAttachment(
-                att,
-                filename,
-                mimeType,
-                parentDoc.externalId,
-                this.extractAttachment,
-              )
-            : { kind: "nothing-to-read", reason: "extraction-failed" };
-        if (outcome.kind === "text") {
-          const child = buildAttachmentDocument(parentDoc, filename, outcome.result, childMeta);
-          attachmentDocs.push(child);
-          if (media) this.notePreviewCandidate(child.externalId, parentDoc, att, mimeType, msg);
-          attachmentInfos.push({
-            filename,
-            mimeType,
-            size: att.totalBytes,
-            extracted: true,
-            attachmentId,
-          });
-          continue;
-        }
-
+      const check = shouldExtractAttachment(mimeType, att.totalBytes, this.attachmentConfig);
+      const media = mediaAttachmentNoun(mimeType) !== undefined;
+      if (!check.extract && !media) {
         attachmentInfos.push({
           filename,
           mimeType,
           size: att.totalBytes,
           extracted: false,
-          reason: outcome.reason,
+          reason: check.reason,
+        });
+        continue;
+      }
+
+      const seq = seqByAttachmentRowId.get(att.attachmentRowId) ?? 0;
+      const attachmentId = deriveAttachmentStableId(filename, att.totalBytes, mimeType, seq);
+      const childMeta = {
+        mimeType,
+        sizeBytes: att.totalBytes,
+        seq,
+        // The parent is a whole day of chat, so its timestamps bound the
+        // day rather than dating this file, and its link opens the day's
+        // first message. Stamp and link the message that carried it, or
+        // every attachment sent that day sorts and opens as if it arrived
+        // with the first message.
+        occurredAt: msg.date.toISOString(),
+        sourceUrl: buildIMessageSourceUrl(msg.guid),
+      };
+
+      if (check.extract && att.guid) readGuids.push(att.guid);
+      const outcome: AttachmentReadOutcome = !check.extract
+        ? { kind: "nothing-to-read", reason: check.reason }
+        : this.extractAttachment
+          ? await this.readAttachment(
+              att,
+              filename,
+              mimeType,
+              parentDoc.externalId,
+              this.extractAttachment,
+            )
+          : { kind: "nothing-to-read", reason: "extraction-failed" };
+      if (outcome.kind === "text") {
+        const child = buildAttachmentDocument(parentDoc, filename, outcome.result, childMeta);
+        attachmentDocs.push(child);
+        if (media) this.notePreviewCandidate(child.externalId, parentDoc, att, mimeType, msg);
+        attachmentInfos.push({
+          filename,
+          mimeType,
+          size: att.totalBytes,
+          extracted: true,
           attachmentId,
         });
-        if (media && outcome.kind === "nothing-to-read") {
-          const child = buildMediaAttachmentDocument(parentDoc, filename, {
-            ...childMeta,
-            description: describeMediaAttachment(msg, mimeType, chat),
-          });
-          attachmentDocs.push(child);
-          this.notePreviewCandidate(child.externalId, parentDoc, att, mimeType, msg);
-        }
+        continue;
+      }
+
+      attachmentInfos.push({
+        filename,
+        mimeType,
+        size: att.totalBytes,
+        extracted: false,
+        reason: outcome.reason,
+        attachmentId,
+      });
+      if (media && outcome.kind === "nothing-to-read") {
+        const child = buildMediaAttachmentDocument(parentDoc, filename, {
+          ...childMeta,
+          description: describeMediaAttachment(msg, mimeType, chat),
+        });
+        attachmentDocs.push(child);
+        this.notePreviewCandidate(child.externalId, parentDoc, att, mimeType, msg);
       }
     }
 
@@ -1991,6 +1987,29 @@ export class AppleIMessageSource {
       return undefined;
     }
   }
+}
+
+/**
+ * Each attachment of a day once, paired with the first of `messages` that
+ * carries it. chat.db can join one attachment row to several messages: a
+ * message to oneself is stored as a sent and a received copy that point at
+ * the same file. One file is one child document, so a repeat must not become
+ * a second child under the same id, dated by the other copy.
+ */
+function eachAttachmentOnce<M extends { rowId: number }>(
+  messages: ReadonlyArray<M>,
+  attMap: Map<number, RawIMessageAttachment[]>,
+): Array<{ message: M; raw: RawIMessageAttachment }> {
+  const seen = new Set<number>();
+  const carried: Array<{ message: M; raw: RawIMessageAttachment }> = [];
+  for (const message of messages) {
+    for (const raw of attMap.get(message.rowId) ?? []) {
+      if (seen.has(raw.attachmentRowId)) continue;
+      seen.add(raw.attachmentRowId);
+      carried.push({ message, raw });
+    }
+  }
+  return carried;
 }
 
 /** The child ids a day-chat's eligible attachments get, numbered as `extractAttachments` numbers them. */

@@ -32,6 +32,7 @@ import {
   rmSync,
   writeFileSync,
   mkdirSync,
+  readFileSync,
   truncateSync,
   utimesSync,
 } from "node:fs";
@@ -1808,6 +1809,202 @@ describe("AppleIMessageSource", () => {
         expect(children.find((d) => d.metadata.sourceUrl === url)?.externalId).toBe(id);
       }
       for (const child of children) expect(after.presentExternalIds).toContain(child.externalId);
+    });
+
+    describe("one attachment joined to several messages (a message to oneself)", () => {
+      // Messages stores a message sent to one's own number twice, a sent and a
+      // received copy, and joins both to the same attachment rows. Each file
+      // must still be exactly one child document, under one id, dated and
+      // linked by the first copy — the gateway refuses a page that carries
+      // two different documents under one id, and would refuse every retry.
+      const SELF = "+14085550199";
+      const SENT = DATE_2024_03_08_10AM;
+      const RECEIVED = DATE_2024_03_08_10AM + 2_000_000_000;
+
+      function insertSelfChat() {
+        insertHandle(testDb, 9, SELF);
+        insertChat(testDb, 9, SELF, { style: 45, handleIds: [9] });
+      }
+
+      /** A sent message and its received copy, both joined to the same attachment rows. */
+      function insertSelfMessagePair(
+        sentRowId: number,
+        files: Array<{ attId: number; path: string; mimeType: string; name: string }>,
+        opts: { sent?: number; received?: number } = {},
+      ) {
+        insertMessage(testDb, sentRowId, 9, {
+          text: "Notes for later",
+          isFromMe: true,
+          date: opts.sent ?? SENT,
+          hasAttachments: true,
+          guid: `self-sent-${sentRowId}`,
+        });
+        insertMessage(testDb, sentRowId + 1, 9, {
+          text: "Notes for later",
+          handleId: 9,
+          date: opts.received ?? RECEIVED,
+          hasAttachments: true,
+          guid: `self-received-${sentRowId}`,
+        });
+        for (const file of files) {
+          insertAttachment(testDb, file.attId, sentRowId, {
+            filename: file.path,
+            mimeType: file.mimeType,
+            transferName: file.name,
+            totalBytes: readFileSync(file.path).length,
+            guid: `att-guid-${file.attId}`,
+          });
+          testDb
+            .prepare(
+              "INSERT INTO message_attachment_join (message_id, attachment_id) VALUES (?, ?)",
+            )
+            .run(sentRowId + 1, file.attId);
+        }
+      }
+
+      function writeFile(name: string, body: string): string {
+        const path = join(attTmpDir, name);
+        writeFileSync(path, body);
+        return path;
+      }
+
+      /** What the gateway's page contract demands: no id carried twice. */
+      function expectOneDocumentPerId(documents: ReadonlyArray<{ externalId: string }>) {
+        const ids = documents.map((d) => d.externalId);
+        expect(ids.length).toBe(new Set(ids).size);
+      }
+
+      /**
+       * The snapshot lists exactly the documents written: no child is pruned
+       * for being missing from it, and no phantom id is kept.
+       */
+      function expectSnapshotListsExactlyTheDocuments(result: {
+        documents: ReadonlyArray<{ externalId: string }>;
+        presentExternalIds?: string[];
+      }) {
+        expect([...(result.presentExternalIds ?? [])].sort()).toEqual(
+          result.documents.map((d) => d.externalId).sort(),
+        );
+      }
+
+      function textExtractor() {
+        return vi.fn((data: Uint8Array) =>
+          Promise.resolve({ text: `Read: ${Buffer.from(data).toString()}`, truncated: false }),
+        );
+      }
+
+      test("five shared Markdown files become five children, one per file", async () => {
+        insertSelfChat();
+        const files = ["plan", "ideas", "todo", "draft", "log"].map((name, i) => ({
+          attId: 20 + i,
+          path: writeFile(`${name}.md`, `# ${name} body ${"x".repeat(i)}`),
+          mimeType: "text/markdown",
+          name: `${name}.md`,
+        }));
+        insertSelfMessagePair(10, files);
+
+        const extractText = textExtractor();
+        const result = await createAttSource(extractText as AttachmentExtractFn).sync(null);
+
+        expectOneDocumentPerId(result.documents);
+        const parent = result.documents.find((d) => d.metadata.documentType === "conversation")!;
+        const children = result.documents.filter((d) => d.metadata.documentType === "attachment");
+        expect(children.map((d) => d.title).sort()).toEqual([
+          "draft.md",
+          "ideas.md",
+          "log.md",
+          "plan.md",
+          "todo.md",
+        ]);
+        // Each file is read once, not once per copy.
+        expect(extractText).toHaveBeenCalledTimes(5);
+        for (const child of children) {
+          // Dated and linked by the sent copy, the first to carry it.
+          expect(child.sourceCreatedAt).toBe("2024-03-08T10:00:00.000Z");
+          expect(child.metadata.sourceUrl).toBe("messages://open?message-guid=self-sent-10");
+          expect(child.metadata.extra?.parentExternalId).toBe(parent.externalId);
+        }
+
+        // The parent lists each file once, and its markers name the children.
+        const infos = parent.metadata.extra?.attachments as Array<{
+          filename: string;
+          attachmentId?: string;
+        }>;
+        expect(infos.map((i) => i.filename).sort()).toEqual(children.map((d) => d.title).sort());
+        for (const child of children) {
+          const info = infos.find((i) => i.filename === child.title)!;
+          expect(child.externalId).toBe(`${parent.externalId}/att/${info.attachmentId}`);
+        }
+
+        expectSnapshotListsExactlyTheDocuments(result);
+      });
+
+      test("a shared photo is one media child, and a same-named distinct file keeps its own id", async () => {
+        insertSelfChat();
+        // Same name, size and type as the shared photo but a different file,
+        // sent later the same day: a genuine tie that must stay a second child.
+        const shared = writeFile("IMG_0001.HEIC", "photo-a");
+        mkdirSync(join(attTmpDir, "other"));
+        const distinct = join(attTmpDir, "other", "IMG_0001.HEIC");
+        writeFileSync(distinct, "photo-b");
+        insertSelfMessagePair(10, [
+          { attId: 30, path: shared, mimeType: "image/heic", name: "IMG_0001.HEIC" },
+        ]);
+        insertSelfMessagePair(
+          12,
+          [{ attId: 31, path: distinct, mimeType: "image/heic", name: "IMG_0001.HEIC" }],
+          { sent: DATE_2024_03_08_11AM, received: DATE_2024_03_08_11AM + 2_000_000_000 },
+        );
+
+        const noText = vi.fn(() =>
+          Promise.resolve({ text: "", truncated: false, noText: true as const }),
+        );
+        const attSource = createAttSource(noText as AttachmentExtractFn);
+        const first = await attSource.sync(null);
+
+        expectOneDocumentPerId(first.documents);
+        const photos = first.documents.filter((d) => d.metadata.documentType === "attachment");
+        expect(photos).toHaveLength(2);
+        const byMessage = new Map(photos.map((d) => [d.metadata.sourceUrl, d]));
+        expect(byMessage.get("messages://open?message-guid=self-sent-10")?.sourceCreatedAt).toBe(
+          "2024-03-08T10:00:00.000Z",
+        );
+        expect(byMessage.get("messages://open?message-guid=self-sent-12")?.sourceCreatedAt).toBe(
+          "2024-03-08T11:00:00.000Z",
+        );
+        expectSnapshotListsExactlyTheDocuments(first);
+
+        // Rendering the day again from scratch names every child the same.
+        const again = await createAttSource(noText as AttachmentExtractFn).sync(null);
+        expect(
+          again.documents
+            .filter((d) => d.metadata.documentType === "attachment")
+            .map((d) => d.externalId)
+            .sort(),
+        ).toEqual(photos.map((d) => d.externalId).sort());
+      });
+
+      test("a received copy on the next day carries its file on that day too", async () => {
+        // Copies either side of midnight belong to two day documents; each
+        // day lists the file under its own parent, so the ids differ.
+        insertSelfChat();
+        const file = writeFile("late.md", "# late");
+        insertSelfMessagePair(
+          10,
+          [{ attId: 40, path: file, mimeType: "text/markdown", name: "late.md" }],
+          { sent: DATE_2024_03_08_11AM, received: DATE_2024_03_09_10AM },
+        );
+
+        const result = await createAttSource(textExtractor() as AttachmentExtractFn).sync(null);
+
+        expectOneDocumentPerId(result.documents);
+        const children = result.documents.filter((d) => d.metadata.documentType === "attachment");
+        expect(children.map((d) => d.sourceCreatedAt).sort()).toEqual([
+          "2024-03-08T11:00:00.000Z",
+          "2024-03-09T10:00:00.000Z",
+        ]);
+        expectSnapshotListsExactlyTheDocuments(result);
+      });
     });
 
     test("snapshot reconciliation includes extracted attachment child documents", async () => {
