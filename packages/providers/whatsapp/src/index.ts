@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { rmSync } from "node:fs";
 import { DEFAULT_CONFIG_DIR, createLogger, resolveAttachmentConfig } from "@omnesis/core";
 import { defineSource } from "@omnesis/source-sdk";
+import { SyncError } from "@omnesis/types";
 import { whatsappStateSpec } from "./state.js";
 import { inspectMessageStore } from "./message-store.js";
 import { whatsappIconUrl } from "./icons.js";
@@ -208,6 +209,10 @@ export default defineSource<WhatsAppSyncCursor>({
     const provider = new WhatsAppProvider(accountId, host?.configDir);
     await provider.initialize();
 
+    // A link WhatsApp refused stays down across a restart: no connection is
+    // attempted until the owner links the device again.
+    const refusal = await provider.persistedRefusal();
+    if (refusal) throw new SyncError("auth", refusal);
     if (!(await provider.isAuthenticated())) {
       throw new Error(`WhatsApp account ${accountId} has invalid credentials`);
     }

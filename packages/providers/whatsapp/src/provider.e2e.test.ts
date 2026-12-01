@@ -509,6 +509,120 @@ describe("Provider Connection Lifecycle", () => {
     });
   });
 
+  describe("WhatsApp refusing the account", () => {
+    const ACCOUNT = "+5511999990000";
+
+    /**
+     * A provider connected on the mock socket, with timers captured instead of
+     * fired, so a test sees every retry the provider schedules.
+     */
+    async function connectWithCapturedTimers() {
+      const configDir = makeTempDir();
+      mkdirSync(join(configDir, "whatsapp", ACCOUNT, "auth"), { recursive: true });
+      const mock = createMockSocketFactory({ meJid: ME_JID });
+      const provider = new WhatsAppProvider(ACCOUNT, configDir, mock.factory);
+      await provider.initialize();
+      const errors: string[] = [];
+      provider.onConnectionError((err) => errors.push(err));
+
+      const realSetTimeout = globalThis.setTimeout;
+      const timers: number[] = [];
+      globalThis.setTimeout = ((_fn: () => void, ms: number) => {
+        timers.push(ms);
+        return 0;
+      }) as any;
+      const restoreTimers = () => {
+        globalThis.setTimeout = realSetTimeout;
+      };
+
+      const auth = provider.authenticate();
+      await Promise.resolve();
+      mock.emitter.emit("connection.update", { connection: "open" });
+      await auth;
+      // Only what the close schedules counts.
+      timers.length = 0;
+
+      const close = async (statusCode: number) => {
+        mock.emitter.emit("connection.update", {
+          connection: "close",
+          lastDisconnect: { error: { output: { statusCode } } },
+        });
+        // Let the async close handler finish; `setImmediate` is not captured.
+        for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r));
+      };
+      return { provider, mock, errors, timers, close, restoreTimers };
+    }
+
+    test("a refused account (403) stops at once: no retry, no cool-down, no resume", async () => {
+      const { provider, mock, errors, timers, close, restoreTimers } =
+        await connectWithCapturedTimers();
+      try {
+        await close(403);
+
+        expect(timers).toEqual([]);
+        expect(mock.createSocketCount()).toBe(1);
+        expect(errors).toHaveLength(1);
+        expect(errors[0]).toMatch(/refused this account \(403 forbidden\)/);
+        expect(provider.connectionFailure()).toEqual({ kind: "auth", message: errors[0] });
+        const source = new WhatsAppMessagesSource(provider.getStore(), ACCOUNT, {
+          connectionFailure: () => provider.connectionFailure(),
+        });
+        await expect(source.sync(null)).rejects.toMatchObject({ kind: "auth" });
+
+        // Turning the source off and on again does not log in again.
+        restoreTimers();
+        await provider.suspend();
+        await provider.resume();
+        expect(mock.createSocketCount()).toBe(1);
+        expect(provider.connectionFailure()).toEqual({ kind: "auth", message: errors[0] });
+        await expect(provider.persistedRefusal()).resolves.toBe(errors[0]);
+        await expect(provider.isAuthenticated()).resolves.toBe(false);
+      } finally {
+        restoreTimers();
+        await provider.disconnect();
+      }
+    });
+
+    test("a link taken over elsewhere (440) stops until the source is turned back on", async () => {
+      const { provider, mock, errors, timers, close, restoreTimers } =
+        await connectWithCapturedTimers();
+      try {
+        await close(440);
+
+        expect(timers).toEqual([]);
+        expect(mock.createSocketCount()).toBe(1);
+        expect(errors).toEqual([expect.stringMatching(/440 connection replaced/)]);
+        expect(provider.connectionFailure()).toEqual({ kind: "auth", message: errors[0] });
+        // Nothing is recorded: the link itself is still good.
+        await expect(provider.persistedRefusal()).resolves.toBeNull();
+
+        restoreTimers();
+        await provider.suspend();
+        expect(provider.connectionFailure()).toBeNull();
+        await provider.resume();
+        await vi.waitFor(() => expect(mock.createSocketCount()).toBe(2));
+      } finally {
+        restoreTimers();
+        await provider.disconnect();
+      }
+    });
+
+    test.each([500, 503])("status %i is still retried on the backoff", async (statusCode) => {
+      const { provider, errors, timers, close, restoreTimers } = await connectWithCapturedTimers();
+      try {
+        await close(statusCode);
+        expect(errors).toEqual([]);
+        expect(provider.connectionFailure()).toBeNull();
+        expect(timers).toHaveLength(1);
+        expect(timers[0]).toBeGreaterThan(0);
+        expect(timers[0]).toBeLessThanOrEqual(60_000 * 1.25);
+      } finally {
+        restoreTimers();
+        await provider.disconnect();
+      }
+    });
+  });
+
   // Reconnect-loop hardening.
   test("transient close after open does not reconnect immediately — backoff applies", async () => {
     const configDir = makeTempDir();

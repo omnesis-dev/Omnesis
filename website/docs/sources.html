@@ -305,7 +305,12 @@
                   starts syncing without a restart. WhatsApp may unlink a device after roughly two
                   weeks without activity; run
                   <code>omnesis sources reauth whatsapp:&lt;account&gt;</code> and scan a new QR
-                  code to reconnect it.
+                  code to reconnect it. A lost connection is retried with a growing delay. When
+                  WhatsApp refuses the link itself, the collector stops at once and the source says
+                  why: an unlinked device, or an account WhatsApp refuses (which can mean it is
+                  banned or restricted), makes no further attempt, even after a restart, until it is
+                  linked again with that command; a link that another connection took over stays
+                  down until the source is turned off and on again.
                 </td>
               </tr>
               <tr>
