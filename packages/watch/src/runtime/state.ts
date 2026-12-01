@@ -820,17 +820,25 @@ export class WatchStateStore {
   }
 
   /**
+   * When this watch's earliest pending timer comes due, or null when it holds
+   * none. Read by the engine to tell whether an event can be passed over
+   * without a drain: no timer due by the event's instant means the drain it
+   * would have run has nothing to fire.
+   */
+  nextTimerDueAt(watchId: string): number | null {
+    const row = this.db
+      .prepare<[string], { next: number | null }>(
+        "SELECT MIN(due_at_ms) AS next FROM timers WHERE watch_id = ?",
+      )
+      .get(watchId);
+    return row?.next ?? null;
+  }
+
+  /**
    * Timers due at or before `atMs`, oldest first. Ordering by due time and then
    * by node makes catch-up after downtime deterministic: the same outage
    * produces the same sequence of expiries every run.
    */
-  nextTimerDueAt(watchId: string): number | null {
-    const row = this.db
-      .prepare("SELECT MIN(due_at_ms) AS next FROM timers WHERE watch_id = ?")
-      .get(watchId) as { next: number | null } | undefined;
-    return row?.next ?? null;
-  }
-
   dueTimers(watchId: string, atMs: number): TimerRow[] {
     const rows = this.db
       .prepare(

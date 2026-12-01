@@ -361,6 +361,11 @@ export class WatchEngine {
    * embedding.
    */
   private readonly waitingNodes: readonly Extract<WatchNode, { type: "source.document_event" }>[];
+  /**
+   * The nominating nodes a `doc.event` reaches directly, and whether any node
+   * reads analytics rows or loop events — what {@link canPassOver} asks to
+   * decide that an event concerns nothing in this watch.
+   */
   private readonly docEventNodes: readonly Extract<WatchNode, { type: "source.document_event" }>[];
   private readonly hasAnalyticsNodes: boolean;
   private readonly hasLoopNodes: boolean;
@@ -538,7 +543,16 @@ export class WatchEngine {
       if (!(await this.drainParked())) return this.trace.finish();
 
       const shouldYield = this.options.shouldYield;
+      // When the earliest pending timer comes due. Only an event this watch
+      // dispatches can arm or clear a timer, so it is re-read after each of
+      // those and after a yield, and an event passed over leaves it standing.
       let nextDueMs = this.store.nextTimerDueAt(this.watchId);
+      // The newest event passed over whose cursor advance is still to be
+      // written. Passing over an event writes nothing else, so a run of them
+      // shares one cursor write instead of one transaction each. A crash
+      // before that write leaves the cursor behind them, and the next run
+      // re-reads and passes over the same events again: nothing is lost and
+      // nothing they could have done is repeated, because they did nothing.
       let pendingSkipSeq: number | null = null;
       const flushPendingSkip = async (): Promise<boolean> => {
         if (pendingSkipSeq === null) return true;
@@ -553,6 +567,14 @@ export class WatchEngine {
 
       for (const [index, event] of this.options.journal.entries()) {
         if (event.seq <= resumeFrom) {
+          // Already consumed, so it must not be dispatched again — but the
+          // projections a consumed event contributed to are projections of the
+          // whole journal, not of the part this run happened to handle.
+          // Rebuilding them needs every event, or a resumed run sees a corpus
+          // missing everything before the crash and decides differently from
+          // one that never crashed. A defective consumed event pauses the
+          // watch exactly as it would have on the run that first saw it,
+          // rather than throwing out of `run` and crash-looping every restart.
           this.currentSeq = event.seq;
           this.consumed = index + 1;
           if (!(await this.guarded(() => this.replayConsumed(event)))) break;
@@ -560,30 +582,70 @@ export class WatchEngine {
         }
         if (this.paused || !this.store.isActive(this.watchId)) break;
 
+        // Between events, never inside the transaction below: a yield with a
+        // transaction open would hold it across the whole of whatever the host
+        // does next.
         if (shouldYield?.() === true) {
           await new Promise<void>((resolve) => setImmediate(resolve));
+          nextDueMs = this.store.nextTimerDueAt(this.watchId);
         }
 
         this.currentSeq = event.seq;
         this.currentObservedAt = event.observedAt;
         this.consumed = index + 1;
         const atMs = Date.parse(event.occurredAt);
+        // The horizon is read on the clock that only moves forward. `occurredAt`
+        // is the event's *semantic* time and a backfill can carry one years out;
+        // retiring on it would let a single forward-dated document — a save-the-
+        // date, a scheduled send, a wrong header — end a watch that still had
+        // months of question left, permanently and durably.
         const expired = this.hasExpired(Date.parse(event.observedAt));
 
-        if (this.canFastSkip(event, atMs, expired, nextDueMs)) {
+        if (this.canPassOver(event, atMs, expired, nextDueMs)) {
           this.clock.advanceTo(atMs);
           pendingSkipSeq = event.seq;
           continue;
         }
 
+        // The events passed over before this one are consumed whatever this
+        // one does, so their cursor lands first and on its own: if this event
+        // pauses the watch, a restart resumes at it rather than behind them.
         if (!(await flushPendingSkip())) break;
 
+        // Then the ones due at this exact instant — after every event at that
+        // instant has had its say. A cancel and a deadline that fall together
+        // are simultaneous only in semantic time, and the cancel is an
+        // observation about the world where the deadline is the absence of one,
+        // so the cancel wins.
+        //
+        // The wait is until the instant is exhausted, not merely until this
+        // event is done: sweeping after each event would let any unrelated
+        // message sharing the timestamp fire the deadline before the cancel
+        // behind it was ever dispatched, so whether a watch cancelled or fired
+        // would turn on what else happened to be recorded at the same second.
         const nextAtMs = this.options.journal[index + 1]?.occurredAt;
         const instantExhausted = nextAtMs === undefined || Date.parse(nextAtMs) !== atMs;
 
+        // One event, one unit of work: its effects and its cursor advance
+        // commit together, so a crash leaves the event untouched rather than
+        // half-applied and marked consumed. The timer drains are inside that
+        // unit too — expiring an instance consumes a timer and drops a cell,
+        // and letting those auto-commit outside the transaction would destroy
+        // a deadline the repaired watch still owes.
         const outcome = await this.transact(async () => {
+          // Timers due strictly BEFORE this event fire first: they came due in
+          // the gap, and nothing this event does can un-due them.
+          //
+          // Ahead of the horizon check, because a deadline that came due before
+          // the watch expired is a deadline the watch owed. Retiring first
+          // would make whether it is honoured depend on whether an unrelated
+          // event happened to land in the gap, and would record the watch as
+          // overtaken when it had an answer waiting.
           await this.drainTimers(this.drainThrough(atMs - 1));
 
+          // Past its horizon the watch is not asking a question any more, so
+          // nothing it would have said is worth saying. Retired rather than
+          // deleted, because a ledger a watch vanished from cannot be read.
           if (expired) {
             this.consumed = index;
             this.store.setActive(this.watchId, false);
@@ -598,6 +660,9 @@ export class WatchEngine {
 
           if (!this.paused && instantExhausted) await this.drainTimers(this.drainThrough(atMs));
 
+          // A failure anywhere above — dispatch or either drain — takes the
+          // whole event back, cursor included, so a restart re-reads it rather
+          // than resuming past work that was never done.
           if (this.paused) return "stop";
 
           this.store.advanceCursor(this.watchId, event.seq);
@@ -607,6 +672,9 @@ export class WatchEngine {
         nextDueMs = this.store.nextTimerDueAt(this.watchId);
       }
 
+      // Events passed over at the end of the slice. A watch that paused or
+      // retired leaves their cursor unwritten, which costs nothing: a resumed
+      // run reads them again and passes over them again.
       if (!this.paused && this.store.isActive(this.watchId)) {
         await flushPendingSkip();
       }
@@ -1177,6 +1245,11 @@ export class WatchEngine {
     }
 
     if (isKind(event, "doc.indexed")) {
+      // Nothing here waits for the index, so there is nothing to score and
+      // nothing to defer, and the document need not be looked up at all — a
+      // live host answers that lookup from a history it read ahead only for
+      // watches that do wait.
+      if (this.waitingNodes.length === 0) return;
       const held = this.documentFor(event.payload.docId, event.seq);
       if (!held) {
         // The document has not been journalled yet, so there is nothing to
@@ -1305,14 +1378,19 @@ export class WatchEngine {
   }
 
   /**
-   * Whether the watch's horizon has passed.
+   * Whether an event can be consumed without a transaction because dispatching
+   * it would do nothing at all.
    *
-   * Expiry is about *relevance*, not absence: it says the question has ended,
-   * not that the answer was no. "She never declined and the dinner happened" is
-   * a different question, and a watch that wanted it would have to have been
-   * written to wait for it.
+   * True only when every effect the full path could have is provably absent:
+   * no timer comes due by the event's instant (so neither drain would fire
+   * one), the horizon has not passed (so nothing retires), and no node would
+   * react. A `doc.event` is passed over only when no node waits for the index
+   * and a live host answers document lookups, because otherwise dispatching it
+   * feeds the in-run document memo or settles an index event parked for it.
+   * An `analytics.row` is passed over only when nothing applies rows, because
+   * a replay's store is built from them. Any other kind is dispatched.
    */
-  private canFastSkip(
+  private canPassOver(
     event: JournalEvent,
     atMs: number,
     expired: boolean,
@@ -1332,6 +1410,14 @@ export class WatchEngine {
     return false;
   }
 
+  /**
+   * Whether the watch's horizon has passed.
+   *
+   * Expiry is about *relevance*, not absence: it says the question has ended,
+   * not that the answer was no. "She never declined and the dinner happened" is
+   * a different question, and a watch that wanted it would have to have been
+   * written to wait for it.
+   */
   private hasExpired(atMs: number): boolean {
     return this.horizonMs !== null && atMs > this.horizonMs;
   }
@@ -2892,6 +2978,18 @@ function sourceMatches(named: string, documentSourceId: string): boolean {
  */
 function waitsForTheIndex(node: Extract<WatchNode, { type: "source.document_event" }>): boolean {
   return node.recall?.semantic !== undefined;
+}
+
+/**
+ * Whether any node of this watch waits for the index — the only nodes for
+ * which a run looks up the document behind a `doc.indexed` event. A host reads
+ * those histories ahead of a run, off its main thread, and can skip the read
+ * for a watch this returns false for.
+ */
+export function watchWaitsForTheIndex(watch: WatchDefinition): boolean {
+  return watch.nodes.some(
+    (node) => node.type === "source.document_event" && waitsForTheIndex(node),
+  );
 }
 
 /** Whether a SQL node holds an instance between arm and fire. */
