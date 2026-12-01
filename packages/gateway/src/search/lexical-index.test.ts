@@ -207,6 +207,29 @@ describe("LexicalIndex", () => {
     expect(LexicalIndex.build(db).rank(db, "budget_review notes", 10)).toBeNull();
   });
 
+  test("with wordsOnly it scores a multi-token word's tokens and serves a quoted query", () => {
+    seedCorpus(40);
+    const index = LexicalIndex.build(db);
+    const plain = index.rank(db, "budget review notes", 10);
+    expect(plain?.length).toBeGreaterThan(0);
+    expect(index.rank(db, "budget_review notes", 10, { wordsOnly: true })).toEqual(plain);
+    expect(index.rank(db, '"budget review notes"', 10, { wordsOnly: true })).toEqual(plain);
+    expect(index.rank(db, "budget review _ notes", 10, { wordsOnly: true })).toEqual(plain);
+  });
+
+  test("bm25Search hands wordsOnly to the ranker, which then serves what it would decline", () => {
+    seedCorpus(40);
+    const index = LexicalIndex.build(db);
+    expect(bm25Search(db, "budget_review notes", {}, 10, { ranker: index }).ranker).toBe("fts5");
+    const words = bm25Search(db, "budget_review notes", {}, 10, { ranker: index, wordsOnly: true });
+    expect(words.ranker).toBe("memory");
+    expect(words.candidates.map((c) => c.chunkRowid)).toEqual(
+      bm25Search(db, "budget review notes", {}, 10, { ranker: index }).candidates.map(
+        (c) => c.chunkRowid,
+      ),
+    );
+  });
+
   test("follows a chunk rewritten in place: new words match, old words stop matching", () => {
     upsertChunks(db, [
       chunk({ id: "c1", documentId: "d1", content: "budget review" }),
