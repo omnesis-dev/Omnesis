@@ -283,6 +283,11 @@ export interface SocketFactoryResult {
    * mirroring Baileys's in-place mutation of `state.creds`.
    */
   creds: { me?: { id: string; lid?: string } };
+  /**
+   * The WhatsApp Web client version this socket advertises (`2.3000.N`), for
+   * diagnostics. Optional so mocks can omit it.
+   */
+  clientVersion?: string;
 }
 
 /**
@@ -299,4 +304,9 @@ export interface SocketFactoryResult {
  */
 export interface SocketFactory {
   createSocket(authDir?: string): SocketFactoryResult | Promise<SocketFactoryResult>;
+  /**
+   * WhatsApp refused the client version a socket from this factory advertised
+   * (`clientVersion`), so the next `createSocket()` must not reuse it blindly.
+   */
+  clientVersionRejected?(clientVersion: string | undefined): void;
 }

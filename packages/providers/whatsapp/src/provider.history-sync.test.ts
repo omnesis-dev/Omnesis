@@ -9,11 +9,12 @@ import { describe, test, expect, vi, beforeEach } from "vitest";
 // Stub the baileys module so we can spy on the `makeWASocket` options the
 // production socket factory builds — without opening a real WhatsApp connection.
 // `vi.hoisted` so the spy exists when the hoisted `vi.mock` factory runs.
-const { makeWASocketSpy } = vi.hoisted(() => ({
+const { makeWASocketSpy, fetchLatestWaWebVersionMock } = vi.hoisted(() => ({
   makeWASocketSpy: vi.fn((_opts?: Record<string, unknown>) => ({
     ev: { on: vi.fn() },
     end: vi.fn(),
   })),
+  fetchLatestWaWebVersionMock: vi.fn(async () => ({ version: [2, 3000, 2], isLatest: true })),
 }));
 
 vi.mock("@whiskeysockets/baileys", () => ({
@@ -29,6 +30,8 @@ vi.mock("@whiskeysockets/baileys", () => ({
     },
   },
   fetchLatestBaileysVersion: vi.fn(async () => ({ version: [2, 3000, 1], isLatest: true })),
+  fetchLatestWaWebVersion: fetchLatestWaWebVersionMock,
+  DEFAULT_CONNECTION_CONFIG: { version: [2, 3000, 0] },
   makeCacheableSignalKeyStore: vi.fn((keys: unknown) => keys),
   downloadMediaMessage: vi.fn(),
   Browsers: { macOS: vi.fn(() => ["Mac OS", "Desktop", "1.0"]) },
@@ -48,9 +51,9 @@ function newProvider(): WhatsAppProvider {
  * the options handed to `makeWASocket`.
  */
 async function capturedSocketOptions(provider: WhatsAppProvider): Promise<Record<string, unknown>> {
-  const factory = await (
+  const factory = (
     provider as unknown as {
-      createDefaultSocketFactory: () => Promise<{ createSocket: () => Promise<unknown> }>;
+      createDefaultSocketFactory: () => { createSocket: () => Promise<unknown> };
     }
   ).createDefaultSocketFactory();
   await factory.createSocket();
@@ -81,5 +84,28 @@ describe("WhatsApp syncFullHistory gating", () => {
 
     const opts = await capturedSocketOptions(provider);
     expect(opts.syncFullHistory).toBe(false);
+  });
+});
+
+describe("WhatsApp Web version advertised by the production socket factory", () => {
+  beforeEach(() => {
+    makeWASocketSpy.mockClear();
+    fetchLatestWaWebVersionMock.mockClear();
+  });
+
+  test("advertises the revision web.whatsapp.com serves, not Baileys' published one", async () => {
+    const provider = newProvider();
+    const opts = await capturedSocketOptions(provider);
+    expect(opts.version).toEqual([2, 3000, 2]);
+    expect(fetchLatestWaWebVersionMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("falls back to Baileys' published version when the live lookup fails", async () => {
+    fetchLatestWaWebVersionMock.mockImplementationOnce(async () => {
+      throw new Error("offline");
+    });
+    const provider = newProvider();
+    const opts = await capturedSocketOptions(provider);
+    expect(opts.version).toEqual([2, 3000, 1]);
   });
 });

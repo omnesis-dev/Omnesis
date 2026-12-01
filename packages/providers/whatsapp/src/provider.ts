@@ -6,7 +6,6 @@ import { existsSync, readFileSync, readdirSync, mkdirSync, renameSync, rmSync } 
 import { randomUUID } from "node:crypto";
 import makeWASocket, {
   DisconnectReason,
-  fetchLatestBaileysVersion,
   makeCacheableSignalKeyStore,
   downloadMediaMessage,
   Browsers,
@@ -50,6 +49,12 @@ import {
   useOmnesisMultiFileAuthState,
   isOmnesisAuthUnlinked,
 } from "./baileys-auth-state.js";
+import {
+  CLIENT_VERSION_REJECTED_STATUS,
+  WaWebVersionResolver,
+  clientVersionRejectedMessage,
+  formatWaWebVersion,
+} from "./wa-web-version.js";
 import type { Boom } from "@hapi/boom";
 import type {
   SocketFactory,
@@ -903,6 +908,7 @@ export class WhatsAppProvider implements Provider {
     "WhatsApp logged out — device was unlinked. Run 'add whatsapp' to re-pair.";
 
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly waWebVersion = new WaWebVersionResolver();
 
   private static computeReconnectDelay(attempt: number): number {
     const exp = Math.min(
@@ -916,13 +922,13 @@ export class WhatsAppProvider implements Provider {
 
   /**
    * Build the production socket factory: per-attempt `useMultiFileAuthState`
-   * read + `makeWASocket`. The version fetch happens once outside the
-   * factory so a reconnect storm doesn't hammer Baileys's version endpoint.
+   * read + `makeWASocket`. Each attempt asks `waWebVersion` which WhatsApp
+   * Web version to advertise; the resolver caches its answer, so a reconnect
+   * storm does not repeat the lookup, and looks again once WhatsApp refuses
+   * the version as too old.
    */
-  private async createDefaultSocketFactory(): Promise<SocketFactory> {
-    const { version } = await fetchLatestBaileysVersion();
+  private createDefaultSocketFactory(): SocketFactory {
     log.info("Connecting to WhatsApp");
-    log.debug("WhatsApp Web version", { version });
 
     // Pair as a macOS desktop companion. Baileys only unlocks full-history
     // sync when the `browser` tuple is "Mac OS"/"Desktop" (upstream maps that
@@ -934,8 +940,18 @@ export class WhatsAppProvider implements Provider {
     // WhiskeySockets/Baileys#2693). Keep the patch until that ships.
     const browser = Browsers.macOS("Desktop");
 
+    let advertised: string | null = null;
     return {
+      clientVersionRejected: (clientVersion) => {
+        if (clientVersion) this.waWebVersion.markRejected(clientVersion);
+      },
       createSocket: async (): Promise<SocketFactoryResult> => {
+        const { version, source } = await this.waWebVersion.resolve();
+        const clientVersion = formatWaWebVersion(version);
+        if (clientVersion !== advertised) {
+          advertised = clientVersion;
+          log.info(`Advertising WhatsApp Web ${clientVersion} (from ${source})`);
+        }
         const authDir = this.authDir;
         const { state, saveCreds, setLinkedState } = await useOmnesisMultiFileAuthState(
           authDir,
@@ -962,7 +978,7 @@ export class WhatsAppProvider implements Provider {
           logger: this.pinoLogger,
           getMessage: async (key) => this.lookupMessageForBaileys(key),
         });
-        return { sock, saveCreds, setLinkedState, creds: state.creds, authDir };
+        return { sock, saveCreds, setLinkedState, creds: state.creds, authDir, clientVersion };
       },
     };
   }
@@ -976,7 +992,7 @@ export class WhatsAppProvider implements Provider {
     // Bump synchronously, before any await, so a concurrent suspend/resume can't
     // race a stale closure in via the factory-creation await window.
     const generation = ++this.connectionGeneration;
-    const factory = this.socketFactory ?? (await this.createDefaultSocketFactory());
+    const factory = this.socketFactory ?? this.createDefaultSocketFactory();
     if (this.shuttingDown || generation !== this.connectionGeneration) {
       throw new Error("WhatsApp connection was cancelled");
     }
@@ -1228,6 +1244,8 @@ export class WhatsAppProvider implements Provider {
             // recurring failure is diagnosable from the logs alone.
             const reason = boom?.output?.payload?.message ?? boom?.message;
             const shouldReconnect = statusCode !== DisconnectReason.loggedOut || !creds.me?.id;
+            const clientVersionRejected = statusCode === CLIENT_VERSION_REJECTED_STATUS;
+            if (clientVersionRejected) factory.clientVersionRejected?.(result.clientVersion);
 
             // `disconnect()` flipped `shuttingDown` before calling
             // `sock.end()`. Honour it — every reconnect after that point
@@ -1257,9 +1275,13 @@ export class WhatsAppProvider implements Provider {
             this.connected = false;
             reconnectAttempts++;
             if (reconnectAttempts > WhatsAppProvider.MAX_RECONNECT_ATTEMPTS) {
-              const msg =
-                `WhatsApp reconnect failed after ${WhatsAppProvider.MAX_RECONNECT_ATTEMPTS} attempts ` +
-                `(lastStatusCode=${statusCode ?? "unknown"}${reason ? `: ${reason}` : ""})`;
+              const msg = clientVersionRejected
+                ? clientVersionRejectedMessage(
+                    WhatsAppProvider.MAX_RECONNECT_ATTEMPTS,
+                    result.clientVersion,
+                  )
+                : `WhatsApp reconnect failed after ${WhatsAppProvider.MAX_RECONNECT_ATTEMPTS} attempts ` +
+                  `(lastStatusCode=${statusCode ?? "unknown"}${reason ? `: ${reason}` : ""})`;
               log.error(msg);
               // The create-time connection can't hang `create()`, so surface the
               // failure and reject — setup fails loudly and the operator sees it.

@@ -19,6 +19,8 @@ vi.mock("@whiskeysockets/baileys", () => ({
     },
   },
   fetchLatestBaileysVersion: vi.fn(async () => ({ version: [2, 3000, 1], isLatest: true })),
+  fetchLatestWaWebVersion: vi.fn(async () => ({ version: [2, 3000, 2], isLatest: true })),
+  DEFAULT_CONNECTION_CONFIG: { version: [2, 3000, 0] },
   makeCacheableSignalKeyStore: vi.fn((keys: unknown) => keys),
   downloadMediaMessage: vi.fn(),
   Browsers: { macOS: vi.fn(() => ["Mac OS", "Desktop", "1.0"]) },
