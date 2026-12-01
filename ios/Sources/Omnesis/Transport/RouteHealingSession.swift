@@ -10,10 +10,10 @@ import Foundation
 /// wake (a HealthKit delivery, a background refresh, a notification) is then refused on the device
 /// itself before any byte of it is sent. Such a refusal repairs the endpoint and sends the request
 /// once more; any other failure, and a refusal on a session without a route, is returned as is.
-struct RouteHealingSession: URLSessionLike {
+public struct RouteHealingSession: Sendable {
     let session: URLSession
 
-    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+    public func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         try await Self.data(for: request, on: session)
     }
 

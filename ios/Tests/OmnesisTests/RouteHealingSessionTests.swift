@@ -28,7 +28,7 @@ final class RouteHealingSessionTests: XCTestCase {
         XCTAssertEqual(ScriptedRouteProtocol.sent, [request.url, request.url])
     }
 
-    func testARouteThatCannotBeRepairedReturnsTheRefusalWithoutResending() async throws {
+    func testARouteThatCannotBeRepairedReturnsTheRefusalWithoutResending() async {
         ScriptedRouteProtocol.script([.failure(.cannotConnectToHost), .success(Data())])
         let routing = ScriptedRouting(serving: false)
 
@@ -38,7 +38,7 @@ final class RouteHealingSessionTests: XCTestCase {
         XCTAssertEqual(ScriptedRouteProtocol.sent.count, 1)
     }
 
-    func testASecondRefusalIsReturnedRatherThanRetriedAgain() async throws {
+    func testASecondRefusalIsReturnedRatherThanRetriedAgain() async {
         ScriptedRouteProtocol.script([.failure(.cannotConnectToHost), .failure(.cannotConnectToHost), .success(Data())])
         let routing = ScriptedRouting(serving: true)
 
@@ -48,7 +48,7 @@ final class RouteHealingSessionTests: XCTestCase {
         XCTAssertEqual(ScriptedRouteProtocol.sent.count, 2)
     }
 
-    func testFailuresThatMaySendTheRequestAreNeverRetried() async throws {
+    func testFailuresThatMaySendTheRequestAreNeverRetried() async {
         for code in [URLError.Code.timedOut, .networkConnectionLost, .secureConnectionFailed] {
             ScriptedRouteProtocol.reset()
             ScriptedRouteProtocol.script([.failure(code), .success(Data())])
@@ -61,7 +61,7 @@ final class RouteHealingSessionTests: XCTestCase {
         }
     }
 
-    func testASessionWithoutARouteReturnsTheRefusal() async throws {
+    func testASessionWithoutARouteReturnsTheRefusal() async {
         ScriptedRouteProtocol.script([.failure(.cannotConnectToHost), .success(Data())])
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ScriptedRouteProtocol.self]
@@ -135,7 +135,7 @@ private final class ScriptedRouting: NSObject, URLSessionDelegate, GatewaySocket
 }
 
 /// Answers each request with the next scripted outcome and records what was sent.
-private final class ScriptedRouteProtocol: URLProtocol, @unchecked Sendable {
+private final class ScriptedRouteProtocol: URLProtocol {
     enum Outcome {
         case failure(URLError.Code)
         case success(Data)
