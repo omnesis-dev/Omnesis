@@ -4,13 +4,14 @@
 /**
  * The members of a POSIX process group, with their scheduler state.
  *
- * `kill(-pgid, 0)` succeeds while any member of the group exists, and a zombie
- * still exists: it keeps its pid and process-group id until its parent reaps
- * it. A group whose members were all killed can therefore look alive until a
- * parent gets round to `waitpid` — the test runner's own event loop for a
- * leader it spawned, init or a subreaper for an orphan. Reading the members'
- * states tells those dead-but-unreaped members from one that is still running,
- * and names the survivors when one really is.
+ * A zombie keeps its pid and process-group id until its parent reaps it, so a
+ * group whose members were all killed still exists until a parent gets round
+ * to `waitpid` — the test runner's own event loop for a leader it spawned, init
+ * or a subreaper for an orphan. `kill(-pgid, 0)` cannot tell such a group from a
+ * running one: Linux succeeds, and macOS fails with EPERM, as it does for a
+ * running member owned by another user. Reading the members' states tells those
+ * dead-but-unreaped members from one that is still running, and names the
+ * survivors when one really is.
  */
 
 import { execFileSync } from "node:child_process";

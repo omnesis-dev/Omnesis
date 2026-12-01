@@ -438,6 +438,19 @@ describe.skipIf(process.platform === "win32")(
       return (processGroupMembers(pgid) ?? []).map((member) => member.state[0]!);
     }
 
+    /**
+     * What `kill(-pgid, 0)` answers for a group of zombies only: Linux signals
+     * a zombie and succeeds; macOS skips zombies and refuses with EPERM. Either
+     * way the probe alone does not say the group is gone.
+     */
+    function expectZombieGroupProbe(pgid: number): void {
+      const probe = (): void => {
+        process.kill(-pgid, 0);
+      };
+      if (process.platform === "linux") expect(probe).not.toThrow();
+      else if (process.platform === "darwin") expect(probe).toThrow(/EPERM/);
+    }
+
     /** Busy-wait without yielding, so this process's event loop reaps nothing meanwhile. */
     function spinUntil(pred: () => boolean, timeoutMs: number): boolean {
       const deadline = Date.now() + timeoutMs;
@@ -485,8 +498,7 @@ describe.skipIf(process.platform === "win32")(
       await killSubprocessGroup(group, { termGraceMs: 2_000, killGraceMs: 2_000 });
 
       expect(states(pgid)).toEqual(["Z"]);
-      // `kill(-pgid, 0)` still finds the zombie: on its own it reports the group alive.
-      expect(() => process.kill(-pgid, 0)).not.toThrow();
+      expectZombieGroupProbe(pgid);
       group.emit("exit", null, "SIGTERM");
       expect(liveGroupCountForTest()).toBe(0);
     }, 15_000);
@@ -505,7 +517,7 @@ describe.skipIf(process.platform === "win32")(
       // Without yielding, the event loop cannot reap the dead leader: this is a
       // runner too loaded to reach its poll phase before the deadline timer.
       expect(spinUntil(() => states(pid).join("") === "Z", 5_000)).toBe(true);
-      expect(() => process.kill(-pid, 0)).not.toThrow();
+      expectZombieGroupProbe(pid);
       // No grace at all: every check runs before the loop next polls, as when
       // the deadline timer fires ahead of the reaping on a starved runner.
       await killSubprocessGroup(proc, { termGraceMs: 0, killGraceMs: 0 });
@@ -550,6 +562,49 @@ describe.skipIf(process.platform === "win32")(
         expect(liveGroupCountForTest()).toBe(1);
       } finally {
         processKill.mockRestore();
+      }
+      await killSubprocessGroup(proc, { initialSignal: "SIGKILL" });
+      expect(liveGroupCountForTest()).toBe(0);
+    }, 15_000);
+
+    it("reports a running member alive when the probe is refused with EPERM", async () => {
+      // EPERM is what every platform answers when the only running members
+      // belong to another user, and what macOS answers for a group of zombies.
+      // Only the member listing may tell them apart.
+      const proc = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+        detached: true,
+        stdio: "ignore",
+      });
+      const pid = proc.pid!;
+      cleanups.push(() => process.kill(-pid, "SIGKILL"));
+      await registerSubprocessGroup(proc);
+      expect(await waitUntil(() => /^[RS]$/.test(states(pid).join("")), 5_000)).toBe(true);
+
+      // Every signal to the group is refused, and the fallback to the leader
+      // alone is dropped, so the member outlives SIGKILL.
+      const processKill = vi.spyOn(process, "kill").mockImplementation((target: number) => {
+        if (target !== -pid) return true;
+        throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+      });
+      const leaderKill = vi.spyOn(proc, "kill").mockReturnValue(true);
+      try {
+        const failure = await killSubprocessGroup(proc, {
+          termGraceMs: 300,
+          killGraceMs: 300,
+        }).then(
+          () => null,
+          (error: Error) => error,
+        );
+        expect(processKill.mock.calls.some(([, signal]) => signal === 0)).toBe(true);
+        expect(failure?.message).toMatch(
+          new RegExp(
+            `subprocess group ${pid} survived SIGTERM and SIGKILL: pid ${pid} .* state [RS]`,
+          ),
+        );
+        expect(liveGroupCountForTest()).toBe(1);
+      } finally {
+        processKill.mockRestore();
+        leaderKill.mockRestore();
       }
       await killSubprocessGroup(proc, { initialSignal: "SIGKILL" });
       expect(liveGroupCountForTest()).toBe(0);
