@@ -982,6 +982,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
 
   // Search pipeline (available immediately with BM25; embedder added later)
   const searchConfig = config.search as unknown as SearchConfig | undefined;
+  // How many changed postings each in-memory lexical ranker holds before it
+  // hands its queries to FTS5 until the next build. Read once: every ranker,
+  // on this thread and on each search worker, takes it from here.
+  const lexicalDeltaMaxPostings =
+    config.search?.lexicalIndex?.deltaMaxPostings ??
+    CONFIG_DEFAULTS.search.lexicalIndex.deltaMaxPostings;
 
   // Snapshot isolation for the search handle. When enabled, search SQL
   // runs against a dedicated read-only connection in a long-lived
@@ -1198,6 +1204,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       // Alerts start once the service below has published an index.
       onLexicalIndexAlert: (alert, worker) =>
         lexicalIndexService?.report(alert, `search worker ${worker}`),
+      lexicalDeltaMaxPostings,
     });
     searchWorkerPool = pool;
     searchPipeline.setSearchPool(pool);
@@ -1246,6 +1253,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
           publish: (data) => {
             searchPipeline.setLexicalRanker(
               new LexicalIndex(data, {
+                maxDeltaPostings: lexicalDeltaMaxPostings,
                 onAlert: (alert) => lexicalIndexService?.report(alert, "main thread"),
               }),
             );

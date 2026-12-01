@@ -165,6 +165,9 @@ async function handleInit(init: SearchInit): Promise<void> {
           `lexical index catch-up failed: ${err instanceof Error ? err.message : String(err)}`,
         ),
       onAlert: (alert) => post({ type: "lexicalIndexAlert", alert }),
+      ...(init.lexicalDeltaMaxPostings !== undefined
+        ? { maxDeltaPostings: init.lexicalDeltaMaxPostings }
+        : {}),
     });
     state = { indexDb, usearchRead, lexical, heartbeatInterval, shuttingDown: false };
     if (pendingLexical) attachLexicalIndex(pendingLexical);
