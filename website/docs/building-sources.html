@@ -797,6 +797,14 @@ export default defineSource({
           type whose descriptor declares them, stores them in its preview store and serves them at
           <code>GET /documents/:id/preview</code>; a document's preview is deleted with it.
         </p>
+        <p>
+          The owner can switch a declaring source's previews off with its
+          <code>documentPreviews</code> setting, shown as <em>Save previews</em> in the source's
+          settings on the Sources page. A source switched off is not lent
+          <code>host.previews</code> and so makes none; the previews it saved before stay. When the
+          setting is turned back on, the source is lent the sink again, and one that wants the
+          documents written meanwhile to get their previews offers them on its own schedule.
+        </p>
 
         <h3 id="analytics-rows">Analytics rows</h3>
         <p>

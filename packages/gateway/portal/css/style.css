@@ -20838,14 +20838,15 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
 .device-forget-source-name { min-width: 0; }
 
 .source-history-label { color: var(--text-secondary); font-size: 12px; margin-top: 4px; }
-/* Devices → Browser capture: the settings every paired browser shares. */
-.browser-capture-card {
+/* Sources → a source's settings dialog: one card per setting. */
+.source-settings { display: flex; flex-direction: column; gap: 12px; }
+.source-setting {
   border: 1px solid var(--border-light);
   border-radius: 10px;
   padding: 14px 16px;
   background: var(--bg-secondary);
 }
-.browser-capture-toggle {
+.source-setting-toggle {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -20853,8 +20854,20 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
   color: var(--text-primary);
   cursor: pointer;
 }
-.browser-capture-hint {
+.source-setting-hint {
   margin: 8px 0 0;
   font-size: 13px;
   line-height: 1.5;
+  color: var(--text-secondary);
+}
+.source-setting-banner {
+  margin: 10px 0 0;
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+}
+.source-setting-banner.error {
+  background: rgba(248, 81, 73, 0.08);
+  border: 1px solid var(--danger);
+  color: var(--text-primary);
 }

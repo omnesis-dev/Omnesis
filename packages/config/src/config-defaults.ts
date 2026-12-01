@@ -651,6 +651,8 @@ const SOURCE_UNSET_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "Effective precedence: account setting, source-type setting, sources.default.attachmentTypes, then the extractor's built-in document and image types (plus audio when transcription is enabled).",
   attachmentMaxTextLength:
     "Effective precedence: account setting, source-type setting, sources.default.attachmentMaxTextLength, then 512000 characters.",
+  documentPreviews:
+    "Effective precedence: account setting, source-type setting, sources.default.documentPreviews, then on for a source that makes previews.",
   maxAge:
     'Effective precedence: account setting, source-type setting, sources.default.maxAge, then dataRetention.maxAge; without any of them, there is no age limit. "unlimited" sets no age limit whatever a broader setting says.',
 };
