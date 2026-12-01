@@ -470,7 +470,7 @@ export class DocumentService {
     // extension's own rules. A refused page is answered like one deleted for
     // good: named as suppressed, and not written.
     const { kept: docs, refused } = partitionCapturableDocuments(
-      redactWebDocuments(this.applyMaxAgeCutoff(documents)),
+      await redactWebDocuments(this.applyMaxAgeCutoff(documents)),
       this.deps.webCapturePolicy?.(),
     );
     this.assertDocumentBatchContracts(docs, streams, replicaVersionPolicies);
@@ -944,7 +944,7 @@ export class DocumentService {
     const documents =
       rawDocuments.length > 0
         ? partitionCapturableDocuments(
-            redactWebDocuments(this.applyMaxAgeCutoff(rawDocuments)),
+            await redactWebDocuments(this.applyMaxAgeCutoff(rawDocuments)),
             this.deps.webCapturePolicy?.(),
           ).kept
         : rawDocuments;

@@ -5,6 +5,7 @@ import { computeContentHash, createLogger, normalizeUrl } from "@omnesis/core";
 import { judgeCaptureUrl, type WebCapturePolicy } from "@omnesis/provider-web/capture-policy";
 import { redactSecrets, redactShapedSecrets } from "@omnesis/provider-web/redact-secrets";
 import { sourceTypeOf } from "@omnesis/types";
+import { yieldToEventLoop } from "../../async-yield.js";
 import { WEB_SOURCE_ID } from "../../web-dataset.js";
 import type { DocumentInput } from "@omnesis/types";
 
@@ -122,14 +123,30 @@ export function redactWebDocument(
   };
 }
 
-/** Redact every web document in a batch; other sources' documents are returned as they are. */
-export function redactWebDocuments(documents: readonly DocumentInput[]): DocumentInput[] {
+/** How long redaction runs on the main thread before it lets other requests in. */
+const REDACTION_TURN_MS = 20;
+
+/**
+ * Redact every web document in a batch; other sources' documents are returned
+ * as they are. A large page takes a few milliseconds, so a batch of them
+ * returns control to the event loop between pages once a turn has run for
+ * {@link REDACTION_TURN_MS}.
+ */
+export async function redactWebDocuments(
+  documents: readonly DocumentInput[],
+): Promise<DocumentInput[]> {
   let changed = 0;
-  const out = documents.map((document) => {
+  let turnStart = performance.now();
+  const out: DocumentInput[] = [];
+  for (const document of documents) {
+    if (performance.now() - turnStart >= REDACTION_TURN_MS) {
+      await yieldToEventLoop();
+      turnStart = performance.now();
+    }
     const redacted = redactWebDocument(document);
     if (redacted !== document) changed += 1;
-    return redacted;
-  });
+    out.push(redacted);
+  }
   if (changed > 0) log.info(`Redacted secrets from ${changed} captured web page(s) on ingest`);
   return out;
 }

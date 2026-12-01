@@ -31,8 +31,25 @@ function doc(sourceId: string, title: string, content: string): DocumentInput {
 }
 
 describe("redactWebDocuments", () => {
-  it("redacts a web page's title and content and rehashes the redacted text", () => {
-    const [out] = redactWebDocuments([
+  it("lets other work run between large pages", async () => {
+    const body = "An invented paragraph of a long fictional report. ".repeat(5_000);
+    const pages = Array.from({ length: 40 }, (_, index) => doc("web", `Page ${index}`, body));
+    let ranBetween = 0;
+    let done = false;
+    const tick = (): void => {
+      if (done) return;
+      ranBetween += 1;
+      setImmediate(tick);
+    };
+    setImmediate(tick);
+    const out = await redactWebDocuments(pages);
+    done = true;
+    expect(out).toHaveLength(40);
+    expect(ranBetween).toBeGreaterThan(0);
+  });
+
+  it("redacts a web page's title and content and rehashes the redacted text", async () => {
+    const [out] = await redactWebDocuments([
       doc("web", `Token ${TOKEN}`, `Copy the deploy token ${TOKEN} into the fictional runner.`),
     ]);
     expect(out!.title).toBe("Token [redacted]");
@@ -40,24 +57,24 @@ describe("redactWebDocuments", () => {
     expect(out!.contentHash).toBe(computeContentHash(out!.content));
   });
 
-  it("returns an already-clean page as the same object, hash included", () => {
+  it("returns an already-clean page as the same object, hash included", async () => {
     const clean = doc("web", "Field notes", "A fictional logbook entry with nothing secret in it.");
     clean.contentHash = "client-hash";
-    const [out] = redactWebDocuments([clean]);
+    const [out] = await redactWebDocuments([clean]);
     expect(out).toBe(clean);
   });
 
-  it("keeps the client's hash when only the title changed", () => {
+  it("keeps the client's hash when only the title changed", async () => {
     const page = doc("web", `Token ${TOKEN}`, "Nothing secret in the body.");
     page.contentHash = "client-hash";
-    const [out] = redactWebDocuments([page]);
+    const [out] = await redactWebDocuments([page]);
     expect(out!.title).toBe("Token [redacted]");
     expect(out!.contentHash).toBe("client-hash");
   });
 
-  it("leaves every other source's documents exactly as written", () => {
+  it("leaves every other source's documents exactly as written", async () => {
     const note = doc("notes", `Token ${TOKEN}`, `The token is ${TOKEN}.`);
-    const [out] = redactWebDocuments([note]);
+    const [out] = await redactWebDocuments([note]);
     expect(out).toBe(note);
   });
 });
@@ -80,8 +97,8 @@ describe("redactWebVisitRecords", () => {
 });
 
 describe("the web source type, whatever its account suffix", () => {
-  it("redacts documents and visit rows of web:<account> too, and matches the table in any case", () => {
-    const [out] = redactWebDocuments([doc("web:alt", `Token ${TOKEN}`, `Body ${TOKEN}`)]);
+  it("redacts documents and visit rows of web:<account> too, and matches the table in any case", async () => {
+    const [out] = await redactWebDocuments([doc("web:alt", `Token ${TOKEN}`, `Body ${TOKEN}`)]);
     expect(out!.title).toBe("Token [redacted]");
     expect(out!.content).toBe("Body [redacted]");
     expect(redactWebVisitRecords("web:alt", "Page_Visits", [{ title: `T ${TOKEN}` }])).toEqual([
@@ -91,7 +108,7 @@ describe("the web source type, whatever its account suffix", () => {
 });
 
 describe("redaction of addresses and metadata", () => {
-  it("strips credentials from a page's address, tags and extra metadata", () => {
+  it("strips credentials from a page's address, tags and extra metadata", async () => {
     const page = doc("web", "Callback", "Nothing secret in the body.");
     page.metadata = {
       documentType: "webpage",
@@ -101,7 +118,7 @@ describe("redaction of addresses and metadata", () => {
       description: `Summary with ${TOKEN}`,
       people: [{ name: `Maker ${TOKEN}` }],
     } as unknown as DocumentInput["metadata"];
-    const [out] = redactWebDocuments([page]);
+    const [out] = await redactWebDocuments([page]);
     const metadata = out!.metadata as unknown as Record<string, unknown>;
     expect(metadata.sourceUrl).toBe("https://app.example.com/cb?tab=2");
     expect(metadata.tags).toEqual(["tag [redacted]"]);
