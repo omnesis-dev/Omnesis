@@ -117,6 +117,9 @@ const FORBIDDEN_TABLES = new Set([
   // The owner's enrolled voice is biometric and belongs to this installation;
   // a clone recognises nobody until its owner enrols there.
   "recording_voice_profile",
+  // So are the voices of others the owner enrolled: a clone recognises them
+  // only once they are enrolled there.
+  "recording_known_voices",
   "access_audit_events",
   "access_grant_capabilities",
   "access_grants",
