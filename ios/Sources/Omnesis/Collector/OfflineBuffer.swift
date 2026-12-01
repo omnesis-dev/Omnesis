@@ -4,9 +4,10 @@
 import Foundation
 
 /// Persistent FIFO queue of pending `Batch`es. Each batch is one JSON
-/// file on disk, named by its id (which sorts lexicographically in
-/// creation order), so we can read batches in order without keeping
-/// any index in memory.
+/// file on disk, named by the sequence it was queued at and its id
+/// (`<sequence>_<id>.json`, see `QueuedBatchFile`), so the order batches
+/// went in survives relaunches and clock changes with no index beyond the
+/// directory itself.
 ///
 /// Survives app kills, iOS suspensions, and device reboots. The actual
 /// HealthKit data stays in HealthKit's local database — this buffer
@@ -37,10 +38,18 @@ import Foundation
 ///     Its age grows without bound, so the delivery-health warning it
 ///     raises latches on permanently while every other batch flows.
 ///   - So a batch that fails permanently enough times, over enough
-///     time (`Config.quarantineAfterAttempts` / `quarantineMinAge`),
+///     time (`Config.quarantineAfterAttempts` / `quarantineGrace`),
 ///     is moved into `quarantine/` — out of the FIFO, off the health
-///     signal, still on disk. `quarantinedCount()` reports them and
-///     `discardQuarantined()` is the only thing that deletes them.
+///     signal, still on disk. `quarantinedCount()` reports them.
+///   - A set-aside batch is a page its source's cursor has already moved
+///     past, so it is never deleted to make room for another. The
+///     quarantine is bounded by count and bytes
+///     (`Config.maxQuarantinedBatches` / `maxQuarantinedBytes`); once it
+///     is full, a batch that runs out of retries stays queued instead,
+///     where it counts toward its source's share, and
+///     `HealthSnapshot.heldUndeliverableBatches` says so. Set-aside
+///     batches leave only by the user's `discardQuarantined()` or once
+///     they have been set aside for `Config.quarantineRetention`.
 ///   - Only *permanent* failures count. A gateway that is unreachable
 ///     must never cost data, however long it stays down.
 ///
@@ -114,10 +123,17 @@ public actor OfflineBuffer {
         /// can spend the whole attempt budget in seconds. Timing the run of
         /// failures is what actually holds the window open.
         public let quarantineGrace: TimeInterval
-        /// Upper bound on retained quarantined batches. They are kept so the
-        /// undelivered data is inspectable rather than silently destroyed;
-        /// the cap stops that from growing without limit. Oldest first out.
+        /// The most batches the quarantine holds. Past it (or past
+        /// `maxQuarantinedBytes`), a batch that runs out of retries stays
+        /// queued; nothing set aside is deleted to make room.
         public let maxQuarantinedBatches: Int
+        /// The most bytes the quarantine holds. An empty quarantine admits
+        /// one batch whatever its size, so an outsized batch can still be
+        /// set aside and discarded.
+        public let maxQuarantinedBytes: Int
+        /// How long a set-aside batch is kept, from the moment it was set
+        /// aside, before it is deleted unasked.
+        public let quarantineRetention: TimeInterval
 
         public static let `default` = Config(
             maxSizeBytes: 100 * 1024 * 1024,
@@ -132,7 +148,9 @@ public actor OfflineBuffer {
             maxSourceShareBytes: Int? = nil,
             quarantineAfterAttempts: Int = 5,
             quarantineGrace: TimeInterval = 6 * 60 * 60,
-            maxQuarantinedBatches: Int = 25
+            maxQuarantinedBatches: Int = 25,
+            maxQuarantinedBytes: Int = 20 * 1024 * 1024,
+            quarantineRetention: TimeInterval = 30 * 24 * 60 * 60
         ) {
             self.maxSizeBytes = maxSizeBytes
             self.maxSourceShareBytes = maxSourceShareBytes
@@ -141,6 +159,8 @@ public actor OfflineBuffer {
             self.quarantineAfterAttempts = quarantineAfterAttempts
             self.quarantineGrace = quarantineGrace
             self.maxQuarantinedBatches = maxQuarantinedBatches
+            self.maxQuarantinedBytes = maxQuarantinedBytes
+            self.quarantineRetention = quarantineRetention
         }
     }
 
@@ -154,6 +174,7 @@ public actor OfflineBuffer {
     private let directory: URL
     private let fileManager: FileManager
     private let config: Config
+    private let quarantined: BufferQuarantine
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
     private nonisolated let lifetime = Lifetime()
@@ -166,11 +187,22 @@ public actor OfflineBuffer {
     /// forever — the exact failure this state exists to end.
     private var permanentFailures: [String: FailureRun] = [:]
 
-    /// Sorted FIFO list of file URLs currently on disk (oldest first).
+    /// FIFO list of file URLs currently on disk (first queued first).
     /// Populated lazily by `ensureCacheLoaded()`; updated in-place on
     /// every mutation. Disk is still the source of truth for the
     /// initial scan + on cache miss in `remove(id:)` / `load(id:)`.
+    ///
+    /// The order is the order batches were queued, kept in their file
+    /// names, never the time their ids carry: two batches made in one
+    /// millisecond, or across a clock step back, would sort wrongly by it.
     private var fileURLs: [URL] = []
+
+    /// The file of each queued batch, by id.
+    private var urlsById: [String: URL] = [:]
+
+    /// The highest sequence a queued batch carries; the next one queued
+    /// gets one more.
+    private var lastSequence: UInt64 = 0
 
     /// Running total of all queued file sizes in bytes. Kept in lockstep
     /// with `fileURLs` so `totalSizeBytes()` is O(1).
@@ -194,6 +226,13 @@ public actor OfflineBuffer {
         self.directory = directory
         self.fileManager = fileManager
         self.config = config
+        quarantined = BufferQuarantine(
+            directory: directory.appendingPathComponent("quarantine", isDirectory: true),
+            fileManager: fileManager,
+            maxBatches: config.maxQuarantinedBatches,
+            maxBytes: config.maxQuarantinedBytes,
+            retention: config.quarantineRetention
+        )
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         self.encoder = enc
@@ -233,23 +272,28 @@ public actor OfflineBuffer {
             ensureCacheLoaded()
             let data = try encoder.encode(batch)
             let key = Batch.sourceKey(fromId: batch.id)
+            // A batch queued again under its id replaces its file in place
+            // and keeps its position.
+            if let queued = urlsById[batch.id] {
+                let size = (try? sizeOf(queued)) ?? 0
+                guard totalBytes - size + data.count <= config.maxSizeBytes else {
+                    throw BufferFull(sourceId: batch.sourceId)
+                }
+                try data.write(to: queued, options: ProtectedStore.offlineBuffer.writingOptions)
+                totalBytes += data.count - size
+                bytesBySourceKey[key, default: 0] += data.count - size
+                return
+            }
             guard admits(bytes: data.count, key: key) else {
                 throw BufferFull(sourceId: batch.sourceId)
             }
 
-            let url = fileURL(for: batch.id)
+            let sequence = lastSequence + 1
+            let url = directory.appendingPathComponent(QueuedBatchFile.name(sequence: sequence, id: batch.id))
             try data.write(to: url, options: ProtectedStore.offlineBuffer.writingOptions)
-            // FIFO order is by filename, and `Batch.makeId` is monotonic, so
-            // a fresh batch sorts after every existing one — appending keeps
-            // the cache in sorted order without a re-sort. Defensive guard:
-            // if for some reason a non-monotonic id arrives (e.g. tests
-            // injecting a hand-crafted earlier id), insert in sort position.
-            if let last = fileURLs.last, last.lastPathComponent > url.lastPathComponent {
-                let idx = fileURLs.firstIndex(where: { $0.lastPathComponent > url.lastPathComponent }) ?? fileURLs.count
-                fileURLs.insert(url, at: idx)
-            } else {
-                fileURLs.append(url)
-            }
+            lastSequence = sequence
+            fileURLs.append(url)
+            urlsById[batch.id] = url
             totalBytes += data.count
             bytesBySourceKey[key, default: 0] += data.count
         }
@@ -292,7 +336,7 @@ public actor OfflineBuffer {
     public func listIds() throws -> [String] {
         try lifetime.withActive {
             ensureCacheLoaded()
-            return fileURLs.map { $0.deletingPathExtension().lastPathComponent }
+            return fileURLs.map(QueuedBatchFile.batchId(of:))
         }
     }
 
@@ -329,9 +373,7 @@ public actor OfflineBuffer {
                 pruneMissingFile(url, id: id)
                 return
             }
-            if let idx = fileURLs.firstIndex(of: url) {
-                fileURLs.remove(at: idx)
-            }
+            dropFromQueue(url, id: id)
             totalBytes = max(0, totalBytes - size)
             releaseShare(bytes: size, id: id)
             forgetFailures(id: id)
@@ -365,14 +407,14 @@ public actor OfflineBuffer {
     /// decide whether to submit an "as soon as possible" drain when the
     /// app backgrounds with stale data still pending.
     ///
-    /// Relies on the filename timestamp prefix (`YYYYMMDDHHMMSSmmm-`) —
+    /// Relies on the batch id's timestamp prefix (`YYYYMMDDHHMMSSmmm-`) —
     /// avoids a filesystem stat per file, which would read the whole
     /// buffer directory every wake-up.
     public func oldestBatchAge() throws -> TimeInterval? {
         try lifetime.withActive {
             ensureCacheLoaded()
             guard let url = fileURLs.first else { return nil }
-            return age(ofFileNamed: url.deletingPathExtension().lastPathComponent)
+            return age(ofBatchId: QueuedBatchFile.batchId(of: url))
         }
     }
 
@@ -383,7 +425,8 @@ public actor OfflineBuffer {
     /// Returns true when that failure was the batch's last: it has now been
     /// moved into `quarantine/` and no longer appears in the FIFO, so the
     /// caller should stop counting it as pending. Returns false while the
-    /// batch is still within its retry budget — it stays queued and the next
+    /// batch is still within its retry budget, and when it has run out but
+    /// the quarantine is full — either way it stays queued and the next
     /// drain tries it again.
     ///
     /// Call this ONLY for failures that repeating cannot fix. A network
@@ -409,15 +452,14 @@ public actor OfflineBuffer {
             persistFailures()
             guard run.attempts >= config.quarantineAfterAttempts else { return false }
             guard now.timeIntervalSince(run.firstAt) >= config.quarantineGrace else { return false }
-            try quarantine(id: id)
-            return true
+            return try quarantine(id: id)
         }
     }
 
     /// Number of batches set aside as undeliverable.
     public func quarantinedCount() throws -> Int {
         try lifetime.withActive {
-            quarantinedURLs().count
+            quarantined.retained().count
         }
     }
 
@@ -425,6 +467,9 @@ public actor OfflineBuffer {
         let bufferedBatches: Int
         let oldestBufferedAge: TimeInterval?
         let quarantinedBatches: Int
+        /// Queued batches that ran out of retries but stay queued because
+        /// the quarantine is full.
+        var heldUndeliverableBatches = 0
     }
 
     /// Read every delivery-health value in one actor turn so UI state cannot
@@ -432,12 +477,12 @@ public actor OfflineBuffer {
     func healthSnapshot() throws -> HealthSnapshot {
         try lifetime.withActive {
             ensureCacheLoaded()
+            let now = Date()
             return HealthSnapshot(
                 bufferedBatches: fileURLs.count,
-                oldestBufferedAge: fileURLs.first.flatMap {
-                    age(ofFileNamed: $0.deletingPathExtension().lastPathComponent)
-                },
-                quarantinedBatches: quarantinedURLs().count
+                oldestBufferedAge: fileURLs.first.flatMap { age(ofBatchId: QueuedBatchFile.batchId(of: $0)) },
+                quarantinedBatches: quarantined.retained().count,
+                heldUndeliverableBatches: permanentFailures.values.count(where: { isExhausted($0, now: now) })
             )
         }
     }
@@ -450,42 +495,32 @@ public actor OfflineBuffer {
         try lifetime.withActive {
             // Counts what actually went. Reporting the attempt count would
             // clear the notice only for the next refresh to raise it again.
-            var deleted = 0
-            for url in quarantinedURLs() where (try? fileManager.removeItem(at: url)) != nil {
-                deleted += 1
-            }
-            return deleted
+            quarantined.discardAll()
         }
     }
 
     // MARK: - Internals
 
-    /// Move a batch out of the FIFO into `quarantine/`, evicting the oldest
-    /// quarantined batches if that would exceed the retention cap.
-    private func quarantine(id: String) throws {
+    /// Move a batch out of the FIFO into `quarantine/` when the quarantine
+    /// has room for it. Returns false, leaving the batch queued with its
+    /// failure run, when it does not: nothing set aside is deleted to make
+    /// room.
+    private func quarantine(id: String) throws -> Bool {
         let source = fileURL(for: id)
-        let dir = quarantineDirectory()
-        try fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
-
-        // Make room, oldest first. A delete that fails stops the loop rather
-        // than being counted as room made — otherwise the cap silently
-        // stops holding.
-        var existing = quarantinedURLs()
-        while existing.count >= config.maxQuarantinedBatches, let oldest = existing.first {
-            guard (try? fileManager.removeItem(at: oldest)) != nil else { break }
-            existing.removeFirst()
-        }
-
         let size = (try? sizeOf(source)) ?? 0
-        let destination = dir.appendingPathComponent(source.lastPathComponent)
-        try? fileManager.removeItem(at: destination)
-        try fileManager.moveItem(at: source, to: destination)
-        if let idx = fileURLs.firstIndex(of: source) {
-            fileURLs.remove(at: idx)
-        }
+        guard quarantined.hasRoom(forBytes: size) else { return false }
+        try quarantined.setAside(source)
+        dropFromQueue(source, id: id)
         totalBytes = max(0, totalBytes - size)
         releaseShare(bytes: size, id: id)
         forgetFailures(id: id)
+        return true
+    }
+
+    /// Whether a batch's failure run has spent its retry budget.
+    private func isExhausted(_ run: FailureRun, now: Date) -> Bool {
+        run.attempts >= config.quarantineAfterAttempts
+            && now.timeIntervalSince(run.firstAt) >= config.quarantineGrace
     }
 
     /// The admission rule: within the total, and within the source's share
@@ -504,31 +539,17 @@ public actor OfflineBuffer {
 
     private func recountShares() {
         bytesBySourceKey = fileURLs.reduce(into: [:]) { shares, url in
-            let key = Batch.sourceKey(fromId: url.deletingPathExtension().lastPathComponent)
+            let key = Batch.sourceKey(fromId: QueuedBatchFile.batchId(of: url))
             shares[key, default: 0] += (try? sizeOf(url)) ?? 0
         }
     }
 
-    /// Quarantined batch files, oldest first (filenames sort by creation).
-    private func quarantinedURLs() -> [URL] {
-        let contents = (try? fileManager.contentsOfDirectory(
-            at: quarantineDirectory(), includingPropertiesForKeys: nil
-        )) ?? []
-        return contents
-            .filter { $0.pathExtension == "json" }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
-    }
-
-    private func quarantineDirectory() -> URL {
-        directory.appendingPathComponent("quarantine", isDirectory: true)
-    }
-
-    /// Age of a batch from its filename timestamp prefix
+    /// Age of a batch from its id's timestamp prefix
     /// ("yyyyMMdd'T'HHmmssSSS-<8-hex>" → the first 18 chars). Matches
     /// `Batch.makeId` — keep them in lockstep.
-    private func age(ofFileNamed name: String) -> TimeInterval? {
-        guard name.count >= 18 else { return nil }
-        guard let created = Self.idFormatter.date(from: String(name.prefix(18))) else { return nil }
+    private func age(ofBatchId id: String) -> TimeInterval? {
+        guard id.count >= 18 else { return nil }
+        guard let created = Self.idFormatter.date(from: String(id.prefix(18))) else { return nil }
         return Date().timeIntervalSince(created)
     }
 
@@ -575,20 +596,27 @@ public actor OfflineBuffer {
         }
         // Drop counts for batches that are no longer queued — a delivered or
         // quarantined batch must not hand its failure history to a future id.
-        let queued = Set(fileURLs.map { $0.deletingPathExtension().lastPathComponent })
+        let queued = Set(fileURLs.map(QueuedBatchFile.batchId(of:)))
         permanentFailures = decoded.filter { queued.contains($0.key) }
     }
 
+    /// The queued file of batch `id`; for one not queued, where a file
+    /// from a build without sequences would be.
     private func fileURL(for id: String) -> URL {
-        directory.appendingPathComponent("\(id).json")
+        urlsById[id] ?? directory.appendingPathComponent("\(id).json")
+    }
+
+    private func dropFromQueue(_ url: URL, id: String) {
+        fileURLs.removeAll { $0 == url }
+        if urlsById[id] == url { urlsById[id] = nil }
     }
 
     /// Reconcile an entry another owner removed from disk. Normal app
     /// operation has one pairing-scoped buffer actor, but this also heals a
     /// cache created by an interrupted ownership handoff.
     private func pruneMissingFile(_ url: URL, id: String) {
-        if let idx = fileURLs.firstIndex(of: url) {
-            fileURLs.remove(at: idx)
+        if fileURLs.contains(url) {
+            dropFromQueue(url, id: id)
             totalBytes = fileURLs.reduce(0) { total, fileURL in
                 total + ((try? sizeOf(fileURL)) ?? 0)
             }
@@ -605,16 +633,26 @@ public actor OfflineBuffer {
         let contents = (try? fileManager.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: [.fileSizeKey]
         )) ?? []
-        let urls = contents
+        // Built from `directory` rather than taken from the listing, which
+        // can spell the same folder through a resolved symlink
+        // (`/private/var/…`): every later lookup compares against
+        // `fileURL(for:)`.
+        let names = contents
             .filter { $0.pathExtension == "json" }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        fileURLs = urls
+            .map(\.lastPathComponent)
+            .sorted(by: QueuedBatchFile.precedes)
+        fileURLs = names.map { directory.appendingPathComponent($0) }
+        urlsById = Dictionary(
+            fileURLs.map { (QueuedBatchFile.batchId(of: $0), $0) },
+            uniquingKeysWith: { _, later in later }
+        )
+        lastSequence = names.compactMap { QueuedBatchFile.parse($0).sequence }.max() ?? 0
         totalBytes = 0
         bytesBySourceKey = [:]
-        for url in urls {
+        for url in fileURLs {
             let size = (try? sizeOf(url)) ?? 0
             totalBytes += size
-            bytesBySourceKey[Batch.sourceKey(fromId: url.deletingPathExtension().lastPathComponent), default: 0] += size
+            bytesBySourceKey[Batch.sourceKey(fromId: QueuedBatchFile.batchId(of: url)), default: 0] += size
         }
         cacheLoaded = true
         // After `fileURLs`, which it is pruned against.

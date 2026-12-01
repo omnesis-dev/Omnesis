@@ -58,10 +58,11 @@ final class SyncCoordinator {
     private(set) var oldestBufferedAge: TimeInterval?
 
     /// Batches the uploader gave up on and moved aside (see
-    /// `OfflineBuffer.recordPermanentFailure`). They are no longer queued, so
-    /// they don't age the backlog — but the data in them never reached the
+    /// `OfflineBuffer.recordPermanentFailure`), and those it gave up on but
+    /// had no room to move. Set-aside batches are no longer queued, so they
+    /// don't age the backlog — but the data in them never reached the
     /// gateway, which is worth saying out loud rather than swallowing.
-    private(set) var quarantinedBatches: Int = 0
+    private(set) var undeliveredBatches = PushHealth.Undelivered()
 
     /// Where a user-triggered retry is in its cycle, shared by every surface
     /// that offers one. See `PushHealth.RetryPhase`.
@@ -349,7 +350,7 @@ final class SyncCoordinator {
         UserDefaults.standard.removeObject(forKey: Self.lastSyncAtKey)
         bufferedBatches = 0
         oldestBufferedAge = nil
-        quarantinedBatches = 0
+        undeliveredBatches = PushHealth.Undelivered()
         retryPhase = .idle
         isSyncing = false
         lastSyncSummaries = []
@@ -518,7 +519,7 @@ final class SyncCoordinator {
         guard let buffer else {
             bufferedBatches = 0
             oldestBufferedAge = nil
-            quarantinedBatches = 0
+            undeliveredBatches = PushHealth.Undelivered()
             return
         }
         let generation = deliveryGeneration
@@ -539,7 +540,10 @@ final class SyncCoordinator {
         }
         bufferedBatches = snapshot.bufferedBatches
         oldestBufferedAge = snapshot.oldestBufferedAge
-        quarantinedBatches = snapshot.quarantinedBatches
+        undeliveredBatches = PushHealth.Undelivered(
+            setAside: snapshot.quarantinedBatches,
+            held: snapshot.heldUndeliverableBatches
+        )
     }
 }
 
