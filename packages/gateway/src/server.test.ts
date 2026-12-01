@@ -34,7 +34,11 @@ import { StatusCache } from "./http/services/StatusCache.js";
 import { STATUS_CACHE_READS } from "./http/services/status-cache-reads.js";
 import { ANALYTICS_REPLICA_READS } from "./http/services/analytics-replica-reads.js";
 import { directReadPort } from "./scheduler/read-port.js";
-import { SchedulerQueueFullError } from "./scheduler/types.js";
+import {
+  SqlQueryBusyError,
+  SqlQueryRunnerClosedError,
+  SqlQueryTimeoutError,
+} from "./sql-query-runner.js";
 import {
   addSourceMember,
   createSource,
@@ -9594,7 +9598,7 @@ describe("POST /sql", () => {
     expect(data.rowCap).toBeUndefined();
   });
 
-  test("runs on the read worker when the gateway has one, and answers its body as JSON", async () => {
+  test("runs on the SQL worker when the gateway has one, and answers its body as JSON", async () => {
     // The worker hands back the body already serialized; the route sends it
     // as it is, and a refusal as the 400 envelope.
     const body = JSON.stringify({
@@ -9604,12 +9608,10 @@ describe("POST /sql", () => {
       rowCount: 1,
       timing: 0,
     });
-    const sqliteQuery = vi.fn(async (request: { sql: string }) =>
+    const run = vi.fn(async (request: { sql: string }) =>
       request.sql === "SELECT 1 AS n" ? { json: body } : { error: "no such table: missing" },
     );
-    const gateApp = createServer(db, undefined, {
-      ioGate: { sqliteQuery } as unknown as IComputeScheduler,
-    });
+    const gateApp = createServer(db, undefined, { sqlQueryRunner: { run } });
     const prepare = vi.spyOn(db, "prepare");
     const post = (sql: string) =>
       gateApp.request("/sql", {
@@ -9628,8 +9630,8 @@ describe("POST /sql", () => {
         error: "no such table: missing",
         code: "BAD_REQUEST",
       });
-      expect(sqliteQuery).toHaveBeenCalledTimes(2);
-      expect(sqliteQuery).toHaveBeenNthCalledWith(1, { sql: "SELECT 1 AS n", limit: 5 });
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(run).toHaveBeenNthCalledWith(1, { sql: "SELECT 1 AS n", limit: 5 });
       // The user's SQL never reached the main thread's handle.
       expect(prepare.mock.calls.map(([sql]) => sql)).not.toContain("SELECT 1 AS n");
       expect(prepare.mock.calls.some(([sql]) => String(sql).includes("__q LIMIT"))).toBe(false);
@@ -9638,14 +9640,14 @@ describe("POST /sql", () => {
     }
   });
 
-  test("answers a sanitized 500 when the read worker fails, not a 400", async () => {
-    // A worker that died or shut down is the gateway's failure, not the query's.
+  test("answers a sanitized 500 when the SQL worker fails, not a 400", async () => {
+    // A worker that died is the gateway's failure, not the query's.
     const gateApp = createServer(db, undefined, {
-      ioGate: {
-        sqliteQuery: vi.fn(async () => {
-          throw new Error("io worker exited code=1");
+      sqlQueryRunner: {
+        run: vi.fn(async () => {
+          throw new Error("SQL worker exited while running a query");
         }),
-      } as unknown as IComputeScheduler,
+      },
     });
     const res = await gateApp.request("/sql", {
       method: "POST",
@@ -9655,16 +9657,16 @@ describe("POST /sql", () => {
     expect(res.status).toBe(500);
     const data = await res.json();
     expect(data.code).toBe("INTERNAL_ERROR");
-    expect(JSON.stringify(data)).not.toContain("io worker exited");
+    expect(JSON.stringify(data)).not.toContain("worker exited");
   });
 
-  test("answers 503 with Retry-After when the read worker's queue is full", async () => {
+  test("answers 503 with Retry-After when too many SQL queries are waiting", async () => {
     const gateApp = createServer(db, undefined, {
-      ioGate: {
-        sqliteQuery: vi.fn(async () => {
-          throw new SchedulerQueueFullError("io.sqliteQuery", "io", "user", 500, 500);
+      sqlQueryRunner: {
+        run: vi.fn(async () => {
+          throw new SqlQueryBusyError("Too many SQL queries are waiting; retry shortly");
         }),
-      } as unknown as IComputeScheduler,
+      },
     });
     const res = await gateApp.request("/sql", {
       method: "POST",
@@ -9673,7 +9675,35 @@ describe("POST /sql", () => {
     });
     expect(res.status).toBe(503);
     expect(res.headers.get("retry-after")).toBe("1");
-    expect((await res.json()).code).toBe("QUEUE_FULL");
+    expect(await res.json()).toEqual({
+      error: "Too many SQL queries are waiting; retry shortly",
+      code: "QUEUE_FULL",
+    });
+  });
+
+  test("answers 504 naming the limit when a query runs out of time, and 503 while shutting down", async () => {
+    const errors = [new SqlQueryTimeoutError(15_000, false), new SqlQueryRunnerClosedError()];
+    const gateApp = createServer(db, undefined, {
+      sqlQueryRunner: {
+        run: vi.fn(async () => {
+          throw errors.shift();
+        }),
+      },
+    });
+    const post = () =>
+      gateApp.request("/sql", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${TEST_TOKEN}` },
+        body: JSON.stringify({ sql: "SELECT 1" }),
+      });
+    const timedOut = await post();
+    expect(timedOut.status).toBe(504);
+    const body = await timedOut.json();
+    expect(body).toMatchObject({ code: "GATEWAY_TIMEOUT", detail: { timeoutMs: 15_000 } });
+    expect(body.error).toMatch(/^SQL query stopped at the 15000 ms limit\. Narrow the query/);
+    const closing = await post();
+    expect(closing.status).toBe(503);
+    expect((await closing.json()).code).toBe("SERVICE_UNAVAILABLE");
   });
 });
 

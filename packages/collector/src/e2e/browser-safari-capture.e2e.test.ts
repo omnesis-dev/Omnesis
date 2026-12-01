@@ -24,6 +24,7 @@ import {
   type SafariScreenshotApi,
 } from "@omnesis/extension/safari";
 import { gatewayLogTail } from "./gateway-request.js";
+import { untilPageVisits } from "./page-visits.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
 
 /**
@@ -340,13 +341,14 @@ describe("Safari capture through the iPhone app (spawned gateway)", () => {
       extra: { browserDeviceId: phone.id, browserProfileLabel: SAFARI_PROFILE_LABEL },
     });
 
-    const visits = (await harness.gatewayJson("/analytics/sql", {
-      method: "POST",
-      body: JSON.stringify({
-        sql: `SELECT dwell_ms, browser_device_id, browser_profile_label FROM page_visits WHERE url = '${url}'`,
-      }),
-    })) as { rows: unknown[][] };
-    expect(visits.rows).toEqual([[9100, phone.id, SAFARI_PROFILE_LABEL]]);
+    // The visit is its own push, sent after the document, so it can land later.
+    const visits = await untilPageVisits(
+      harness,
+      `SELECT dwell_ms, browser_device_id, browser_profile_label FROM page_visits WHERE url = '${url}'`,
+      (rows) => rows.length > 0,
+      { timeoutMs: 20_000, intervalMs: 100 },
+    );
+    expect(visits).toEqual([[9100, phone.id, SAFARI_PROFILE_LABEL]]);
     expect(refusedByApp, "Safari asked for nothing outside the contract").toEqual([]);
 
     const tokens = (await harness.gatewayJson(`/admin/tokens?deviceId=${phone.id}`)) as {
