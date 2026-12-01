@@ -88,7 +88,8 @@ Publishing flips both at **stage time**, never in the repo:
   then publishes the packed tarballs in dependency order (`publish-graph.mjs`).
   Without `--tag`, the dist-tag is `latest` when the product version is the
   highest stable `vX.Y.Z` tag in the checkout and `release-X.Y` otherwise
-  (`highest-version.mjs`); the release workflow decides once and passes it.
+  (`highest-version.mjs`); the release workflow decides it from the remote's
+  tags right before it publishes and passes it.
   `--registry` is required on purpose: publishing to a local verdaccio for an
   E2E test and publishing to npmjs are the same deliberate command with no
   implicit default. `--dry-run` is the one exemption — it stops after
@@ -142,8 +143,9 @@ The browser extension is distributed independently from npm. On the exact clean
 release checkout, run:
 
 ```bash
-git fetch --quiet origin main
-release_commit="$(git rev-parse origin/main)"
+release_branch=main # release/X.Y for a patch release
+git fetch --quiet origin "$release_branch"
+release_commit="$(git rev-parse "origin/$release_branch")"
 test "$(git rev-parse HEAD)" = "$release_commit"
 OMNESIS_EXTENSION_RELEASE_COMMIT="$release_commit" \
   npm --prefix extension run package:store:release
@@ -496,7 +498,9 @@ A patch release carries fixes to users of an earlier release without the rest
 of `main`. It is cut on a release branch that starts at the release it
 patches, and nothing requires its commits to come from `main`:
 
-1. `git switch -c release/0.8 v0.8.1` and push the branch.
+1. `git switch -c release/0.8 v0.8.1` and push the branch. Protect `release/**`
+   branches like `main`: a full-validation run of the branch is what admits its
+   tag, and it runs the branch's own workflow file.
 2. Add the fixes, as cherry-picks (`git cherry-pick -x <sha>`, which keeps the
    changeset that came with the fix) or as commits made on the branch, each with
    its changeset. Land them through pull requests against `release/0.8`.
@@ -513,6 +517,26 @@ patches, and nothing requires its commits to come from `main`:
 5. On a clean checkout of the merged commit, `npm run release -- tag`, then
    `git push origin v0.8.2`.
 6. Optionally, `npm run release -- sync-main 0.8.2` from a checkout of `main`.
+
+**A release from before patch releases.** The branch carries the tooling of
+the release it starts from, and the tag-triggered run uses the tagged commit's
+own `release.yml`. A release cut before patch releases existed therefore still
+requires its tag to be on `main` and publishes as `latest`. Bring `main`'s
+release tooling onto the branch first, as its own commit:
+`git checkout origin/main -- scripts/release scripts/site scripts/install-e2e .github/workflows`,
+then check that `npm run release -- plan --base release/0.8` runs.
+
+**One branch per minor line.** Once a line has a release cut from a branch,
+only that branch releases in it: `plan` and `tag` refuse a version whose
+`major.minor` line already has a release the commit does not contain. Were
+`main` and `release/0.8` both to release under 0.8, either one's next patch
+would become the highest version without the other's changes. After
+`sync-main` carries v0.8.2 onto `main`, `main`'s next release is v0.9.0: give it
+a minor changeset.
+
+**The install/update gate.** `tag` refuses while the install and update lanes
+on `main` are red, for a patch release too; `--allow-failed-install-e2e`
+releases it anyway when that failure does not concern the patch.
 
 **Highest version wins.** Every pointer that names "the newest release"
 resolves the highest stable version, so a lower patch released after a higher
@@ -562,7 +586,8 @@ tooling writes `main`'s files, whatever the release branch carries.
 
 The installer release-skew lane holds the branch's `install.sh` to the highest
 release, as on `main`; the site never serves a patch branch's installer while a
-higher release exists.
+higher release exists. On a release branch that does not contain the highest
+release, its recorded CLI surface is its own line's latest release.
 
 ## The tag-triggered workflow
 
@@ -575,9 +600,12 @@ dispatch against an existing tag). In order:
   at that exact commit (`ci-verdict.mjs` over the workflow's runs; a
   pull-request run or a later descendant cannot bless the tag), and
   `website/install.sh` still mirrors `scripts/install.sh` byte for byte. It
-  also decides the moving pointers the release takes
+  also reports the moving pointers the release takes
   (`highest-version.mjs pointers`): the npm dist-tag, whether the GitHub
   Release is marked Latest, and whether the images' `major.minor` tag moves.
+  Each job that moves one decides it again from the remote's tags
+  (`pointers --remote`) right before the write, so a rerun after a higher
+  release, or two releases pushed close together, never moves one backwards.
 - **packages** — build, then the local-registry round trip: publish the staged
   graph to a throwaway Verdaccio, install it through
   `install.sh --method package`, and check the installed `--version` against the

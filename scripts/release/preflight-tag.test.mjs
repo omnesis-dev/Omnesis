@@ -309,3 +309,25 @@ test("says when the release is below the highest one and which pointers it takes
     "ℹ v0.8.2 is below the highest release: it publishes under the npm dist-tag release-0.8 and is not marked Latest.",
   );
 });
+
+test("refuses a release in a minor line another branch already released in", () => {
+  // main, after carrying a v0.8.2 patch, would tag v0.8.3 without it.
+  const git = fakeGit({
+    "tag --list v*": ok("v0.8.0\nv0.8.1\nv0.8.2\nv0.9.0-rc.1\n"),
+    "merge-base --is-ancestor v0.8.2 HEAD": { code: 1, stdout: "", stderr: "" },
+  });
+  expect(() =>
+    preflightTag("/repo", "v0.8.3", { git, checkVersion: vi.fn(), gh: ghWith([run()]) }),
+  ).toThrow(
+    /v0\.8\.2 was released from a branch this commit does not contain, in v0\.8\.3's own 0\.8 line\. Release a new minor \(v0\.9\.0\) from main/u,
+  );
+});
+
+test("a release whose line's earlier tags are all in its history passes", () => {
+  const git = fakeGit({ "tag --list v*": ok("v0.8.0\nv0.8.1\nv0.7.9\n") });
+  expect(() =>
+    preflightTag("/repo", "v0.8.2", { git, checkVersion: vi.fn(), gh: ghWith([run()]) }),
+  ).not.toThrow();
+  expect(git.calls).toContain("merge-base --is-ancestor v0.8.1 HEAD");
+  expect(git.calls).not.toContain("merge-base --is-ancestor v0.7.9 HEAD");
+});

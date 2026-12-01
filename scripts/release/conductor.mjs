@@ -55,7 +55,7 @@ import { releaseRunEvidence, writeReleaseFiles } from "./github-release.mjs";
 import { isHighestStable } from "./highest-version.mjs";
 import { OVERRIDE_FLAG as ALLOW_FAILED_INSTALL_E2E } from "./install-e2e-gate.mjs";
 import { ALLOW_SCHEMA_CHANGE_FLAG } from "./patch-schema-check.mjs";
-import { preflightTag } from "./preflight-tag.mjs";
+import { foreignLineTags, preflightTag } from "./preflight-tag.mjs";
 import { RELEASED_SURFACE_FILE, setWorkspaceVersions, syncMain } from "./sync-main.mjs";
 import { syncPluginVersions } from "./sync-plugin-versions.mjs";
 
@@ -149,6 +149,12 @@ function readRepoState(root, requestedVersion, { probeRemote = false, base } = {
       probeRemote &&
       Boolean(tryCapture("git", ["ls-remote", "--tags", "--refs", "origin", `refs/tags/${tag}`])),
     changelogSection: readChangelogSection(root, target),
+    foreignLineTags: foreignLineTags(
+      root,
+      runGit,
+      tag,
+      (tryCapture("git", ["tag", "--list", "v*"]) ?? "").split(/\r?\n/u).filter(Boolean),
+    ),
   };
 }
 

@@ -2228,7 +2228,6 @@ describe("release.yml verification permissions", () => {
     );
     expect(configured.env).toEqual({
       NODE_AUTH_TOKEN: "${{ secrets.OMNESIS_RELEASE_REGISTRY_TOKEN }}",
-      NPM_DIST_TAG: "${{ needs.verify.outputs.npm_dist_tag }}",
     });
     expect(configured.run).toContain('[ -n "$NODE_AUTH_TOKEN" ]');
     expect(configured.run).toContain('--registry "$PACKAGE_REGISTRY"');
@@ -2239,7 +2238,6 @@ describe("release.yml verification permissions", () => {
       NODE_AUTH_TOKEN: "${{ secrets.NPM_TOKEN }}",
       OMNESIS_ALLOW_PUBLIC_NPM_PUBLISH: "1",
       NPM_CONFIG_PROVENANCE: "true",
-      NPM_DIST_TAG: "${{ needs.verify.outputs.npm_dist_tag }}",
     });
     expect(dryRun.if).toBe("needs.verify.outputs.armed != 'true'");
   });
@@ -2268,36 +2266,45 @@ describe("release.yml verification permissions", () => {
     expect(
       verify.steps.find((step) => step.uses?.startsWith("actions/checkout@")).with,
     ).toMatchObject({ "fetch-depth": 0 });
-    const pointers = verify.steps.find((step) => step.id === "pointers");
-    expect(pointers.run).toContain(
-      'node scripts/release/highest-version.mjs pointers "$RELEASE_TAG" | tee -a "$GITHUB_OUTPUT"',
-    );
-    expect(verify.outputs).toMatchObject({
-      npm_dist_tag: "${{ steps.pointers.outputs.npm_dist_tag }}",
-      latest: "${{ steps.pointers.outputs.latest }}",
-      line_tag: "${{ steps.pointers.outputs.line_tag }}",
-    });
+    // Every pointer is decided from the remote's tags right before the write
+    // that moves it, so a rerun or a release pushed meanwhile is accounted for.
+    const remotePointers =
+      'node scripts/release/highest-version.mjs pointers "$RELEASE_TAG" --remote';
+    expect(JSON.stringify(verify.outputs)).not.toMatch(/npm_dist_tag|line_tag|latest/u);
 
     const packageSteps = workflow.jobs.packages.steps;
-    for (const name of ["Publish to configured registry", "Publish to npmjs with provenance"]) {
-      const step = packageSteps.find((entry) => entry.name === name);
-      expect(step.run).toContain('--tag "$NPM_DIST_TAG"');
-      expect(step.run).not.toContain("--tag latest");
+    for (const [attest, publish] of [
+      [
+        "Re-attest remote tag before configured-registry publication",
+        "Publish to configured registry",
+      ],
+      ["Re-attest remote tag before npmjs publication", "Publish to npmjs with provenance"],
+    ]) {
+      const index = packageSteps.findIndex((entry) => entry.name === publish);
+      const decide = packageSteps[index - 1];
+      expect(decide.name).toBe(attest);
+      expect(decide.run).toContain(remotePointers);
+      expect(decide.run).toContain('echo "NPM_DIST_TAG=$dist_tag" >> "$GITHUB_ENV"');
+      expect(decide.run).toContain('[ -n "$dist_tag" ]');
+      expect(packageSteps[index].run).toContain('--tag "$NPM_DIST_TAG"');
+      expect(packageSteps[index].run).not.toContain("--tag latest");
     }
 
-    const tags = workflow.jobs["images-manifest"].steps.find((step) => step.id === "meta").with
-      .tags;
-    expect(tags).toContain(
-      "type=semver,pattern={{major}}.{{minor}},value=${{ env.RELEASE_TAG }},enable=${{ needs.verify.outputs.line_tag == 'true' }}",
+    const manifest = workflow.jobs["images-manifest"].steps;
+    const line = manifest.findIndex((step) => step.id === "pointers");
+    expect(manifest[line].run).toContain(remotePointers);
+    expect(line).toBeLessThan(manifest.findIndex((step) => step.id === "meta"));
+    const meta = manifest.find((step) => step.id === "meta").with;
+    expect(meta.tags).toContain(
+      "type=semver,pattern={{major}}.{{minor}},value=${{ env.RELEASE_TAG }},enable=${{ steps.pointers.outputs.line_tag == 'true' }}",
     );
-    expect(
-      workflow.jobs["images-manifest"].steps.find((step) => step.id === "meta").with.flavor,
-    ).toBe("latest=false");
+    expect(meta.flavor).toBe("latest=false");
 
     const create = workflow.jobs["github-release"].steps.find(
       (step) => step.name === "Create the GitHub Release",
     );
-    expect(create.run).toContain('--latest="${{ needs.verify.outputs.latest }}"');
+    expect(create.run).toContain(remotePointers);
+    expect(create.run).toContain('--latest="$latest"');
   });
 });
 

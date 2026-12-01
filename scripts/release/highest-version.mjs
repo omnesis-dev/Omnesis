@@ -118,13 +118,44 @@ export function localReleaseTags(root) {
     .filter(Boolean);
 }
 
+/**
+ * The `v*` tags `origin` has now, read with `git ls-remote`, so a decision
+ * made right before a write sees every release pushed since the run began.
+ */
+export function remoteReleaseTags(root) {
+  return parseLsRemoteTags(
+    execFileSync("git", ["ls-remote", "--tags", "--refs", "origin", "v*"], {
+      cwd: root,
+      encoding: "utf8",
+    }),
+  );
+}
+
+/** Tag names from `git ls-remote --tags --refs` output. */
+export function parseLsRemoteTags(output) {
+  return output
+    .split(/\r?\n/u)
+    .map((line) => /\trefs\/tags\/(\S+)$/u.exec(line)?.[1])
+    .filter(Boolean);
+}
+
 if (import.meta.main) {
-  const [command, tag] = process.argv.slice(2);
-  if (command !== "pointers" || !STABLE_TAG.test(tag ?? "")) {
-    process.stderr.write("Usage: highest-version.mjs pointers vX.Y.Z\n");
+  const [command, tag, source] = process.argv.slice(2);
+  if (
+    command !== "pointers" ||
+    !STABLE_TAG.test(tag ?? "") ||
+    ![undefined, "--remote"].includes(source)
+  ) {
+    process.stderr.write("Usage: highest-version.mjs pointers vX.Y.Z [--remote]\n");
     process.exit(2);
   }
-  const pointers = releasePointers(tag, localReleaseTags(process.cwd()));
+  const tags =
+    source === "--remote" ? remoteReleaseTags(process.cwd()) : localReleaseTags(process.cwd());
+  if (!tags.includes(tag)) {
+    process.stderr.write(`${tag} is not among the ${source ? "remote" : "local"} tags.\n`);
+    process.exit(1);
+  }
+  const pointers = releasePointers(tag, tags);
   process.stdout.write(
     `npm_dist_tag=${pointers.npmDistTag}\nlatest=${pointers.latest}\nline_tag=${pointers.lineTag}\n`,
   );

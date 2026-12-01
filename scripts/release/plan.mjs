@@ -80,6 +80,23 @@ export function buildReleasePlan(state) {
   const bump = maxBump(pending.flatMap((entry) => entry.bumps));
   const steps = [];
 
+  // A minor line is released from one branch (preflight-tag.mjs refuses the
+  // tag); saying so here comes before any release commit is made.
+  const foreign = state.foreignLineTags ?? [];
+  if (foreign.length > 0) {
+    const [major, minor] = target.split(".").map(Number);
+    steps.push(
+      step(
+        "line",
+        "Release in a line this branch owns",
+        "blocked",
+        `${foreign.join(", ")} came from a branch this one does not contain, in ${target}'s ` +
+          `${major}.${minor} line. Release v${major}.${minor + 1}.0 from main instead, or patch ` +
+          `from the branch that holds ${foreign.at(-1)}.`,
+      ),
+    );
+  }
+
   if (pending.length > 0) {
     const produced = nextVersion(state.productVersion, bump);
     const summaries = pending

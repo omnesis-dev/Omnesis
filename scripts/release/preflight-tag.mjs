@@ -13,6 +13,23 @@ import { ALLOW_SCHEMA_CHANGE_FLAG, patchSchemaChange } from "./patch-schema-chec
 
 const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
+/**
+ * The stable tags of `tag`'s own major.minor line that HEAD does not contain:
+ * that line was released from another branch.
+ */
+export function foreignLineTags(root, git, tag, tags) {
+  const line = /^v(\d+)\.(\d+)\.\d+$/u.exec(tag);
+  if (!line) return [];
+  const prefix = `v${line[1]}.${line[2]}.`;
+  return tags.filter(
+    (other) =>
+      other !== tag &&
+      other.startsWith(prefix) &&
+      /^v\d+\.\d+\.\d+$/u.test(other) &&
+      git(root, ["merge-base", "--is-ancestor", other, "HEAD"]).code !== 0,
+  );
+}
+
 function runGit(root, args) {
   const result = spawnSync("git", args, { cwd: root, encoding: "utf8" });
   return { code: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
@@ -27,7 +44,8 @@ function runGit(root, args) {
  * needs. Where HEAD stands against origin/main is reported, not enforced. A
  * commit main lacks must not change the gateway's schema version
  * (`patch-schema-check.mjs`) unless `allowSchemaChange` says the change is
- * main's own.
+ * main's own. A minor line is released from one branch only: a tag whose line
+ * already has a release HEAD does not contain is refused.
  *
  * Two workflow verdicts are read from the Actions API. The exact commit must
  * have a green `full-validation` run — release verification re-checks it, so
@@ -68,7 +86,21 @@ export function preflightTag(
   ];
   const tags = git(root, ["tag", "--list", "v*"]);
   if (tags.code === 0) {
-    const pointers = releasePointers(tag, tags.stdout.split(/\r?\n/u).filter(Boolean));
+    const names = tags.stdout.split(/\r?\n/u).filter(Boolean);
+    // A minor line belongs to one branch. Were main and a release branch both
+    // to release under it, either one's next patch would become the highest
+    // version without the other's changes and move installs onto it.
+    const foreign = foreignLineTags(root, git, tag, names);
+    if (foreign.length > 0) {
+      const [major, minor] = tag.slice(1).split(".").map(Number);
+      throw new Error(
+        `${foreign.join(", ")} ${foreign.length === 1 ? "was" : "were"} released from a branch ` +
+          `this commit does not contain, in ${tag}'s own ${major}.${minor} line. Release a ` +
+          `new minor (v${major}.${minor + 1}.0) from main, or cut this patch from the branch ` +
+          `that holds ${foreign.at(-1)}.`,
+      );
+    }
+    const pointers = releasePointers(tag, names);
     if (!pointers.latest) {
       where.push(
         `ℹ ${tag} is below the highest release: it publishes under the npm dist-tag ` +

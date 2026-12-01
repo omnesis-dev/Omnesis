@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import {
+  parseLsRemoteTags,
   compareStableVersions,
   highestStableTag,
   isHighestInLine,
@@ -136,4 +137,13 @@ describe("pointers command", () => {
       execFileSync(process.execPath, [script, "pointers", "v1.0.0-beta.1"], { stdio: "pipe" }),
     ).toThrow();
   });
+});
+
+test("reads tag names from git ls-remote output", () => {
+  expect(
+    parseLsRemoteTags(
+      "aaaa\trefs/tags/v0.8.1\nbbbb\trefs/tags/v0.9.0\n\ncccc\trefs/tags/v1.0.0-rc.1\n",
+    ),
+  ).toEqual(["v0.8.1", "v0.9.0", "v1.0.0-rc.1"]);
+  expect(parseLsRemoteTags("")).toEqual([]);
 });

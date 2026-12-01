@@ -212,3 +212,17 @@ test("a release PR into a release branch cannot come from that branch", () => {
   expect(releasePrRefusal("main", "release/0.8")).toBeNull();
   expect(releasePrRefusal("release-0.8.2", "release/0.8")).toBeNull();
 });
+
+test("a line another branch already released in blocks the plan before any release commit", () => {
+  const plan = buildReleasePlan(
+    state({ pendingChangesets: [{ bumps: ["patch"] }], foreignLineTags: ["v0.4.1"] }),
+  );
+  expect(plan.blockers).toContainEqual(
+    expect.stringMatching(
+      /^v0\.4\.1 came from a branch this one does not contain, in 0\.4\.1's 0\.4 line\. Release v0\.5\.0 from main/u,
+    ),
+  );
+  expect(buildReleasePlan(state({ foreignLineTags: [] })).steps.some((s) => s.id === "line")).toBe(
+    false,
+  );
+});
