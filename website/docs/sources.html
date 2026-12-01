@@ -1199,8 +1199,11 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           is not matched. <code>branches</code> set to <code>all</code> reads every branch rather
           than the default one, which is where work on a fork usually lives; pair it with
           <code>authors</code>, since without one it reads each branch's whole history. When either
-          setting changes, the next sync re-reads every repository, removing commits the new choice
-          leaves out and adding older ones it now includes.
+          setting changes, the next sync re-reads every repository and adds the older commits the
+          new choice includes. Commits it leaves out are removed the way a deleted commit is: once
+          several of the daily re-reads over at least a day have missed them, a bounded number at a
+          time. To drop them at once, change the setting and then resync the source from scratch
+          (see <a href="#managing-sources">Managing sources</a>).
         </p>
         <p>
           A read-only token with Metadata, Contents, Issues, Pull requests, and Discussions is
