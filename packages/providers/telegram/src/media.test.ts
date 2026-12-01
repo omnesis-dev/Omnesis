@@ -17,6 +17,7 @@ import {
   resolveAttachmentConfig,
 } from "@omnesis/core";
 import { TelegramError, type TgMediaRef, type TgMessage } from "./client/types.js";
+import { MEDIA_MAX_ATTEMPTS } from "./limits.js";
 import {
   JAMIE,
   T0,
@@ -413,6 +414,55 @@ describe("the media lifecycle", () => {
     let cursor = page.cursor;
     for (let i = 0; i < 5; i++) cursor = (await r.source.sync(cursor)).cursor;
     expect(downloads(r)).toBe(6);
+  });
+
+  it("gives a voice note its own allowance, so a more recent attachment never holds it back", async () => {
+    // The voice note's day is older: with one shared allowance the photo's
+    // day, most recent first, would take it.
+    const r = await mediaRig(
+      [from(1, T0, voice("v1")), from(2, T0 + 86_400, photo("p1"))],
+      { v1: "Rehearsal moved to six", p1: "receipt" },
+      { mediaAttemptsPerPage: 1 },
+    );
+    const cursor = await archiveThenEnable(r, {
+      transcribeAudio: echoTranscriber(),
+      extractAttachment: echoExtractor(),
+      mediaAttemptsPerPage: 1,
+    });
+    // One page with no time left for a media backlog: the retry sweep re-arms
+    // each lane's day, and each lane spends its own download.
+    const page = await r.source.sync(cursor, {
+      run: { id: "run-1", reason: "scheduled", start: "warm", page: 0, deadline: Date.now() },
+    } as never);
+    expect(downloads(r)).toBe(2);
+    expect(page.documents.find((d) => d.externalId === DAY)!.content).toContain(
+      "Rehearsal moved to six",
+    );
+    expect(page.documents.map((d) => d.content)).toContain("OCR receipt");
+  });
+
+  it("keeps retrying a voice note's failed download, while an attachment is given up", async () => {
+    const r = await mediaRig(
+      [from(1, T0, voice("v1")), from(2, T0 + 60, doc("d1", "a.txt"))],
+      { v1: "Rehearsal moved to six", d1: "body" },
+      { transcribeAudio: echoTranscriber(), extractAttachment: echoExtractor() },
+    );
+    const archive = r.provider.getArchive();
+    const state = (id: number) => archive.getMessages(CHAT.id, [id]).get(id)!;
+    let cursor: TelegramSyncCursor | null = null;
+    for (let i = 0; i < MEDIA_MAX_ATTEMPTS; i++) {
+      r.sim.failNext("download", new TelegramError("network", "Request timed out"));
+      r.sim.failNext("download", new TelegramError("network", "Request timed out"));
+      cursor = (await syncAll(r.source, cursor)).cursor;
+      advance(43_201);
+    }
+    expect(downloads(r)).toBe(2 * MEDIA_MAX_ATTEMPTS);
+    expect(state(2).mediaState).toBe("unavailable");
+    expect(state(1)).toMatchObject({ mediaState: "pending", mediaLastError: "Request timed out" });
+    // Telegram serves the file again: the voice note is transcribed.
+    const later = await syncAll(r.source, cursor);
+    expect(dayDoc(later.pages).content).toContain("Rehearsal moved to six");
+    expect(state(1).mediaState).toBe("done");
   });
 
   it("keeps a backlog going page after page while the run has time", async () => {
