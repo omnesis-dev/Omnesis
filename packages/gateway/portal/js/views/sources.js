@@ -53,7 +53,7 @@ import {
 } from "../api.js";
 import { sourceIcon, sourceLabel, refreshSourceMeta, sourceIconResolves } from "../lib/format.js";
 import { navigate } from "../lib/router.js";
-import { AddSourceModal } from "./add-source.js";
+import { ADD_SOURCE_PATH } from "./add-source.js";
 import { ExtensionPromoCard, shouldShowExtensionPromo } from "../components/extension-promo.js";
 import { IosPromoCard } from "../components/ios-promo.js";
 import { SourceSettingsModal, sourceSettingsSections } from "../components/source-settings.js";
@@ -601,7 +601,6 @@ export function SourcesView({ demo = false } = {}) {
   const [indexStats, setIndexStats] = useState(null);
   const [busy, setBusy] = useState({}); // sourceId → action being performed
   const [drawer, setDrawer] = useState(null); // { sourceId, debug?, error? }
-  const [showAdd, setShowAdd] = useState(false);
   const [confirmState, setConfirmState] = useState(null); // { title, body, confirmLabel, danger, onConfirm } | null
   // sourceType → historyImport spec, for sources that support a one-time
   // backup/artifact import. Drives the "Import full history" action.
@@ -1033,7 +1032,7 @@ export function SourcesView({ demo = false } = {}) {
           <h1>Sources</h1>
         </div>
         <div class="sources-header-right">
-          <button class="btn-primary sources-add-btn" onClick=${() => setShowAdd(true)}>+ Add source</button>
+          <button class="btn-primary sources-add-btn" onClick=${() => navigate(ADD_SOURCE_PATH)}>+ Add source</button>
         </div>
       </div>
 
@@ -1144,20 +1143,6 @@ export function SourcesView({ demo = false } = {}) {
         label=${sourceLabel(settingsSourceRow.id)}
         sections=${sourceSettingsSections(settingsSourceRow, previewTypes)}
         onClose=${() => setSettingsFor(null)}
-      />`}
-
-      ${showAdd && html`<${AddSourceModal}
-        onClose=${() => setShowAdd(false)}
-        onAdded=${async () => {
-          // Refresh behind the modal, which stays open on its own result
-          // screen — that screen is where a join or a move says what the
-          // device that gained the source still needs (its own sign-in).
-          // Re-fetch the icon meta cache too, so the new source's icon
-          // renders without a hard refresh — without this the row shows up
-          // with the generic 📄 fallback until reload.
-          await refreshSourceMeta();
-          refresh();
-        }}
       />`}
 
       <${ConfirmModal}
