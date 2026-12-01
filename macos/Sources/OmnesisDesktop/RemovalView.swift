@@ -53,7 +53,7 @@ struct DesktopRemovalView: View {
                     guard let outcome = store.removalOutcome, outcome.finished else { return }
                     movingApplication = true
                     Task {
-                        do { try await DesktopApplicationTrash.removeCurrentApplication(after: outcome) }
+                        do { try await DesktopApplicationTrash.removeCurrentApplication(after: outcome, startup: store.automaticStartup) }
                         catch {
                             localFailure =
                                 "Omnesis could not move this app to Trash. Quit, then move this copy of the app to Trash in Finder."
@@ -158,8 +158,7 @@ struct DesktopRemovalView: View {
     private func remove(_ plan: DesktopRemovalPlan) {
         guard plan.canConfirm, let confirmationId = plan.confirmationId, !store.busy else { return }
         do {
-            let service = SMAppService.loginItem(identifier: "dev.omnesis.desktop.background")
-            if service.status == .enabled || service.status == .requiresApproval { try service.unregister() }
+            try store.automaticStartup.turnOffForRemoval()
             store.command("remove", params: ["eraseData": .bool(plan.mode == .eraseData), "confirmationId": .string(confirmationId)])
         } catch { localFailure = "Omnesis could not turn off starting at sign-in. Try again, or turn it off in System Settings first." }
     }

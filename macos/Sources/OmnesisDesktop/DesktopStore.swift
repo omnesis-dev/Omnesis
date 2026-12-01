@@ -923,7 +923,7 @@ final class DesktopStore {
     static func preview(phase: DesktopPhase = .welcome) -> DesktopStore {
         let store = DesktopStore(
             startRuntime: false,
-            automaticStartup: DesktopAutomaticStartup(read: { .enabled }, register: {}),
+            automaticStartup: DesktopAutomaticStartup(read: { .enabled }, register: {}, unregister: {}),
             serverPower: DesktopMacServerPowerFlow(probe: { DesktopMacServerPowerObservation(status: .ready) }),
             nativeOwnerVerified: true
         )

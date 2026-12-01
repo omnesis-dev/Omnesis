@@ -4,12 +4,11 @@
 import AppKit
 import Darwin
 import DesktopCore
-import ServiceManagement
 
 @MainActor
 enum DesktopApplicationTrash {
     /// Invoked only by the person's final, separate Trash confirmation.
-    static func removeCurrentApplication(after outcome: DesktopRemovalOutcome) async throws {
+    static func removeCurrentApplication(after outcome: DesktopRemovalOutcome, startup: DesktopAutomaticStartup) async throws {
         let app = try target(after: outcome, application: Bundle.main.bundleURL, identifier: Bundle.main.bundleIdentifier)
         let before = try identity(app)
         try await Task.detached(priority: .userInitiated) {
@@ -18,8 +17,7 @@ enum DesktopApplicationTrash {
         guard try identity(app) == before, app.resolvingSymlinksInPath() == app else {
             throw CocoaError(.fileWriteNoPermission)
         }
-        let service = SMAppService.loginItem(identifier: "dev.omnesis.desktop.background")
-        if service.status == .enabled || service.status == .requiresApproval { try await service.unregister() }
+        try startup.turnOffForRemoval()
         let result = try await NSWorkspace.shared.recycle([app])
         guard result[app] != nil else { throw CocoaError(.fileWriteUnknown) }
         NSApp.terminate(nil)

@@ -14,6 +14,7 @@ final class DesktopAutomaticStartup {
     private(set) var error: String?
     private let read: () -> Status
     private let register: @MainActor () async throws -> Void
+    private let unregister: @MainActor () throws -> Void
     private let attempted: (String) -> Bool
     private let remember: (String) -> Void
     private var installation: String?
@@ -31,11 +32,16 @@ final class DesktopAutomaticStartup {
         register: @escaping @MainActor () async throws -> Void = {
             try SMAppService.loginItem(identifier: "dev.omnesis.desktop.background").register()
         },
+        unregister: @escaping @MainActor () throws -> Void = {
+            let service = SMAppService.loginItem(identifier: "dev.omnesis.desktop.background")
+            if service.status == .enabled || service.status == .requiresApproval { try service.unregister() }
+        },
         attempted: @escaping (String) -> Bool = { UserDefaults.standard.bool(forKey: "automatic-startup-attempted." + $0) },
         remember: @escaping (String) -> Void = { UserDefaults.standard.set(true, forKey: "automatic-startup-attempted." + $0) }
     ) {
         self.read = read
         self.register = register
+        self.unregister = unregister
         self.attempted = attempted
         self.remember = remember
     }
@@ -67,6 +73,12 @@ final class DesktopAutomaticStartup {
             self.error = error.localizedDescription
         }
         refresh() // Registration acknowledgment is not evidence of approval.
+    }
+
+    /// Turns off starting at sign-in before Omnesis is removed or moved to the Trash.
+    func turnOffForRemoval() throws {
+        defer { refresh() }
+        try unregister()
     }
 
     func bindInstallation(_ value: String?) {
