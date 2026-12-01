@@ -45,6 +45,8 @@ export interface LexicalIndexFollowerOptions {
   onError?: (err: unknown) => void;
   /** A ranker's alert (see {@link LexicalIndexAlert}), from the serving ranker or the one catching up. */
   onAlert?: (alert: LexicalIndexAlert) => void;
+  /** Each ranker's delta cap; unset, the ranker's own default. */
+  maxDeltaPostings?: number;
 }
 
 export class LexicalIndexFollower {
@@ -72,6 +74,9 @@ export class LexicalIndexFollower {
   attach(data: LexicalIndexData): void {
     const index = new LexicalIndex(data, {
       changesBudgetMs: QUERY_BUDGET_MS,
+      ...(this.opts.maxDeltaPostings !== undefined
+        ? { maxDeltaPostings: this.opts.maxDeltaPostings }
+        : {}),
       ...(this.opts.onAlert ? { onAlert: this.opts.onAlert } : {}),
     });
     if (!this.current || this.current.declined) {

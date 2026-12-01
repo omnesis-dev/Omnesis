@@ -225,6 +225,9 @@ export const CONFIG_DEFAULTS = {
       commonTokenThreshold: 0.1,
       memoryIndex: true,
     },
+    lexicalIndex: {
+      deltaMaxPostings: 2_000_000,
+    },
     snapshot: {
       enabled: true,
       refreshIntervalMs: 600_000,
