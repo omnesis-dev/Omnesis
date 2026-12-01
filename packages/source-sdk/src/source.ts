@@ -58,13 +58,25 @@ export interface SyncProgress {
   /** Current phase */
   phase: "bootstrap" | "incremental" | (string & {});
 
-  /** Total units in the source, if known (e.g. total emails, total messages) */
+  /**
+   * Units this sync cycle has to work through, if known (e.g. messages
+   * changed since the cursor, files to read). Clients draw a bar only when a
+   * total is given.
+   */
   total?: number;
 
-  /** Units processed so far in this sync cycle */
+  /**
+   * With `total`: the cycle's running position in the same units — every
+   * item the cycle has worked through on this page and the pages before it,
+   * whether or not it produced a document. The collector shows it as given,
+   * held within `total`.
+   *
+   * Without `total`: ignored; the collector counts the documents the cycle
+   * has written instead.
+   */
   processed: number;
 
-  /** Percentage complete (0-100), only meaningful during bootstrap */
+  /** Ignored by the collector, which derives the percentage from `processed / total`. */
   percentComplete?: number;
 
   /**

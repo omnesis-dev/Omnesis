@@ -37,7 +37,7 @@ public enum SafariCaptureAppBridge {
         if let cachedSync { return cachedSync }
         guard let keychain = SafariCaptureCredentials.sharedKeychain() else { return nil }
         let request: SafariCaptureCredentialProvisioner.Request = { request in
-            try await OmnesisURLSession.shared.data(for: request)
+            try await OmnesisURLSession.client.data(for: request)
         }
         let sync = SafariCaptureCredentialSync(
             store: keychain,

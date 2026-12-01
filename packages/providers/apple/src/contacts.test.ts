@@ -1128,6 +1128,89 @@ describe("AppleContactsSource — boundary-tied pagination", () => {
   });
 });
 
+describe("AppleContactsSource — bootstrap progress across address books", () => {
+  let tmpDir: string;
+  let provider: AppleProvider;
+
+  // Two books: the first holds 120 cards, the second 20 of its own plus 10
+  // duplicates of the first book's earliest cards. The queue total counts
+  // every book's rows, duplicates included: 150.
+  beforeEach(() => {
+    tmpDir = mkdtempSync(join(tmpdir(), "omnesis-contacts-progress-test-"));
+    const base = new Date("2030-02-01T00:00:00Z").getTime();
+    const at = (minute: number) => new Date(base + minute * 60_000);
+    const seed = (store: string, cards: Array<{ uniqueId: string; minute: number }>) => {
+      const dbPath = join(tmpDir, "Sources", store, "AddressBook-v22.abcddb");
+      mkdirSync(dirname(dbPath), { recursive: true });
+      const db = createTestDb(dbPath);
+      db.transaction(() => {
+        cards.forEach((card, i) => {
+          insertContact(db, i + 1, {
+            firstName: `Member${card.minute}`,
+            uniqueId: card.uniqueId,
+            creationDate: at(card.minute),
+            modificationDate: at(card.minute),
+          });
+          insertEmail(db, i + 1, i + 1, `member${card.minute}@example.com`);
+        });
+      })();
+      db.close();
+    };
+    const card = (prefix: string, n: number, minute: number) => ({
+      uniqueId: `uuid-${prefix}-${String(n).padStart(3, "0")}`,
+      minute,
+    });
+    seed(
+      "store-one",
+      Array.from({ length: 120 }, (_, i) => card("c", i, i)),
+    );
+    seed("store-two", [
+      ...Array.from({ length: 10 }, (_, i) => card("c", i, i)),
+      ...Array.from({ length: 20 }, (_, i) => card("d", i, 120 + i)),
+    ]);
+    provider = new AppleProvider({
+      contactsDirPath: tmpDir,
+      accountId: "progress@example.com",
+    });
+  });
+
+  afterEach(async () => {
+    await closeFixture(provider, tmpDir);
+  });
+
+  const newSource = () =>
+    new AppleContactsSource(provider, {
+      sourceId: "apple-contacts:progress@example.com",
+      providerId: "apple:progress@example.com",
+    });
+
+  test("progress counts every book's consumed rows and restarts with the next bootstrap", async () => {
+    const source = newSource();
+    // Page 1 consumes the first 100 distinct cards: 100 rows from the first
+    // book and the 10 duplicates of them in the second.
+    const p1 = await source.sync(null);
+    expect(p1.hasMore).toBe(true);
+    expect(p1.progress).toEqual({ phase: "bootstrap", processed: 110, total: 150 });
+    expect(p1.cursor.cycleProcessed).toBe(110);
+
+    const p2 = await source.sync(p1.cursor);
+    expect(p2.hasMore).toBe(false);
+    expect(p2.progress).toEqual({ phase: "bootstrap", processed: 150, total: 150 });
+    expect(p2.cursor.cycleProcessed).toBeUndefined();
+
+    const again = await newSource().sync(null);
+    expect(again.progress).toEqual({ phase: "bootstrap", processed: 110, total: 150 });
+  });
+
+  test("a cursor with a malformed cycleProcessed is accepted and counts from 0", async () => {
+    const source = newSource();
+    const p1 = await source.sync(null);
+    const p2 = await source.sync({ ...p1.cursor, cycleProcessed: { rows: 3 } });
+    expect(p2.documents).toHaveLength(40);
+    expect(p2.progress).toEqual({ phase: "bootstrap", processed: 40, total: 150 });
+  });
+});
+
 // The declared profile is what subscription compilation reads when it turns
 // "when a card at my employer changes" into a document predicate, so each
 // declared role and path has to be something a synced card really carries. The

@@ -107,6 +107,15 @@ export function parseRoute() {
     return { view: "people", tab: "rules", query: "" };
   }
 
+  // /portal/sources/add[/<type>] — the Add a source page: the catalogue, or
+  // one source type's flow. Matched before a source's own pages, whose ids
+  // carry an account and never read as `add`.
+  const addSourceMatch = path.match(/^\/portal\/sources\/add(?:\/([^/]+))?\/?$/);
+  if (addSourceMatch) {
+    const sourceType = addSourceMatch[1] ? decodePathSegment(addSourceMatch[1]) : null;
+    return { view: "sources", addSource: true, sourceType };
+  }
+
   const sourceRecentMatch = path.match(/^\/portal\/sources\/(.+?)\/recent\/?$/);
   if (sourceRecentMatch) {
     return { view: "source-recent", sourceId: decodeURIComponent(sourceRecentMatch[1]) };

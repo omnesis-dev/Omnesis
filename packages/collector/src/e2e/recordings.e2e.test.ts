@@ -185,7 +185,7 @@ describe("recorded conversation speakers in experimental mode (E2E)", () => {
       gatewayMode: "experimental",
       transcriberBackend: "replay",
       extraGatewayConfig: {
-        inference: { recordings: { speakers: "replay", selfVoice: "match" } },
+        inference: { recordings: { speakers: "replay", selfVoice: "match", knownVoices: "match" } },
       },
     });
     await harness.start();
@@ -403,6 +403,114 @@ describe("recorded conversation speakers in experimental mode (E2E)", () => {
     expect(
       (await harness.gatewayJson<{ profile: unknown }>("/recordings/self-voice")).profile,
     ).toBeNull();
+  }, 90_000);
+
+  test("other people's enrolled voices are named in a later recording and link it to them", async () => {
+    /** A read-aloud clip of `voice` alone, enrolled as `fields` says. */
+    const enrol = async (voice: string, fields: Record<string, string>) => {
+      const segments = Array.from({ length: 4 }, (_, i) => ({
+        startMs: i * 8_000,
+        endMs: (i + 1) * 8_000,
+        voice,
+        text: "",
+      }));
+      const form = new FormData();
+      form.set(
+        "audio",
+        new Blob([new TextEncoder().encode(JSON.stringify({ segments }))], { type: "audio/webm" }),
+        "voice.webm",
+      );
+      for (const [key, value] of Object.entries(fields)) form.set(key, value);
+      const encoded = new Response(form);
+      return harness.gatewayFetch("/recordings/voices", {
+        method: "POST",
+        headers: { "Content-Type": encoded.headers.get("content-type")! },
+        body: await encoded.arrayBuffer(),
+      });
+    };
+    const { items } = await harness.gatewayJson<{
+      items: Array<{ id: string; canonicalName: string; isSelf: boolean }>;
+    }>("/people/search?q=&limit=10");
+    const relative = items.find((p) => !p.isSelf);
+    if (!relative) throw new Error("the universe needs a person besides the owner");
+
+    const linked = await enrol("sibling", { personId: relative.id });
+    expect(linked.status).toBe(201);
+    const named = await enrol("grandparent", { name: "grandma" });
+    expect(named.status).toBe(201);
+    const { id: namedId } = (await named.json()) as { id: string };
+    expect(
+      (await harness.gatewayJson<{ voices: unknown[] }>("/recordings/voices")).voices,
+    ).toHaveLength(2);
+
+    const id = randomUUID();
+    await harness.gatewayFetch("/recordings", {
+      method: "POST",
+      body: JSON.stringify({ id, title: "Sunday lunch", startedAt: START, language: "en-GB" }),
+    });
+    const script = JSON.stringify({
+      segments: [
+        { startMs: 0, endMs: 3_000, voice: "sibling", text: "The roast needs ten more minutes." },
+        { startMs: 4_000, endMs: 7_000, voice: "grandparent", text: "Then set the table now." },
+        { startMs: 8_000, endMs: 11_000, voice: "visitor", text: "I brought the lemonade." },
+      ],
+    });
+    expect((await putChunk(harness, id, 0, script)).status).toBe(200);
+    await harness.gatewayFetch(`/recordings/${id}/finish`, {
+      method: "POST",
+      body: JSON.stringify({ chunkCount: 1, endedAt: "2026-03-02T09:01:00.000Z" }),
+    });
+    await vi.waitFor(
+      async () => {
+        expect(await harness.gatewayJson<RecordingStatus>(`/recordings/${id}`)).toMatchObject({
+          state: "done",
+        });
+      },
+      { timeout: 20_000, interval: 250 },
+    );
+    const { speakers } = await harness.gatewayJson<{
+      speakers: Array<{
+        speaker: number;
+        personId: string | null;
+        name: string | null;
+        voiceMatched: boolean;
+      }>;
+    }>(`/recordings/${id}/speakers`);
+    expect(speakers.map((s) => [s.speaker, s.personId, s.name, s.voiceMatched])).toEqual([
+      [1, relative.id, relative.canonicalName, true],
+      [2, null, "grandma", true],
+      [3, null, null, false],
+    ]);
+    await vi.waitFor(
+      async () => {
+        const search = await harness.gatewayJson<{
+          results?: Array<{ id: string; source_id: string }>;
+        }>(`/documents/search?q=${encodeURIComponent("lemonade")}&limit=10`);
+        const hit = (search.results ?? []).find((r) => r.source_id === "omnesis-recordings")!;
+        const doc = await harness.gatewayJson<{
+          content: string;
+          people?: Array<{ personId?: string }>;
+        }>(`/documents/${hit.id}`);
+        expect(doc.content).toContain("grandma: Then set the table now.");
+        expect(doc.content).toContain(
+          `${relative.canonicalName}: The roast needs ten more minutes.`,
+        );
+      },
+      { timeout: 40_000, interval: 500 },
+    );
+
+    // Named otherwise by the owner, the recognition is undone; a voice can be deleted.
+    const renamed = await harness.gatewayFetch(`/recordings/${id}/speakers/2`, {
+      method: "PUT",
+      body: JSON.stringify({ name: "neighbour" }),
+    });
+    expect(renamed.status).toBe(200);
+    expect(
+      (await harness.gatewayFetch(`/recordings/voices/${namedId}`, { method: "DELETE" })).status,
+    ).toBe(204);
+    expect(
+      (await harness.gatewayJson<{ voices: unknown[] }>("/recordings/voices")).voices,
+    ).toHaveLength(1);
   }, 90_000);
 });
 

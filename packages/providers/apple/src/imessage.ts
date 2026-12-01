@@ -53,6 +53,7 @@ import {
   type IMessageAttachmentRow,
 } from "./imessage-attachment-type.js";
 import { throwOnOpenFailure } from "./db-helpers/internal.js";
+import { cycleProcessedAfter, cycleProcessedBefore } from "./cycle-progress.js";
 import { IMessagePreviewLedger, type PreviewLedgerEntry } from "./imessage-preview-ledger.js";
 import { renderIMessageThumbnail } from "./imessage-thumbnails.js";
 import type {
@@ -250,6 +251,13 @@ export interface AppleIMessageSourceOptions {
    * when undefined.
    */
   previewLedgerPath?: string;
+  /**
+   * Thumbnails are switched off in the source's settings
+   * (`documentPreviews: false`), so no `previews` sink was lent. Recorded on
+   * the cursor so the pass that finds them back on fills in the thumbnails
+   * written without one meanwhile.
+   */
+  thumbnailsSwitchedOff?: boolean;
   /** Makes one thumbnail; `renderIMessageThumbnail` unless a test supplies one. */
   renderPreview?: (filePath: string, mimeType: string) => Promise<RenderedDocumentPreview | null>;
 }
@@ -325,6 +333,7 @@ export class AppleIMessageSource {
   private names: HandleNameIndex = HandleNameIndex.empty;
   private readonly previews?: SourcePreviewSink;
   private readonly previewLedgerPath?: string;
+  private readonly thumbnailsSwitchedOff: boolean;
   private readonly renderPreview: (
     filePath: string,
     mimeType: string,
@@ -357,6 +366,7 @@ export class AppleIMessageSource {
     );
     this.previews = opts.previews;
     this.previewLedgerPath = opts.previewLedgerPath;
+    this.thumbnailsSwitchedOff = opts.thumbnailsSwitchedOff === true && !opts.previews;
     this.renderPreview =
       opts.renderPreview ?? ((filePath, mimeType) => renderIMessageThumbnail(filePath, mimeType));
   }
@@ -389,9 +399,15 @@ export class AppleIMessageSource {
     if (state === null && this.previews) this.getPreviewLedger()?.clear();
 
     // A sync from no cursor renders every day as this version does, so it has
-    // nothing to backfill.
+    // nothing to backfill. Thumbnails switched back on after a pass that made
+    // none restart the walk, so the media written meanwhile gets them.
     const mediaBackfill: IMessageMediaBackfill | undefined =
-      state === null ? { version: IMESSAGE_MEDIA_RENDER_VERSION } : state.mediaBackfill;
+      state === null
+        ? { version: IMESSAGE_MEDIA_RENDER_VERSION }
+        : state.thumbnailsOff === true && this.previews
+          ? undefined
+          : state.mediaBackfill;
+    const thumbnailsOff = this.thumbnailsSwitchedOff ? { thumbnailsOff: true } : {};
 
     // Convert dataCutoff to iMessage nanosecond timestamp for filtering
     const cutoffNs = this.dataCutoff ? isoToImessageNs(this.dataCutoff) : null;
@@ -453,6 +469,7 @@ export class AppleIMessageSource {
           lastSnapshotSignature: snapshotSignature,
           lastDaySignatures: daySignatures,
           mediaBackfill: reconciled.mediaBackfill,
+          ...thumbnailsOff,
         } satisfies AppleIMessageSyncCursor,
         hasMore: false,
         progress: imessageProgress(isBootstrap ? "bootstrap" : "incremental", 0),
@@ -571,6 +588,10 @@ export class AppleIMessageSource {
     // stays stable. Bootstrap counts everything (queue = all messages);
     // incremental counts just the rows added since last cursor.
     let totalMessages: number | undefined = state?.cycleQueueTotal;
+    const processedBefore = cycleProcessedBefore(
+      totalMessages !== undefined,
+      state?.cycleProcessed,
+    );
     if (totalMessages === undefined) {
       try {
         if (cutoffNs !== null) {
@@ -604,6 +625,14 @@ export class AppleIMessageSource {
       ({ presentExternalIds, snapshotSignature, daySignatures } = reconciled);
     }
 
+    // Counted in messages, the unit of the total: a message read through
+    // several chats is one row read.
+    const messagesRead = new Set(pageRows.map((row) => row.rowId)).size;
+    const processed =
+      totalMessages !== undefined
+        ? cycleProcessedAfter(processedBefore, messagesRead, totalMessages)
+        : messagesRead;
+
     log.info(
       `Sync produced ${documents.length} docs from ${pageRows.length} messages (${isBootstrap ? "bootstrap" : "incremental"}, hasMore: ${hasMore}, snapshot: ${presentExternalIds?.length ?? "unchanged"})`,
     );
@@ -617,14 +646,16 @@ export class AppleIMessageSource {
       cursor: {
         lastRowId: maxRowId,
         cycleQueueTotal: hasMore ? totalMessages : undefined,
+        cycleProcessed: hasMore && totalMessages !== undefined ? processed : undefined,
         lastSnapshotSignature: snapshotSignature,
         lastDaySignatures: daySignatures,
         mediaBackfill,
+        ...thumbnailsOff,
       } satisfies AppleIMessageSyncCursor,
       hasMore,
       progress: imessageProgress(
         isBootstrap ? "bootstrap" : "incremental",
-        parsed.length,
+        processed,
         totalMessages !== undefined && totalMessages > 0 ? totalMessages : undefined,
       ),
     };

@@ -60,6 +60,7 @@ import { useAttention } from "./lib/use-attention.js";
 const DocumentView = lazy(() => import("./views/document.js").then((m) => m.DocumentView));
 const PeopleView = lazy(() => import("./views/people.js").then((m) => m.PeopleView));
 const SourcesView = lazy(() => import("./views/sources.js").then((m) => m.SourcesView));
+const AddSourcePage = lazy(() => import("./views/add-source.js").then((m) => m.AddSourcePage));
 const SourceRecentView = lazy(() => import("./views/source-recent.js").then((m) => m.SourceRecentView));
 const SettingsView = lazy(() => import("./views/settings.js").then((m) => m.SettingsView));
 // Reached only by the OAuth consent redirect, which renders the grant decision
@@ -846,6 +847,8 @@ function App() {
           ? html`<${DocumentView} id=${route.id} />`
           : route.view === "people"
           ? html`<${PeopleView} personId=${route.personId} tab=${route.tab} initialQuery=${route.query} experimental=${experimental} />`
+          : route.view === "sources" && route.addSource
+          ? html`<${AddSourcePage} sourceType=${route.sourceType} />`
           : route.view === "sources"
           ? html`<${SourcesView} demo=${demo} />`
           : route.view === "source-recent"

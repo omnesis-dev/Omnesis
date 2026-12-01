@@ -292,7 +292,6 @@ describe("local-files sync", () => {
           phase: "incremental",
           total: 120,
           processed: 120,
-          percentComplete: 100,
         });
         expect(cursor.cycleProcessed).toBeUndefined();
         expect(cursor.cycleQueueTotal).toBeUndefined();
@@ -303,7 +302,7 @@ describe("local-files sync", () => {
     expect(seen).toEqual([50, 100, 120]);
   });
 
-  test("progress counts emitted docs, so a cycle with skips ends below 100%", async () => {
+  test("progress counts files worked through, so a cycle with skips still reaches its total", async () => {
     for (let i = 0; i < 60; i++) {
       write(root, `ok${i}.txt`, `indexable file number ${i} with enough text`);
     }
@@ -315,20 +314,24 @@ describe("local-files sync", () => {
     const instance = await createInstance(root);
     let cursor: LocalFilesSyncCursor | null = null;
     let total = 0;
+    const seen: number[] = [];
     for (;;) {
       const result = await instance.sync(cursor);
       total += result.documents.length;
       cursor = result.cursor as LocalFilesSyncCursor;
+      seen.push(result.progress?.processed ?? -1);
       if (!result.hasMore) {
-        expect(result.progress).toMatchObject({
-          total: 120,
-          processed: 60,
-          percentComplete: 50,
-        });
+        expect(result.progress).toMatchObject({ total: 120, processed: 120 });
         break;
       }
     }
     expect(total).toBe(60);
+    expect(seen).toEqual([50, 100, 120]);
+
+    // An unchanged tree queues nothing, so a re-check reports no total.
+    const again = await instance.sync(cursor);
+    expect(again.documents).toEqual([]);
+    expect(again.progress).toBeUndefined();
   });
 
   test("create refuses a root that is a git repo", async () => {

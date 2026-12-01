@@ -467,7 +467,7 @@ final class GatewayOwnedSession: @unchecked Sendable {
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         defer { withExtendedLifetime(self) {} }
-        return try await session.data(for: request)
+        return try await RouteHealingSession.data(for: request, on: session)
     }
 
     deinit {

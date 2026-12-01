@@ -478,6 +478,29 @@ const searchBm25 = z
   })
   .strict();
 
+const searchLexicalIndex = z
+  .object({
+    /**
+     * Each in-memory keyword ranker — one on the main thread and one on every
+     * search worker, two on a worker while a fresh build catches up — keeps
+     * the chunks changed since its build in a delta. Past this many postings
+     * (about 111 per changed chunk) it stops following the changes and BM25
+     * ranks from disk until the next build; past half of it, a rebuild starts.
+     * Measured at about 20 MB of heap per million postings per ranker, up to
+     * twice that before superseded postings are compacted. Read at startup.
+     */
+    deltaMaxPostings: z
+      .number()
+      .int()
+      .min(100_000)
+      .max(50_000_000)
+      .describe(
+        "Changed-chunk postings each in-memory keyword ranker holds before it ranks from disk until the next build; a rebuild starts at half. Each ranker (main thread and every search worker) uses about 20 MB per million, up to twice that before compaction. 100000 to 50000000. Takes effect when the gateway restarts. Default 2000000.",
+      )
+      .optional(),
+  })
+  .strict();
+
 /** Defaults shared by search validation, config metadata and agent search resolution. */
 export const DEFAULT_SEARCH_V2_SETTINGS = Object.freeze({
   enabled: true,
@@ -564,6 +587,9 @@ const search = z
     vector: searchVector.describe("Vector-stage tunables.").optional(),
     temporal: searchTemporal.describe("Temporal-lane tunables.").optional(),
     bm25: searchBm25.describe("BM25-stage tunables.").optional(),
+    lexicalIndex: searchLexicalIndex
+      .describe("In-memory keyword index tunables, beside bm25.memoryIndex.")
+      .optional(),
     snapshot: searchSnapshot.describe("Search-snapshot maintenance.").optional(),
     readHandle: searchReadHandle.describe("Read-only index.db connection tunables.").optional(),
     sourcePriors: searchSourcePriors.describe("Per-source ranking priors.").optional(),
@@ -2358,6 +2384,12 @@ const sourceSettings = z
       .positive()
       .describe("Truncate extracted attachment text to this many characters.")
       .optional(),
+    documentPreviews: z
+      .boolean()
+      .describe(
+        "Save a preview image (a thumbnail) of each document that has one, for a source that makes them. Turning it off keeps the previews already saved.",
+      )
+      .optional(),
     /**
      * Per-source override of `dataRetention.maxAge`. Documents older than this
      * are rejected at ingest and skipped during indexing for this specific
@@ -3911,7 +3943,9 @@ const dictationSettings = z
 // for the portal to play; 0, the default, deletes it at once.
 // `selfVoice: "match"` recognises the owner's enrolled voice among each
 // recording's speakers and maps that speaker as the owner; `off`, the
-// default, also deletes the enrolled voice.
+// default, also deletes the enrolled voice. `knownVoices: "match"` does the
+// same for other people the owner enrols, each from a clip they read aloud
+// and linked to a person or a name; `off`, the default, deletes them all.
 // `conversationGapSeconds` splits an all-day session into conversations at
 // silences that long, each written as soon as it ends; 0 never splits.
 const recordingsSettings = z
@@ -3931,7 +3965,13 @@ const recordingsSettings = z
     selfVoice: z
       .enum(["off", "match"])
       .describe(
-        "Recognise your own voice in recorded conversations (experimental). With `match` and speakers told apart, you record a short clip of yourself reading aloud in the portal; the gateway keeps one voice summary of it and names the speaker who sounds like you as you in each recording. Nobody else's voice is kept. Default `off`, which also deletes the kept summary.",
+        "Recognise your own voice in recorded conversations (experimental). With `match` and speakers told apart, you record a short clip of yourself reading aloud in the portal; the gateway keeps one voice summary of it and names the speaker who sounds like you as you in each recording. Default `off`, which also deletes the kept summary.",
+      )
+      .optional(),
+    knownVoices: z
+      .enum(["off", "match"])
+      .describe(
+        "Recognise the voices of other people you enrol, such as your family, in recorded conversations (experimental). With `match` and speakers told apart, each person reads a short passage aloud in the portal and is linked to a person in Omnesis or a name; the gateway keeps one voice summary per person and names the speaker who sounds like them in each recording. No other voice is kept. Default `off`, which also deletes every kept summary.",
       )
       .optional(),
     keepAudioDays: z
@@ -4626,6 +4666,7 @@ export const SOURCE_SETTINGS_KEYS = [
   "attachmentMaxSizeBytes",
   "attachmentTypes",
   "attachmentMaxTextLength",
+  "documentPreviews",
   "maxAge",
 ] as const;
 

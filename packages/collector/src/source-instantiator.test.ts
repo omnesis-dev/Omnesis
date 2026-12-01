@@ -371,6 +371,70 @@ describe("setupSources — per-instance label override", () => {
     ).toBe(sourcePermissionScopeDigest("fixture-child", "local", {}));
   });
 
+  it("lends previews only to a declaring source whose settings have not switched them off", async () => {
+    const lent = new Map<string, boolean>();
+    const photos = (id: string) =>
+      defineSource({
+        id,
+        name: "Photos",
+        description: "Fixture",
+        authType: "local",
+        documentPreviews: true,
+        discover: async () => [AccountId("local")],
+        create: async ({ sourceId, host }) => {
+          lent.set(String(sourceId), host?.previews !== undefined);
+          return { sync: noopSync };
+        },
+      });
+    const albums = defineProvider({
+      provider: { id: "fixture-albums", name: "Albums" },
+      authType: "local",
+      discover: async () => [AccountId("local")],
+      createContext: async () => ({}),
+      sources: [
+        {
+          id: "fixture-album",
+          name: "Album",
+          description: "Fixture",
+          documentPreviews: true,
+          create: async ({ sourceId, host }) => {
+            lent.set(String(sourceId), host?.previews !== undefined);
+            return { sync: noopSync };
+          },
+        },
+      ],
+    });
+    const ctx = makeCtx(
+      [photos("fixture-photos-on"), photos("fixture-photos-off"), albums],
+      [
+        makeDescriptor("fixture-photos-on", "fixture-photos-on"),
+        makeDescriptor("fixture-photos-off", "fixture-photos-off"),
+        makeDescriptor("fixture-album", "fixture-albums"),
+      ],
+      [],
+    );
+    ctx.config = {
+      sources: {
+        "fixture-photos-off:local": { documentPreviews: false },
+        "fixture-album:local": { documentPreviews: false },
+      },
+    };
+    ctx.engine = {
+      registerProvider: () => {},
+      previews: { sinkFor: () => ({ offer: async () => "deferred" as const }) },
+    } as never;
+    await setupSources(ctx, {
+      "fixture-photos-on": { enabled: true },
+      "fixture-photos-off": { enabled: true },
+      "fixture-album": { enabled: true },
+    });
+    expect(Object.fromEntries(lent)).toEqual({
+      "fixture-photos-on:local": true,
+      "fixture-photos-off:local": false,
+      "fixture-album:local": false,
+    });
+  });
+
   it("a provider account reads whether the broker holds its credential, at the time it is asked", async () => {
     const brokeredProvider = defineProvider({
       provider: { id: "fixture-brokered", name: "Fixture" },

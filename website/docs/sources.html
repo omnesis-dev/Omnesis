@@ -347,23 +347,29 @@
                   makes a small JPEG thumbnail of each photo, video and PDF on the Mac, with
                   <code>sips</code> and Quick Look, and the gateway keeps it as that document's
                   preview. A file still in iCloud gets its thumbnail once it is downloaded, and a
-                  long history's thumbnails arrive a hundred per sync, newest first. What reading a
-                  file found is kept on the Mac, in the same local cache as the voice-clip
-                  transcripts, and reused while the file is unchanged, a resync included, so a photo
-                  is OCR'd once; it is dropped once the message that carried the file is deleted
-                  from Messages. Conversations synced before an update that adds attachment
-                  documents or thumbnails gain them gradually, newest first: each sync that brings
-                  no new message renders up to 25 earlier days that hold photos, videos or PDFs
-                  again, fewer when they hold many files, so new messages are never held back.
-                  Participants feed the people graph. When the Mac's Contacts can be read, a handle
-                  that exactly one contact card matches shows that contact's name beside it in the
-                  title and on each message line, and a renamed contact updates the conversations it
-                  appears in on the next sync. A clip without a transcript says why in its
-                  placeholder and is retried on a schedule; the source's notice on the Sources page
-                  counts the clips still waiting. Transcription failures are retried without
-                  reporting a missing model; an unavailable transcriber notice can also mean the
-                  assigned backend is unreachable. A clip whose audio cannot be decoded, or that is
-                  larger than the 25 MB the transcriber accepts, is counted apart and not retried
+                  long history's thumbnails arrive a hundred per sync, newest first. Thumbnails are
+                  on by default; <em>Save previews</em>, under <strong>Settings…</strong> in the
+                  source's menu on the Sources page (<code
+                    >sources.&lt;id&gt;.documentPreviews</code
+                  >
+                  in the configuration), turns them off for new files and keeps the ones already
+                  saved, and turning it back on gives the files synced meanwhile their thumbnails
+                  gradually, newest first. What reading a file found is kept on the Mac, in the same
+                  local cache as the voice-clip transcripts, and reused while the file is unchanged,
+                  a resync included, so a photo is OCR'd once; it is dropped once the message that
+                  carried the file is deleted from Messages. Conversations synced before an update
+                  that adds attachment documents or thumbnails gain them gradually, newest first:
+                  each sync that brings no new message renders up to 25 earlier days that hold
+                  photos, videos or PDFs again, fewer when they hold many files, so new messages are
+                  never held back. Participants feed the people graph. When the Mac's Contacts can
+                  be read, a handle that exactly one contact card matches shows that contact's name
+                  beside it in the title and on each message line, and a renamed contact updates the
+                  conversations it appears in on the next sync. A clip without a transcript says why
+                  in its placeholder and is retried on a schedule; the source's notice on the
+                  Sources page counts the clips still waiting. Transcription failures are retried
+                  without reporting a missing model; an unavailable transcriber notice can also mean
+                  the assigned backend is unreachable. A clip whose audio cannot be decoded, or that
+                  is larger than the 25 MB the transcriber accepts, is counted apart and not retried
                   until its file changes or the source is resynced. A clip whose file is empty
                   because Messages has not downloaded it to this Mac reads
                   <code>audio not downloaded on this device</code>

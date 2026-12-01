@@ -16,6 +16,7 @@ import { validateAppleContactsSyncCursor } from "./types.js";
 import { coreDataToISO } from "./note-parser.js";
 import { contactsDbFile } from "./paths.js";
 import { throwOnOpenFailure } from "./db-helpers/internal.js";
+import { cycleProcessedAfter, cycleProcessedBefore } from "./cycle-progress.js";
 import type { SnapshotClaim, SyncCursor, SyncResult } from "@omnesis/source-sdk";
 import type { AppleProvider } from "./provider.js";
 import type { CountryCode } from "libphonenumber-js";
@@ -241,6 +242,10 @@ export class AppleContactsSource {
     // every source DB) once on the first page and pin it in the cursor so
     // pages 2+ don't re-count. Same shape as the Notes/Reminders sources.
     let pinnedQueueTotal: number | undefined = state?.cycleQueueTotal;
+    const processedBefore = cycleProcessedBefore(
+      pinnedQueueTotal !== undefined,
+      state?.cycleProcessed,
+    );
 
     for (let i = 0; i < dbs.length; i++) {
       const db = dbs[i];
@@ -450,6 +455,18 @@ export class AppleContactsSource {
     const lastPageRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : undefined;
     const maxModified = lastPageRow ? lastPageRow.modificationDate : lastModified;
     const maxUniqueId = lastPageRow ? lastPageRow.uniqueId : lastUniqueId;
+
+    // The queue total counts each address book's rows, duplicates included, so
+    // the rows this page consumed are every fetched row at or below the new
+    // watermark, from every book: the next page resumes after it in each one.
+    const rowsRead = lastPageRow
+      ? allRows.filter(
+          (row) =>
+            row.modificationDate < maxModified ||
+            (row.modificationDate === maxModified && row.uniqueId <= maxUniqueId),
+        ).length
+      : 0;
+    const processed = cycleProcessedAfter(processedBefore, rowsRead, totalContacts);
 
     const documents: DocumentInput[] = [];
 
@@ -737,13 +754,14 @@ export class AppleContactsSource {
         // Pin the queue total across the cycle so pages 2+ skip the
         // re-count (the count is one extra SELECT per source DB).
         cycleQueueTotal: hasMore ? pinnedQueueTotal : undefined,
+        cycleProcessed: hasMore ? processed : undefined,
         lastSnapshotSignature: snapshotSignature,
       } satisfies AppleContactsSyncCursor,
       hasMore,
       progress: inBootstrap
         ? {
             phase: "bootstrap",
-            processed: documents.length,
+            processed,
             total: totalContacts,
           }
         : undefined,

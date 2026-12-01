@@ -568,7 +568,11 @@ import {
   setRecordingSpeaker,
   setRecordingVoiceProfile,
   deleteRecordingVoiceProfile,
+  setRecordingKnownVoice,
+  deleteRecordingKnownVoices,
+  type RecordingKnownVoice,
   type RecordingSpeakerMapping,
+  type RecordingVoiceMatch,
   type RecordingVoiceProfile,
   addRecordingParticipant,
   removeRecordingParticipant,
@@ -2178,11 +2182,15 @@ export const writerHandlers = {
     db: Db,
     sessionId: string,
     chunks: Array<{ seq: number; windows: VoiceWindow[] }>,
-    selfSpeakers: number[] = [],
-  ) => assignRecordingVoices(db, sessionId, chunks, selfSpeakers),
+    matches: RecordingVoiceMatch[] = [],
+  ) => assignRecordingVoices(db, sessionId, chunks, matches),
   "recordings.setVoiceProfile": (db: Db, profile: RecordingVoiceProfile) =>
     setRecordingVoiceProfile(db, profile),
   "recordings.deleteVoiceProfile": (db: Db): boolean => deleteRecordingVoiceProfile(db),
+  "recordings.setKnownVoice": (db: Db, voice: RecordingKnownVoice) =>
+    setRecordingKnownVoice(db, voice),
+  "recordings.deleteKnownVoices": (db: Db, id?: string): number =>
+    deleteRecordingKnownVoices(db, id),
   "recordings.closeConversations": (
     db: Db,
     sessionId: string,

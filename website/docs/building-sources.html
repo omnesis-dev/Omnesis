@@ -340,6 +340,13 @@
           scheduled sync.
         </p>
         <p>
+          A page may report <code>progress</code>. With a <code>total</code>, the items the sync has
+          to work through, <code>processed</code> is how far the whole sync has got in the same
+          units, counting every earlier page and every item that produced no document; the apps and
+          portal show it as given. Without a <code>total</code>, the count shown is the documents
+          written so far.
+        </p>
+        <p>
           A minimal source fits in one file. This one reads notes that each machine keeps in its own
           local folder, so every machine that hosts it contributes different notes:
         </p>
@@ -837,6 +844,14 @@ export default defineSource({
           not rendered on every sync. The gateway keeps previews from a collector only for a source
           type whose descriptor declares them, stores them in its preview store and serves them at
           <code>GET /documents/:id/preview</code>; a document's preview is deleted with it.
+        </p>
+        <p>
+          The owner can switch a declaring source's previews off with its
+          <code>documentPreviews</code> setting, shown as <em>Save previews</em> in the source's
+          settings on the Sources page. A source switched off is not lent
+          <code>host.previews</code> and so makes none; the previews it saved before stay. When the
+          setting is turned back on, the source is lent the sink again, and one that wants the
+          documents written meanwhile to get their previews offers them on its own schedule.
         </p>
 
         <h3 id="analytics-rows">Analytics rows</h3>

@@ -288,6 +288,7 @@ targets:
       - path: Sources/Omnesis/Pairing/PairingCredentialBundle.swift
       - path: Sources/Omnesis/Pairing/PairingTlsMode.swift
       - path: Sources/Omnesis/Pairing/PinnedSession.swift
+      - path: Sources/Omnesis/Transport/RouteHealingSession.swift
       - path: Sources/Omnesis/Pairing/PinnedTrustPlatformOperations.swift
       - path: Sources/Omnesis/Pairing/GatewayKeyFingerprint.swift
       - path: Sources/Omnesis/Transport/GatewayDirectRoute.swift
@@ -346,6 +347,7 @@ targets:
       - path: Sources/Omnesis/Tasks/TaskWidgetDeepLink.swift
       - path: Sources/Omnesis/Pairing/Keychain.swift
       - path: Sources/Omnesis/Pairing/PinnedSession.swift
+      - path: Sources/Omnesis/Transport/RouteHealingSession.swift
       - path: Sources/Omnesis/Pairing/PinnedTrustPlatformOperations.swift
       - path: Sources/Omnesis/Pairing/GatewayKeyFingerprint.swift
       - path: Sources/Omnesis/Transport/GatewayDirectRoute.swift
@@ -400,6 +402,7 @@ targets:
       - path: Sources/Omnesis/Pairing/Keychain.swift
       - path: Sources/Omnesis/Pairing/PairingTlsMode.swift
       - path: Sources/Omnesis/Pairing/PinnedSession.swift
+      - path: Sources/Omnesis/Transport/RouteHealingSession.swift
       - path: Sources/Omnesis/Pairing/PinnedTrustPlatformOperations.swift
       - path: Sources/Omnesis/Pairing/GatewayKeyFingerprint.swift
       - path: Sources/Omnesis/Transport/GatewayDirectRoute.swift

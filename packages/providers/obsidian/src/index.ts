@@ -775,16 +775,27 @@ export default defineSource({
         // Per-cycle progress: `total` is the queue size for THIS sync
         // (files needing processing right now), not the whole vault.
         // Pinned in the cursor on the first page of a cycle and carried
-        // through subsequent pages so the bar's `total` stays stable. The
-        // collector overwrites `processed`/`percentComplete` with its
-        // cumulative-this-cycle counters; we still fill them in for any
-        // direct consumer.
+        // through subsequent pages so the bar's `total` stays stable.
+        // `processed` is the cycle's position in files: the pinned total
+        // less what this page leaves queued, which the walk above already
+        // computed. A note edited mid-cycle joins the queue again, so the
+        // position is held at the furthest one reported.
         const cycleTotal = cursor?.cycleQueueTotal ?? filesToProcess.length;
+        const stillQueued = filesToProcess.length - batch.length;
+        const reportedBefore =
+          cursor?.cycleQueueTotal !== undefined && typeof cursor.cycleProcessed === "number"
+            ? cursor.cycleProcessed
+            : 0;
+        const cycleProcessed = Math.min(
+          cycleTotal,
+          Math.max(0, reportedBefore, cycleTotal - stillQueued),
+        );
 
         const updatedCursor: ObsidianSyncCursor = {
           version: OBSIDIAN_STATE_VERSION,
           fileMap: newFileMap,
           cycleQueueTotal: hasMore ? cycleTotal : undefined,
+          cycleProcessed: hasMore ? cycleProcessed : undefined,
           supersededStableIds:
             hasMore && supersededStableIds.length > 0 ? supersededStableIds : undefined,
           // Carried while the cycle continues, and also when the walk was
@@ -802,8 +813,7 @@ export default defineSource({
             ? {
                 phase: isBootstrap ? "bootstrap" : "incremental",
                 total: cycleTotal,
-                processed: documents.length,
-                percentComplete: Math.round((documents.length / cycleTotal) * 100),
+                processed: cycleProcessed,
               }
             : undefined;
 
@@ -819,7 +829,7 @@ export default defineSource({
           : [...(withholding ? [] : accumulatedMigrationDeletes), ...realDeletions];
 
         log.info(
-          `Sync page: ${documents.length} docs, -${finalDeletions.length}, ${documents.length}/${cycleTotal} queue (vault: ${totalFiles}, hasMore: ${hasMore})`,
+          `Sync page: ${documents.length} docs, -${finalDeletions.length}, ${cycleProcessed}/${cycleTotal} queue (vault: ${totalFiles}, hasMore: ${hasMore})`,
         );
 
         return syncPage(documents, updatedCursor, {

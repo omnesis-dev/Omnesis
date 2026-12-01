@@ -7306,6 +7306,25 @@ p.devices-pair-expiry {
   margin: 0 0 12px;
 }
 
+.recording-known-voice-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.recording-known-voice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-light);
+}
+
 .recording-self-voice-enrol {
   margin-bottom: 4px;
 }
@@ -10530,9 +10549,9 @@ div.source-activity-popover-link:hover {
   white-space: nowrap;
 }
 
-/* ---- Add Source modal ---- */
+/* ---- Re-authenticate dialog ---- */
 
-.add-source-backdrop {
+.reauth-backdrop {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.15);
@@ -10543,7 +10562,7 @@ div.source-activity-popover-link:hover {
   padding: 64px 16px 16px;
   overflow-y: auto;
 }
-.add-source-modal {
+.reauth-modal {
   background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -10555,7 +10574,7 @@ div.source-activity-popover-link:hover {
   max-height: calc(100vh - 80px);
   overflow: hidden;
 }
-.add-source-header {
+.reauth-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -10566,22 +10585,64 @@ div.source-activity-popover-link:hover {
   background: var(--bg-secondary);
   z-index: 1;
 }
-.add-source-modal:has(.add-source-picker) { max-width: 780px; }
-.add-source-header h3 {
+.reauth-header h3 {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
   color: var(--text-primary);
 }
-.add-source-breadcrumb {
+.reauth-breadcrumb {
   font-size: 12px;
   color: var(--text-muted);
   margin-top: 2px;
 }
-.add-source-body {
+.reauth-body {
   padding: 16px 20px 20px;
   overflow-y: auto;
 }
+
+/* ---- Add a source page (/portal/sources/add[/<type>]) ----
+   The catalogue spans the content width; a type's flow is a readable column
+   that starts at the same left edge as the header above it. */
+
+.add-source-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-bottom: 32px;
+}
+.add-source-page-header h1 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 22px;
+  font-weight: 600;
+}
+.add-source-page-header h1:focus { outline: none; }
+.add-source-page-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.add-source-page-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  font-size: 22px;
+}
+.add-source-page-icon img.source-icon { width: 26px; height: 26px; }
+.add-source-page-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.add-source-page:not(.is-catalogue) .add-source-body { max-width: 720px; }
+
 .add-source-loading {
   color: var(--text-secondary);
   font-size: 13px;
@@ -10667,70 +10728,6 @@ div.source-activity-popover-link:hover {
   outline: none;
 }
 .add-source-filter:focus { border-color: var(--accent); }
-.add-source-provider-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.add-source-provider-name {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-muted);
-  font-weight: 600;
-}
-.add-source-descriptor-list { display: flex; flex-direction: column; gap: 4px; }
-.add-source-descriptor {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 10px 12px;
-  text-align: left;
-  cursor: pointer;
-  color: var(--text-primary);
-  font-family: inherit;
-  transition: border-color 120ms ease, background 120ms ease;
-}
-.add-source-descriptor:hover { border-color: var(--accent); background: var(--bg-hover); }
-.add-source-descriptor-icon {
-  display: inline-flex;
-  width: 24px;
-  height: 24px;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.add-source-descriptor-icon img.source-icon { width: 20px; height: 20px; }
-.add-source-descriptor-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.add-source-descriptor-name {
-  font-size: 13px;
-  font-weight: 500;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.add-source-descriptor-desc {
-  font-size: 12px;
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.add-source-descriptor-caret { color: var(--text-muted); font-size: 16px; }
-.add-source-existing-tag {
-  background: var(--bg-hover);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  padding: 1px 6px;
-  color: var(--text-muted);
-  font-weight: 500;
-}
 .add-source-footer-hint {
   font-size: 12px;
   color: var(--text-muted);
@@ -11061,10 +11058,10 @@ div.source-activity-popover-link:hover {
   font-variant-numeric: tabular-nums;
   text-shadow: 0 0 3px var(--bg-secondary);
 }
-/* Add Source compact grid — replaces the per-provider vertical list. */
+/* The catalogue: one grid across the page's width. */
 .add-source-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: 8px;
 }
 .add-source-tile {
@@ -11656,8 +11653,8 @@ div.source-activity-popover-link:hover {
 }
 
 @media (max-width: 600px) {
-  .add-source-backdrop { padding: 16px; }
-  .add-source-modal { max-height: calc(100vh - 32px); }
+  .reauth-backdrop { padding: 16px; }
+  .reauth-modal { max-height: calc(100vh - 32px); }
 }
 
 /* --- Source-recent view (/portal/sources/:id/recent) --- */
@@ -20849,14 +20846,15 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
 .device-forget-source-name { min-width: 0; }
 
 .source-history-label { color: var(--text-secondary); font-size: 12px; margin-top: 4px; }
-/* Devices → Browser capture: the settings every paired browser shares. */
-.browser-capture-card {
+/* Sources → a source's settings dialog: one card per setting. */
+.source-settings { display: flex; flex-direction: column; gap: 12px; }
+.source-setting {
   border: 1px solid var(--border-light);
   border-radius: 10px;
   padding: 14px 16px;
   background: var(--bg-secondary);
 }
-.browser-capture-toggle {
+.source-setting-toggle {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -20864,8 +20862,20 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
   color: var(--text-primary);
   cursor: pointer;
 }
-.browser-capture-hint {
+.source-setting-hint {
   margin: 8px 0 0;
   font-size: 13px;
   line-height: 1.5;
+  color: var(--text-secondary);
+}
+.source-setting-banner {
+  margin: 10px 0 0;
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+}
+.source-setting-banner.error {
+  background: rgba(248, 81, 73, 0.08);
+  border: 1px solid var(--danger);
+  color: var(--text-primary);
 }

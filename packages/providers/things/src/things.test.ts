@@ -515,6 +515,58 @@ describe("ThingsSource", () => {
     expect(last.presentExternalIds).toBeDefined();
     expect(last.presentExternalIds!.length).toBe(250);
   });
+
+  test("a paginated cycle reports cumulative progress and the next cycle restarts", async () => {
+    // Every tenth task is in the trash: the walk reads it (as a deletion), so
+    // the total counts it too and the bar reaches the end with the walk.
+    for (let i = 0; i < 250; i++) {
+      insertTask(testDb, {
+        uuid: `bulk-${i.toString().padStart(3, "0")}`,
+        title: `task ${i}`,
+        creationDate: TS_2024_03_08,
+        userModificationDate: TS_2024_03_08 + i,
+        trashed: i % 10 === 0,
+      });
+    }
+
+    const instance = await createInstance();
+    const page1 = await instance.sync(null);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.progress).toMatchObject({ phase: "bootstrap", processed: 200, total: 250 });
+
+    const page2 = await instance.sync(page1.cursor);
+    expect(page2.hasMore).toBe(false);
+    expect(page2.progress).toMatchObject({ processed: 250, total: 250 });
+    expect(page2.cursor).not.toHaveProperty("cycleProcessed", expect.anything());
+
+    for (let i = 0; i < 3; i++) {
+      insertTask(testDb, {
+        uuid: `late-${i}`,
+        title: `late task ${i}`,
+        creationDate: TS_2024_03_10,
+        userModificationDate: TS_2024_03_10 + i,
+      });
+    }
+    const next = await instance.sync(page2.cursor);
+    expect(next.progress).toMatchObject({ phase: "incremental", processed: 3, total: 3 });
+  });
+
+  test("a non-numeric carried position counts from zero instead of failing", async () => {
+    insertTask(testDb, {
+      uuid: "task-1",
+      title: "Task",
+      creationDate: TS_2024_03_08,
+      userModificationDate: TS_2024_03_08,
+    });
+
+    const instance = await createInstance();
+    const result = await instance.sync({
+      lastModifiedTimestamp: 0,
+      cycleQueueTotal: 1,
+      cycleProcessed: "garbled" as unknown as number,
+    });
+    expect(result.progress).toMatchObject({ processed: 1, total: 1 });
+  });
 });
 
 describe("ThingsSource — refusing to vouch for a read it cannot verify", () => {

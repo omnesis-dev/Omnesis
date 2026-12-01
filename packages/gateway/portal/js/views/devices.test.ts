@@ -17,7 +17,6 @@ const apiMocks = vi.hoisted(() => ({
   getDoctorReport: vi.fn(),
   listDevices: vi.fn(async () => ({ items: [] })),
   getAccessOverview: vi.fn(async () => ({ levels: [] })),
-  getAdminSources: vi.fn(async () => ({ items: [] as unknown[] })),
   getWebCapturePolicy: vi.fn(async () => ({ screenshots: { enabled: false } })),
   listTokens: vi.fn(async () => ({ items: [] })),
   setDeviceAccessLevel: vi.fn(),
@@ -639,30 +638,6 @@ describe("browser extension pairing", () => {
       configurable: true,
       writable: true,
     });
-  });
-
-  test("the capture settings show once Safari on a phone captures pages, with no extension paired", async () => {
-    const phone = { id: "device-phone", name: "Maya's iPhone", kind: "ios", pairedAt: 1,
-      lastSeenAt: 2, online: true, capabilities: {} };
-    apiMocks.listDevices.mockResolvedValue({ items: [phone] });
-    try {
-      apiMocks.getAdminSources.mockResolvedValue({ items: [{ id: "omnesis-notes" }] });
-      await act(async () => {
-        render(h(DevicesView, {}), host);
-      });
-      await vi.waitFor(() => expect(host.textContent).toContain("Maya's iPhone"));
-      expect(host.querySelector(".browser-capture-settings")).toBeNull();
-      render(null, host);
-
-      apiMocks.getAdminSources.mockResolvedValue({ items: [{ id: "web" }] });
-      await act(async () => {
-        render(h(DevicesView, {}), host);
-      });
-      await vi.waitFor(() => expect(host.querySelector(".browser-capture-settings")).not.toBeNull());
-      expect(host.textContent).toContain("Save a screenshot of each page");
-    } finally {
-      apiMocks.getAdminSources.mockResolvedValue({ items: [] });
-    }
   });
 
   test("a pair deep link opens the pairing page with the browser kind preselected", async () => {

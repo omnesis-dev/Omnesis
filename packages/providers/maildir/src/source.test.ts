@@ -111,6 +111,7 @@ interface CycleResult {
   present: string[] | undefined;
   pages: number;
   issues: unknown[];
+  progress: Array<{ processed: number; total?: number }>;
 }
 
 /**
@@ -123,10 +124,14 @@ class FakeGateway {
 
   async cycle(source: MaildirSource, maxPages = 200): Promise<CycleResult> {
     const emitted: DocumentInput[] = [];
+    const progress: CycleResult["progress"] = [];
     let pages = 0;
     for (;;) {
       const page = await source.sync(this.cursor);
       pages += 1;
+      if (page.progress) {
+        progress.push({ processed: page.progress.processed, total: page.progress.total });
+      }
       for (const doc of page.documents) this.docs.set(doc.externalId, doc);
       emitted.push(...page.documents);
       this.cursor = page.cursor;
@@ -137,7 +142,13 @@ class FakeGateway {
         } else {
           expect(page.presentExternalIds).toBeUndefined();
         }
-        return { emitted, present: page.presentExternalIds, pages, issues: page.issues ?? [] };
+        return {
+          emitted,
+          present: page.presentExternalIds,
+          pages,
+          issues: page.issues ?? [],
+          progress,
+        };
       }
       expect(page.presentExternalIds, "a snapshot only on the final page").toBeUndefined();
       if (pages >= maxPages) throw new Error("cycle did not settle");
@@ -251,6 +262,32 @@ describe("bootstrap", () => {
       [0, 1, 2, 3, 4, 5, 6].map((i) => `Message ${i}`),
     );
     expect(result.present).toHaveLength(7);
+  });
+
+  test("emission pages report the cycle's position, and scan pages report none", async () => {
+    const inbox = folder("INBOX");
+    for (let i = 0; i < 5; i++) {
+      deliverMessage(
+        inbox,
+        `17000000${10 + i}.m${i}.host`,
+        message({ messageId: `m${i}@example.org`, subject: `Message ${i}` }),
+      );
+    }
+    const gateway = new FakeGateway();
+    const source = makeSource({ limits: { scanPageSize: 3, emitPageSize: 2 } });
+    const bootstrap = await gateway.cycle(source);
+    expect(bootstrap.progress).toEqual([
+      { processed: 0, total: undefined },
+      { processed: 0, total: undefined },
+      { processed: 2, total: 5 },
+      { processed: 4, total: 5 },
+      { processed: 5, total: 5 },
+    ]);
+
+    // An incremental cycle that walks a re-marked message still advances.
+    const next = await gateway.cycle(source);
+    expect(next.emitted).toEqual([]);
+    expect(next.progress.every((p) => p.total === undefined || p.processed === p.total)).toBe(true);
   });
 
   test("a message without a Date header takes its delivery time from the file name", async () => {

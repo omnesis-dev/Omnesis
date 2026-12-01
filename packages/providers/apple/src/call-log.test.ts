@@ -878,6 +878,38 @@ describe("AppleCallLogSource", () => {
     await missing.disconnect();
   });
 
+  test("progress is the cycle's running position and restarts with the next cycle", async () => {
+    const insertRange = (from: number, to: number, stamp: number) => {
+      for (let i = from; i <= to; i++) insertCall(testDb, { pk: i, date: stamp + i });
+    };
+    insertRange(1, 101, TS_2026_07_04_09H);
+
+    const b1 = await source.syncStructured(null);
+    expect(b1.progress).toEqual({ phase: "bootstrap", processed: 100, total: 101 });
+    // The final page also starts the day rebuild; it still reports the walk's end.
+    const b2 = await source.syncStructured(b1.cursor);
+    expect(b2.hasMore).toBe(false);
+    expect(b2.progress).toEqual({ phase: "bootstrap", processed: 101, total: 101 });
+    expect(b2.cursor.cycleProcessed).toBeUndefined();
+
+    insertRange(201, 301, TS_2026_07_05_10H);
+    const i1 = await source.sync(b2.cursor);
+    expect(i1.progress).toEqual({ phase: "incremental", processed: 100, total: 101 });
+    const i2 = await source.sync(i1.cursor);
+    expect(i2.progress).toEqual({ phase: "incremental", processed: 101, total: 101 });
+  });
+
+  test("a cursor with a malformed cycleProcessed is accepted and counts from 0", async () => {
+    for (let i = 1; i <= 101; i++) insertCall(testDb, { pk: i, date: TS_2026_07_04_09H + i });
+    const page1 = await source.syncStructured(null);
+    const cursor = { ...page1.cursor, cycleProcessed: "many" };
+    expect(validateAppleCallLogSyncCursor(cursor)).not.toBeNull();
+
+    const page2 = await source.syncStructured(cursor);
+    expect(rowsFor(page2, "apple_call_log")).toHaveLength(1);
+    expect(page2.progress).toEqual({ phase: "bootstrap", processed: 1, total: 101 });
+  });
+
   test("cursor validator round-trips produced cursors and rejects junk", async () => {
     insertCall(testDb, { pk: 1 });
     const result = await source.sync(null);

@@ -47,6 +47,12 @@ export type SearchInit = {
   /** OS nice for this compute thread (resolved on the main thread). */
   backgroundWorkerNice: number;
   /**
+   * The lexical rankers' delta cap, `search.lexicalIndex.deltaMaxPostings`,
+   * resolved on the main thread; a worker never reads config. Omitted, the
+   * ranker's default.
+   */
+  lexicalDeltaMaxPostings?: number;
+  /**
    * One `Int32` the pool sets to 1 when it starts shutting down, shared by
    * every worker it spawns. A call the worker takes off its queue after that
    * is refused without running, so `shutdown` is answered as soon as the call

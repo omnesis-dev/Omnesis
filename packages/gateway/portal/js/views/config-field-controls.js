@@ -401,6 +401,7 @@ const INERT_PUSH_SOURCE_KNOBS = new Set([
   "attachmentMaxSizeBytes",
   "attachmentTypes",
   "attachmentMaxTextLength",
+  "documentPreviews",
   "maxAge",
 ]);
 

@@ -76,6 +76,13 @@ const NON_TREE_RECORD_TYPES = new Set([
   "agent-name",
   "agent-color",
   "agent-setting",
+  // Copies of what was sent to the model API: the request's parameters, its
+  // shape, and each message body stored once under its hash. The
+  // conversation they carry is already in the tree records; the system
+  // prompts and tool plumbing they add are not conversation content.
+  "api-request",
+  "api-request-blob",
+  "api-request-shape",
   "artifact-autoreact-ledger",
   "artifact-comment-monitor",
   "atis-latch",
@@ -87,6 +94,13 @@ const NON_TREE_RECORD_TYPES = new Set([
   // Per-session token, duration and line-count accounting. No tree edge and
   // no conversation content: every field is a total.
   "cost-state",
+  // Data-flow accounting for a turn: response, tool and event ids, tool
+  // names and what was listed or touched. Identifiers only; the turn's
+  // content is in the tree records.
+  "data-flow-incomplete",
+  "data-flow-records",
+  // The sessions this one was forked or continued from, by id.
+  "derived-from",
   "ended-by-model",
   "file-history-delta",
   "fork-context-ref",
@@ -102,9 +116,14 @@ const NON_TREE_RECORD_TYPES = new Set([
   "permission-mode",
   "pr-link",
   "relocated",
+  // The account and organization ids the session ran under.
+  "session-owner",
+  // The names of the tools the session used.
+  "tools-used",
   // A workflow's journal: one record as each of its agents starts, and one
-  // as it finishes or fails.
+  // as it finishes or fails, plus a bare marker when the workflow launches.
   "failed",
+  "launched",
   "result",
   "started",
   "summary",

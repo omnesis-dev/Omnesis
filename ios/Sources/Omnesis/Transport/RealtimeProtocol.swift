@@ -65,16 +65,16 @@ enum RealtimeCapability {
 
     /// Whether to offer a voice call: never from a build without realtime voice, whatever
     /// the gateway advertises, and otherwise to an experimental gateway that supports it.
-    static func offered(pairing: Pairing, experimental: Bool, session: URLSessionLike = OmnesisURLSession.shared) async -> Bool {
+    static func offered(pairing: Pairing, experimental: Bool, session: URLSessionLike = OmnesisURLSession.client) async -> Bool {
         guard includedInBuild, experimental else { return false }
         return await (try? available(pairing: pairing, session: session)) ?? false
     }
 
-    static func available(pairing: Pairing, session: URLSessionLike = OmnesisURLSession.shared) async throws -> Bool {
+    static func available(pairing: Pairing, session: URLSessionLike = OmnesisURLSession.client) async throws -> Bool {
         try await connectionKind(pairing: pairing, session: session) != nil
     }
 
-    static func connectionKind(pairing: Pairing, session: URLSessionLike = OmnesisURLSession.shared) async throws -> VoiceConnectionKind? {
+    static func connectionKind(pairing: Pairing, session: URLSessionLike = OmnesisURLSession.client) async throws -> VoiceConnectionKind? {
         var request = URLRequest(url: pairing.url.appendingPathComponent("agent/realtime"))
         request.setValue("Bearer \(pairing.token)", forHTTPHeaderField: "Authorization")
         let (data, response) = try await session.data(for: request)

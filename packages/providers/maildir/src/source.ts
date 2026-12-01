@@ -312,9 +312,11 @@ export class MaildirSource {
     index.recordEmissions(generation, rows, forget);
     if (!hasMore) this.plan = undefined;
 
+    // The position in this cycle's queue, which a page past messages that
+    // write nothing still advances.
     const progress: SyncProgress = {
       phase: plan.bootstrap ? "bootstrap" : "incremental",
-      processed: documents.length,
+      processed: plan.cycleTotal - plan.pending.length,
       total: plan.cycleTotal,
     };
     if (hasMore) {

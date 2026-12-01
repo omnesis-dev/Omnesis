@@ -45,7 +45,7 @@ public actor PushRegistrationCoordinator {
     public init(
         store: PairingStore = Keychain(service: "dev.omnesis.ios.push-registration"),
         gatewayRequest: @escaping GatewayRequest = { _, request in
-            try await OmnesisURLSession.shared.data(for: request)
+            try await OmnesisURLSession.client.data(for: request)
         },
         relayRequest: @escaping RelayRequest = { request in
             try await URLSession.shared.data(for: request)

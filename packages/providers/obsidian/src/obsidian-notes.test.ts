@@ -462,7 +462,47 @@ describe("ObsidianNotesSource", () => {
     expect(result.progress).toBeDefined();
     expect(result.progress!.phase).toBe("bootstrap");
     expect(result.progress!.total).toBe(3);
-    expect(result.progress!.percentComplete).toBe(100);
+    expect(result.progress!.processed).toBe(3);
+  });
+
+  test("a paginated cycle reports cumulative progress and the next cycle restarts", async () => {
+    for (let n = 0; n < 250; n++) writeNote(vaultPath, `bulk-${n}.md`, `Fictional note ${n}`);
+
+    const page1 = await instance.sync(null);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.progress).toMatchObject({ phase: "bootstrap", processed: 200, total: 250 });
+    expect(page1.progress!.percentComplete).toBeUndefined();
+
+    const page2 = await instance.sync(page1.cursor);
+    expect(page2.hasMore).toBe(false);
+    expect(page2.progress).toMatchObject({ processed: 250, total: 250 });
+
+    await new Promise((r) => setTimeout(r, 10));
+    writeNote(vaultPath, "later-a.md", "A later fictional note");
+    writeNote(vaultPath, "later-b.md", "Another later fictional note");
+    const next = await instance.sync(page2.cursor);
+    expect(next.progress).toMatchObject({ phase: "incremental", processed: 2, total: 2 });
+  });
+
+  test("notes added mid-cycle never move the bar backwards", async () => {
+    for (let n = 0; n < 250; n++) writeNote(vaultPath, `bulk-${n}.md`, `Fictional note ${n}`);
+
+    const page1 = await instance.sync(null);
+    expect(page1.progress).toMatchObject({ processed: 200, total: 250 });
+
+    // The queue grows past what the next page can take.
+    for (let n = 0; n < 300; n++) writeNote(vaultPath, `added-${n}.md`, `Added note ${n}`);
+    const page2 = await instance.sync(page1.cursor);
+    expect(page2.hasMore).toBe(true);
+    expect(page2.progress).toMatchObject({ processed: 200, total: 250 });
+
+    let cursor = page2.cursor;
+    let last = page2;
+    while (last.hasMore) {
+      last = await instance.sync(cursor);
+      cursor = last.cursor;
+    }
+    expect(last.progress).toMatchObject({ processed: 250, total: 250 });
   });
 
   test("incremental progress reporting", async () => {

@@ -32,7 +32,7 @@ import {
 } from "@omnesis/types";
 import { brandDiscoveredAccounts } from "./discovered-accounts.js";
 import { getEnabledProviderIds, isSourceEnabled } from "./source-config-reconciler.js";
-import { buildProviderHost, buildSourceHost } from "./source-host-builder.js";
+import { buildProviderHost, buildSourceHost, sourceSavesPreviews } from "./source-host-builder.js";
 import type {
   CreateOptions,
   GatewayClient,
@@ -640,7 +640,7 @@ async function setupSourceDefinition(
         declaresAnalytics: Array.isArray(def.analyticsSchemas),
         providerId: String(providerId),
         previewOutbox: ctx.engine?.previews,
-        declaresPreviews: def.documentPreviews === true,
+        declaresPreviews: sourceSavesPreviews(def.documentPreviews, sourceConfig),
       });
       const options: CreateOptions = {
         accountId,
@@ -981,7 +981,7 @@ async function setupProviderDefinition(
                   declaresAnalytics: Array.isArray(sourceDef.analyticsSchemas),
                   providerId: String(providerId),
                   previewOutbox: ctx.engine?.previews,
-                  declaresPreviews: sourceDef.documentPreviews === true,
+                  declaresPreviews: sourceSavesPreviews(sourceDef.documentPreviews, sourceConfig),
                 }),
               },
               context,

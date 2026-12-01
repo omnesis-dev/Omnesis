@@ -44,6 +44,8 @@ let recordings: RecordingTranscriptionService | undefined;
 let keepAudioDays: number | undefined;
 /** The operator's `inference.recordings.selfVoice`; undefined leaves it unset. */
 let selfVoice: "off" | "match" | undefined;
+/** The operator's `inference.recordings.knownVoices`; undefined leaves it unset. */
+let knownVoices: "off" | "match" | undefined;
 
 const START = "2026-03-02T09:00:00.000Z";
 const voices = new ReplayVoiceSeparator();
@@ -116,6 +118,7 @@ beforeEach(() => {
   optedIn = undefined;
   keepAudioDays = undefined;
   selfVoice = undefined;
+  knownVoices = undefined;
   separator = voices;
   configListeners = [];
   app = serve({
@@ -133,6 +136,7 @@ beforeEach(() => {
           recordings: {
             ...(keepAudioDays === undefined ? {} : { keepAudioDays }),
             ...(selfVoice === undefined ? {} : { selfVoice }),
+            ...(knownVoices === undefined ? {} : { knownVoices }),
           },
         },
       }) as OmnesisConfig,
@@ -542,6 +546,118 @@ describe("recordings routes", () => {
     const readOnly = mintToken([SCOPE_READ]);
     expect((await request("GET", "/recordings/self-voice", undefined, readOnly)).status).toBe(403);
     expect((await request("PUT", "/recordings/self-voice", clip(24), readOnly)).status).toBe(403);
+  });
+
+  test("other people's voices are enrolled, recognised, undone, deleted and switched off", async () => {
+    const clip = (fields: Record<string, string>, seconds = 24, voice = "sister") => {
+      const form = new FormData();
+      const segments = Array.from({ length: Math.ceil(seconds / 8) }, (_, i) => ({
+        startMs: i * 8_000,
+        endMs: Math.min((i + 1) * 8_000, seconds * 1000),
+        text: "",
+        voice,
+      }));
+      form.set(
+        "audio",
+        new Blob([new TextEncoder().encode(JSON.stringify({ segments }))], { type: "audio/webm" }),
+        "voice.webm",
+      );
+      for (const [key, value] of Object.entries(fields)) form.set(key, value);
+      return form;
+    };
+    const refusal = async (res: Response) => [
+      res.status,
+      ((await res.json()) as { code: string }).code,
+    ];
+
+    expect(await (await request("GET", "/recordings/voices")).json()).toEqual({
+      setting: "off",
+      ready: true,
+      minSpeechMs: 20_000,
+      voices: [],
+    });
+    expect(
+      await refusal(await request("POST", "/recordings/voices", clip({ name: "aunt" }))),
+    ).toEqual([409, "KNOWN_VOICES_OFF"]);
+
+    knownVoices = "match";
+    expect(
+      await refusal(await request("POST", "/recordings/voices", clip({ name: "aunt" }, 10))),
+    ).toEqual([422, "VOICE_TOO_SHORT"]);
+    expect((await request("POST", "/recordings/voices", clip({}))).status).toBe(400);
+    expect(
+      (await request("POST", "/recordings/voices", clip({ name: "aunt", personId: "p" }))).status,
+    ).toBe(400);
+    expect((await request("POST", "/recordings/voices", clip({ personId: "nobody" }))).status).toBe(
+      400,
+    );
+    expect(
+      (await request("POST", "/recordings/voices", clip({ name: "aunt", voiceId: randomUUID() })))
+        .status,
+    ).toBe(404);
+    const created = await request("POST", "/recordings/voices", clip({ name: "aunt" }));
+    expect(created.status).toBe(201);
+    const voice = (await created.json()) as { id: string };
+    expect(voice).toMatchObject({ personId: null, name: "aunt", speechMs: 24_000, current: true });
+    const again = await request(
+      "POST",
+      "/recordings/voices",
+      clip({ name: "aunt", voiceId: voice.id }, 32),
+    );
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ id: voice.id, speechMs: 32_000 });
+    expect((await (await request("GET", "/recordings/voices")).json()).voices).toHaveLength(1);
+
+    const id = randomUUID();
+    await startRecording(id);
+    const script = JSON.stringify({
+      segments: [
+        { startMs: 0, endMs: 3_000, text: "Is the venue booked?", voice: "jamie" },
+        { startMs: 4_000, endMs: 6_000, text: "Booked for Friday.", voice: "sister" },
+      ],
+    });
+    await request("PUT", `/recordings/${id}/chunks/0`, chunkForm(0, script));
+    await request("POST", `/recordings/${id}/finish`, {
+      chunkCount: 1,
+      endedAt: "2026-03-02T09:01:00.000Z",
+    });
+    await vi.waitFor(async () => {
+      expect(await (await request("GET", `/recordings/${id}`)).json()).toMatchObject({
+        state: "done",
+      });
+    });
+    expect(documentContent(id)).toContain("[00:00:04] aunt: Booked for Friday.");
+    expect((await (await request("GET", `/recordings/${id}/speakers`)).json()).speakers).toEqual([
+      expect.objectContaining({ speaker: 1, name: null, voiceMatched: false }),
+      expect.objectContaining({ speaker: 2, name: "aunt", voiceMatched: true }),
+    ]);
+    const renamed = await request("PUT", `/recordings/${id}/speakers/2`, { name: "neighbour" });
+    expect((await renamed.json()).speakers[1]).toMatchObject({
+      name: "neighbour",
+      voiceMatched: false,
+    });
+
+    const readOnly = mintToken([SCOPE_READ]);
+    expect((await request("GET", "/recordings/voices", undefined, readOnly)).status).toBe(403);
+    expect(
+      (await request("POST", "/recordings/voices", clip({ name: "x" }), readOnly)).status,
+    ).toBe(403);
+    expect(
+      (await request("DELETE", `/recordings/voices/${voice.id}`, undefined, readOnly)).status,
+    ).toBe(403);
+    expect((await request("DELETE", `/recordings/voices/${voice.id}`)).status).toBe(204);
+    expect((await request("DELETE", `/recordings/voices/${voice.id}`)).status).toBe(404);
+    expect((await request("DELETE", "/recordings/voices/not-a-uuid")).status).toBe(404);
+
+    // Switching it off deletes every voice.
+    expect((await request("POST", "/recordings/voices", clip({ name: "aunt" }))).status).toBe(201);
+    const before = { inference: { recordings: { knownVoices } } } as OmnesisConfig;
+    knownVoices = "off";
+    const after = { inference: { recordings: { knownVoices } } } as OmnesisConfig;
+    for (const listener of configListeners) await listener(before, after, []);
+    await vi.waitFor(async () => {
+      expect((await (await request("GET", "/recordings/voices")).json()).voices).toEqual([]);
+    });
   });
 
   test("an enrolment still being read when the voice is deleted or switched off stores nothing", async () => {
@@ -961,6 +1077,7 @@ describe("recordings routes", () => {
     expect((await startRecording()).status).toBe(404);
     expect((await request("GET", `/recordings/${randomUUID()}`)).status).toBe(404);
     expect((await request("GET", "/recordings/self-voice")).status).toBe(404);
+    expect((await request("GET", "/recordings/voices")).status).toBe(404);
     const stable = await (await app.request("/health")).json();
     expect(stable.capabilities.recordings).toBeUndefined();
   });

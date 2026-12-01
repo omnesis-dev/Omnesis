@@ -36,7 +36,7 @@ public actor DocumentPreviewLoader: DocumentPreviewImageSource {
     public init(
         baseURL: URL,
         token: String,
-        session: URLSessionLike = OmnesisURLSession.shared,
+        session: URLSessionLike = OmnesisURLSession.client,
         cache: DocumentPreviewCache = .shared
     ) {
         self.baseURL = baseURL

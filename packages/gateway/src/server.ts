@@ -2453,6 +2453,8 @@ export function createServer(
         : {}),
       // Read on every pass too: turning it off deletes the enrolled voice.
       selfVoice: () => opts.configStore?.get().inference?.recordings?.selfVoice ?? "off",
+      // And so is this one: turning it off deletes every voice of others.
+      knownVoices: () => opts.configStore?.get().inference?.recordings?.knownVoices ?? "off",
       conversationGapMs: () =>
         (opts.configStore?.get().inference?.recordings?.conversationGapSeconds ??
           DEFAULT_CONVERSATION_GAP_SECONDS) * 1000,
@@ -2477,6 +2479,14 @@ export function createServer(
         recordings.selfVoiceSettingChanged(setting).catch((err: unknown) => {
           log.warn(
             `Deleting the owner's voice failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        });
+      }
+      const known = after.inference?.recordings?.knownVoices ?? "off";
+      if (before.inference?.recordings?.knownVoices !== after.inference?.recordings?.knownVoices) {
+        recordings.knownVoicesSettingChanged(known).catch((err: unknown) => {
+          log.warn(
+            `Deleting the known voices failed: ${err instanceof Error ? err.message : String(err)}`,
           );
         });
       }
