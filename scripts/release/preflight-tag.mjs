@@ -14,6 +14,27 @@ import { ALLOW_SCHEMA_CHANGE_FLAG, patchSchemaChange } from "./patch-schema-chec
 const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 /**
+ * The release's own records agree with its tree: the lockstep product version
+ * (`check-product-version.mjs`) and the migrations it applies, in its order
+ * (`released-migrations.mjs check`), which `release -- version` wrote and a
+ * later rebase or merge could have made stale.
+ */
+function checkReleaseRecords(root, tag) {
+  checkProductVersion(root, tag);
+  const migrations = spawnSync(
+    process.execPath,
+    [resolve(root, "scripts/release/released-migrations.mjs"), "check", tag.replace(/^v/u, "")],
+    { cwd: root, encoding: "utf8" },
+  );
+  if (migrations.status !== 0) {
+    throw new Error(
+      (migrations.stderr || migrations.stdout).trim() ||
+        `Could not check released-migrations.json for ${tag}`,
+    );
+  }
+}
+
+/**
  * The stable tags of `tag`'s own major.minor line that HEAD does not contain:
  * that line was released from another branch.
  */
@@ -42,7 +63,7 @@ function runGit(root, args) {
  * The release commit may be on any branch: a patch release is cut from a
  * branch that starts at an earlier release tag and carries only the fixes it
  * needs. Where HEAD stands against origin/main is reported, not enforced. A
- * commit main lacks must not change the gateway's schema version
+ * commit main lacks must not change the gateway's numbered migrations
  * (`patch-schema-check.mjs`) unless `allowSchemaChange` says the change is
  * main's own. A minor line is released from one branch only: a tag whose line
  * already has a release HEAD does not contain is refused.
@@ -58,7 +79,7 @@ export function preflightTag(
   tag,
   {
     git = runGit,
-    checkVersion = checkProductVersion,
+    checkVersion = checkReleaseRecords,
     gh = runGh,
     allowFailedInstallE2e = false,
     allowSchemaChange = false,

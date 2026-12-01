@@ -229,8 +229,9 @@ function commandVersion({ requestedVersion, dryRun }) {
 /**
  * Write `version` into everything that carries it once the workspace manifests
  * do: the plugin, extension and contract manifests, the lockfile, the native
- * project files, the recorded CLI surface and the lockstep guard. The surface
- * is this tree's own unless `surface` names another release's.
+ * project files, the recorded CLI surface and migrations, and the lockstep
+ * guard. The surface and migrations are this tree's own unless `surface` names
+ * another release's, whose migrations its caller has already recorded.
  */
 function writeVersionFields(version, { settled = false, surface = null } = {}) {
   // Re-synchronized even when the manifests already carry the target: a plugin
@@ -250,6 +251,16 @@ function writeVersionFields(version, { settled = false, surface = null } = {}) {
     ]);
   } else {
     writeFileSync(join(repoRoot, RELEASED_SURFACE_FILE), surface);
+  }
+  // The migrations this release applies, in its order, so main's convergence
+  // test replays the path a database it migrated takes. A patch carried onto
+  // main by sync-main brings its own entry instead.
+  if (surface === null) {
+    run(process.execPath, [
+      join(repoRoot, "scripts", "release", "released-migrations.mjs"),
+      "record",
+      version,
+    ]);
   }
   checkProductVersion(repoRoot, `v${version}`);
   console.log(`Product version ${version} is consistent across the repository.`);
@@ -549,9 +560,10 @@ function commandGithubRelease({ requestedVersion, runId, dryRun }) {
 
 /**
  * Carry a patch release cut on another branch onto `main` (sync-main.mjs):
- * commit, on a new branch off origin/main, the release's changelog sections,
- * its version while main is below it, and the deletion of the changesets it
- * consumed. It reads the release from its tag and never pushes; the pull
+ * commit, on a new branch off origin/main, the release's changelog sections
+ * and migration order, its version while main is below it, and the deletion
+ * of the changesets it consumed. It reads the release from its tag and never
+ * pushes; the pull
  * request is opened by the operator with the command it prints.
  */
 function commandSyncMain({ requestedVersion, dryRun }) {

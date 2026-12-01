@@ -1108,11 +1108,11 @@
         </p>
         <p>
           <code>GET /health</code> needs no token and returns the gateway's version and a
-          <code>compat</code> block with the connection and pairing protocol numbers and the
-          database schema version, enough for a client to decide whether it can talk to this
-          gateway. <code>GET /admin/compat</code>, with an admin token, returns the full picture:
-          every store and how it is versioned, every protocol and the versions it accepts, and the
-          oldest supported build per device kind.
+          <code>compat</code> block with the connection and pairing protocol numbers, the database
+          schema version and the newest database migration it knows, enough for a client to decide
+          whether it can talk to this gateway. <code>GET /admin/compat</code>, with an admin token,
+          returns the full picture: every store and how it is versioned, every protocol and the
+          versions it accepts, and the oldest supported build per device kind.
         </p>
 
         <nav class="docs-pager" aria-label="Pages">

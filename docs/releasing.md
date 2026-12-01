@@ -472,7 +472,10 @@ installer against the newest tag that exists.
    blocked.
 4. `npm run release -- version <x.y.z>` — every manifest, the lockfile, the
    plugin and extension manifests, the native project files, the recorded CLI
-   surface, and the lockstep guard.
+   surface, the release's migrations in its order
+   (`scripts/release/released-migrations.json`, which
+   `migration-convergence.test.ts` replays), and the lockstep guard, which
+   requires that entry.
 5. `npm run build && npm run typecheck && npm test` — full validation.
 6. Commit, then `npm run release -- pr`. It pushes the branch, then opens the
    pull request or, when one is open, refreshes its title and body.
@@ -569,16 +572,21 @@ that later updates to a release from `main` moves forward by version, and the
 update names only the patch's commits whose change the target lacks: a
 cherry-picked fix is not reported as left behind.
 
-**Schema changes.** Gateway migrations are numbered, and `main` owns the
-numbers. A migration added only on a release branch takes a number `main`
-gives to a different migration, so a host that installs the patch would skip
-or misapply `main`'s migration of that number on its next upgrade. When the
-release commit has commits `main` lacks, `tag` compares `LATEST_SCHEMA_VERSION`
+**Schema changes.** The gateway's numbered migrations are numbered by `main`:
+one added only on a release branch takes a number `main` gives to a different
+migration, so a host that installs the patch would skip or misapply `main`'s
+migration of that number on its next upgrade. When the release commit has
+commits `main` lacks, `tag` compares the numbered schema head
 (`packages/gateway/src/data/schema-version.ts`, read from each commit with
 `git show`) at HEAD with its value at the base release — the highest stable
-tag HEAD contains — and refuses a difference. Release a schema change from
-`main`; pass `--allow-schema-change` only when every migration on the branch is
-`main`'s own, cherry-picked unchanged at the number `main` gave it.
+tag HEAD contains — and refuses a difference; pass `--allow-schema-change` only
+when every numbered migration on the branch is `main`'s own, cherry-picked
+unchanged at the number `main` gave it. Keyed migrations, which follow the
+numbered chain, are identified by key and may ship in a patch: `tag` lists the
+ones the branch adds, and names any `origin/main` does not have yet. Each must
+reach `main` under the same key (as a no-op if `main` does not need it) before
+`main`'s next release, and `migration-convergence.test.ts` on `main` replays the
+patch's order once `sync-main` records it.
 
 **Recording the patch on `main`.** `npm run release -- sync-main <x.y.z>`
 reads the release from its tag and the base release it was cut from, and
@@ -593,7 +601,12 @@ commits on a new branch `sync-main/v<x.y.z>` off `origin/main`:
 - the deletion of the changesets the release consumed, when `main` takes its
   version, so `main`'s next release does not announce them again. A `main`
   already past the patch's line keeps them: its own users have not received
-  those changes yet.
+  those changes yet;
+- the release's entry in `scripts/release/released-migrations.json`, whatever
+  version `main` is at, so `main`'s convergence test replays the order in which
+  the patch applied its migrations. A keyed migration that exists only on the
+  branch must reach `main` under the same key first, or in the same pull
+  request: the convergence test fails on a recorded key `main` does not list.
 
 It never pushes; it prints the push and `gh pr create` commands. It does
 nothing for a release already on `main` or one `main` already carries, and

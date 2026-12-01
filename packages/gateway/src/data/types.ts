@@ -82,6 +82,13 @@ export interface StoredSyncState {
    * cannot read.
    */
   minimum_gateway_version: number;
+  /**
+   * The newest keyed migration that changes how cursors are interpreted, as
+   * known to the build that last wrote this row (`CURSOR_COMPAT_KEYS`), or
+   * `''` when none is. A build that does not know the key resets the source
+   * on startup (`runDowngradeCompatCheck`).
+   */
+  cursor_compat_keys: string;
 }
 
 export interface ListDocumentsOptions {

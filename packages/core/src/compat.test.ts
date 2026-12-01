@@ -14,11 +14,20 @@ import {
 } from "./push/enrolment.js";
 
 describe("buildCompatManifest", () => {
-  const manifest = buildCompatManifest({ productVersion: "1.2.3", mainDbSchemaVersion: 30 });
+  const migrations = { numberedHead: 25, head: "2026-01-02-fictional-step", count: 2 };
+  const manifest = buildCompatManifest({
+    productVersion: "1.2.3",
+    mainDbSchemaVersion: 30,
+    mainDbMigrations: migrations,
+  });
 
-  test("carries the supplied product version and main-DB schema head", () => {
+  test("carries the supplied product version, main-DB schema version and migrations", () => {
     expect(manifest.productVersion).toBe("1.2.3");
-    expect(manifest.stores.mainDb).toEqual({ policy: "numbered-migrations", version: 30 });
+    expect(manifest.stores.mainDb).toEqual({
+      policy: "keyed-migrations",
+      version: 30,
+      migrations,
+    });
   });
 
   test("classifies every persisted store", () => {

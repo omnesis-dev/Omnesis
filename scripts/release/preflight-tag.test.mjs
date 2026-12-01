@@ -149,7 +149,7 @@ test("a branch commit whose schema version is its base release's passes", () => 
 
 test("refuses a branch commit whose schema version moved since its base release", () => {
   expect(() => preflight(ghWith([run()]), { git: branchGit({ headSchema: 226 }) })).toThrow(
-    /LATEST_SCHEMA_VERSION is 226 here and 225 at v0\.8\.1[\s\S]*--allow-schema-change/u,
+    /The numbered schema head is 226 here and 225 at v0\.8\.1[\s\S]*--allow-schema-change/u,
   );
 });
 
@@ -159,7 +159,7 @@ test("--allow-schema-change releases the schema change and says so", () => {
     allowSchemaChange: true,
   });
   expect(notes[1]).toMatch(
-    /^! LATEST_SCHEMA_VERSION is 226 here and 225 at v0\.8\.1.*Releasing anyway: --allow-schema-change\.$/u,
+    /^! The numbered schema head is 226 here and 225 at v0\.8\.1.*Releasing anyway: --allow-schema-change\.$/u,
   );
 });
 

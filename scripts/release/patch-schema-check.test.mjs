@@ -8,8 +8,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
+  KEYED_MIGRATIONS_FILE,
   SCHEMA_VERSION_FILE,
-  parseSchemaVersion,
+  parseMigrationKeys,
+  parseNumberedHead,
   patchSchemaChange,
 } from "./patch-schema-check.mjs";
 
@@ -29,14 +31,14 @@ function runGit(root, args) {
   return { code: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
 }
 
-describe("parseSchemaVersion", () => {
+describe("parseNumberedHead", () => {
   test("reads the repository's own declaration", () => {
     const source = readFileSync(join(repoRoot, SCHEMA_VERSION_FILE), "utf8");
-    expect(parseSchemaVersion(source)).toBeGreaterThan(0);
+    expect(parseNumberedHead(source)).toBeGreaterThan(0);
   });
 
   test("returns null without the declaration", () => {
-    expect(parseSchemaVersion("export const OTHER = 3;\n")).toBeNull();
+    expect(parseNumberedHead("export const OTHER = 3;\n")).toBeNull();
   });
 });
 
@@ -81,7 +83,7 @@ describe("patchSchemaChange", () => {
     commitSchema(226, "a migration on the branch");
     const result = patchSchemaChange(repo, runGit);
     expect(result.refusal).toMatch(
-      /LATEST_SCHEMA_VERSION is 226 here and 225 at v0\.8\.1, the release this branch starts from/u,
+      /The numbered schema head is 226 here and 225 at v0\.8\.1, the release this branch starts from/u,
     );
     expect(result.refusal).toMatch(/skip or misapply/u);
   });
@@ -90,7 +92,7 @@ describe("patchSchemaChange", () => {
     commitSchema(226, "main's migration, cherry-picked");
     expect(patchSchemaChange(repo, runGit, { allowed: true })).toEqual({
       note: expect.stringMatching(
-        /^! LATEST_SCHEMA_VERSION is 226 here.*--allow-schema-change\.$/u,
+        /^! The numbered schema head is 226 here.*--allow-schema-change\.$/u,
       ),
     });
   });
@@ -109,13 +111,80 @@ describe("patchSchemaChange", () => {
     git("tag", "-a", "v0.0.1", "-m", "0.0.1");
     commitSchema(1, "the schema file");
     expect(patchSchemaChange(repo, runGit).refusal).toMatch(
-      /v0\.0\.1 declares no LATEST_SCHEMA_VERSION/u,
+      /v0\.0\.1 declares no numbered schema head/u,
     );
   });
 
   test("no base release means nothing to compare", () => {
     git("switch", "-q", "--orphan", "untagged");
     commitSchema(1, "first");
+    expect(patchSchemaChange(repo, runGit)).toBeNull();
+  });
+});
+
+describe("keyed migrations on a patch branch", () => {
+  let repo;
+  const git = (...args) => {
+    const result = runGit(repo, args);
+    if (result.code !== 0) throw new Error(result.stderr);
+    return result.stdout.trim();
+  };
+  const commitKeyed = (keys, message) => {
+    mkdirSync(join(repo, dirname(SCHEMA_VERSION_FILE)), { recursive: true });
+    writeFileSync(
+      join(repo, SCHEMA_VERSION_FILE),
+      "export const LEGACY_SCHEMA_HEAD = 225;\n" +
+        "export const KEYED_SCHEMA_VERSION = 1_000_000;\n" +
+        "export const LATEST_SCHEMA_VERSION = KEYED_SCHEMA_VERSION;\n",
+    );
+    writeFileSync(
+      join(repo, KEYED_MIGRATIONS_FILE),
+      "export const KEYED_MIGRATIONS = [\n" +
+        keys.map((key) => `  {\n    key: "${key}",\n    description: "x",\n  },\n`).join("") +
+        "];\n",
+    );
+    git("add", "-A");
+    git("commit", "-q", "-m", message);
+  };
+
+  beforeEach(() => {
+    repo = mkdtempSync(join(tmpdir(), "omnesis-keyed-check-"));
+    git("init", "-q", "-b", "main");
+    commitKeyed(["2030-01-01-base"], "0.9.0");
+    git("tag", "-a", "v0.9.0", "-m", "0.9.0");
+    commitKeyed(["2030-01-01-base", "2030-01-05-on-main"], "a migration on main");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    git("switch", "-q", "-c", "release/0.9", "v0.9.0");
+  });
+  afterEach(() => rmSync(repo, { recursive: true, force: true }));
+
+  test("reads keys in list order and the numbered head of either layout", () => {
+    expect(
+      parseMigrationKeys(readFileSync(join(repoRoot, KEYED_MIGRATIONS_FILE), "utf8")).length,
+    ).toBeGreaterThan(0);
+    expect(parseNumberedHead("export const LEGACY_SCHEMA_HEAD = 225;\n")).toBe(225);
+    expect(parseNumberedHead("export const LATEST_SCHEMA_VERSION = 220;\n")).toBe(220);
+  });
+
+  test("a keyed migration cherry-picked from main is listed, not refused", () => {
+    commitKeyed(["2030-01-01-base", "2030-01-05-on-main"], "cherry-pick main's migration");
+    const result = patchSchemaChange(repo, runGit);
+    expect(result.refusal).toBeUndefined();
+    expect(result.note).toMatch(/adds keyed migration\(s\) 2030-01-05-on-main/u);
+    expect(result.note).not.toMatch(/origin\/main does not have/u);
+  });
+
+  test("a keyed migration only on the branch is listed, and main's missing key is named", () => {
+    commitKeyed(["2030-01-01-base", "2030-01-09-branch-only"], "a branch-only migration");
+    const result = patchSchemaChange(repo, runGit);
+    expect(result.refusal).toBeUndefined();
+    expect(result.note).toMatch(/origin\/main does not have 2030-01-09-branch-only yet/u);
+  });
+
+  test("a branch adding no keyed migration has nothing to say", () => {
+    writeFileSync(join(repo, "fix.txt"), "a fix\n");
+    git("add", "fix.txt");
+    git("commit", "-q", "-m", "a fix");
     expect(patchSchemaChange(repo, runGit)).toBeNull();
   });
 });
