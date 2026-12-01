@@ -618,10 +618,6 @@ describe("the pairing QR", () => {
  */
 describe("beside the cloud relay", () => {
   beforeEach(async () => {
-    await service.shutdown();
-    db.close();
-    rmSync(dir, { recursive: true, force: true });
-    await boot("connected");
     await adminCall("POST", "/admin/tailscale/enable", { enabled: true });
     await until((s) => s.connection === "connected");
   });

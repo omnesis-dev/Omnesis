@@ -63,11 +63,16 @@ import { SyntheticE2EHarness } from "./synth-harness.js";
  *   (8) a running browser keeps its device row's version current without a
  *       re-pair: the version it reports on its probe and its pushes replaces
  *       the one it paired with, a malformed report changes nothing, and a
- *       repeated identical report writes nothing.
+ *       repeated identical report writes nothing;
  *   (9) a page screenshot is refused while the shared policy has screenshots
  *       off, is stored behind its page once they are on, is served back with
  *       its type and an ETag and named on the document, and is deleted with
- *       its page — deleted for good, or purged with an excluded domain.
+ *       its page — deleted for good, or purged with an excluded domain;
+ *   (10) the built-in mail, messaging and password-manager sites and
+ *       credential paths are refused with no policy entry at all — by the
+ *       browser's judge and again by the gateway on ingest;
+ *   (11) a page pushed with credentials in its text — by a browser that did
+ *       not redact them — is stored with them redacted, on both planes.
  *
  * All fixtures are invented (example.com hosts, fictional titles/text) — never
  * real corpus.
@@ -121,6 +126,16 @@ async function hashText(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+
+/** Invented credentials, assembled at run time so no scanner matches this file. */
+const FAKE_GITHUB_TOKEN = ["gh", "p_", "Q7rT2mX9pL4vN8kB3cZ6wY1hJ5dF0sGaAbCd"].join("");
+const FAKE_JWT = [
+  "ey",
+  "JhbGciOiJIUzI1NiJ9",
+  ".ey",
+  "JzdWIiOiJmaWN0aW9uYWwifQ",
+  ".c2lnbmF0dXJl",
+].join("");
 
 describe("Browser-capture push path (spawned gateway)", () => {
   let harness: SyntheticE2EHarness;
@@ -889,5 +904,90 @@ describe("Browser-capture push path (spawned gateway)", () => {
       }
     ).items.find((d) => d.id === browserProfile.deviceId);
     expect(sibling?.version ?? null).not.toBe(nextVersion);
+  });
+
+  test("(10) built-in sites and credential paths are refused with no policy entry", async () => {
+    const policy = await new CapturePolicyClient(gatewayUrl, webToken, nodeFetch).read();
+    const context = { gatewayHost: new URL(gatewayUrl).hostname, now: Date.now() };
+    // No source owns a password manager and the policy names none.
+    expect(policy.ownedDomains).not.toContain("bitwarden.com");
+    expect(policy.excludedDomains).not.toContain("bitwarden.com");
+    expect(judgeCaptureUrl(policy, "https://vault.bitwarden.com/#/vault", context)).toEqual({
+      allowed: false,
+      reason: "built-in-domain",
+    });
+    // The gateway applies the same verdicts on ingest: a browser that ignored
+    // them gets its page turned away, like one deleted for good.
+    const pusher = newClient(new MemStore());
+    for (const url of [
+      "https://www.linkedin.com/messaging/thread/1",
+      "https://vault.bitwarden.com/vault",
+    ]) {
+      await pusher.enqueueDocument(
+        await buildWebPageDocument({
+          normalizedUrl: url,
+          title: `Invented page at ${url}`,
+          text: `Invented body for ${url}, long enough to be kept by the extractor.`,
+          contentHash: await hashText(url),
+          visitedAt: new Date().toISOString(),
+          browserProfile,
+        }),
+      );
+    }
+    const before = await webDocCount();
+    expect(await pusher.drain()).toMatchObject({ delivered: 0, suppressed: 2 });
+    expect(await webDocCount()).toBe(before);
+    for (const url of [
+      "https://code.example.org/settings/tokens",
+      "https://cloud.example.org/account/api-keys",
+      "https://team.example.org/cdn-cgi/access/login/team.example.org",
+      "https://app.example.org/reset/Zm9yZ290LXBhc3N3b3JkLXRva2Vu",
+    ]) {
+      expect(judgeCaptureUrl(policy, url, context), url).toEqual({
+        allowed: false,
+        reason: "skipped-path",
+      });
+    }
+  });
+
+  test("(11) credentials a browser did not redact are redacted on ingest, on both planes", async () => {
+    const client = newClient(new MemStore());
+    const url = "https://wiki.example.org/runbooks/fictional-deploy";
+    const title = `Deploy runbook ${FAKE_GITHUB_TOKEN}`;
+    const text = `The invented Northstar deploy reads DEPLOY_TOKEN=${FAKE_GITHUB_TOKEN} and sends Authorization: Bearer ${FAKE_JWT} with every request.`;
+    const visitedAt = new Date().toISOString();
+    await client.enqueueDocument(
+      await buildWebPageDocument({
+        normalizedUrl: url,
+        title,
+        text,
+        contentHash: await hashText(text),
+        visitedAt,
+        browserProfile,
+      }),
+    );
+    await client.enqueueVisit(
+      buildPageVisit({ normalizedUrl: url, title, visitedAt, dwellMs: 6100, browserProfile }),
+    );
+    expect((await client.drain()).delivered).toBe(2);
+
+    const hit = (await searchDocs("Northstar deploy")).find((d) => d.source_id === "web");
+    expect(hit, "the redacted page is still searchable by its text").toBeDefined();
+    const stored = (await harness.gatewayJson(`/documents/${hit!.id}`)) as {
+      title: string;
+      content: string;
+      contentHash?: string;
+      content_hash?: string;
+    };
+    expect(stored.title).toBe("Deploy runbook [redacted]");
+    expect(stored.content).toBe(
+      "The invented Northstar deploy reads DEPLOY_TOKEN=[redacted] and sends Authorization: [redacted] with every request.",
+    );
+    expect(stored.content).not.toContain(FAKE_GITHUB_TOKEN);
+    expect(stored.content).not.toContain(FAKE_JWT);
+    expect(stored.contentHash ?? stored.content_hash).toBe(await hashText(stored.content));
+
+    const visits = await sql(`SELECT title FROM page_visits WHERE url = '${url}'`);
+    expect(visits.rows.map((row) => String(row[0]))).toEqual(["Deploy runbook [redacted]"]);
   });
 });

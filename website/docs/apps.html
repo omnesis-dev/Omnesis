@@ -1326,13 +1326,16 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           source's safety cutoff, and backlog age starts at that point.
         </p>
         <p>
-          Set-aside batches stay on the phone, but only the most recent are kept, and discarding
-          them is final. Whether the data comes back on a re-sync depends on the source. One that
-          re-reads a window of history each time, like Apple Health, can resend retained data. An
-          ordinary Photos sync does not replay its whole library; resyncing that phone's
-          contribution, or turning Photos off and on again, re-reads the photos it can still access.
-          Deleted or no-longer-accessible originals cannot be recovered that way. Treat a set-aside
-          batch as data that did not make it.
+          Set-aside batches stay on the phone, and discarding them is final. On Android only the
+          most recent are kept. On iPhone a batch is kept for 30 days after it is set aside, and
+          none is deleted to make room for another: once the space for them is full, a batch that
+          still cannot be delivered waits in the upload queue instead, the warning says how many
+          wait that way, and Discard makes room. Whether the data comes back on a re-sync depends on
+          the source. One that re-reads a window of history each time, like Apple Health, can resend
+          retained data. An ordinary Photos sync does not replay its whole library; resyncing that
+          phone's contribution, or turning Photos off and on again, re-reads the photos it can still
+          access. Deleted or no-longer-accessible originals cannot be recovered that way. Treat a
+          set-aside batch as data that did not make it.
         </p>
 
         <h2 id="support">Mobile app support</h2>

@@ -261,7 +261,7 @@ describe("eligibility", () => {
     await background.start();
   });
 
-  it("lets an ordinary page arm and reports the password-field rule", async () => {
+  it("lets an ordinary page arm and reports the sensitive-field rule", async () => {
     expect(
       await ask<CaptureEligibilityResponse>({
         type: "capture-eligibility",

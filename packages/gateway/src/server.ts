@@ -1062,11 +1062,14 @@ export function createServer(
     sourceWriteEpochFence,
     cascadeCognitionFor: cascadeDeleted,
   });
+  // Bound once the capture policy service exists below; it needs this service to purge.
+  const webCapturePolicyRef: { current?: WebCapturePolicyService } = {};
   const documentService = new DocumentService({
     db,
     writeGate: w,
     previewStore,
     events: eventService,
+    webCapturePolicy: () => webCapturePolicyRef.current?.ingestPolicy() ?? null,
     ingestYieldBatch: opts?.ingestYieldBatch,
     configStore: opts?.configStore,
     config: opts?.config,
@@ -2150,6 +2153,7 @@ export function createServer(
     screenshotsAvailable: () => previewService !== undefined,
     onChanged: () => statusCache.bump(),
   });
+  webCapturePolicyRef.current = webCapturePolicy;
   mountWebCapturePolicyRoutes(app, webCapturePolicy);
 
   if (previewService) registerWebPreviewAdmission(previewService, webCapturePolicy);
@@ -2617,6 +2621,7 @@ export function createServer(
     sourceService,
     // `/sql` runs on worker threads of its own, under its time limit.
     ...(opts?.sqlQueryRunner ? { sqlQueryRunner: opts.sqlQueryRunner } : {}),
+    webCapturePolicy: () => webCapturePolicy.ingestPolicy(),
   });
 
   // Push status / test, used by `omnesis push status|test`. Shares the

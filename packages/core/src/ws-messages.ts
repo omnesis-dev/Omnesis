@@ -933,6 +933,29 @@ export const deviceUpdateResultEvent = z.union([
   z.object({ commit: sourceCommitSchema, ...deviceUpdateResultFields }).strict(),
 ]);
 
+/**
+ * A device's own account of its commanded self-update, sent in every hello
+ * by a device that keeps one. `running` names the update it is running now;
+ * `result` is the outcome of the last one when no connection has carried it
+ * yet — the gateway restarted while the update ran. Its presence alone says
+ * the device reports both, so a hello without `running` or `result` means no
+ * update is under way there and none has an outcome still to tell.
+ *
+ * Read from the hello's open capability bag rather than declared in its
+ * schema: a malformed status from a newer device must not fail the hello, so
+ * it is parsed where it is used and ignored when it does not parse.
+ */
+export const deviceSelfUpdateStatusSchema = z.object({
+  running: z
+    .union([
+      z.object({ version: productVersionSchema }).strict(),
+      z.object({ commit: sourceCommitSchema }).strict(),
+    ])
+    .optional(),
+  result: deviceUpdateResultEvent.optional(),
+});
+export type DeviceSelfUpdateStatus = z.infer<typeof deviceSelfUpdateStatusSchema>;
+
 const deviceDoctorResultEvent = z.union([
   z.object({ runId: doctorRunIdSchema, report: doctorReportSchema }).strict(),
   z

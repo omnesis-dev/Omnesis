@@ -569,6 +569,17 @@ describe("hosted iOS simulator preparation", () => {
       expect(setup).toBeLessThan(steps.findIndex((step) => step.name?.startsWith("lane [")));
       expect(workflow.jobs[job].env?.[variable]).toBeUndefined();
     }
+    // A booted phone can be missing from Xcode's destinations for a while;
+    // xcodebuild then exits 70 before compiling anything.
+    const build = workflow.jobs["build-and-test"].steps;
+    const discover = build.findIndex((step) =>
+      step.run?.includes("scripts/ci/wait-ios-destination.mjs"),
+    );
+    expect(discover).toBeGreaterThan(
+      build.findIndex((step) => step.run?.includes("scripts/ci/resolve-ios-packages.sh")),
+    );
+    expect(discover).toBeLessThan(build.findIndex((step) => step.name === "lane [ios-build]"));
+    expect(build[discover].run).toContain('"$IOS_DESTINATION"');
     const mobile = parse(read(".github/workflows/mobile-journeys.yml")).jobs;
     const journeys = mobile.ios.steps;
     expect(journeys.find((step) => step.name === "Prepare iPhone simulator").run).toContain(
@@ -702,6 +713,14 @@ describe("Xcode simulator destination discovery", () => {
     const check = discovery([
       `${heading}\n${placeholder}\nIneligible destinations for the "Omnesis" scheme:\n${phone}`,
     ]);
+    expect(check.invoke).toThrow("did not discover eligible destination");
+  });
+
+  it("reads Xcode 27.1's compatible and incompatible destination headings", () => {
+    const compatible = 'Destinations compatible with the "Omnesis" scheme:';
+    const incompatible = 'Destinations incompatible with the "Omnesis" scheme:';
+    discovery([`${compatible}\n${placeholder}\n${phone}\n\n${incompatible}`]).invoke();
+    const check = discovery([`${compatible}\n${placeholder}\n${incompatible}\n${phone}`]);
     expect(check.invoke).toThrow("did not discover eligible destination");
   });
 

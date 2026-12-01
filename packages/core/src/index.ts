@@ -1060,9 +1060,11 @@ export {
   parseResponsePayload,
   parseEventPayload,
   deviceUpdateResultEvent,
+  deviceSelfUpdateStatusSchema,
 } from "./ws-messages.js";
 
 export type {
+  DeviceSelfUpdateStatus,
   WsCommandRegistry,
   WsCommandType,
   WsEventRegistry,

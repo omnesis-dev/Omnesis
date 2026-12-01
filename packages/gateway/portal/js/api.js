@@ -309,6 +309,8 @@ async function request(method, path, opts = {}) {
       // The gateway's own sentence about what went wrong, for surfaces that
       // show the operator a message rather than the request line.
       if (typeof envelope?.error === "string") err.serverMessage = envelope.error;
+      // Structured validation diagnostics when a route refuses a definition.
+      if (Array.isArray(envelope?.diagnostics)) err.diagnostics = envelope.diagnostics;
     } catch {
       // Non-JSON error bodies still use the status/message contract above.
     }
@@ -1610,6 +1612,12 @@ export const getWatchV2JudgeExchanges = (watchId, { limit = 20 } = {}) =>
 
 export const deleteWatchV2Watch = (watchId) =>
   watchV2Request("DELETE", `/admin/watch/watches/${encodeURIComponent(watchId)}`);
+
+export const restampWatchV2Watch = (watchId) =>
+  watchV2Request("POST", `/admin/watch/watches/${encodeURIComponent(watchId)}/restamp`);
+
+export const restampWatchV2Watches = () =>
+  watchV2Request("POST", "/admin/watch/restamp");
 
 // The Privacy landing feed: every exchange, newest first, across conversations.
 export const listPrivacyExchangeFeed = ({ limit = 50, cursor } = {}) =>

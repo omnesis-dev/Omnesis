@@ -23,6 +23,7 @@ import {
 } from "@omnesis/provider-web/capture-policy";
 import { SCOPE_ADMIN, SCOPE_READ, SCOPE_WRITE_ALL, SourceType, writeScope } from "@omnesis/types";
 import { SourceId, type Scope } from "@omnesis/types";
+import { MAX_CAPTURED_TEXT_CHARS } from "@omnesis/provider-web/redact-secrets";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { createServer } from "../../server.js";
 import { DocumentPreviewStore } from "../../previews/store.js";
@@ -531,5 +532,217 @@ describe("a browser token's reach", () => {
     const res = await call("/documents/delete-all/source/web", browserToken, { method: "POST" });
     expect(res.status).toBe(403);
     expect(webDocUrls()).toEqual(["https://a.example/one"]);
+  });
+});
+
+describe("secret redaction on ingest", () => {
+  /** Invented credential, assembled at run time so no scanner matches this file. */
+  const token = ["gh", "p_", "Q7rT2mX9pL4vN8kB3cZ6wY1hJ5dF0sGaAbCd"].join("");
+
+  test("a captured page's title and text are redacted before they are stored", async () => {
+    const page = {
+      ...webPage("https://a.example/runbook"),
+      title: `Runbook ${token}`,
+      content: `Set DEPLOY_TOKEN=${token} and password: correct-horse before the fictional deploy.`,
+    };
+    const res = await call("/documents", browserToken, {
+      method: "POST",
+      body: JSON.stringify({ documents: [page] }),
+    });
+    expect(res.status).toBe(200);
+    const stored = db
+      .prepare<[], { title: string; content: string; content_hash: string }>(
+        "SELECT title, content, content_hash FROM documents WHERE source_id = 'web'",
+      )
+      .get()!;
+    expect(stored.title).toBe("Runbook [redacted]");
+    expect(stored.content).toBe(
+      "Set DEPLOY_TOKEN=[redacted] and password: [redacted] before the fictional deploy.",
+    );
+    expect(stored.content).not.toContain(token);
+    expect(stored.content_hash).not.toBe(page.contentHash);
+  });
+
+  test("a page visit's title is redacted before it is stored", async () => {
+    const schema: AnalyticsTableSchema = {
+      tableName: "page_visits",
+      displayName: "Page visits",
+      description: "Invented visits",
+      columns: [
+        { name: "url", type: "VARCHAR", description: "Page URL", references: "url" },
+        { name: "title", type: "VARCHAR", description: "Title", nullable: true },
+        { name: "visited_at", type: "TIMESTAMPTZ", description: "When" },
+      ],
+      primaryKey: ["url", "visited_at"],
+      semanticTimeColumn: "visited_at",
+      record: { titleColumns: ["title", "url"], keyColumns: ["url", "visited_at"] },
+    };
+    const res = await call("/analytics/ingest", browserToken, {
+      method: "POST",
+      body: JSON.stringify({
+        tableName: "page_visits",
+        sourceId: "web",
+        schema,
+        records: [
+          {
+            url: "https://a.example/runbook",
+            title: `Runbook ${token}`,
+            visited_at: "2026-01-15T10:00:00Z",
+          },
+        ],
+      }),
+    });
+    expect(res.status).toBe(200);
+    const rows = (await analyticsDb.executeQuery("SELECT title FROM page_visits", { limit: 10 }))
+      .rows;
+    expect(rows.map((row) => String(row[0]))).toEqual(["Runbook [redacted]"]);
+  });
+});
+
+describe("the backstop on ingest", () => {
+  /** Invented credential, assembled at run time so no scanner matches this file. */
+  const token = ["gh", "p_", "Q7rT2mX9pL4vN8kB3cZ6wY1hJ5dF0sGaAbCd"].join("");
+  const visitsSchema: AnalyticsTableSchema = {
+    tableName: "page_visits",
+    displayName: "Page visits",
+    description: "Invented visits",
+    columns: [
+      { name: "url", type: "VARCHAR", description: "Page URL", references: "url" },
+      { name: "title", type: "VARCHAR", description: "Title", nullable: true },
+      { name: "visited_at", type: "TIMESTAMPTZ", description: "When" },
+    ],
+    primaryKey: ["url", "visited_at"],
+    semanticTimeColumn: "visited_at",
+    record: { titleColumns: ["title", "url"], keyColumns: ["url", "visited_at"] },
+  };
+
+  test("pages and visits the capture policy refuses are turned away, named as suppressed", async () => {
+    expect(
+      (
+        await call("/web-capture-policy/excluded-domains", browserToken, {
+          method: "POST",
+          body: JSON.stringify({ domain: "bank.example" }),
+        })
+      ).status,
+    ).toBe(200);
+    const refused = [
+      "https://vault.bitwarden.com/vault",
+      "https://online.bank.example/statements",
+      "https://code.example.org/settings/tokens",
+    ];
+    const result = await pushPages(...refused, "https://blog.example.org/post");
+    expect(result.ingested).toBe(1);
+    expect(result.suppressed).toEqual(refused.map((url) => `id-${url}`));
+    expect(webDocUrls()).toEqual(["https://blog.example.org/post"]);
+
+    const visits = await call("/analytics/ingest", browserToken, {
+      method: "POST",
+      body: JSON.stringify({
+        tableName: "page_visits",
+        sourceId: "web",
+        schema: visitsSchema,
+        records: [
+          {
+            url: "https://online.bank.example/statements",
+            title: "Statements",
+            visited_at: "2026-01-15T10:00:00Z",
+          },
+          {
+            url: "https://blog.example.org/post",
+            title: "Post",
+            visited_at: "2026-01-15T10:00:00Z",
+          },
+        ],
+      }),
+    });
+    expect(visits.status).toBe(200);
+    const rows = (await analyticsDb.executeQuery("SELECT url FROM page_visits", { limit: 10 }))
+      .rows;
+    expect(rows.map((row) => String(row[0]))).toEqual(["https://blog.example.org/post"]);
+  });
+
+  test("a token link is judged by the address it arrived with, before redaction", async () => {
+    const jwt = [
+      "ey",
+      "JhbGciOiJIUzI1NiJ9",
+      ".ey",
+      "JzdWIiOiJmaWN0aW9uYWwifQ",
+      ".c2lnbmF0dXJl",
+    ].join("");
+    const link = `https://app.example.org/magic/${jwt}`;
+    const result = await pushPages(link);
+    expect(result).toMatchObject({ ingested: 0, suppressed: [`id-${link}`] });
+    expect(webDocUrls()).toEqual([]);
+  });
+
+  test("a page longer than the extension's cap is stored cut to it", async () => {
+    const line = "An invented line of a very long fictional page.\n";
+    const page = { ...webPage("https://a.example/long"), content: line.repeat(10_000) };
+    const res = await call("/documents", browserToken, {
+      method: "POST",
+      body: JSON.stringify({ documents: [page] }),
+    });
+    expect(res.status).toBe(200);
+    const stored = db
+      .prepare<[], { content: string }>("SELECT content FROM documents WHERE source_id = 'web'")
+      .get();
+    expect(stored!.content.length).toBeLessThanOrEqual(MAX_CAPTURED_TEXT_CHARS);
+    expect(stored!.content.length).toBeGreaterThan(MAX_CAPTURED_TEXT_CHARS * 0.8);
+  });
+
+  test("a web page with no http(s) address is turned away", async () => {
+    const page = { ...webPage("https://a.example/x"), metadata: {} };
+    const res = await call("/documents", browserToken, {
+      method: "POST",
+      body: JSON.stringify({ documents: [page] }),
+    });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { suppressed?: string[] }).suppressed).toEqual([page.externalId]);
+    expect(webDocUrls()).toEqual([]);
+  });
+
+  test("a token without the source's scope is refused before its visit rows are read", async () => {
+    const notesToken = mintToken("cli", [writeScope(SourceType("notes"))]);
+    const title = "x".repeat(1_000);
+    const started = performance.now();
+    const res = await call("/analytics/ingest", notesToken, {
+      method: "POST",
+      body: JSON.stringify({
+        tableName: "page_visits",
+        sourceId: "web",
+        records: Array.from({ length: 200 }, (_, i) => ({
+          url: `https://a.example/${i}`,
+          title: `${title}eyJ-${"eyJ-".repeat(200)}`,
+          visited_at: "2026-01-15T10:00:00Z",
+        })),
+      }),
+    });
+    expect(res.status).toBe(403);
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
+  test("a page's address and metadata are redacted before they are stored", async () => {
+    const page = {
+      ...webPage("https://maya:hunter-two@a.example/cb?access_token=abc&tab=2"),
+      metadata: {
+        sourceUrl: "https://maya:hunter-two@a.example/cb?access_token=abc&tab=2",
+        tags: [`tag ${token}`],
+        extra: { browserProfileLabel: `Work ${token}` },
+      },
+    };
+    const res = await call("/documents", browserToken, {
+      method: "POST",
+      body: JSON.stringify({ documents: [page] }),
+    });
+    expect(res.status).toBe(200);
+    const stored = db
+      .prepare<[], { source_url: string; metadata: string }>(
+        "SELECT source_url, metadata FROM documents WHERE source_id = 'web'",
+      )
+      .get()!;
+    expect(stored.source_url).toBe("https://a.example/cb?tab=2");
+    expect(stored.metadata).not.toContain(token);
+    expect(stored.metadata).not.toContain("access_token");
+    expect(stored.metadata).not.toContain("hunter-two");
   });
 });

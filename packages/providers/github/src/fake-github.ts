@@ -96,12 +96,19 @@ export interface FakeCommit {
   files?: Array<{ filename: string; additions?: number; deletions?: number }>;
   additions?: number;
   deletions?: number;
+  /** Branches the commit is on; absent means the default branch only. */
+  branches?: string[];
 }
+
+/** The fake's default branch name. */
+export const FAKE_DEFAULT_BRANCH = "main";
 
 export interface FakeRepo {
   threads: FakeThread[];
   discussions: FakeDiscussion[];
   commits: FakeCommit[];
+  /** Listed by `/user/repos` as a fork. */
+  fork?: boolean;
 
   /**
    * Invoked after each discovery page is served, with the number of pages
@@ -300,6 +307,13 @@ export class FakeGithub {
     return this.json(slice, hasNext ? { link: `<${base}&page=${pageNum + 1}>; rel="next"` } : {});
   }
 
+  /** The default branch plus every branch a commit is on, sorted. */
+  private branchesOf(repo: FakeRepo): string[] {
+    const names = new Set([FAKE_DEFAULT_BRANCH]);
+    for (const c of repo.commits) for (const b of c.branches ?? []) names.add(b);
+    return [...names].sort();
+  }
+
   private handleRest(url: URL): Response {
     const path = url.pathname;
     const page = Number(url.searchParams.get("page") ?? "1");
@@ -308,7 +322,7 @@ export class FakeGithub {
     if (path === "/user") return this.json({ login: "tester", name: "Test Er" });
     if (path === "/user/repos") {
       return this.page(
-        [...this.repos.keys()].map((full_name) => ({ full_name })),
+        [...this.repos].map(([full_name, r]) => ({ full_name, fork: r.fork === true })),
         page,
         url.toString(),
       );
@@ -377,14 +391,32 @@ export class FakeGithub {
           headers: { "content-type": "application/json" },
         });
       }
+      const branch = url.searchParams.get("sha") ?? FAKE_DEFAULT_BRANCH;
+      // GitHub answers a ref it cannot resolve with 404.
+      if (!this.branchesOf(repo).includes(branch)) return new Response("{}", { status: 404 });
+      const author = url.searchParams.get("author")?.toLowerCase();
       const rows = repo.commits
         .filter((c) => !since || c.date >= since)
+        .filter((c) => (c.branches ?? [FAKE_DEFAULT_BRANCH]).includes(branch))
+        .filter(
+          (c) =>
+            !author ||
+            c.authorLogin?.toLowerCase() === author ||
+            c.authorEmail?.toLowerCase() === author,
+        )
         .sort((a, b) => b.date.localeCompare(a.date))
         .map((c) => ({
           sha: c.sha,
           commit: { committer: { date: c.date }, author: { date: c.date } },
         }));
       return this.page(rows, page, url.toString());
+    }
+    if (rest === "/branches") {
+      return this.page(
+        this.branchesOf(repo).map((name) => ({ name })),
+        page,
+        url.toString(),
+      );
     }
     const cm = /^\/commits\/([0-9a-f]+)$/.exec(rest);
     if (cm) {

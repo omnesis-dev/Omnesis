@@ -54,9 +54,128 @@ import type {
   SourceOntology,
 } from "./snapshot.js";
 
+/**
+ * What kind of ontology entry a watch validation consulted.
+ *
+ * Kept small and operator-facing so a diff between the surface a watch was
+ * approved against and the surface it sees now can say which source profile,
+ * metadata field, analytics table or person entry moved.
+ */
+export type SurfaceEntryKind =
+  "source" | "metadata-field" | "table" | "person" | "source-list" | "table-list";
+
+/** One entry consulted during validation, hashed independently for drift diffs. */
+export interface RecordedSurfaceEntry {
+  readonly key: string;
+  readonly kind: SurfaceEntryKind;
+  readonly target: string | null;
+  readonly field?: string;
+  readonly digest: string;
+}
+
+export type SurfaceChangeType = "changed" | "added" | "removed";
+
+/** One logical ontology entry that moved between two validations. */
+export interface SurfaceChange {
+  readonly kind: SurfaceEntryKind;
+  readonly target: string | null;
+  readonly field?: string;
+  readonly change: SurfaceChangeType;
+}
+
+interface EntryDescriptor {
+  readonly kind: SurfaceEntryKind;
+  readonly target: string | null;
+  readonly field?: string;
+}
+
+const SURFACE_KIND_ORDER: Readonly<Record<SurfaceEntryKind, number>> = {
+  source: 0,
+  "metadata-field": 1,
+  table: 2,
+  person: 3,
+  "source-list": 4,
+  "table-list": 5,
+};
+
+function hashEntry(value: unknown): string {
+  return createHash("sha256").update(canonicalJson(value)).digest("hex").slice(0, 32);
+}
+
+/**
+ * Which ontology entries moved between the surface a watch was last approved
+ * against and the surface a fresh validation just read.
+ *
+ * Semantic aliases for the same entity (`unwatchable:<id>` beside
+ * `source:<id>`, and `canonicalPerson:<id>` beside `person:<id>`) collapse to
+ * one change so the operator sees one line per moved entity rather than the
+ * validator's internal read breakdown.
+ */
+export function diffSurfaceEntries(
+  previous: readonly RecordedSurfaceEntry[],
+  current: readonly RecordedSurfaceEntry[],
+): SurfaceChange[] {
+  const prevByKey = new Map(previous.map((entry) => [entry.key, entry]));
+  const currByKey = new Map(current.map((entry) => [entry.key, entry]));
+  const keys = new Set([...prevByKey.keys(), ...currByKey.keys()]);
+
+  const changedKeys = new Map<string, { entry: RecordedSurfaceEntry; change: SurfaceChangeType }>();
+  for (const key of keys) {
+    const before = prevByKey.get(key);
+    const after = currByKey.get(key);
+    if (before && after) {
+      if (before.digest !== after.digest) {
+        changedKeys.set(key, { entry: after, change: "changed" });
+      }
+    } else if (after) {
+      changedKeys.set(key, { entry: after, change: "added" });
+    } else if (before) {
+      changedKeys.set(key, { entry: before, change: "removed" });
+    }
+  }
+
+  const out: SurfaceChange[] = [];
+  for (const [key, { entry, change }] of changedKeys) {
+    if (
+      key.startsWith("unwatchable:") &&
+      entry.target !== null &&
+      changedKeys.has(`source:${entry.target}`)
+    ) {
+      continue;
+    }
+    if (
+      key.startsWith("canonicalPerson:") &&
+      entry.target !== null &&
+      changedKeys.has(`person:${entry.target}`)
+    ) {
+      continue;
+    }
+    out.push({
+      kind: entry.kind,
+      target: entry.target,
+      ...(entry.field !== undefined ? { field: entry.field } : {}),
+      change,
+    });
+  }
+
+  return out.sort((left, right) => {
+    const kindDiff = SURFACE_KIND_ORDER[left.kind] - SURFACE_KIND_ORDER[right.kind];
+    if (kindDiff !== 0) return kindDiff;
+    const leftTarget = left.target ?? "";
+    const rightTarget = right.target ?? "";
+    if (leftTarget !== rightTarget) return leftTarget < rightTarget ? -1 : 1;
+    const leftField = left.field ?? "";
+    const rightField = right.field ?? "";
+    if (leftField !== rightField) return leftField < rightField ? -1 : 1;
+    return 0;
+  });
+}
+
 export class RecordingOntology implements OntologyReads {
   /** Keyed by the question asked, holding the answer given. */
   private readonly consulted = new Map<string, unknown>();
+  /** Structured identity of each key, so callers never parse colon-joined keys. */
+  private readonly descriptors = new Map<string, EntryDescriptor>();
 
   constructor(private readonly inner: OntologyReads) {}
 
@@ -70,39 +189,57 @@ export class RecordingOntology implements OntologyReads {
     // hashes. The raw entry also carries `providerId`, which appears on a
     // source's first sync — recording it would hold a watch for review because
     // its source produced a document.
-    this.consulted.set(`source:${sourceId}`, found === undefined ? null : declaredSource(found));
+    const key = `source:${sourceId}`;
+    this.consulted.set(key, found === undefined ? null : declaredSource(found));
+    this.descriptors.set(key, { kind: "source", target: sourceId });
     return found;
   }
 
   sourceIds(): string[] {
-    return this.keep("sourceIds", this.inner.sourceIds());
+    return this.keep("sourceIds", this.inner.sourceIds(), { kind: "source-list", target: null });
   }
 
   unwatchable(sourceId: string): boolean {
-    return this.keep(`unwatchable:${sourceId}`, this.inner.unwatchable(sourceId));
+    return this.keep(`unwatchable:${sourceId}`, this.inner.unwatchable(sourceId), {
+      kind: "source",
+      target: sourceId,
+    });
   }
 
   table(tableName: string): AnalyticsTableSnapshot | undefined {
-    return this.keep(`table:${tableName}`, this.inner.table(tableName));
+    return this.keep(`table:${tableName}`, this.inner.table(tableName), {
+      kind: "table",
+      target: tableName,
+    });
   }
 
   tableNames(): string[] {
-    return this.keep("tableNames", this.inner.tableNames());
+    return this.keep("tableNames", this.inner.tableNames(), { kind: "table-list", target: null });
   }
 
   person(personId: string): PersonDirectoryEntry | undefined {
-    return this.keep(`person:${personId}`, this.inner.person(personId));
+    return this.keep(`person:${personId}`, this.inner.person(personId), {
+      kind: "person",
+      target: personId,
+    });
   }
 
   canonicalPersonId(personId: string): string | undefined {
     // The answer rather than the chain that produced it. A merge that reroutes
     // the hops without moving the surviving id leaves every watch naming this
     // person meaning precisely what it meant before.
-    return this.keep(`canonicalPerson:${personId}`, this.inner.canonicalPersonId(personId));
+    return this.keep(`canonicalPerson:${personId}`, this.inner.canonicalPersonId(personId), {
+      kind: "person",
+      target: personId,
+    });
   }
 
   metadataField(sourceId: string, path: string): DocumentMetadataFieldSpecSnapshot | undefined {
-    return this.keep(`metadataField:${sourceId}:${path}`, this.inner.metadataField(sourceId, path));
+    return this.keep(
+      `metadataField:${sourceId}:${path}`,
+      this.inner.metadataField(sourceId, path),
+      { kind: "metadata-field", target: sourceId, field: path },
+    );
   }
 
   /**
@@ -123,10 +260,33 @@ export class RecordingOntology implements OntologyReads {
       .slice(0, 32);
   }
 
-  private keep<T>(key: string, value: T): T {
+  /**
+   * Per-entry digests over the exact surface {@link digest} summarizes.
+   *
+   * Stored beside the combined digest so that when a watch pauses for surface
+   * drift, the review screen can name which source profile, metadata field,
+   * analytics table, or person entry moved without storing the raw snapshots.
+   */
+  surfaceEntries(): RecordedSurfaceEntry[] {
+    return [...this.consulted.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([key, value]) => {
+        const descriptor = this.descriptors.get(key) ?? { kind: "source" as const, target: key };
+        return {
+          key,
+          kind: descriptor.kind,
+          target: descriptor.target,
+          ...(descriptor.field !== undefined ? { field: descriptor.field } : {}),
+          digest: hashEntry(value),
+        };
+      });
+  }
+
+  private keep<T>(key: string, value: T, descriptor: EntryDescriptor): T {
     // `undefined` and `null` both canonicalize to "null", so an absence is
     // recorded as an answer rather than as a question never asked.
     this.consulted.set(key, value ?? null);
+    this.descriptors.set(key, descriptor);
     return value;
   }
 }

@@ -65,7 +65,14 @@ export {
 } from "./ontology/snapshot.js";
 
 export { canonicalJson, declaredSource } from "./ontology/canonical.js";
-export { RecordingOntology } from "./ontology/recording.js";
+export {
+  RecordingOntology,
+  diffSurfaceEntries,
+  type RecordedSurfaceEntry,
+  type SurfaceChange,
+  type SurfaceChangeType,
+  type SurfaceEntryKind,
+} from "./ontology/recording.js";
 
 export {
   WATCH_DIAGNOSTIC_CODES,

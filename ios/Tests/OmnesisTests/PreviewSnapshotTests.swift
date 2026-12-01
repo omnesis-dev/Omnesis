@@ -1864,6 +1864,7 @@ final class PreviewSnapshotTests: XCTestCase {
         bufferedBatches: Int = 0,
         oldestBufferedAge: TimeInterval? = nil,
         quarantinedBatches: Int = 0,
+        heldUndeliverableBatches: Int = 0,
         retryPhase: PushHealth.RetryPhase = .idle,
         labelForSourceId: @escaping (String) -> String = { $0 }
     )
@@ -1874,7 +1875,7 @@ final class PreviewSnapshotTests: XCTestCase {
                     blockedSourceIds: blockedSourceIds,
                     bufferedBatches: bufferedBatches,
                     oldestBufferedAge: oldestBufferedAge,
-                    quarantinedBatches: quarantinedBatches,
+                    undelivered: PushHealth.Undelivered(setAside: quarantinedBatches, held: heldUndeliverableBatches),
                     labelForSourceId: labelForSourceId,
                     retryPhase: retryPhase,
                     onRetry: {},
@@ -1950,6 +1951,20 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(
             pushHealthCanvas(quarantinedBatches: 1),
             name: "185-push-health-undelivered-single"
+        )
+    }
+
+    /// The set-aside space is full, so batches the gateway refuses wait in
+    /// the upload queue; the row says so and what frees them.
+    func testPushHealthBannerUndeliveredWithNoRoomToSetAside() {
+        snapshot(
+            pushHealthCanvas(
+                bufferedBatches: 4,
+                oldestBufferedAge: 60 * 60,
+                quarantinedBatches: 25,
+                heldUndeliverableBatches: 3
+            ),
+            name: "185a-push-health-undelivered-held"
         )
     }
 

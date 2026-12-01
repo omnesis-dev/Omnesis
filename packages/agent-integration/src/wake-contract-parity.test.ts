@@ -20,6 +20,7 @@ import {
   AGENT_INTEGRATION_PROTOCOL_MIN_VERSION,
   AGENT_INTEGRATION_PROTOCOL_VERSION,
 } from "./protocol.js";
+import { UPDATE_HARNESS_ENV } from "./self-update.js";
 
 const ADAPTER = fileURLToPath(new URL("../hermes/adapter.py", import.meta.url));
 
@@ -109,5 +110,13 @@ describe("the update command as both packages state it", () => {
       return found[1]!;
     };
     expect(limitIn("./protocol.ts")).toBe(limitIn("../../core/src/ws-messages.ts"));
+  });
+
+  test("both plugins name their harness to the CLI under the same variable", () => {
+    // The CLI reads the TypeScript constant; a Hermes adapter that set another
+    // name would get an update whose exit status says nothing of its plugin.
+    expect(readFileSync(ADAPTER, "utf8")).toContain(
+      `_UPDATE_HARNESS_ENV = "${UPDATE_HARNESS_ENV}"`,
+    );
   });
 });
