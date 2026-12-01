@@ -2,7 +2,13 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
+import { permittedSourceIds } from "../access/permitted-sources.js";
+import { listSources } from "../data/repositories/SourceRepository.js";
+import { getSourceStatsBulk } from "../data/repositories/SourceStatsRepository.js";
 import type { ToolHandle } from "@omnesis/agent";
+import type { CorpusAuthorization } from "../access/corpus-authorization.js";
+import type { Db } from "../data/types.js";
+import type { SyncStatusRegistry } from "../sync-status.js";
 
 /** What one permitted source holds and how complete its index is. */
 export interface DirectSourceCoverage {
@@ -55,4 +61,51 @@ export function createDirectListSourcesTool(
       }
     },
   };
+}
+
+/** Every source `authorization` may read, with what it holds and how complete its index is. */
+export function directSourceCoverage(
+  db: Db,
+  syncStatus: Pick<SyncStatusRegistry, "listMembers"> | undefined,
+  authorization?: CorpusAuthorization,
+): DirectSourceCoverage[] {
+  const permitted = authorization ? permittedSourceIds(db, authorization) : null;
+  const sources = listSources(db).filter((source) => !permitted || permitted.has(source.id));
+  // A filtered account's totals and dates would describe the records its
+  // filter hides, so they are withheld; its sync state is still shown.
+  const filtered = new Set(authorization?.scopePolicies.map((policy) => policy.sourceId));
+  const stats = getSourceStatsBulk(
+    db,
+    sources.map((source) => source.id),
+  );
+  return sources.map((source) => {
+    const members = syncStatus?.listMembers(source.id) ?? [];
+    const latest = members.reduce<(typeof members)[number] | undefined>(
+      (newest, member) => (!newest || member.lastUpdated > newest.lastUpdated ? member : newest),
+      undefined,
+    );
+    const completedAt = members
+      .map((member) => member.completedAt)
+      .filter((value): value is number => typeof value === "number");
+    const counted = filtered.has(source.id) ? undefined : stats[source.id];
+    return {
+      sourceId: source.id,
+      type: source.type,
+      documentCount: filtered.has(source.id) ? null : (counted?.documentCount ?? 0),
+      earliestSourceDate: counted?.earliestSourceDate ?? null,
+      latestSourceDate: counted?.latestSourceDate ?? null,
+      syncState: latest?.state ?? null,
+      coverage: sourceCoverageOf(members.map((member) => member.coverage)),
+      lastSyncedAt: completedAt.length > 0 ? Math.max(...completedAt) : null,
+    };
+  });
+}
+
+/** A source's index is complete only when every member that reported says so. */
+function sourceCoverageOf(
+  reports: ReadonlyArray<"complete" | "partial" | "unknown" | undefined>,
+): DirectSourceCoverage["coverage"] {
+  if (reports.length === 0 || reports.some((report) => report === undefined)) return "unknown";
+  if (reports.some((report) => report === "partial")) return "partial";
+  return reports.every((report) => report === "complete") ? "complete" : "unknown";
 }
