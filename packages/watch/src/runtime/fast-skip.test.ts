@@ -261,7 +261,7 @@ async function runOnce(setup: RunSetup) {
       ...(setup.replay === true ? {} : { timeReachedMs: BASE_MS + 600_000 }),
       analytics: { query: () => Promise.resolve({ columns: [], rows: [], truncated: false }) },
       judge: { judge: () => Promise.reject(new Error("judge should not run")) },
-      recall: { score: () => Promise.resolve(new Map()) },
+      recall: { score: () => Promise.resolve(0) },
       lookupDocument: (docId) => {
         setup.lookups?.push(docId);
         return null;
