@@ -18,7 +18,7 @@ import { describe, expect, it } from "vitest";
 import { loadOntology } from "../universe/paths.js";
 import { validateWatch } from "../validator/validate.js";
 import { Ontology } from "./snapshot.js";
-import { RecordingOntology } from "./recording.js";
+import { RecordingOntology, diffSurfaceEntries } from "./recording.js";
 
 const ontology = loadOntology();
 
@@ -165,5 +165,124 @@ describe("the seam the recording depends on", () => {
     };
 
     expect(validateWatch(watchOn(FIRST_SOURCE, ontology.fingerprint), answers).valid).toBe(true);
+  });
+});
+
+describe("identifying which ontology entry moved", () => {
+  it("names the source profile that changed, ignoring unrelated sources", () => {
+    const before = new RecordingOntology(ontology);
+    validateWatch(watchOn(FIRST_SOURCE, ontology.fingerprint), before);
+
+    const changed = edited((snapshot) => {
+      const sources = snapshot["sources"] as {
+        sourceId: string;
+        profile: Record<string, unknown>;
+      }[];
+      const source = sources.find((s) => s.sourceId === FIRST_SOURCE)!;
+      (source.profile["documentTypes"] as string[]).push("a-type-that-was-not-there");
+      sources.push({
+        sourceId: "fictional-unrelated",
+        profile: { documentTypes: ["receipt"], personRoles: [], metadataFields: [] },
+      });
+    });
+
+    const after = new RecordingOntology(changed);
+    validateWatch(watchOn(FIRST_SOURCE, changed.fingerprint), after);
+
+    expect(diffSurfaceEntries(before.surfaceEntries(), after.surfaceEntries())).toEqual([
+      { kind: "source", target: FIRST_SOURCE, change: "changed" },
+    ]);
+  });
+
+  it("reports metadata field changes with source ids containing colons", () => {
+    const base = edited((snapshot) => {
+      const sources = snapshot["sources"] as Record<string, unknown>[];
+      sources.push({
+        sourceId: "mail:example-account",
+        providerId: "mail",
+        semanticallyIndexed: true,
+        profile: {
+          documentTypes: ["message"],
+          personRoles: [],
+          metadataFields: [{ path: "extra.direction", type: "string", enum: ["in", "out"] }],
+        },
+      });
+    });
+    const moved = edited((snapshot) => {
+      const sources = snapshot["sources"] as Record<string, unknown>[];
+      sources.push({
+        sourceId: "mail:example-account",
+        providerId: "mail",
+        semanticallyIndexed: true,
+        profile: {
+          documentTypes: ["message"],
+          personRoles: [],
+          metadataFields: [
+            { path: "extra.direction", type: "string", enum: ["in", "out", "draft"] },
+          ],
+        },
+      });
+    });
+
+    const before = new RecordingOntology(base);
+    before.source("mail:example-account");
+    before.metadataField("mail:example-account", "extra.direction");
+
+    const after = new RecordingOntology(moved);
+    after.source("mail:example-account");
+    after.metadataField("mail:example-account", "extra.direction");
+
+    expect(diffSurfaceEntries(before.surfaceEntries(), after.surfaceEntries())).toEqual([
+      { kind: "source", target: "mail:example-account", change: "changed" },
+      {
+        kind: "metadata-field",
+        target: "mail:example-account",
+        field: "extra.direction",
+        change: "changed",
+      },
+    ]);
+  });
+
+  it("collapses person and canonicalPerson changes for the same person into one entry", () => {
+    const before = new RecordingOntology(ontology);
+    before.person("person-example");
+    before.canonicalPersonId("person-example");
+
+    const moved = edited((snapshot) => {
+      const people = (snapshot["people"] as Record<string, unknown>[]) ?? [];
+      people.push({
+        id: "person-example",
+        canonicalId: "person-merged",
+        name: "fictional contact",
+      });
+      snapshot["people"] = people;
+    });
+    const after = new RecordingOntology(moved);
+    after.person("person-example");
+    after.canonicalPersonId("person-example");
+
+    expect(diffSurfaceEntries(before.surfaceEntries(), after.surfaceEntries())).toEqual([
+      { kind: "person", target: "person-example", change: "changed" },
+    ]);
+  });
+
+  it("reports table changes cleanly", () => {
+    const firstTable = ontology.tableNames()[0];
+    if (!firstTable) return;
+
+    const before = new RecordingOntology(ontology);
+    before.table(firstTable);
+
+    const moved = edited((snapshot) => {
+      const tables = snapshot["analyticsTables"] as { tableName: string; columns: unknown[] }[];
+      const target = tables.find((t) => t.tableName === firstTable)!;
+      target.columns.push({ name: "extra_metric", type: "DOUBLE" });
+    });
+    const after = new RecordingOntology(moved);
+    after.table(firstTable);
+
+    expect(diffSurfaceEntries(before.surfaceEntries(), after.surfaceEntries())).toEqual([
+      { kind: "table", target: firstTable, change: "changed" },
+    ]);
   });
 });

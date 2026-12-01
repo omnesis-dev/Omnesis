@@ -980,6 +980,7 @@ export class WatchEngineHost {
     let check = validateWatch(stored.dsl, reading);
     let dsl = stored.dsl;
     let referenceDigest = check.valid ? reading.digest() : null;
+    let referenceEntries = check.valid ? reading.surfaceEntries() : null;
     /**
      * Why this watch is being held for review rather than paused as broken,
      * when it is. Null while it still validates, and while it does not
@@ -1038,6 +1039,7 @@ export class WatchEngineHost {
           check = revalidated;
           dsl = candidate;
           referenceDigest = surface;
+          referenceEntries = rereading.surfaceEntries();
         } else if (revalidated.valid) {
           // The interesting refusal, and the reason this check exists. The
           // watch would have passed; it is held anyway, because something it
@@ -1075,10 +1077,14 @@ export class WatchEngineHost {
     // which after the first pass is only when something the watch reads has
     // actually changed underneath a still-valid definition — a person merge,
     // say, which the install-wide fingerprint does not cover at all.
-    if (referenceDigest !== null && referenceDigest !== stored.referenceDigest) {
+    if (
+      referenceDigest !== null &&
+      (referenceDigest !== stored.referenceDigest || stored.referenceEntries == null)
+    ) {
       const digest = referenceDigest;
+      const entries = referenceEntries;
       await this.deps.writes.run(() =>
-        Promise.resolve(this.deps.definitions.recordReferenceDigest(stored.id, digest)),
+        Promise.resolve(this.deps.definitions.recordReferenceDigest(stored.id, digest, entries)),
       );
     }
 

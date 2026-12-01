@@ -16,7 +16,7 @@
  */
 
 import { createLogger } from "@omnesis/core";
-import type { WatchDelivery } from "@omnesis/watch";
+import type { RecordedSurfaceEntry, WatchDelivery } from "@omnesis/watch";
 import type { EncryptedSqliteDatabase } from "../sqlite-encryption.js";
 
 const log = createLogger("gateway").child("watch-v2:definitions");
@@ -93,6 +93,15 @@ export interface StoredWatch {
    * treated as changed.
    */
   readonly referenceDigest: string | null;
+  /**
+   * Per-entry digests for the exact surface {@link referenceDigest} hashes.
+   *
+   * Optional on write and null on rows recorded before per-entry tracking
+   * existed. Used only for operator review when a watch pauses for surface
+   * drift, so the detail view can name which source profile, metadata field,
+   * analytics table, or person entry moved.
+   */
+  readonly referenceEntries?: readonly RecordedSurfaceEntry[] | null;
 }
 
 interface WatchRow {
@@ -106,6 +115,7 @@ interface WatchRow {
   compile_run_id: string | null;
   request_key: string | null;
   reference_digest: string | null;
+  reference_entries: string | null;
 }
 
 /**
@@ -143,7 +153,8 @@ export class WatchDefinitionStore {
         note           TEXT,
         compile_run_id TEXT,
         request_key TEXT,
-        reference_digest TEXT
+        reference_digest TEXT,
+        reference_entries TEXT
       );
     `);
     // This store predates the column and is not under the main database's
@@ -162,6 +173,9 @@ export class WatchDefinitionStore {
     }
     if (!columns.includes("reference_digest")) {
       db.exec("ALTER TABLE watch_defs ADD COLUMN reference_digest TEXT");
+    }
+    if (!columns.includes("reference_entries")) {
+      db.exec("ALTER TABLE watch_defs ADD COLUMN reference_entries TEXT");
     }
     // After the column exists on both paths, never inside the CREATE batch: on
     // an install that already has this table the CREATE is a no-op and the
@@ -211,7 +225,8 @@ export class WatchDefinitionStore {
              -- would let the next drift auto-re-stamp a watch on the strength of
              -- a comparison against a watch that no longer exists. The next
              -- successful validation records the right one.
-             reference_digest = NULL`,
+             reference_digest = NULL,
+             reference_entries = NULL`,
       )
       .run(
         watch.id,
@@ -299,7 +314,19 @@ export class WatchDefinitionStore {
    * routes that rewrite one field of a stored document record the surface they
    * validated against, which is also the operator's approval of it.
    */
-  recordReferenceDigest(id: string, digest: string): void {
+  recordReferenceDigest(
+    id: string,
+    digest: string,
+    entries?: readonly RecordedSurfaceEntry[] | null,
+  ): void {
+    if (entries !== undefined) {
+      this.db
+        .prepare<[string, string | null, string]>(
+          "UPDATE watch_defs SET reference_digest = ?, reference_entries = ? WHERE id = ?",
+        )
+        .run(digest, entries === null ? null : JSON.stringify(entries), id);
+      return;
+    }
     this.db
       .prepare<[string, string]>("UPDATE watch_defs SET reference_digest = ? WHERE id = ?")
       .run(digest, id);
@@ -395,9 +422,20 @@ function decode(row: WatchRow): StoredWatch | null {
       compileRunId: row.compile_run_id ?? null,
       requestKey: row.request_key ?? null,
       referenceDigest: row.reference_digest ?? null,
+      referenceEntries: decodeReferenceEntries(row.reference_entries),
     };
   } catch {
     log.warn(`watch ${row.id} has an unreadable definition and was skipped`);
+    return null;
+  }
+}
+
+function decodeReferenceEntries(raw: string | null): readonly RecordedSurfaceEntry[] | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as RecordedSurfaceEntry[]) : null;
+  } catch {
     return null;
   }
 }

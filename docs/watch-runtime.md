@@ -120,11 +120,15 @@ nothing until the first row of it lands — which can be hours or days later. A
 fingerprint check run as part of a deploy will pass, and the pause, if there is
 one, comes afterwards with no deploy near it.
 
-`omnesis watch restamp` remains the operator-driven form of the same thing, and
-is what to reach for after a move that pauses watches: it re-validates every
-watch, re-stamps and resumes the ones that still hold, and leaves the rest
-paused and unchanged with their diagnostics — so a watch is never stamped as
-"checked against this world" unless it was.
+`omnesis watch restamp` (`POST /admin/watch/restamp`) remains the bulk operator-driven
+form of the same thing, and `POST /admin/watch/watches/:id/restamp` does the same for a
+single watch — backing the per-watch **Accept & resume** / **Re-stamp** action in the
+portal's Watches detail banner (which also shows which source profile, metadata field,
+analytics table or person entry moved on that watch's surface) and the **Re-stamp all**
+summary banner on the Watches list. Both routes re-validate first, re-stamp and resume
+what still holds, and leave anything that no longer validates paused and unchanged with
+its diagnostics — so a watch is never stamped as "checked against this world" unless it
+was.
 
 A watch added today starts at the **journal head**. "Tell me when someone emails
 about X" is a claim about what happens next, and a watch that woke on four years

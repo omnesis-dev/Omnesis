@@ -24,6 +24,7 @@ import {
   getWatchV2Watch,
   listSubscriptionApprovals,
   listWatchV2Watches,
+  restampWatchV2Watches,
 } from "../api.js";
 import { LoadMore } from "../components/load-more.js";
 import { Loading } from "../components/loading.js";
@@ -34,7 +35,11 @@ import { errorMessage, privacyCollection } from "./shared/privacy-vocabulary.js"
 import { SubscriptionApprovalList, SubscriptionApprovalRoute } from "./watches/approval.js";
 import { PrivacySubscriptionFiringRoute } from "./watches/firing.js";
 import { InstalledWatchList, InstalledWatchRoute } from "./watches/installed.js";
-import { installedWatchDocument } from "./watches/vocabulary.js";
+import {
+  installedWatchDocument,
+  isDriftedWatch,
+  watchDiagnosticsList,
+} from "./watches/vocabulary.js";
 
 /**
  * Every watch the runtime is running.
@@ -48,6 +53,7 @@ function useInstalledWatches() {
   const [watches, setWatches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [reloadCount, setReloadCount] = useState(0);
   const generation = useRef(0);
 
   useEffect(() => {
@@ -70,13 +76,90 @@ function useInstalledWatches() {
     return () => {
       if (generation.current === current) generation.current += 1;
     };
-  }, []);
+  }, [reloadCount]);
 
-  return { watches, loading, error };
+  return { watches, loading, error, refresh: () => setReloadCount((count) => count + 1) };
 }
 
-function WatchesDashboard() {
+/**
+ * Summary banner above the Watches list when one or more watches are paused
+ * due to ontology drift, plus the outcome of a bulk re-stamp pass.
+ */
+export function DriftedWatchesBanner({
+  driftedCount,
+  busy = false,
+  onRestampAll = null,
+  outcome = null,
+  error = null,
+}) {
+  const restamped = Array.isArray(outcome?.restamped) ? outcome.restamped : [];
+  const resumed = restamped.filter((entry) => entry?.resumed).length;
+  const refused = Array.isArray(outcome?.refused) ? outcome.refused : [];
+  const hasOutcome = outcome !== null && outcome !== undefined;
+  return html`
+    ${driftedCount > 0
+      ? html`<div class="privacy-banner warning watch-drift-banner">
+          <div class="watch-drift-banner-body">
+            <p class="watch-drift-banner-text">
+              ${driftedCount === 1
+                ? "1 watch is paused because the ontology it reads changed."
+                : `${driftedCount} watches are paused because the ontology they read changed.`}
+            </p>
+          </div>
+          ${onRestampAll
+            ? html`<div class="watch-drift-banner-actions">
+                <button
+                  type="button"
+                  class="btn-secondary"
+                  disabled=${busy}
+                  onClick=${onRestampAll}
+                >
+                  ${busy ? "Re-stamping…" : "Re-stamp all"}
+                </button>
+              </div>`
+            : null}
+        </div>`
+      : null}
+    ${error ? html`<div class="privacy-banner error" role="alert">${error}</div>` : null}
+    ${hasOutcome && refused.length === 0
+      ? html`<div class="privacy-banner success" role="status">
+          Re-stamped ${restamped.length} watch${restamped.length === 1 ? "" : "es"}${resumed > 0
+            ? ` (${resumed} resumed)`
+            : ""}.
+        </div>`
+      : null}
+    ${hasOutcome && refused.length > 0
+      ? html`<div class="privacy-banner warning watch-drift-banner" role="alert">
+          <div class="watch-drift-banner-body">
+            <p class="watch-drift-banner-text">
+              Re-stamped ${restamped.length} watch${restamped.length === 1 ? "" : "es"}${resumed > 0
+                ? ` (${resumed} resumed)`
+                : ""}; ${refused.length} refused and left paused.
+            </p>
+            <ul class="watch-drift-diagnostics">
+              ${refused.map((entry, index) => {
+                const first = watchDiagnosticsList(entry?.diagnostics)[0];
+                return html`<li key=${`${entry?.id ?? entry?.name ?? index}`}>
+                  <strong>${entry?.name ?? "Watch"}</strong>${first
+                    ? html`: ${first.code ? html`<code>${first.code}</code>${" "}` : null}${first.message}`
+                    : ""}
+                </li>`;
+              })}
+            </ul>
+          </div>
+        </div>`
+      : null}
+  `;
+}
+
+export function WatchesDashboard() {
   const installed = useInstalledWatches();
+  const [restampingAll, setRestampingAll] = useState(false);
+  const [bulkOutcome, setBulkOutcome] = useState(null);
+  const [bulkError, setBulkError] = useState(null);
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
+
   const approvalPage = useCursorPage({
     resetKey: "pending-watch-approvals",
     pageSize: 50,
@@ -99,6 +182,26 @@ function WatchesDashboard() {
   // A watch request arriving or decided elsewhere moves the pinned requests at once.
   usePortalSignal("watches", approvalPage.refresh);
 
+  const driftedCount = installed.watches.filter(isDriftedWatch).length;
+
+  async function restampAll() {
+    if (restampingAll) return;
+    setRestampingAll(true);
+    setBulkOutcome(null);
+    setBulkError(null);
+    try {
+      const result = await restampWatchV2Watches();
+      if (!mounted.current) return;
+      setBulkOutcome(result);
+      installed.refresh();
+    } catch (err) {
+      if (!mounted.current) return;
+      setBulkError(err?.serverMessage ?? errorMessage(err));
+    } finally {
+      if (mounted.current) setRestampingAll(false);
+    }
+  }
+
   return html`
     <div class="privacy-view">
       <header class="privacy-page-header">
@@ -116,6 +219,15 @@ function WatchesDashboard() {
       ${approvalPage.loading || installed.loading
         ? html`<${Loading} label="Loading watches…" />`
         : html`<div class="watch-list">
+            ${installed.error
+              ? null
+              : html`<${DriftedWatchesBanner}
+                  driftedCount=${driftedCount}
+                  busy=${restampingAll}
+                  onRestampAll=${restampAll}
+                  outcome=${bulkOutcome}
+                  error=${bulkError}
+                />`}
             <${SubscriptionApprovalList} approvals=${approvalPage.items} />
             <${LoadMore}
               hasMore=${approvalPage.hasMore}
