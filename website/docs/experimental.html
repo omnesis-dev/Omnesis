@@ -3116,9 +3116,13 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           first row), every watch is checked again. A watch whose own inputs are byte-for-byte
           unchanged keeps running; one whose inputs moved is paused with a note, even if it still
           validates, because the same definition could now select different records. After
-          reviewing, <code>omnesis watch restamp</code> re-validates every watch and resumes the
-          ones that still hold. This happens when the new data arrives, which can be hours or days
-          after an update.
+          reviewing, re-stamp that watch individually from its detail page in the portal's
+          <strong>Watches</strong> view (which lists the source profiles, analytics tables or people
+          that changed on its surface, and shows validation diagnostics inline if it no longer
+          holds), use <strong>Re-stamp all</strong> on the Watches list, or run
+          <code>omnesis watch restamp</code> to re-validate every watch and resume the ones that
+          still hold. This happens when the new data arrives, which can be hours or days after an
+          update.
         </p>
         <p>
           A gateway that is stopping refuses new compiles with a 503 and gives running ones a short

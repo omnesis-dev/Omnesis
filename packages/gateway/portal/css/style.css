@@ -7132,6 +7132,70 @@ p.devices-pair-expiry {
   margin-bottom: 14px;
 }
 
+/*
+ * Drift review banner on the watch detail and list views: stacks what moved
+ * and any inline validation diagnostics on the left, with the re-stamp action
+ * aligned beside it and wrapping cleanly on narrow screens.
+ */
+.watch-drift-banner {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.watch-drift-banner-body {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.watch-drift-banner-text {
+  margin: 0;
+}
+
+.watch-drift-context {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.watch-drift-changes,
+.watch-drift-diagnostics {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.watch-drift-refusal {
+  margin: 2px 0 0;
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.watch-drift-diagnostics {
+  color: var(--danger);
+}
+
+.watch-drift-diagnostics code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.watch-drift-banner-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.watch-drift-banner-actions .btn-primary,
+.watch-drift-banner-actions .btn-secondary {
+  padding: 5px 12px;
+  white-space: nowrap;
+}
+
 .privacy-subscription-approval-list .privacy-approval-row {
   grid-template-columns: minmax(180px, 1fr) auto auto;
 }
