@@ -20,6 +20,7 @@ import {
   getRecordingKnownVoice,
   getRecordingVoiceProfile,
   listRecordingKnownVoices,
+  listRecordingVoiceProfiles,
   rejectedRecordingVoices,
   setRecordingKnownVoice,
   listOpenAmbientRecordingSessions,
@@ -276,30 +277,70 @@ describe("the owner's voice in recording storage", () => {
   const windows = (speakers: number[]) =>
     speakers.map((speaker, i) => ({ startMs: i * 1_000, endMs: i * 1_000 + 900, speaker }));
 
-  test("keeps one profile, replaced by the next and deleted on request", () => {
-    expect(getRecordingVoiceProfile(db)).toBeNull();
-    setRecordingVoiceProfile(db, {
-      model: "m1",
+  test("keeps one profile per device, replaced by the next there and deleted on request", () => {
+    expect(getRecordingVoiceProfile(db, "phone-1")).toBeNull();
+    const voice = (
+      deviceId: string | null,
+      model: string,
+      speechMs: number,
+      enrolledAt: string,
+    ) => ({
+      deviceId,
+      model,
       vector: Float32Array.from([0.6, 0.8]),
-      speechMs: 25_000,
-      enrolledAt: NOW,
+      speechMs,
+      enrolledAt,
     });
-    setRecordingVoiceProfile(db, {
-      model: "m2",
-      vector: Float32Array.from([1, 0]),
-      speechMs: 30_000,
-      enrolledAt: LATER,
-    });
-    expect(getRecordingVoiceProfile(db)).toEqual({
-      model: "m2",
-      vector: Float32Array.from([1, 0]),
-      speechMs: 30_000,
-      enrolledAt: LATER,
-    });
-    expect(db.prepare("SELECT COUNT(*) AS n FROM recording_voice_profile").get()).toEqual({ n: 1 });
-    expect(deleteRecordingVoiceProfile(db)).toBe(true);
-    expect(deleteRecordingVoiceProfile(db)).toBe(false);
-    expect(getRecordingVoiceProfile(db)).toBeNull();
+    setRecordingVoiceProfile(db, voice("phone-1", "m1", 25_000, NOW));
+    setRecordingVoiceProfile(db, voice(null, "m1", 22_000, NOW));
+    setRecordingVoiceProfile(db, voice("phone-1", "m2", 30_000, LATER));
+    expect(getRecordingVoiceProfile(db, "phone-1")).toEqual(voice("phone-1", "m2", 30_000, LATER));
+    expect(getRecordingVoiceProfile(db, null)).toEqual(voice(null, "m1", 22_000, NOW));
+    expect(listRecordingVoiceProfiles(db).map((p) => p.deviceId)).toEqual([null, "phone-1"]);
+
+    expect(deleteRecordingVoiceProfile(db, { deviceId: "phone-1" })).toBe(true);
+    expect(deleteRecordingVoiceProfile(db, { deviceId: "phone-1" })).toBe(false);
+    expect(getRecordingVoiceProfile(db, null)).not.toBeNull();
+    setRecordingVoiceProfile(db, voice("phone-1", "m2", 30_000, LATER));
+    expect(deleteRecordingVoiceProfile(db, "all")).toBe(true);
+    expect(deleteRecordingVoiceProfile(db, "all")).toBe(false);
+    expect(listRecordingVoiceProfiles(db)).toEqual([]);
+  });
+
+  test("the single voice an older gateway kept becomes the one with no device", () => {
+    const old = new Sqlite(":memory:");
+    createRecordingTables(old);
+    old.exec(`
+      DROP TABLE recording_voice_profiles;
+      CREATE TABLE recording_voice_profile (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        model TEXT NOT NULL,
+        vector BLOB NOT NULL,
+        speech_ms INTEGER NOT NULL,
+        enrolled_at TEXT NOT NULL
+      );
+    `);
+    old
+      .prepare(`INSERT INTO recording_voice_profile VALUES (1, 'm1', ?, 25000, '${NOW}')`)
+      .run(Buffer.from(Float32Array.from([0.6, 0.8]).buffer));
+    try {
+      createRecordingTables(old);
+      createRecordingTables(old);
+      expect(listRecordingVoiceProfiles(old)).toEqual([
+        {
+          deviceId: null,
+          model: "m1",
+          vector: Float32Array.from([0.6, 0.8]),
+          speechMs: 25_000,
+          enrolledAt: NOW,
+        },
+      ]);
+      expect(
+        old.prepare("SELECT name FROM sqlite_master WHERE name = 'recording_voice_profile'").get(),
+      ).toBeUndefined();
+    } finally {
+      old.close();
+    }
   });
 
   test("a recognised speaker is the owner until the owner says otherwise, then never again", () => {
@@ -360,7 +401,7 @@ describe("the owner's voice in recording storage", () => {
       ALTER TABLE recording_speakers DROP COLUMN self_match;
       ALTER TABLE recording_speakers DROP COLUMN voice_id;
       ALTER TABLE recording_speakers DROP COLUMN voice_match;
-      DROP TABLE recording_voice_profile;
+      DROP TABLE recording_voice_profiles;
       DROP TABLE recording_known_voices;
       INSERT INTO recording_sessions (id, started_at, last_activity_at, created_at)
         VALUES ('s', '${NOW}', '${NOW}', '${NOW}');
@@ -381,7 +422,7 @@ describe("the owner's voice in recording storage", () => {
           voiceMatch: null,
         },
       ]);
-      expect(getRecordingVoiceProfile(old)).toBeNull();
+      expect(listRecordingVoiceProfiles(old)).toEqual([]);
       expect(listRecordingKnownVoices(old)).toEqual([]);
     } finally {
       old.close();

@@ -494,6 +494,7 @@ describe("recordings routes", () => {
       ready: true,
       minSpeechMs: 20_000,
       profile: null,
+      profiles: [],
     });
     const off = await request("PUT", "/recordings/self-voice", clip(24));
     expect(off.status).toBe(409);
@@ -546,6 +547,75 @@ describe("recordings routes", () => {
     const readOnly = mintToken([SCOPE_READ]);
     expect((await request("GET", "/recordings/self-voice", undefined, readOnly)).status).toBe(403);
     expect((await request("PUT", "/recordings/self-voice", clip(24), readOnly)).status).toBe(403);
+  });
+
+  test("each device enrols its own voice, and a recording falls back to another device's", async () => {
+    selfVoice = "match";
+    const device = (name: string) => {
+      const dev = createDevice(db, { name, kind: "android" });
+      return { id: dev.id as string, token: createToken(db, dev.id, [SCOPE_ADMIN]).token };
+    };
+    const phone = device("Pixel");
+    const tablet = device("Tablet");
+    const clip = (seconds: number) => {
+      const segments = Array.from({ length: Math.ceil(seconds / 8) }, (_, i) => ({
+        startMs: i * 8_000,
+        endMs: Math.min((i + 1) * 8_000, seconds * 1000),
+        text: "",
+        voice: "owner",
+      }));
+      const form = new FormData();
+      form.set(
+        "audio",
+        new Blob([new TextEncoder().encode(JSON.stringify({ segments }))], { type: "audio/mp4" }),
+        "voice.m4a",
+      );
+      return form;
+    };
+
+    const enrolled = await request("PUT", "/recordings/self-voice", clip(24), phone.token);
+    expect(enrolled.status).toBe(200);
+    expect(await enrolled.json()).toMatchObject({
+      profile: { speechMs: 24_000 },
+      profiles: [{ deviceId: phone.id, deviceName: "Pixel", speechMs: 24_000, current: true }],
+    });
+    // The tablet has none of its own, and sees the phone's.
+    expect(
+      await (await request("GET", "/recordings/self-voice", undefined, tablet.token)).json(),
+    ).toMatchObject({ profile: null, profiles: [{ deviceId: phone.id, deviceName: "Pixel" }] });
+
+    // A recording made on the tablet is compared with the phone's voice.
+    const id = randomUUID();
+    await request("POST", "/recordings", { id, startedAt: START, language: "en-GB" }, tablet.token);
+    const script = JSON.stringify({
+      segments: [
+        { startMs: 0, endMs: 3_000, text: "Is the venue booked?", voice: "jamie" },
+        { startMs: 4_000, endMs: 6_000, text: "Booked for Friday.", voice: "owner" },
+      ],
+    });
+    await request("PUT", `/recordings/${id}/chunks/0`, chunkForm(0, script), tablet.token);
+    await request(
+      "POST",
+      `/recordings/${id}/finish`,
+      { chunkCount: 1, endedAt: "2026-03-02T09:01:00.000Z" },
+      tablet.token,
+    );
+    await vi.waitFor(() => expect(documentContent(id)).toContain("You: Booked for Friday."));
+
+    // Deleting from the tablet takes only its own voice, of which it has none.
+    expect(
+      (await request("DELETE", "/recordings/self-voice", undefined, tablet.token)).status,
+    ).toBe(204);
+    expect(
+      (await (await request("GET", "/recordings/self-voice", undefined, phone.token)).json())
+        .profile,
+    ).toMatchObject({ speechMs: 24_000 });
+    // Named, the phone's voice is deleted from anywhere; an empty name is refused.
+    expect((await request("DELETE", "/recordings/self-voice?device=", undefined)).status).toBe(400);
+    expect(
+      (await request("DELETE", `/recordings/self-voice?device=${phone.id}`, undefined)).status,
+    ).toBe(204);
+    expect((await (await request("GET", "/recordings/self-voice")).json()).profiles).toEqual([]);
   });
 
   test("other people's voices are enrolled, recognised, undone, deleted and switched off", async () => {

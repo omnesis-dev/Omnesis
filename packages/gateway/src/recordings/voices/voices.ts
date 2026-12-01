@@ -261,17 +261,23 @@ export function meanVoice(vectors: readonly Float32Array[]): Float32Array {
 export interface EnrolledVoice<K> {
   key: K;
   vector: Float32Array;
+  /**
+   * Profiles sharing an identity belong to the same person (the owner enrolled
+   * on several devices, say): at most one of them names a speaker. Defaults to
+   * this profile alone.
+   */
+  identity?: string;
 }
 
 /**
  * Which of a grouping's speakers are which enrolled voices. Each speaker's
  * mean vector is compared with every profile and pairs are taken most similar
- * first, so a voice names at most one speaker and a speaker gets at most one
- * voice: two enrolled people who sound alike compete for a speaker rather
- * than both naming it. A pair below `threshold`, or a profile of another
- * dimension, names nobody. Everyone is held to the owner's threshold: a
- * missed match leaves the speaker to be named by hand, while a false one
- * names the wrong person.
+ * first, so a voice (and every profile sharing its `identity`) names at most
+ * one speaker and a speaker gets at most one voice: two enrolled people who
+ * sound alike compete for a speaker rather than both naming it. A pair below
+ * `threshold`, or a profile of another dimension, names nobody. Everyone is
+ * held to the owner's threshold: a missed match leaves the speaker to be named
+ * by hand, while a false one names the wrong person.
  */
 export function matchVoices<K>(
   vectors: readonly Float32Array[],
@@ -297,13 +303,15 @@ export function matchVoices<K>(
   }
   pairs.sort((a, b) => b.similarity - a.similarity);
   const usedLabels = new Set<number>();
-  const usedProfiles = new Set<number>();
+  const usedIdentities = new Set<number | string>();
   const out: Array<{ key: K; label: number; similarity: number }> = [];
   for (const { profile, label, similarity } of pairs) {
-    if (usedLabels.has(label) || usedProfiles.has(profile)) continue;
+    const entry = profiles[profile]!;
+    const identity = entry.identity ?? profile;
+    if (usedLabels.has(label) || usedIdentities.has(identity)) continue;
     usedLabels.add(label);
-    usedProfiles.add(profile);
-    out.push({ key: profiles[profile]!.key, label, similarity });
+    usedIdentities.add(identity);
+    out.push({ key: entry.key, label, similarity });
   }
   return out;
 }

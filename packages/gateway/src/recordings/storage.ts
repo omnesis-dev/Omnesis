@@ -15,9 +15,10 @@
  * the main database so it shares the corpus's encryption at rest, as voice
  * notes do.
  *
- * `recording_voice_profile` holds at most one row: the owner's enrolled voice
- * as one mean vector and the embedding model it came from, used to recognise
- * the owner among a session's speakers (`inference.recordings.selfVoice`).
+ * `recording_voice_profiles` holds the owner's enrolled voice, one row per
+ * device whose microphone recorded the clip: one mean vector and the
+ * embedding model it came from, used to recognise the owner among a session's
+ * speakers (`inference.recordings.selfVoice`).
  * `recording_known_voices` holds the voices of other people the owner
  * enrolled, each from a clip that person read aloud, one mean vector apiece
  * and linked to a person or a name (`inference.recordings.knownVoices`). No
@@ -231,14 +232,30 @@ export function createRecordingTables(db: Db): void {
       PRIMARY KEY (session_id, speaker)
     );
 
-    CREATE TABLE IF NOT EXISTS recording_voice_profile (
-      id INTEGER PRIMARY KEY CHECK (id = 1),
+    -- One enrolled voice per device that recorded the clip, since a
+    -- microphone colours a voice; '' keys the one enrolled with no device
+    -- (the portal, an uploaded file).
+    CREATE TABLE IF NOT EXISTS recording_voice_profiles (
+      device_key TEXT PRIMARY KEY,
       model TEXT NOT NULL,
       vector BLOB NOT NULL,
       speech_ms INTEGER NOT NULL,
       enrolled_at TEXT NOT NULL
     );
   `);
+  // The single voice a gateway from before kept becomes the one with no device.
+  const singleProfile = db
+    .prepare(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'recording_voice_profile'",
+    )
+    .get();
+  if (singleProfile) {
+    db.exec(`
+      INSERT OR IGNORE INTO recording_voice_profiles (device_key, model, vector, speech_ms, enrolled_at)
+        SELECT '', model, vector, speech_ms, enrolled_at FROM recording_voice_profile;
+      DROP TABLE recording_voice_profile;
+    `);
+  }
   // Columns added after the table first shipped: a gateway that already has
   // the table gets them here, since CREATE TABLE IF NOT EXISTS leaves it as is.
   const chunkColumns = new Set(
@@ -1315,8 +1332,10 @@ export function listRecentRecordingSessions(db: Db, limit: number): RecordingSes
 
 // ── the owner's voice ─────────────────────────────────────────────────
 
-/** The owner's enrolled voice: one mean vector of the model it came from. */
+/** The owner's voice as enrolled on one device: one mean vector of the model it came from. */
 export interface RecordingVoiceProfile {
+  /** The device whose microphone recorded the clip; null when enrolled with none. */
+  deviceId: string | null;
   model: string;
   vector: Float32Array;
   /** How much speech the enrolment clip held, ms. */
@@ -1324,14 +1343,22 @@ export interface RecordingVoiceProfile {
   enrolledAt: string;
 }
 
-export function getRecordingVoiceProfile(db: Db): RecordingVoiceProfile | null {
-  const row = db
-    .prepare<[], { model: string; vector: Buffer; speech_ms: number; enrolled_at: string }>(
-      `SELECT model, vector, speech_ms, enrolled_at FROM recording_voice_profile WHERE id = 1`,
-    )
-    .get();
-  if (!row) return null;
+/** Which enrolled voices a deletion takes: every one, or the one of a device. */
+export type RecordingVoiceProfileScope = "all" | { deviceId: string | null };
+
+type VoiceProfileRow = {
+  device_key: string;
+  model: string;
+  vector: Buffer;
+  speech_ms: number;
+  enrolled_at: string;
+};
+
+const deviceKey = (deviceId: string | null): string => deviceId ?? "";
+
+function toVoiceProfile(row: VoiceProfileRow): RecordingVoiceProfile {
   return {
+    deviceId: row.device_key === "" ? null : row.device_key,
     model: row.model,
     vector: unpackVectors(row.vector, 1)[0]!,
     speechMs: row.speech_ms,
@@ -1339,19 +1366,55 @@ export function getRecordingVoiceProfile(db: Db): RecordingVoiceProfile | null {
   };
 }
 
-/** Keep the owner's voice, replacing any enrolled before. */
-export function setRecordingVoiceProfile(db: Db, profile: RecordingVoiceProfile): void {
-  db.prepare(
-    `INSERT INTO recording_voice_profile (id, model, vector, speech_ms, enrolled_at)
-     VALUES (1, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET model = excluded.model, vector = excluded.vector,
-       speech_ms = excluded.speech_ms, enrolled_at = excluded.enrolled_at`,
-  ).run(profile.model, packVectors([profile.vector]), profile.speechMs, profile.enrolledAt);
+/** The voice enrolled on `deviceId` (null: the one enrolled with no device). */
+export function getRecordingVoiceProfile(
+  db: Db,
+  deviceId: string | null,
+): RecordingVoiceProfile | null {
+  const row = db
+    .prepare<[string], VoiceProfileRow>(
+      `SELECT device_key, model, vector, speech_ms, enrolled_at
+         FROM recording_voice_profiles WHERE device_key = ?`,
+    )
+    .get(deviceKey(deviceId));
+  return row ? toVoiceProfile(row) : null;
 }
 
-/** Delete the owner's voice. False when none was enrolled. */
-export function deleteRecordingVoiceProfile(db: Db): boolean {
-  return db.prepare(`DELETE FROM recording_voice_profile`).run().changes > 0;
+/** Every enrolled voice, oldest enrolment first. */
+export function listRecordingVoiceProfiles(db: Db): RecordingVoiceProfile[] {
+  return db
+    .prepare<[], VoiceProfileRow>(
+      `SELECT device_key, model, vector, speech_ms, enrolled_at
+         FROM recording_voice_profiles ORDER BY enrolled_at, device_key`,
+    )
+    .all()
+    .map(toVoiceProfile);
+}
+
+/** Keep the owner's voice for its device, replacing the one enrolled there before. */
+export function setRecordingVoiceProfile(db: Db, profile: RecordingVoiceProfile): void {
+  db.prepare(
+    `INSERT INTO recording_voice_profiles (device_key, model, vector, speech_ms, enrolled_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(device_key) DO UPDATE SET model = excluded.model, vector = excluded.vector,
+       speech_ms = excluded.speech_ms, enrolled_at = excluded.enrolled_at`,
+  ).run(
+    deviceKey(profile.deviceId),
+    profile.model,
+    packVectors([profile.vector]),
+    profile.speechMs,
+    profile.enrolledAt,
+  );
+}
+
+/** Delete the owner's enrolled voices in `scope`. False when there was none. */
+export function deleteRecordingVoiceProfile(db: Db, scope: RecordingVoiceProfileScope): boolean {
+  if (scope === "all") return db.prepare(`DELETE FROM recording_voice_profiles`).run().changes > 0;
+  return (
+    db
+      .prepare(`DELETE FROM recording_voice_profiles WHERE device_key = ?`)
+      .run(deviceKey(scope.deviceId)).changes > 0
+  );
 }
 
 // ── other people's enrolled voices ────────────────────────────────────

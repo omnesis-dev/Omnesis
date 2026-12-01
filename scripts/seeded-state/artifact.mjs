@@ -115,8 +115,10 @@ const FORBIDDEN_TABLES = new Set([
   "recording_speakers",
   "recording_suggestion_dismissals",
   // The owner's enrolled voice is biometric and belongs to this installation;
-  // a clone recognises nobody until its owner enrols there.
+  // a clone recognises nobody until its owner enrols there. The single-voice
+  // table of older gateways is named too, for a source not yet upgraded.
   "recording_voice_profile",
+  "recording_voice_profiles",
   // So are the voices of others the owner enrolled: a clone recognises them
   // only once they are enrolled there.
   "recording_known_voices",
