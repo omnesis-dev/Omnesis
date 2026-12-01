@@ -23,7 +23,11 @@ export interface WebCapturePause {
 
 /** Built-in privacy rules every browser applies on top of the exclusion list. */
 export interface WebCaptureRules {
-  /** Skip a page whose DOM carries a password field: sign-in, checkout, account pages. */
+  /**
+   * Skip a page whose DOM carries a sensitive field: a password, a one-time
+   * code or a payment card field, in the document or in an open shadow root.
+   * Sign-in, verification, checkout and account pages carry them.
+   */
   skipPasswordForms: boolean;
   /** Skip a page whose URL path contains one of these segments (case-insensitive, whole segment). */
   skipPathSegments: string[];
@@ -86,32 +90,266 @@ export function screenshotsEnabled(policy: Pick<WebCapturePolicy, "screenshots">
 }
 
 /**
- * Conservative defaults: path segments that name authentication, payment and
- * account-management flows, where the rendered page is a form about the user
- * rather than content worth indexing.
+ * Conservative defaults: path segments that name authentication, payment,
+ * account-management and credential flows — sign-in, multi-factor, API keys
+ * and access tokens — where the rendered page is a form about the user or
+ * shows a secret, rather than content worth indexing. Every browser applies
+ * these whatever list a gateway serves, so a gateway can add segments but
+ * never remove one. A segment that is also an ordinary word
+ * ({@link GENERIC_SKIP_SEGMENTS}) is applied only where an account page puts
+ * it; see {@link pathIsSkippedByRules}.
  */
 export const DEFAULT_WEB_CAPTURE_RULES: WebCaptureRules = {
   skipPasswordForms: true,
   skipPathSegments: [
     "login",
+    "log-in",
+    "log_in",
     "logout",
     "signin",
     "sign-in",
+    "sign_in",
     "signup",
     "sign-up",
+    "sign_up",
     "register",
     "password",
     "reset-password",
     "forgot-password",
     "oauth",
     "oauth2",
+    "authorize",
+    "authenticate",
     "sso",
+    "saml",
+    "mfa",
+    "2fa",
+    "two-factor",
+    "security_credentials",
+    "api-tokens",
+    "access-tokens",
+    "personal-access-tokens",
+    "personal_access_tokens",
+    "api-keys",
+    "apikeys",
+    "api_keys",
     "checkout",
     "payment",
     "payments",
     "billing",
   ],
 };
+
+/**
+ * Segments that are ordinary words as well as account pages: an article on
+ * passwords, a library's `secrets` module, a `checkout` blog post, a file
+ * under `src/auth/`. They refuse a page as one of its first two segments
+ * (`/checkout`, `/vault/secrets`) — except on a code host, where those two are
+ * an owner and a repository — or anywhere below an account area
+ * (`/settings/security/passwords`).
+ */
+export const GENERIC_SKIP_SEGMENTS: ReadonlySet<string> = new Set([
+  "auth",
+  "password",
+  "passwords",
+  "secrets",
+  "credentials",
+  "payment",
+  "payments",
+  "payment-methods",
+  "payment_methods",
+  "billing",
+  "checkout",
+  "register",
+]);
+
+/**
+ * Segments that name an account's own keys, tokens and security settings,
+ * and an ordinary page just as often (`/shop/keys`, `/tokens/northcoin`).
+ * They refuse a page only below an account area, or on an application host.
+ */
+export const ACCOUNT_SKIP_SEGMENTS: ReadonlySet<string> = new Set([
+  "keys",
+  "token",
+  "tokens",
+  "security",
+  "api",
+  "access",
+  "webhooks",
+]);
+
+/** Segments below which a generic word names the account's own page. */
+const ACCOUNT_AREAS = new Set([
+  "settings",
+  "account",
+  "accounts",
+  "my-account",
+  "console",
+  "dashboard",
+  "admin",
+  "user",
+  "user_settings",
+  "profile",
+  "preferences",
+  "manage",
+]);
+
+/** Host labels of an application, where every page is the signed-in user's own. */
+const ACCOUNT_HOST = /^(?:app|dashboard|console|admin|my|manage|account|accounts|portal)\./;
+
+/** Segments after which `secrets` names a secret store rather than a word. */
+const SECRET_STORE_PARENTS = new Set(["ui", "vault", "admin", "integrations", "settings"]);
+
+/** Hosts whose first two segments are an owner and a repository. */
+const CODE_HOST = /^(?:github\.com|gitlab\.com|bitbucket\.org|codeberg\.org|gitlab\.[a-z0-9.-]+)$/;
+
+/** Segments that mark a code host's file view; `-` counts only before one of them (GitLab). */
+const CODE_VIEW_SEGMENTS = new Set(["blob", "tree", "raw"]);
+
+/** Segments and host labels that mark documentation, a wiki or a blog. */
+const READING_SEGMENTS = new Set([
+  "docs",
+  "doc",
+  "documentation",
+  "wiki",
+  "library",
+  "reference",
+  "guide",
+  "guides",
+  "manual",
+  "blog",
+  "articles",
+  "help",
+  "learn",
+  "commands",
+  "tutorial",
+  "tutorials",
+  "faq",
+]);
+const READING_HOST =
+  /^(?:docs?|developers?|wiki|learn|help|support|blog)\.|(?:^|\.)wikipedia\.org$/;
+
+/** Consecutive segments that name a sign-in page together. */
+const SKIPPED_SEGMENT_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  ["session", "new"],
+  ["sessions", "new"],
+];
+
+/**
+ * Sites every browser skips whatever the policy says, even before any
+ * collector has announced the domains its sources own: mail, messaging,
+ * sign-in and password-manager sites, whose pages are private correspondence
+ * or credentials. Each entry also covers its subdomains.
+ */
+export const BUILT_IN_SKIP_DOMAINS: readonly string[] = [
+  "mail.google.com",
+  "chat.google.com",
+  "messages.google.com",
+  "voice.google.com",
+  "accounts.google.com",
+  "outlook.live.com",
+  "outlook.office.com",
+  "outlook.office365.com",
+  "login.live.com",
+  "login.microsoftonline.com",
+  "teams.microsoft.com",
+  "mail.yahoo.com",
+  "proton.me",
+  "protonmail.com",
+  "icloud.com",
+  "fastmail.com",
+  "outlook.cloud.microsoft",
+  "teams.live.com",
+  "slack.com",
+  "web.whatsapp.com",
+  "web.telegram.org",
+  "messenger.com",
+  "discord.com",
+  "discordapp.com",
+  "1password.com",
+  "my.1password.eu",
+  "bitwarden.com",
+  "vault.bitwarden.eu",
+  "lastpass.com",
+  "dashlane.com",
+  "keepersecurity.com",
+  "chat.reddit.com",
+];
+
+/**
+ * Sites whose private messages live under one path of an otherwise public
+ * site: every browser skips that path, on the site and its subdomains.
+ */
+export const BUILT_IN_SKIP_PAGES: ReadonlyArray<readonly [domain: string, pathPrefix: string]> = [
+  ["facebook.com", "/messages"],
+  ["linkedin.com", "/messaging"],
+  ["x.com", "/messages"],
+  ["twitter.com", "/messages"],
+  ["instagram.com", "/direct"],
+  ["reddit.com", "/message"],
+];
+
+/** A link's keyword segment that is followed by a credential: `/reset/<token>`, `/verify-email/<token>`. */
+const TOKEN_LINK_KEYWORD =
+  /^(?:reset|verify|invite|magic|activate|confirm|accept|accept-invitation|r)(?:[-_](?:password|email|account|link|invite|invitation))?$/;
+
+/**
+ * Whether a segment looks like a credential rather than a name: at least 16
+ * base64url or hex characters, of at least two classes (letters and digits,
+ * or both cases), and no hyphenated words (`team-offsite-2026`,
+ * `booking-reference-ABC123`).
+ */
+function segmentLooksLikeToken(segment: string): boolean {
+  if (segment.length < 16 || !/^[A-Za-z0-9_\-=.~]+$/.test(segment)) return false;
+  if (/[A-Za-z]{2,}[-_][A-Za-z0-9]{2,}/.test(segment) && /[A-Za-z]{3,}[-_]/.test(segment)) {
+    return false;
+  }
+  const digits = /[0-9]/.test(segment);
+  const letters = /[A-Za-z]/.test(segment);
+  return (digits && letters) || (/[a-z]/.test(segment) && /[A-Z]/.test(segment));
+}
+
+/**
+ * The segments of a path as the rules compare them: decoded, with matrix
+ * parameters (`;jsessionid=…`) stripped and empty segments (`//`) dropped.
+ * Case is kept so a token's shape can be judged; compare lowercased.
+ */
+function pathSegments(pathname: string): string[] {
+  return pathname
+    .split("/")
+    .map((raw) => {
+      let segment = raw;
+      try {
+        segment = decodeURIComponent(segment);
+      } catch {
+        // A malformed escape is compared literally.
+      }
+      return segment.split(";")[0]!;
+    })
+    .filter(Boolean);
+}
+
+/**
+ * Whether `pathname` is one every browser skips on its shape alone, whatever
+ * the policy: a Cloudflare Access sign-in or token exchange (`/cdn-cgi/access`),
+ * or a link that carries its own credential (`/reset/<token>`).
+ */
+export function pathIsSecretLink(pathname: string): boolean {
+  const segments = pathSegments(pathname);
+  return segments.some((segment, index) => {
+    const lower = segment.toLowerCase();
+    if (lower === "cdn-cgi" && segments[index + 1]?.toLowerCase().split(".")[0] === "access") {
+      return true;
+    }
+    const next = segments[index + 1];
+    return TOKEN_LINK_KEYWORD.test(lower) && next !== undefined && segmentLooksLikeToken(next);
+  });
+}
+
+/** A host as the rules compare it: lowercase, without the trailing dot of a fully qualified name. */
+export function comparableHost(host: string): string {
+  return host.trim().toLowerCase().replace(/\.+$/, "");
+}
 
 /** Upper bound on `removedPages` in one policy response. */
 export const REMOVED_PAGES_RESPONSE_CAP = 5_000;
@@ -162,20 +400,137 @@ export function pauseRemainingMs(pause: WebCapturePause | null, now: number): nu
   return Math.max(0, pause.until - now);
 }
 
-/** Whether any path segment of `pathname` equals one of `segments` (case-insensitive). */
+/** A segment's name and its stem before a file extension (`login.php` → `login`). */
+function segmentNames(segment: string): string[] {
+  const lower = segment.toLowerCase();
+  const dot = lower.indexOf(".");
+  return dot > 0 ? [lower, lower.slice(0, dot)] : [lower];
+}
+
+/**
+ * Whether any path segment of `pathname` equals one of `segments`
+ * (case-insensitive, after decoding), with or without a file extension or
+ * matrix parameters: `/login`, `/%4Cogin`, `/login.php` and
+ * `/login;jsessionid=x` all match `login`.
+ */
 export function pathHasSkippedSegment(pathname: string, segments: readonly string[]): boolean {
   if (segments.length === 0) return false;
   const wanted = new Set(segments.map((segment) => segment.toLowerCase()));
-  for (const raw of pathname.split("/")) {
-    let segment = raw.toLowerCase();
-    try {
-      segment = decodeURIComponent(segment);
-    } catch {
-      // A malformed escape is compared literally.
+  return pathSegments(pathname).some((segment) =>
+    segmentNames(segment).some((name) => wanted.has(name)),
+  );
+}
+
+/**
+ * Whether a path is refused by the segment rules, on a page at `host`: a
+ * specific segment (`login`, `api-keys`, `mfa`) anywhere, a pair such as
+ * `sessions/new`, `secrets` after a secret store's parent, and the words in
+ * {@link GENERIC_SKIP_SEGMENTS} and {@link ACCOUNT_SKIP_SEGMENTS} where an
+ * account page puts them. A documentation, wiki or blog page, or a file in a
+ * repository, is exempt from those words unless its path holds an account area.
+ */
+export function pathIsSkippedByRules(
+  host: string,
+  pathname: string,
+  segments: readonly string[],
+): boolean {
+  const comparable = comparableHost(host);
+  const parts = pathSegments(pathname).map((segment) => segment.toLowerCase());
+  const specific = new Set(
+    segments
+      .map((segment) => segment.toLowerCase())
+      .filter((name) => !GENERIC_SKIP_SEGMENTS.has(name) && !ACCOUNT_SKIP_SEGMENTS.has(name)),
+  );
+  const codeHost = CODE_HOST.test(comparable);
+  const accountHost = ACCOUNT_HOST.test(comparable);
+  const firstAccountArea = parts.findIndex((part) => ACCOUNT_AREAS.has(part));
+  const codeView = parts.some(
+    (part, index) =>
+      CODE_VIEW_SEGMENTS.has(part) && (codeHost || parts[index - 1] === "-" || index >= 2),
+  );
+  const reading = READING_HOST.test(comparable) || parts.some((part) => READING_SEGMENTS.has(part));
+  const exempt = firstAccountArea < 0 && (codeView || reading);
+  return parts.some((part, index) => {
+    if (index > 0 && SKIPPED_SEGMENT_PAIRS.some(([a, b]) => parts[index - 1] === a && part === b)) {
+      return true;
     }
-    if (segment && wanted.has(segment)) return true;
+    if (part === "secrets" && index > 0 && SECRET_STORE_PARENTS.has(parts[index - 1]!)) return true;
+    return segmentNames(part).some((name) => {
+      if (specific.has(name)) return true;
+      const generic = GENERIC_SKIP_SEGMENTS.has(name);
+      if (!generic && !ACCOUNT_SKIP_SEGMENTS.has(name)) return false;
+      if (exempt) return false;
+      const belowAccount = firstAccountArea >= 0 && firstAccountArea < index;
+      if (belowAccount || accountHost) return true;
+      return generic && index <= 1 && !codeHost;
+    });
+  });
+}
+
+/**
+ * Whether a page's fragment anchor (`#personal-access-tokens`) or one of its
+ * query values (`?section=security_credentials`) names a specific credential
+ * page. Only the specific segments count here: a generic word in a query
+ * names a search as often as a page.
+ */
+function extrasNameCredentialPage(url: URL, segments: readonly string[]): boolean {
+  const specific = new Set(
+    segments
+      .map((segment) => segment.toLowerCase())
+      .filter((name) => !GENERIC_SKIP_SEGMENTS.has(name) && !ACCOUNT_SKIP_SEGMENTS.has(name)),
+  );
+  const values: string[] = [];
+  for (const target of judgedUrls(url)) {
+    for (const value of target.searchParams.values()) values.push(value);
+    if (target.hash && !/^#!?\//.test(target.hash)) values.push(target.hash.slice(1));
   }
-  return false;
+  return values.some((value) => specific.has(value.trim().toLowerCase()));
+}
+
+/**
+ * The addresses a page is judged by: its own, and for a single-page app that
+ * routes in the fragment (`/#/settings/tokens`, `/#!/settings/tokens`), the
+ * routed address too.
+ */
+function judgedUrls(url: URL): URL[] {
+  const route = url.hash.startsWith("#/")
+    ? url.hash.slice(1)
+    : url.hash.startsWith("#!/")
+      ? url.hash.slice(2)
+      : null;
+  if (route === null) return [url];
+  try {
+    return [url, new URL(route, url.origin)];
+  } catch {
+    return [url];
+  }
+}
+
+/** The paths a page is judged by; see {@link judgedUrls}. */
+function judgedPaths(url: URL): string[] {
+  return judgedUrls(url).map((target) => target.pathname);
+}
+
+/** Whether a path falls under one of the built-in private message paths of `host`. */
+function pageIsBuiltInSkip(host: string, paths: readonly string[]): boolean {
+  return BUILT_IN_SKIP_PAGES.some(([domain, prefix]) => {
+    if (!hostIsOwned(host, [domain])) return false;
+    const wanted = pathSegments(prefix).map((segment) => segment.toLowerCase());
+    return paths.some((path) => {
+      const parts = pathSegments(path).map((segment) => segment.toLowerCase());
+      return wanted.every((segment, index) => parts[index] === segment);
+    });
+  });
+}
+
+/** Whether the path, or a fragment-routed path, is one no browser captures. */
+function pathIsSkipped(url: URL, host: string, policySegments: readonly string[]): boolean {
+  const segments = [...DEFAULT_WEB_CAPTURE_RULES.skipPathSegments, ...policySegments];
+  return (
+    judgedPaths(url).some(
+      (path) => pathIsSecretLink(path) || pathIsSkippedByRules(host, path, segments),
+    ) || extrasNameCredentialPage(url, segments)
+  );
 }
 
 export type CaptureRefusal =
@@ -183,6 +538,7 @@ export type CaptureRefusal =
   | "gateway-host"
   | "excluded-domain"
   | "owned-domain"
+  | "built-in-domain"
   | "skipped-path"
   | "paused"
   | "removed-page";
@@ -191,7 +547,9 @@ export type CaptureVerdict = { allowed: true } | { allowed: false; reason: Captu
 
 /**
  * Judge one page URL against the policy. The gateway's own host is refused so
- * a browser never indexes the Omnesis portal into the corpus. `externalId` is
+ * a browser never indexes the Omnesis portal into the corpus, and so are the
+ * built-in mail, messaging and password-manager sites. A path that names a sign-in, payment or credential flow, or carries a
+ * token of its own, is refused whatever list the policy holds. `externalId` is
  * the page's content-plane id when the caller has computed it; without it the
  * removed-pages check is skipped.
  */
@@ -206,13 +564,16 @@ export function judgeCaptureUrl(
   } catch {
     return { allowed: false, reason: "invalid-url" };
   }
-  const host = parsed.hostname.toLowerCase();
+  const host = comparableHost(parsed.hostname);
   if (hostIsOwned(host, [context.gatewayHost])) return { allowed: false, reason: "gateway-host" };
   if (hostIsOwned(host, policy.excludedDomains)) {
     return { allowed: false, reason: "excluded-domain" };
   }
   if (hostIsOwned(host, policy.ownedDomains)) return { allowed: false, reason: "owned-domain" };
-  if (pathHasSkippedSegment(parsed.pathname, policy.rules.skipPathSegments)) {
+  if (hostIsOwned(host, BUILT_IN_SKIP_DOMAINS) || pageIsBuiltInSkip(host, judgedPaths(parsed))) {
+    return { allowed: false, reason: "built-in-domain" };
+  }
+  if (pathIsSkipped(parsed, host, policy.rules.skipPathSegments)) {
     return { allowed: false, reason: "skipped-path" };
   }
   if (pauseActive(policy.pause, context.now)) return { allowed: false, reason: "paused" };
