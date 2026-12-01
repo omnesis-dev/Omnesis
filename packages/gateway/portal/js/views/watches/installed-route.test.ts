@@ -25,12 +25,12 @@ vi.mock("../../api.js", () => ({
   revokePrivacySubscription: vi.fn(),
 }));
 
-// @ts-expect-error — portal is plain JS without sibling declarations.
 import {
   getWatchV2Watch,
   listPrivacySubscriptionFirings,
   listWatchV2Firings,
   restampWatchV2Watch,
+  // @ts-expect-error — portal is plain JS without sibling declarations.
 } from "../../api.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { InstalledWatchRoute } from "./installed.js";
