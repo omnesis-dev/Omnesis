@@ -64,6 +64,7 @@ import {
 } from "./http/middleware/audit.js";
 import { DEFAULT_MDNS_ENABLED, DEFAULT_MDNS_HOSTNAME } from "./mdns-advertiser.js";
 import { DEFAULT_AUTO_ISF_STRENGTH } from "./search/source-isf-prior.js";
+import { DEFAULT_DELTA_MAX_POSTINGS } from "./search/lexical-index.js";
 import { DEFAULT_PRE_UPDATE_BACKUP_COUNT } from "./http/services/BackupService.js";
 import { DEFAULT_RELEASE_CHECK_ENABLED } from "./release-check/service.js";
 import { resolveStallSettings } from "./observability/stall-settings.js";
@@ -307,6 +308,7 @@ describe("CONFIG_DEFAULTS cross-check against live resolvers", () => {
       DEFAULT_SOURCE_PRIORS_BM25_BYPASS_RANK,
     );
     expect(defAt("/search/readHandle/mmapBytes")).toBe(DEFAULT_SEARCH_READ_MMAP_BYTES);
+    expect(defAt("/search/lexicalIndex/deltaMaxPostings")).toBe(DEFAULT_DELTA_MAX_POSTINGS);
     expect(defAt("/search/readHandle/cacheSizeBytes")).toBe(DEFAULT_SEARCH_READ_CACHE_BYTES);
     expect(defAt("/search/sourcePriors/autoInverseFrequency/strength")).toBe(
       DEFAULT_AUTO_ISF_STRENGTH,

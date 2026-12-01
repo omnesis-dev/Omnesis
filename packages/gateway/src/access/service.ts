@@ -13,6 +13,7 @@ import {
   getOAuthClient,
   listAccessAuditEvents,
   listAccessOverview,
+  listHostIdentity,
   listPendingAuthorizationRequests,
   lookupPrincipalAccessToken,
   preflightAuthorizationRequest,
@@ -22,7 +23,10 @@ import {
   upsertOAuthMetadataClient,
 } from "./store.js";
 import { registeredRedirectMatches } from "./redirect-uri.js";
+import { exceedsCeiling } from "./host-call-authority.js";
 import { getLiveLevelRow } from "./store-level-summaries.js";
+import { getConnectionGrant } from "./store-levels.js";
+import { getGrantCapabilities, getLevelCapabilities } from "./store-rules.js";
 import { levelHasUsableAnswer } from "./store-level-writes.js";
 import type { Db } from "../data/types.js";
 import type { WriteGate } from "../write-gate.js";
@@ -44,6 +48,12 @@ import type {
   OAuthClientMetadataDocument,
   OAuthTokenExchangeInput,
   McpToolInvocationAuditInput,
+  HostAgentDefaultInput,
+  HostAgentGrantCreateInput,
+  HostAgentGrantRevokeInput,
+  HostIdentityBindingInput,
+  HostIdentityListing,
+  HostIdentityUnbindInput,
 } from "./types.js";
 
 /** Keeps durable-before-egress audit writes from flooding the shared writer queue. */
@@ -209,6 +219,63 @@ export class AccessService {
 
   renamePrincipal(input: AccessPrincipalRenameInput) {
     return this.writer.renameAccessPrincipal(input);
+  }
+
+  /**
+   * Every connection bound to an agent host, with its live host agent grants,
+   * each person's default, and whether each of their levels allows more than
+   * the connection's own level.
+   */
+  hostIdentity(now = Date.now()): HostIdentityListing {
+    const overview = listHostIdentity(this.reader, now);
+    return {
+      bindings: overview.bindings.map((binding) => {
+        const grant = getConnectionGrant(this.reader, binding.connectionId, now);
+        const ceiling = grant ? getGrantCapabilities(this.reader, grant.id) : null;
+        // A retired level gives a call nothing, so it reaches nowhere either.
+        const reach = (levelId: string | null): boolean | null =>
+          ceiling && levelId && getLiveLevelRow(this.reader, levelId)
+            ? exceedsCeiling(getLevelCapabilities(this.reader, levelId), ceiling)
+            : null;
+        return {
+          ...binding,
+          agents: binding.agents.map((agent) => ({
+            ...agent,
+            beyondConnection: reach(agent.levelId),
+          })),
+          defaults: binding.defaults.map((entry) => ({
+            ...entry,
+            beyondConnection: reach(entry.levelId),
+          })),
+        };
+      }),
+    };
+  }
+
+  bindHostIdentity(input: HostIdentityBindingInput) {
+    return this.writer.setHostIdentityBinding(input);
+  }
+
+  unbindHostIdentity(input: HostIdentityUnbindInput) {
+    return this.writer.removeHostIdentityBinding(input);
+  }
+
+  grantHostAgent(input: HostAgentGrantCreateInput) {
+    return this.writer.createHostAgentGrant(input);
+  }
+
+  revokeHostAgent(input: HostAgentGrantRevokeInput) {
+    return this.writer.revokeHostAgentGrant(input);
+  }
+
+  /** Give one agent its level, or deny it with `levelId: null`, replacing the grant it has. */
+  setHostAgent(input: HostAgentGrantCreateInput) {
+    return this.writer.setHostAgentGrant(input);
+  }
+
+  /** Set or clear the level a person's agents get when no grant names them. */
+  setHostAgentDefault(input: HostAgentDefaultInput) {
+    return this.writer.setHostAgentDefault(input);
   }
 
   revoke(input: AccessRevocationInput) {

@@ -120,6 +120,10 @@ const FORBIDDEN_TABLES = new Set([
   "access_audit_events",
   "access_grant_capabilities",
   "access_grants",
+  // Agent hosts bound to a connection and the access level of each of their
+  // agents belong to this installation's connections, like the grants above.
+  "access_host_agent_grants",
+  "access_host_identity_bindings",
   "access_level_capabilities",
   "access_levels",
   "access_principals",

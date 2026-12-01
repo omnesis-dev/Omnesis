@@ -3058,11 +3058,12 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           The gateway turns its own events into an ordered, durable <strong>journal</strong>: every
           two seconds while events arrive (every fifteen when idle), it writes up to 500 of them,
           deduplicated, with the fields watches filter on. Analytics rows enter through a
-          transactional outbox, so a restart delays them instead of losing them. Every five seconds
-          (every thirty when idle) each active watch reads up to 200 events from its own cursor.
-          Timers are checked on the same tick, so a wait can fire up to the idle interval late. The
-          journal, the definitions, per-key state and traces live in <code>watch.db</code> in the
-          config directory, encrypted like the other stores and included in
+          transactional outbox, so a restart delays them instead of losing them. Every second (every
+          thirty when idle) each active watch reads up to 1000 events from its own cursor; an event
+          no node of the watch could react to only moves the cursor past it. Timers are checked on
+          the same tick, so a wait can fire up to the idle interval late. The journal, the
+          definitions, per-key state and traces live in <code>watch.db</code> in the config
+          directory, encrypted like the other stores and included in
           <a href="updating#backup">backups</a>; a definition exists nowhere else.
         </p>
         <p>
@@ -3385,14 +3386,14 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
               </tr>
               <tr>
                 <td><code>evaluateIntervalMs</code> / <code>idleEvaluateIntervalMs</code></td>
-                <td>5000 / 30000</td>
+                <td>1000 / 30000</td>
                 <td>
                   How often watches are evaluated; the idle value is also how late a timer can fire.
                 </td>
               </tr>
               <tr>
                 <td><code>eventsPerWatch</code></td>
-                <td>200</td>
+                <td>1000</td>
                 <td>Journal events one watch reads per evaluation.</td>
               </tr>
               <tr>

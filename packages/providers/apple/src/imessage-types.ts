@@ -18,6 +18,11 @@ export interface AppleIMessageSyncCursor extends Record<string, unknown> {
    */
   cycleQueueTotal?: number;
   /**
+   * Rows read so far in the current cycle, written beside `cycleQueueTotal`
+   * and cleared with it. A malformed value reads as 0 (see `cycle-progress.ts`).
+   */
+  cycleProcessed?: number;
+  /**
    * Signature of the snapshot ID set we last reported to the gateway —
    * a content hash over the current day-doc signatures and attachment child IDs.
    * iMessage rows are mutable (edits, unsends, tapback removals, attachment
@@ -43,6 +48,14 @@ export interface AppleIMessageSyncCursor extends Record<string, unknown> {
    * cursor renders every day afresh, so it starts done.
    */
   mediaBackfill?: IMessageMediaBackfill;
+  /**
+   * Set by a pass that ran with thumbnails switched off in the source's
+   * settings. The photos, videos and PDFs written meanwhile got none, so the
+   * first pass with thumbnails back on starts `mediaBackfill` again from the
+   * newest day: re-rendering those days offers their thumbnails, a share at a
+   * time, and the ones already saved are skipped by the thumbnail ledger.
+   */
+  thumbnailsOff?: boolean;
 }
 
 /** See `AppleIMessageSyncCursor.mediaBackfill`. */
@@ -56,6 +69,7 @@ export function isAppleIMessageSyncCursor(v: unknown): v is AppleIMessageSyncCur
   const c = v as Record<string, unknown>;
   if (typeof c.lastRowId !== "number") return false;
   if (c.cycleQueueTotal !== undefined && typeof c.cycleQueueTotal !== "number") return false;
+  // `cycleProcessed` is deliberately unchecked: a malformed one reads as 0.
   if (c.lastSnapshotSignature !== undefined && typeof c.lastSnapshotSignature !== "string")
     return false;
   if (c.lastDaySignatures !== undefined) {
@@ -70,6 +84,7 @@ export function isAppleIMessageSyncCursor(v: unknown): v is AppleIMessageSyncCur
     if (typeof backfill.version !== "number") return false;
     if (backfill.before !== undefined && typeof backfill.before !== "string") return false;
   }
+  if (c.thumbnailsOff !== undefined && typeof c.thumbnailsOff !== "boolean") return false;
   return true;
 }
 

@@ -139,6 +139,7 @@ export {
   type AnalyticsPort,
   type EngineOptions,
   type JournalDocument,
+  watchWaitsForTheIndex,
 } from "./runtime/engine.js";
 export { loadWatch, runWatch, type RunOptions } from "./runtime/run.js";
 export { VirtualClock } from "./runtime/clock.js";

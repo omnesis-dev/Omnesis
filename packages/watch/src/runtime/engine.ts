@@ -361,6 +361,14 @@ export class WatchEngine {
    * embedding.
    */
   private readonly waitingNodes: readonly Extract<WatchNode, { type: "source.document_event" }>[];
+  /**
+   * The nominating nodes a `doc.event` reaches directly, and whether any node
+   * reads analytics rows or loop events — what {@link canPassOver} asks to
+   * decide that an event concerns nothing in this watch.
+   */
+  private readonly docEventNodes: readonly Extract<WatchNode, { type: "source.document_event" }>[];
+  private readonly hasAnalyticsNodes: boolean;
+  private readonly hasLoopNodes: boolean;
   private readonly edges: readonly Edge[];
   private readonly outgoing: ReadonlyMap<string, readonly Edge[]>;
   private readonly store: WatchStateStore;
@@ -445,6 +453,14 @@ export class WatchEngine {
       (node): node is Extract<WatchNode, { type: "source.document_event" }> =>
         node.type === "source.document_event" && waitsForTheIndex(node),
     );
+    this.docEventNodes = options.watch.nodes.filter(
+      (node): node is Extract<WatchNode, { type: "source.document_event" }> =>
+        node.type === "source.document_event" && !waitsForTheIndex(node),
+    );
+    this.hasAnalyticsNodes = options.watch.nodes.some(
+      (node) => node.type === "source.analytics_row",
+    );
+    this.hasLoopNodes = options.watch.nodes.some((node) => node.type === "source.open_loop");
 
     const edges: Edge[] = [];
     for (const node of options.watch.nodes) {
@@ -527,6 +543,28 @@ export class WatchEngine {
       if (!(await this.drainParked())) return this.trace.finish();
 
       const shouldYield = this.options.shouldYield;
+      // When the earliest pending timer comes due. Only an event this watch
+      // dispatches can arm or clear a timer, so it is re-read after each of
+      // those and after a yield, and an event passed over leaves it standing.
+      let nextDueMs = this.store.nextTimerDueAt(this.watchId);
+      // The newest event passed over whose cursor advance is still to be
+      // written. Passing over an event writes nothing else, so a run of them
+      // shares one cursor write instead of one transaction each. A crash
+      // before that write leaves the cursor behind them, and the next run
+      // re-reads and passes over the same events again: nothing is lost and
+      // nothing they could have done is repeated, because they did nothing.
+      let pendingSkipSeq: number | null = null;
+      const flushPendingSkip = async (): Promise<boolean> => {
+        if (pendingSkipSeq === null) return true;
+        const seq = pendingSkipSeq;
+        pendingSkipSeq = null;
+        const flushed = await this.transact(() => {
+          this.store.advanceCursor(this.watchId, seq);
+          return Promise.resolve("continue");
+        });
+        return flushed !== "stop";
+      };
+
       for (const [index, event] of this.options.journal.entries()) {
         if (event.seq <= resumeFrom) {
           // Already consumed, so it must not be dispatched again — but the
@@ -549,6 +587,7 @@ export class WatchEngine {
         // does next.
         if (shouldYield?.() === true) {
           await new Promise<void>((resolve) => setImmediate(resolve));
+          nextDueMs = this.store.nextTimerDueAt(this.watchId);
         }
 
         this.currentSeq = event.seq;
@@ -561,6 +600,17 @@ export class WatchEngine {
         // date, a scheduled send, a wrong header — end a watch that still had
         // months of question left, permanently and durably.
         const expired = this.hasExpired(Date.parse(event.observedAt));
+
+        if (this.canPassOver(event, atMs, expired, nextDueMs)) {
+          this.clock.advanceTo(atMs);
+          pendingSkipSeq = event.seq;
+          continue;
+        }
+
+        // The events passed over before this one are consumed whatever this
+        // one does, so their cursor lands first and on its own: if this event
+        // pauses the watch, a restart resumes at it rather than behind them.
+        if (!(await flushPendingSkip())) break;
 
         // Then the ones due at this exact instant — after every event at that
         // instant has had its say. A cancel and a deadline that fall together
@@ -619,6 +669,14 @@ export class WatchEngine {
           return "continue";
         });
         if (outcome === "stop") break;
+        nextDueMs = this.store.nextTimerDueAt(this.watchId);
+      }
+
+      // Events passed over at the end of the slice. A watch that paused or
+      // retired leaves their cursor unwritten, which costs nothing: a resumed
+      // run reads them again and passes over them again.
+      if (!this.paused && this.store.isActive(this.watchId)) {
+        await flushPendingSkip();
       }
 
       // Where time has got to. A live host says so outright; for a replay it is
@@ -1187,6 +1245,11 @@ export class WatchEngine {
     }
 
     if (isKind(event, "doc.indexed")) {
+      // Nothing here waits for the index, so there is nothing to score and
+      // nothing to defer, and the document need not be looked up at all — a
+      // live host answers that lookup from a history it read ahead only for
+      // watches that do wait.
+      if (this.waitingNodes.length === 0) return;
       const held = this.documentFor(event.payload.docId, event.seq);
       if (!held) {
         // The document has not been journalled yet, so there is nothing to
@@ -1312,6 +1375,39 @@ export class WatchEngine {
   ): void {
     if (this.store.lookedOn(this.watchId, node.id, held.event.docId) === held.seq) return;
     this.store.recordLook(this.watchId, node.id, held.event.docId, held.seq);
+  }
+
+  /**
+   * Whether an event can be consumed without a transaction because dispatching
+   * it would do nothing at all.
+   *
+   * True only when every effect the full path could have is provably absent:
+   * no timer comes due by the event's instant (so neither drain would fire
+   * one), the horizon has not passed (so nothing retires), and no node would
+   * react. A `doc.event` is passed over only when no node waits for the index
+   * and a live host answers document lookups, because otherwise dispatching it
+   * feeds the in-run document memo or settles an index event parked for it.
+   * An `analytics.row` is passed over only when nothing applies rows, because
+   * a replay's store is built from them. Any other kind is dispatched.
+   */
+  private canPassOver(
+    event: JournalEvent,
+    atMs: number,
+    expired: boolean,
+    nextDueMs: number | null,
+  ): boolean {
+    if (expired) return false;
+    if (nextDueMs !== null && this.drainThrough(atMs) >= nextDueMs) return false;
+    if (isKind(event, "doc.indexed")) return this.waitingNodes.length === 0;
+    if (isKind(event, "analytics.row")) {
+      return !this.hasAnalyticsNodes && this.options.analytics.applyRow === undefined;
+    }
+    if (isKind(event, "loop.event")) return !this.hasLoopNodes;
+    if (isKind(event, "doc.event")) {
+      if (!this.options.lookupDocument || this.waitingNodes.length > 0) return false;
+      return !this.docEventNodes.some((node) => this.documentMatches(node, event.payload));
+    }
+    return false;
   }
 
   /**
@@ -2882,6 +2978,18 @@ function sourceMatches(named: string, documentSourceId: string): boolean {
  */
 function waitsForTheIndex(node: Extract<WatchNode, { type: "source.document_event" }>): boolean {
   return node.recall?.semantic !== undefined;
+}
+
+/**
+ * Whether any node of this watch waits for the index — the only nodes for
+ * which a run looks up the document behind a `doc.indexed` event. A host reads
+ * those histories ahead of a run, off its main thread, and can skip the read
+ * for a watch this returns false for.
+ */
+export function watchWaitsForTheIndex(watch: WatchDefinition): boolean {
+  return watch.nodes.some(
+    (node) => node.type === "source.document_event" && waitsForTheIndex(node),
+  );
 }
 
 /** Whether a SQL node holds an instance between arm and fire. */

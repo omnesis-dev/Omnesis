@@ -29,6 +29,7 @@ import {
   parseCorpusAuthorization,
   serializeCorpusAuthorization,
   type CorpusAuthorization,
+  type HostAnswerCaller,
 } from "../../access/corpus-authorization.js";
 import {
   AnswerMcpGatewayError,
@@ -51,6 +52,7 @@ import {
   DirectMcpRateLimitError,
   type DirectMcpExecutionBoundary,
 } from "../../mcp/direct-execution-boundary.js";
+import { HOST_IDENTITY_HEADER } from "../../access/host-identity.js";
 import { clientIp } from "./admin/internals.js";
 import { mapAnswerError } from "./agent.js";
 import type { AppendDirectAuditEventInput } from "../../privacy/store.js";
@@ -58,11 +60,13 @@ import type { OmnesisNotesRuntime } from "../../sources/omnesis-notes/index.js";
 import type { AnswerService } from "../../privacy/answer-service.js";
 import type {
   AccessCapability,
+  HostCallerAudit,
   McpInvocationAuditOutcome,
   McpToolInvocationAuditInput,
 } from "../../access/types.js";
+import type { HostCallAuthority, HostCallAuthorizer } from "../../access/host-call-authority.js";
 import type { MiddlewareHandler } from "hono";
-import type { AppEnv, AuthContext, RouteApp } from "./types.js";
+import type { AppEnv, AuthContext, PrincipalOAuthAuthContext, RouteApp } from "./types.js";
 
 const MCP_HTTP_BODY_LIMIT_BYTES = 64 * 1024;
 const MCP_TOOL_INPUT_ELEMENTS_LIMIT = 10_000;
@@ -92,6 +96,12 @@ export interface McpStreamableRoutesDeps {
    * a warning. Absent in tests that do not wire the privacy store.
    */
   recordDirectAuditEvent?: (input: AppendDirectAuditEventInput) => Promise<void>;
+  /**
+   * Reads an agent host's per-call identity assertion for a connection bound
+   * to that host. Every gateway wires it; without it a bound connection's
+   * calls release nothing, because the egress fence still refuses them.
+   */
+  hostCalls?: Pick<HostCallAuthorizer, "authorize">;
 }
 
 export function mountMcpStreamableRoutes(
@@ -176,8 +186,27 @@ export function mountMcpStreamableRoutes(
     rejectSessionState,
     limitBody,
     async (c) => {
+      const auth = c.get("auth") as PrincipalOAuthAuthContext;
+      const host: HostCallAuthority = deps.hostCalls
+        ? await deps.hostCalls.authorize({
+            connectionId: auth.principalId,
+            connectionCapabilities: auth.capabilities,
+            assertion: c.req.header(HOST_IDENTITY_HEADER),
+          })
+        : { kind: "unbound" };
+      if (host.kind === "refused") {
+        log.warn(`Agent host call refused on connection ${auth.principalId}: ${host.reason}`);
+        return c.json(
+          {
+            error: "The agent host's identity for this call was refused.",
+            code: "host_identity_refused",
+            reason: host.reason,
+          },
+          403,
+        );
+      }
       const response = await handler.fetch(c.req.raw, {
-        authInfo: authInfo(c.get("auth"), clientIp(c), c.get("requestId")),
+        authInfo: authInfo(auth, clientIp(c), c.get("requestId"), host),
       });
       return privateResponse(response);
     },
@@ -298,7 +327,7 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
 
       const tokenIdentity = stringExtra(auth, "tokenIdentity");
       const ownerId = answerAuthorization
-        ? externalAnswerOwnerId(answerAuthorization)
+        ? externalAnswerOwnerId(answerAuthorization, hostAnswerCallerExtra(auth))
         : `principal:${stringExtra(auth, "principalId")}`;
       const executionDeviceId = tryDeviceId(optionalStringExtra(auth, "executionDeviceId") ?? "");
       const activeExecutionDeviceId =
@@ -520,7 +549,12 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
   );
 }
 
-function authInfo(auth: AuthContext, clientIpValue: string, requestId: string): AuthInfo {
+function authInfo(
+  auth: AuthContext,
+  clientIpValue: string,
+  requestId: string,
+  host: HostCallAuthority = { kind: "unbound" },
+): AuthInfo {
   if (auth.authMethod === "principal-oauth") {
     const identity = {
       principalId: auth.principalId,
@@ -529,9 +563,13 @@ function authInfo(auth: AuthContext, clientIpValue: string, requestId: string): 
       credentialId: auth.credentialId,
       accessTokenId: auth.accessTokenId,
     };
-    const answerAuthorization = createCorpusAuthorization(identity, auth.capabilities, "answer");
-    const directAuthorization = createCorpusAuthorization(identity, auth.capabilities, "direct");
-    const hasNotes = auth.capabilities.some((rule) => rule.capability === "notes");
+    // A verified host caller gets the connection's grant cut down to its own
+    // and its delegators' grants; an unidentified call through a bound
+    // connection keeps the connection's grant only to list tools.
+    const capabilities = host.kind === "authorized" ? host.capabilities : auth.capabilities;
+    const answerAuthorization = createCorpusAuthorization(identity, capabilities, "answer");
+    const directAuthorization = createCorpusAuthorization(identity, capabilities, "direct");
+    const hasNotes = capabilities.some((rule) => rule.capability === "notes");
     return {
       token: auth.accessTokenId,
       clientId: auth.principalId,
@@ -554,6 +592,17 @@ function authInfo(auth: AuthContext, clientIpValue: string, requestId: string): 
           ? { directAuthorization: serializeCorpusAuthorization(directAuthorization) }
           : {}),
         ...(auth.executionDeviceId ? { executionDeviceId: auth.executionDeviceId } : {}),
+        ...(host.kind === "authorized"
+          ? {
+              hostCaller: JSON.stringify(host.audit),
+              hostAnswerCaller: JSON.stringify({
+                issuer: host.caller.issuer,
+                person: host.caller.person,
+                agent: host.caller.agent,
+              } satisfies HostAnswerCaller),
+            }
+          : {}),
+        ...(host.kind === "unidentified" ? { hostIdentity: "missing" } : {}),
         clientIp: clientIpValue,
         requestId,
       },
@@ -589,9 +638,13 @@ async function auditedInvocation<T>(
         ? ("all" as const)
         : (authorizationExtra(auth, `${capability}Authorization`, capability)
             .sourceMode as McpToolInvocationAuditInput["sourceMode"]),
+    ...hostCallerExtra(auth),
   };
   let result: T;
   try {
+    if (optionalStringExtra(auth, "hostIdentity") === "missing") {
+      throw new HostIdentityRequiredError();
+    }
     result = await invoke(
       auditAtEgress
         ? {
@@ -688,6 +741,44 @@ async function recordDirectTranscript(
       `Failed to persist Direct transcript event: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
+}
+
+/** A tool call through a connection bound to an agent host arrived without the host's assertion. */
+class HostIdentityRequiredError extends ForbiddenError {
+  constructor() {
+    super(
+      "This connection is bound to an agent host, so every tool call needs the host's identity assertion.",
+    );
+    this.name = "HostIdentityRequiredError";
+  }
+}
+
+function hostCallerExtra(auth: AuthInfo): { hostCaller?: HostCallerAudit } {
+  const serialized = optionalStringExtra(auth, "hostCaller");
+  if (!serialized) return {};
+  try {
+    return { hostCaller: JSON.parse(serialized) as HostCallerAudit };
+  } catch {
+    throw new ForbiddenError("Authenticated MCP request context is incomplete.");
+  }
+}
+
+function hostAnswerCallerExtra(auth: AuthInfo): HostAnswerCaller | undefined {
+  const serialized = optionalStringExtra(auth, "hostAnswerCaller");
+  if (!serialized) return undefined;
+  try {
+    const parsed = JSON.parse(serialized) as Partial<HostAnswerCaller>;
+    if (
+      typeof parsed.issuer === "string" &&
+      typeof parsed.person === "string" &&
+      typeof parsed.agent === "string"
+    ) {
+      return { issuer: parsed.issuer, person: parsed.person, agent: parsed.agent };
+    }
+  } catch {
+    // Falls through to the refusal below.
+  }
+  throw new ForbiddenError("Authenticated MCP request context is incomplete.");
 }
 
 function parsePositiveIntegerExtra(auth: AuthInfo, key: string): number {

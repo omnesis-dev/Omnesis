@@ -69,6 +69,20 @@ export function buildProviderHost(input: HostInputs): ProviderHost {
 }
 
 /**
+ * Whether a source saves preview images: it declares `documentPreviews` in its
+ * descriptor and its settings have not switched them off
+ * (`sources.<id>.documentPreviews: false`). A source switched off gets no
+ * `host.previews`, which is how it learns to make none; the previews it saved
+ * before stay where they are.
+ */
+export function sourceSavesPreviews(
+  declaresPreviews: boolean | undefined,
+  sourceConfig: { documentPreviews?: boolean } | undefined,
+): boolean {
+  return declaresPreviews === true && sourceConfig?.documentPreviews !== false;
+}
+
+/**
  * Source-scoped services.
  *
  * `analytics` is present only for a source that declares tables. A

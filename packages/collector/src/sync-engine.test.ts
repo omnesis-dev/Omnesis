@@ -897,6 +897,39 @@ describe("SyncEngine status tracking", () => {
     expect(completed!.processed).toBeUndefined();
   });
 
+  test("a cycle that works through items without writing documents still advances", async () => {
+    const captured: Array<{ event: string; processed?: number; total?: number; pct?: number }> = [];
+
+    let call = 0;
+    const source = makeSource("test-source", "test", async () => {
+      call++;
+      // A re-check of 30 unchanged items, ten per page: nothing to write, but
+      // the cycle is a third of the way through after the first page.
+      return {
+        documents: [],
+        deletedExternalIds: [],
+        cursor: { page: call },
+        hasMore: call < 3,
+        progress: { phase: "incremental" as const, total: 30, processed: call * 10 },
+      };
+    });
+
+    engine.registerProvider(makeProvider("test", true, [source]));
+    engine.onStatusChange((change) => {
+      captured.push({
+        event: change.event,
+        processed: change.status.progress?.processed,
+        total: change.status.progress?.total,
+        pct: change.status.progress?.percentComplete,
+      });
+    });
+
+    await engine.syncAll();
+
+    const first = captured.find((e) => e.event === "sync.progress");
+    expect(first).toEqual({ event: "sync.progress", processed: 10, total: 30, pct: 33 });
+  });
+
   test("bootstrap progress accumulates within the cycle across pages", async () => {
     const captured: Array<{ event: string; processed?: number; total?: number }> = [];
 
@@ -904,8 +937,7 @@ describe("SyncEngine status tracking", () => {
     const source = makeSource("test-source", "test", async () => {
       call++;
       // Bootstrap that pages through 8 docs in batches of 3, 3, 2. Source
-      // pins total=8; collector should report processed = totalDocs
-      // accumulated across pages (cycle-local), reaching 8 at the end.
+      // pins total=8 and reports its running position, reaching 8 at the end.
       if (call === 1) {
         return {
           documents: [makeDoc("a"), makeDoc("b"), makeDoc("c")],

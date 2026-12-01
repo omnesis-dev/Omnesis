@@ -834,6 +834,16 @@ omnesis storage cancel JOB_ID --yes</pre>
           <code>gateway.searchWorker.concurrency</code> and <code>gateway.cpuConcurrency</code> set
           the counts explicitly.
         </p>
+        <p>
+          <code>search.lexicalIndex.deltaMaxPostings</code> (default <code>2000000</code>, from
+          <code>100000</code> to <code>50000000</code>) caps how much changed text the in-memory
+          keyword index keeps between rebuilds, counted in postings, about 111 per changed passage.
+          Past half of it a rebuild starts; past all of it keyword search ranks from disk, more
+          slowly, until the rebuild lands. The main thread and every search worker each hold their
+          own copy, at about 20 MB per million postings and up to twice that before old entries are
+          compacted. Raise it if the gateway log says the in-memory lexical index gave up because
+          its delta was full; the change takes effect when the gateway restarts.
+        </p>
 
         <h2 id="models">Models</h2>
         <p>

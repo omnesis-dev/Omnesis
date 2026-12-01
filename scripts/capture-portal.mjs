@@ -3,14 +3,14 @@
 //
 // Headless portal screenshot for the landing page's "Manage from anywhere"
 // showcase. Drives the web portal of a running gateway with Playwright and
-// captures the Sources page with the "+ Add source" modal open. Because it
+// captures the Sources page. Because it
 // screenshots the page viewport (not the OS window), the result carries no
 // browser chrome or macOS window furniture.
 //
 // The boot → auth → theme → wait-on-selector plumbing is shared with the
 // on-demand route screenshot loop (scripts/shot-portal.mjs) via
 // scripts/lib/portal-capture.mjs; this file keeps only the landing-page-
-// specific steps (open the Add-source modal, clip below the last source row).
+// specific step (clip below the last source row).
 //
 // Env:
 //   PORTAL_URL        base gateway URL (e.g. https://localhost:27600)
@@ -76,27 +76,14 @@ try {
   );
   console.log(`Theme: requested=${appearance} applied=${applied} bg=${bg}`);
 
-  // Open the "+ Add source" modal and let its descriptor catalogue load
-  // (the "Loading descriptors…" placeholder detaches once it's ready).
-  await page.locator(".sources-add-btn").click();
-  await page.locator(".add-source-modal").waitFor({ state: "visible", timeout: 10000 });
-  await page
-    .locator(".add-source-loading")
-    .waitFor({ state: "detached", timeout: 15000 })
-    .catch(() => {});
-  await page.waitForTimeout(800);
-
   // Trim the empty space below the sources list: clip the frame to a little
-  // below the last source row (or the modal, whichever sits lower), so the
-  // bottom edge lands just under the final "WhatsApp Messages" row rather
-  // than the full viewport.
+  // below the last source row, so the bottom edge lands just under the final
+  // row rather than the full viewport.
   const clipHeight = await page.evaluate((margin) => {
     const rows = globalThis.document.querySelectorAll(".source-row-v2");
     const lastRow = rows[rows.length - 1];
-    const modal = globalThis.document.querySelector(".add-source-modal");
     const lastBottom = lastRow ? lastRow.getBoundingClientRect().bottom : 0;
-    const modalBottom = modal ? modal.getBoundingClientRect().bottom : 0;
-    return Math.ceil(Math.max(lastBottom, modalBottom) + margin);
+    return Math.ceil(lastBottom + margin);
   }, 28);
   // Clip coordinates are CSS px (getBoundingClientRect above is CSS px too), so
   // they're in the zoomed layout space — width is the reduced layout width and

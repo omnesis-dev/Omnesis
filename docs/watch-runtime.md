@@ -852,9 +852,9 @@ All under `gateway.watch` in `config.json`, all optional.
 | `idleIntervalMs`            | 15000   | And when nothing is arriving                                       |
 | `batchSize`                 | 500     | Journal events written per drain                                   |
 | `queueCapacity`             | 50000   | Captured document events that may wait in memory                   |
-| `evaluateIntervalMs`        | 5000    | How often the watches are evaluated                                |
+| `evaluateIntervalMs`        | 1000    | How often the watches are evaluated                                |
 | `idleEvaluateIntervalMs`    | 30000   | And when there is nothing to read — also how late a timer can fire |
-| `eventsPerWatch`            | 200     | Journal events handed to one watch per evaluation                  |
+| `eventsPerWatch`            | 1000    | Journal events handed to one watch per evaluation                  |
 | `traceRetained`             | 2000    | Trace records kept per watch — how much of a week stays reviewable |
 | `judge.dailyCap`            | 200     | Judge calls per UTC day across every watch; 0 or at least 2        |
 | `judge.perWatchDailyCap`    | 50      | And for any one watch; 0 or at least 2                             |

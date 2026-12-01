@@ -115,6 +115,8 @@ export interface SearchWorkerPoolOptions {
    * `worker` is its slot. Called only once a lexical index has been set.
    */
   onLexicalIndexAlert?: (alert: LexicalIndexAlert, worker: number) => void;
+  /** Each worker's lexical delta cap (see `SearchInit.lexicalDeltaMaxPostings`). */
+  lexicalDeltaMaxPostings?: number;
 }
 
 interface Pending {
@@ -210,11 +212,15 @@ export class SearchWorkerPool {
   /** Set to 1 by `dispose()`; every worker shares it (see `SearchInit.stopping`). */
   private readonly stopping = new Int32Array(new SharedArrayBuffer(4));
   private readonly opts: Required<
-    Omit<SearchWorkerPoolOptions, "indexDbKeyHex" | "cacheSizeBytes" | "onLexicalIndexAlert">
+    Omit<
+      SearchWorkerPoolOptions,
+      "indexDbKeyHex" | "cacheSizeBytes" | "onLexicalIndexAlert" | "lexicalDeltaMaxPostings"
+    >
   > & {
     indexDbKeyHex: string | undefined;
     cacheSizeBytes: number | undefined;
     onLexicalIndexAlert: SearchWorkerPoolOptions["onLexicalIndexAlert"];
+    lexicalDeltaMaxPostings: number | undefined;
   };
 
   constructor(opts: SearchWorkerPoolOptions) {
@@ -242,6 +248,7 @@ export class SearchWorkerPool {
       warmTemporalIntent: opts.warmTemporalIntent ?? false,
       startWaitMs: opts.startWaitMs ?? 5_000,
       onLexicalIndexAlert: opts.onLexicalIndexAlert,
+      lexicalDeltaMaxPostings: opts.lexicalDeltaMaxPostings,
     };
     this.readyPromise = new Promise<void>((resolve, reject) => {
       this.resolveReady = resolve;
@@ -583,6 +590,9 @@ export class SearchWorkerPool {
       stopping: this.stopping.buffer,
       ...(this.opts.indexDbKeyHex ? { indexDbKeyHex: this.opts.indexDbKeyHex } : {}),
       ...(this.opts.cacheSizeBytes != null ? { cacheSizeBytes: this.opts.cacheSizeBytes } : {}),
+      ...(this.opts.lexicalDeltaMaxPostings !== undefined
+        ? { lexicalDeltaMaxPostings: this.opts.lexicalDeltaMaxPostings }
+        : {}),
     };
     worker.postMessage(init);
     if (this.lexicalIndex) {

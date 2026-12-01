@@ -73,6 +73,25 @@ describe("thingsStateSpec via the host decorator", () => {
     expect(isStateEnvelope(result.cursor)).toBe(true);
   });
 
+  test("a cursor whose cycleProcessed is not a number resumes with the field dropped", async () => {
+    const { instance, seen } = recordingInstance({ lastModifiedTimestamp: 300 });
+    const outcomes: StateOutcome[] = [];
+    const versioned = withVersionedState(instance, thingsStateSpec, {
+      sourceId: "things:local",
+      onResolve: (o) => outcomes.push(o),
+    });
+
+    const midCycle = {
+      e: 1,
+      v: 1,
+      state: { lastModifiedTimestamp: 50, cycleQueueTotal: 480, cycleProcessed: "x" },
+    };
+    await versioned.sync(midCycle as unknown as Parameters<typeof versioned.sync>[0]);
+
+    expect(outcomes[0]?.kind).toBe("resume");
+    expect(seen).toEqual([{ lastModifiedTimestamp: 50, cycleQueueTotal: 480 }]);
+  });
+
   test("garbage state rebootstraps rather than parking the source", async () => {
     const { instance } = recordingInstance({ lastModifiedTimestamp: 1 });
     const outcomes: StateOutcome[] = [];

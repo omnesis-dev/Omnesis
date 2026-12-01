@@ -478,6 +478,29 @@ const searchBm25 = z
   })
   .strict();
 
+const searchLexicalIndex = z
+  .object({
+    /**
+     * Each in-memory keyword ranker — one on the main thread and one on every
+     * search worker, two on a worker while a fresh build catches up — keeps
+     * the chunks changed since its build in a delta. Past this many postings
+     * (about 111 per changed chunk) it stops following the changes and BM25
+     * ranks from disk until the next build; past half of it, a rebuild starts.
+     * Measured at about 20 MB of heap per million postings per ranker, up to
+     * twice that before superseded postings are compacted. Read at startup.
+     */
+    deltaMaxPostings: z
+      .number()
+      .int()
+      .min(100_000)
+      .max(50_000_000)
+      .describe(
+        "Changed-chunk postings each in-memory keyword ranker holds before it ranks from disk until the next build; a rebuild starts at half. Each ranker (main thread and every search worker) uses about 20 MB per million, up to twice that before compaction. 100000 to 50000000. Takes effect when the gateway restarts. Default 2000000.",
+      )
+      .optional(),
+  })
+  .strict();
+
 /** Defaults shared by search validation, config metadata and agent search resolution. */
 export const DEFAULT_SEARCH_V2_SETTINGS = Object.freeze({
   enabled: true,
@@ -564,6 +587,9 @@ const search = z
     vector: searchVector.describe("Vector-stage tunables.").optional(),
     temporal: searchTemporal.describe("Temporal-lane tunables.").optional(),
     bm25: searchBm25.describe("BM25-stage tunables.").optional(),
+    lexicalIndex: searchLexicalIndex
+      .describe("In-memory keyword index tunables, beside bm25.memoryIndex.")
+      .optional(),
     snapshot: searchSnapshot.describe("Search-snapshot maintenance.").optional(),
     readHandle: searchReadHandle.describe("Read-only index.db connection tunables.").optional(),
     sourcePriors: searchSourcePriors.describe("Per-source ranking priors.").optional(),
@@ -2373,6 +2399,12 @@ const sourceSettings = z
       .int()
       .positive()
       .describe("Truncate extracted attachment text to this many characters.")
+      .optional(),
+    documentPreviews: z
+      .boolean()
+      .describe(
+        "Save a preview image (a thumbnail) of each document that has one, for a source that makes them. Turning it off keeps the previews already saved.",
+      )
       .optional(),
     /**
      * Per-source override of `dataRetention.maxAge`. Documents older than this
@@ -4636,6 +4668,7 @@ export const SOURCE_SETTINGS_KEYS = [
   "attachmentMaxSizeBytes",
   "attachmentTypes",
   "attachmentMaxTextLength",
+  "documentPreviews",
   "maxAge",
 ] as const;
 

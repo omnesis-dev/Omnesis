@@ -53,9 +53,10 @@ import {
 } from "../api.js";
 import { sourceIcon, sourceLabel, refreshSourceMeta, sourceIconResolves } from "../lib/format.js";
 import { navigate } from "../lib/router.js";
-import { AddSourceModal } from "./add-source.js";
+import { ADD_SOURCE_PATH } from "./add-source.js";
 import { ExtensionPromoCard, shouldShowExtensionPromo } from "../components/extension-promo.js";
 import { IosPromoCard } from "../components/ios-promo.js";
+import { SourceSettingsModal, sourceSettingsSections } from "../components/source-settings.js";
 import { AndroidPromoCard } from "../components/android-promo.js";
 import { shouldShowMobilePromos } from "../components/mobile-promo.js";
 import { AgentPromoCard, useAgentPromoVisible } from "../components/agent-promo.js";
@@ -177,6 +178,7 @@ export function sourceActionMenuItems({
   canDetach = false,
   internal = false,
   archived = false,
+  hasSettings = false,
 } = {}) {
   // Gateway-internal sources (a dataset the gateway hosts itself) have no sync engine,
   // no registration and no device to act on — the only meaningful action is
@@ -198,6 +200,7 @@ export function sourceActionMenuItems({
           { action: "detach-member", label: "Detach a device…", disabled: !canDetach },
         ]
       : []),
+    ...(hasSettings ? [{ action: "settings", label: "Settings…" }] : []),
     { action: "debug", label: "Debug" },
     ...(canManualSync ? [{ action: "resync", label: "Resync…" }] : []),
     ...(canImport ? [{ action: "import-history", label: importLabel || "Import full history" }] : []),
@@ -598,11 +601,15 @@ export function SourcesView({ demo = false } = {}) {
   const [indexStats, setIndexStats] = useState(null);
   const [busy, setBusy] = useState({}); // sourceId → action being performed
   const [drawer, setDrawer] = useState(null); // { sourceId, debug?, error? }
-  const [showAdd, setShowAdd] = useState(false);
   const [confirmState, setConfirmState] = useState(null); // { title, body, confirmLabel, danger, onConfirm } | null
   // sourceType → historyImport spec, for sources that support a one-time
   // backup/artifact import. Drives the "Import full history" action.
   const [importSpecByType, setImportSpecByType] = useState({});
+  // Source types whose descriptors declare `documentPreviews`, which gives
+  // their sources the switch for saving previews.
+  const [previewTypes, setPreviewTypes] = useState(() => new Set());
+  // The source whose settings dialog is open, by id.
+  const [settingsFor, setSettingsFor] = useState(null);
   const [importState, setImportState] = useState(null); // { sourceId, spec } | null
   // Every device the gateway knows, so a row can name its members and offer
   // the ones that could join.
@@ -659,12 +666,15 @@ export function SourcesView({ demo = false } = {}) {
       // generic noun.
       const primaryCountByType = {};
       const descriptorUnitByType = {};
+      const previewTypeIds = new Set();
       for (const d of descriptorsRes.items || []) {
         if (d.historyImport) importSpecs[d.id] = d.historyImport;
+        if (d.documentPreviews === true) previewTypeIds.add(d.id);
         if (d.primaryCount) primaryCountByType[d.id] = d.primaryCount;
         if (d.unitName) descriptorUnitByType[d.id] = d.unitName;
       }
       setImportSpecByType(importSpecs);
+      setPreviewTypes(previewTypeIds);
 
       const registered = registeredRes.items || [];
       const pendingRemovals = registeredRes.pendingRemovals || [];
@@ -901,6 +911,9 @@ export function SourcesView({ demo = false } = {}) {
   }, [memberPicker, pickerSource]);
 
   // The row the Resync dialog is about, followed the same way.
+  const settingsSourceRow = settingsFor
+    ? (sources.find((s) => s.id === settingsFor && !s.removing) ?? null)
+    : null;
   const resyncSourceRow = resyncDialog
     ? (sources.find((s) => s.id === resyncDialog && !s.removing) ?? null)
     : null;
@@ -979,6 +992,8 @@ export function SourcesView({ demo = false } = {}) {
 
   function renderSourceRow(s, { grouped = false, label = sourceLabel(s.id) } = {}) {
     const importSpec = importSpecByType[s.type];
+    const hasSettings =
+      !s.internal && !s.archived && sourceSettingsSections(s, previewTypes).length > 0;
     return html`
       <${SourceRow}
         key=${s.id}
@@ -992,6 +1007,7 @@ export function SourcesView({ demo = false } = {}) {
         syncNote=${syncNotes[s.id]?.text}
         onSync=${() => handleSync(s)}
         onResync=${() => setResyncDialog(s.id)}
+        onSettings=${hasSettings ? () => setSettingsFor(s.id) : null}
         onDebug=${() => handleDebug(s)}
         onRemove=${() => handleRemove(s)}
         onPauseToggle=${() => handlePauseToggle(s)}
@@ -1016,7 +1032,7 @@ export function SourcesView({ demo = false } = {}) {
           <h1>Sources</h1>
         </div>
         <div class="sources-header-right">
-          <button class="btn-primary sources-add-btn" onClick=${() => setShowAdd(true)}>+ Add source</button>
+          <button class="btn-primary sources-add-btn" onClick=${() => navigate(ADD_SOURCE_PATH)}>+ Add source</button>
         </div>
       </div>
 
@@ -1121,18 +1137,12 @@ export function SourcesView({ demo = false } = {}) {
 
       ${drawer && html`<${DebugDrawer} drawer=${drawer} onClose=${() => setDrawer(null)} />`}
 
-      ${showAdd && html`<${AddSourceModal}
-        onClose=${() => setShowAdd(false)}
-        onAdded=${async () => {
-          // Refresh behind the modal, which stays open on its own result
-          // screen — that screen is where a join or a move says what the
-          // device that gained the source still needs (its own sign-in).
-          // Re-fetch the icon meta cache too, so the new source's icon
-          // renders without a hard refresh — without this the row shows up
-          // with the generic 📄 fallback until reload.
-          await refreshSourceMeta();
-          refresh();
-        }}
+      ${settingsSourceRow && html`<${SourceSettingsModal}
+        key=${`settings:${settingsSourceRow.id}`}
+        source=${settingsSourceRow}
+        label=${sourceLabel(settingsSourceRow.id)}
+        sections=${sourceSettingsSections(settingsSourceRow, previewTypes)}
+        onClose=${() => setSettingsFor(null)}
       />`}
 
       <${ConfirmModal}
@@ -1288,6 +1298,7 @@ function SourceRow({
   syncNote,
   onSync,
   onResync,
+  onSettings,
   onDebug,
   onRemove,
   onPauseToggle,
@@ -1391,6 +1402,8 @@ function SourceRow({
               onPauseToggle=${onPauseToggle}
               onJoinMember=${onJoinMember}
               onDetachMember=${onDetachMember}
+              hasSettings=${!!onSettings}
+              onSettings=${onSettings}
               onDebug=${onDebug}
               onResync=${onResync}
               onImportHistory=${onImportHistory}
@@ -1661,11 +1674,13 @@ function SourceActionMenu({
   canDetach = false,
   internal = false,
   archived = false,
+  hasSettings = false,
   onRecent,
   onSync,
   onPauseToggle,
   onJoinMember,
   onDetachMember,
+  onSettings,
   onDebug,
   onResync,
   onImportHistory,
@@ -1681,6 +1696,7 @@ function SourceActionMenu({
     "pause-toggle": onPauseToggle,
     "join-member": onJoinMember,
     "detach-member": onDetachMember,
+    settings: onSettings,
     debug: onDebug,
     resync: onResync,
     "import-history": onImportHistory,
@@ -1696,6 +1712,7 @@ function SourceActionMenu({
     canDetach,
     internal,
     archived,
+    hasSettings,
   });
 
   function toggle() {

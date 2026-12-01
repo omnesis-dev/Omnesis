@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 // Reusable OAuth/QR/device-code auth flow primitives — shared by
-// AddSourceModal (initial connect) and ReauthBanner (provider-level
+// the Add a source page (initial connect) and ReauthBanner (provider-level
 // re-authentication when a refresh token expires).
 //
 // `useAuthFlow` owns the SSE subscription lifecycle; the caller plugs in
@@ -170,6 +170,10 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
   // to cancel any previous flow before kicking off a new one, even if
   // the stale `authState` closure isn't visible to the new call.
   const flowIdRef = useRef(null);
+  // Bumped by every start, cancel and reset. A start whose flow id arrives
+  // after a later cancel or reset cancels that flow on the gateway instead of
+  // adopting it — the caller already walked away from it.
+  const runRef = useRef(0);
 
   // Hold the latest callbacks in a ref so the long-lived SSE event handler
   // always invokes the freshest version. Without this, the handler would
@@ -200,6 +204,7 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
     deviceId: callTimeDeviceId,
   }) {
     const resolvedDeviceId = callTimeDeviceId ?? deviceId;
+    const run = ++runRef.current;
     // If a previous flow is still live on the gateway (user re-clicked
     // "Reauthenticate" before the first attempt resolved), tear it down
     // before starting a new one — otherwise the orphan flow keeps
@@ -210,6 +215,7 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
       flowIdRef.current = null;
     }
     closeStream();
+    if (run !== runRef.current) return;
     setAuthState({ starting: true });
 
     let flowId;
@@ -222,9 +228,14 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
         credentials,
       });
       flowId = res.flowId;
+      if (run !== runRef.current) {
+        try { await cancelAuthFlow(flowId); } catch { /* ignore */ }
+        return;
+      }
       flowIdRef.current = flowId;
       setAuthState({ flowId });
     } catch (e) {
+      if (run !== runRef.current) return;
       const message = String(e?.message || e);
       setAuthState({ error: message, done: true });
       cbRef.current.onError?.(message);
@@ -287,6 +298,7 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
   }
 
   async function cancel() {
+    runRef.current += 1;
     // Read the in-flight flowId from the ref (the state closure can be
     // stale if start() was called multiple times in quick succession).
     const flowId = flowIdRef.current;
@@ -299,6 +311,7 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
   }
 
   function reset() {
+    runRef.current += 1;
     flowIdRef.current = null;
     closeStream();
     setAuthState(null);
