@@ -10,6 +10,16 @@ final class DesktopApplicationDelegate: NSObject, NSApplicationDelegate {
     private var actions: DesktopStatusMenu.Actions?
     private var launched = false
     private var waitingForCleanup = false
+    /// Quitting waits for these steps: the update installer's cleanup, then the runtime's shutdown.
+    var prepareForTermination: @MainActor (DesktopStore) async throws -> Void = { store in
+        try await store.cleanUpUpdateInstaller()
+        try await store.shutdownRuntime()
+    }
+
+    /// Answers AppKit's deferred termination request.
+    var replyToTermination: @MainActor (NSApplication, Bool) -> Void = { application, terminate in
+        application.reply(toApplicationShouldTerminate: terminate)
+    }
 
     func configure(store: DesktopStore, actions: DesktopStatusMenu.Actions) {
         if let current = self.store {
@@ -49,13 +59,12 @@ final class DesktopApplicationDelegate: NSObject, NSApplicationDelegate {
         waitingForCleanup = true
         Task {
             do {
-                try await store.cleanUpUpdateInstaller()
-                try await store.shutdownRuntime()
-                sender.reply(toApplicationShouldTerminate: true)
+                try await prepareForTermination(store)
+                replyToTermination(sender, true)
             } catch {
                 store.failure = error.localizedDescription
                 waitingForCleanup = false
-                sender.reply(toApplicationShouldTerminate: false)
+                replyToTermination(sender, false)
             }
         }
         return .terminateLater
