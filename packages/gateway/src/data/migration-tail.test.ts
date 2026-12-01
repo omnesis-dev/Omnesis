@@ -99,9 +99,11 @@ const WOUND_BACK = [
   222,
   // 223 creates the host agent grant tables, which undoHostAgentGrants drops.
   223,
-  // 224 rebuilds the host agent grants that undoHostAgentGrants drops, so 223
-  // recreates them in the shape 224 relaxes.
+  // 224 is a no-op.
   224,
+  // 225 rebuilds the host agent grants that undoHostAgentGrants drops, so 223
+  // recreates them in the shape 225 relaxes.
+  225,
 ];
 
 let dir: string;

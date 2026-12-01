@@ -353,7 +353,7 @@ describe("a downgrade across migrations that leave cursors alone", () => {
 describe("the cursor-compatibility version", () => {
   /** Every migration through this version has been decided on. */
   // Forgotten-device provenance, error attribution and host agent grants and denials leave stored cursors unchanged.
-  const REVIEWED_THROUGH = 224;
+  const REVIEWED_THROUGH = 225;
   const FLAGGED = [131, 133, 134, 139, 141, 146, 178];
 
   test("every migration has been decided on", () => {
