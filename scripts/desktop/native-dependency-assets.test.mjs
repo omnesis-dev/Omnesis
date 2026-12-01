@@ -218,6 +218,36 @@ test.each([
   expect(() => copy(f, "arm64")).toThrow();
 });
 
+test("keeps only the per-platform llama.cpp package that serves the target architecture", async () => {
+  for (const architecture of ["arm64", "x64"]) {
+    const root = await mkdtemp(join(tmpdir(), "omnesis-platform-package-"));
+    roots.push(root);
+    const input = join(root, "input");
+    const target = join(root, "target");
+    const builds = { "mac-arm64-metal": "arm64", "mac-x64": "x64" };
+    const lock = { packages: {} };
+    for (const [name, arch] of Object.entries(builds)) {
+      const key = `node_modules/@node-llama-cpp/${name}`;
+      lock.packages[key] = { version: "3.22.3" };
+      await put(
+        join(input, key, "package.json"),
+        JSON.stringify({ name: `@node-llama-cpp/${name}` }),
+      );
+      await put(join(input, key, `bins/${name}/libggml-base.dylib`), macho(arch));
+    }
+    copyProductionDependencies(
+      join(input, "node_modules"),
+      join(target, "node_modules"),
+      undefined,
+      createNativeDependencyFilter(input, lock, architecture),
+    );
+    const kept = await readdir(join(target, "node_modules/@node-llama-cpp"));
+    expect(kept).toEqual([architecture === "arm64" ? "mac-arm64-metal" : "mac-x64"]);
+    const inventory = await inventoryBundle(target, architecture);
+    expect(inventory.some((entry) => entry.architectures?.includes(architecture))).toBe(true);
+  }
+});
+
 test("does not filter an ordinary resource with a prebuild-shaped basename outside its package root", async () => {
   const f = await fixture();
   await put(

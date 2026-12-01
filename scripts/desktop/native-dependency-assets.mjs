@@ -14,6 +14,15 @@ const reviewed = new Map([
   ["better-sqlite3-multiple-ciphers", { versions: ["13.0.3"], layout: "sqlite" }],
   ["usearch", { versions: ["2.26.5"], layout: "node-gyp" }],
 ]);
+/**
+ * Packages npm installs one per platform. Each serves one macOS architecture,
+ * though its manifest may name more: the arm64 Metal build of llama.cpp
+ * declares x64 too, so npm installs it on Intel Macs, where it cannot load.
+ */
+const platformPackages = new Map([
+  ["@node-llama-cpp/mac-arm64-metal", "arm64"],
+  ["@node-llama-cpp/mac-x64", "x64"],
+]);
 const bareHosts = new Set([
   "android-arm",
   "android-arm64",
@@ -53,13 +62,15 @@ export function createNativeDependencyFilter(inputRoot, lock, architecture) {
   if (!["arm64", "x64"].includes(architecture))
     throw new Error("The desktop native dependency architecture is invalid");
   const packages = new Map();
+  const excluded = new Set();
   for (const [path, record] of Object.entries(lock.packages)) {
     if (record.link === true || !path.includes("node_modules/")) continue;
     const name = path.slice(path.lastIndexOf("node_modules/") + "node_modules/".length);
     const policy = reviewed.get(name);
     if (policy) packages.set(resolve(inputRoot, path), { name, version: record.version, policy });
+    const served = platformPackages.get(name);
+    if (served && served !== architecture) excluded.add(resolve(inputRoot, path));
   }
-  const excluded = new Set();
   const validated = new Set();
   return (path) => {
     path = resolve(path);
