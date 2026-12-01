@@ -47,22 +47,40 @@ const ghWith =
     return listing(install.filter((r) => r.event === event));
   };
 
+const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
+const schemaFile = (version) => ok(`// header\nexport const LATEST_SCHEMA_VERSION = ${version};\n`);
+const SCHEMA_PATH = "packages/gateway/src/data/schema-version.ts";
+
 function fakeGit(overrides = {}) {
-  return (_root, args) => {
+  const calls = [];
+  const git = (_root, args) => {
     const command = args.join(" ");
+    calls.push(command);
     if (overrides[command]) return overrides[command];
-    if (command === "rev-parse HEAD" || command === "rev-parse origin/main") {
-      return { code: 0, stdout: "abc123\n", stderr: "" };
-    }
+    if (command === "rev-parse HEAD") return ok("abc123\n");
+    if (command === "symbolic-ref --quiet --short HEAD") return ok("main\n");
+    if (command === "rev-list --left-right --count HEAD...origin/main") return ok("0\t0\n");
     if (command.startsWith("show-ref ")) return { code: 1, stdout: "", stderr: "" };
-    return { code: 0, stdout: "", stderr: "" };
+    return ok();
   };
+  git.calls = calls;
+  return git;
 }
+
+/** A checkout of a patch branch started at v0.8.1, `ahead` commits off main. */
+const branchGit = ({ ahead = 3, behind = 40, headSchema = 225, baseSchema = 225 } = {}) =>
+  fakeGit({
+    "symbolic-ref --quiet --short HEAD": ok("release/0.8\n"),
+    "rev-list --left-right --count HEAD...origin/main": ok(`${ahead}\t${behind}\n`),
+    "tag --merged HEAD --list v*": ok("v0.7.9\nv0.8.0\nv0.8.1\nv0.8.1-rc.1\n"),
+    [`show HEAD:${SCHEMA_PATH}`]: schemaFile(headSchema),
+    [`show v0.8.1:${SCHEMA_PATH}`]: schemaFile(baseSchema),
+  });
 
 const preflight = (gh, options = {}) =>
   preflightTag("/repo", "v0.3.0", { git: fakeGit(), checkVersion: vi.fn(), gh, ...options });
 
-test("passes only the exact clean origin/main commit with an unused tag", () => {
+test("passes the exact clean origin/main commit with an unused tag", () => {
   const check = vi.fn();
   const gh = vi.fn(ghWith([run()]));
   const { sha, notes } = preflightTag("/repo", "v0.3.0", {
@@ -76,33 +94,72 @@ test("passes only the exact clean origin/main commit with an unused tag", () => 
     "actions/workflows/full-validation.yml/runs?head_sha=abc123",
   );
   expect(notes).toEqual([
+    "ℹ Tagging abc123 on main: 0 commit(s) origin/main lacks, 0 commit(s) on origin/main not in this release.",
     "✔ full-validation: green — https://github.com/example/repo/actions/runs/42",
     expect.stringMatching(/^✔ Install\/update lanes: green \(full run, .*runs\/7$/u),
   ]);
 });
 
-test("refuses a checkout that is not on origin/main", () => {
-  const git = fakeGit({
-    "rev-parse HEAD": { code: 0, stdout: "different\n", stderr: "" },
-    "merge-base --is-ancestor HEAD origin/main": { code: 1, stdout: "", stderr: "" },
-  });
-  expect(() => preflight(ghWith([run()]), { git })).toThrow(
-    /not a commit on the fetched origin\/main/u,
+test("tags a commit on a release branch, reporting how it diverges from main", () => {
+  const git = branchGit();
+  const { sha, notes } = preflight(ghWith([run()]), { git });
+  expect(sha).toBe("abc123");
+  expect(notes[0]).toBe(
+    "ℹ Tagging abc123 on release/0.8: 3 commit(s) origin/main lacks, 40 commit(s) on origin/main not in this release.",
   );
+  expect(git.calls.some((command) => command.startsWith("merge-base"))).toBe(false);
+});
+
+test("names a detached HEAD", () => {
+  const git = fakeGit({ "symbolic-ref --quiet --short HEAD": { code: 1, stdout: "", stderr: "" } });
+  expect(preflight(ghWith([run()]), { git }).notes[0]).toMatch(
+    /^ℹ Tagging abc123 on a detached HEAD:/u,
+  );
+});
+
+test("refuses when HEAD cannot be compared with origin/main", () => {
+  const git = fakeGit({
+    "rev-list --left-right --count HEAD...origin/main": { code: 128, stdout: "", stderr: "bad" },
+  });
+  expect(() => preflight(ghWith([run()]), { git })).toThrow(/Could not compare HEAD/u);
 });
 
 // Main moves on while the release commit's CI runs; a pull request merged
 // after it must not force a second release commit.
 test("tags a release commit that main has since moved past, and says so", () => {
-  const git = fakeGit({
-    "rev-parse HEAD": { code: 0, stdout: "abc123\n", stderr: "" },
-    "rev-parse origin/main": { code: 0, stdout: "def456\n", stderr: "" },
-    "rev-list --count HEAD..origin/main": { code: 0, stdout: "2\n", stderr: "" },
-  });
+  const git = fakeGit({ "rev-list --left-right --count HEAD...origin/main": ok("0\t2\n") });
   const { sha, notes } = preflight(ghWith([run()]), { git });
   expect(sha).toBe("abc123");
   expect(notes[0]).toBe(
-    "ℹ Tagging abc123, 2 commit(s) behind origin/main; those commits are not in this release.",
+    "ℹ Tagging abc123 on main: 0 commit(s) origin/main lacks, 2 commit(s) on origin/main not in this release.",
+  );
+});
+
+test("a commit main already has is not checked for a schema change", () => {
+  const git = fakeGit();
+  preflight(ghWith([run()]), { git });
+  expect(git.calls.some((command) => command.startsWith("tag --merged"))).toBe(false);
+});
+
+test("a branch commit whose schema version is its base release's passes", () => {
+  const git = branchGit();
+  preflight(ghWith([run()]), { git });
+  expect(git.calls).toContain(`show v0.8.1:${SCHEMA_PATH}`);
+});
+
+test("refuses a branch commit whose schema version moved since its base release", () => {
+  expect(() => preflight(ghWith([run()]), { git: branchGit({ headSchema: 226 }) })).toThrow(
+    /LATEST_SCHEMA_VERSION is 226 here and 225 at v0\.8\.1[\s\S]*--allow-schema-change/u,
+  );
+});
+
+test("--allow-schema-change releases the schema change and says so", () => {
+  const { notes } = preflight(ghWith([run()]), {
+    git: branchGit({ headSchema: 226 }),
+    allowSchemaChange: true,
+  });
+  expect(notes[1]).toMatch(
+    /^! LATEST_SCHEMA_VERSION is 226 here and 225 at v0\.8\.1.*Releasing anyway: --allow-schema-change\.$/u,
   );
 });
 
@@ -168,13 +225,13 @@ test("refuses a validated commit while a push run newer than the full run is red
 test("passes over a cancelled install/update run to the one before it", () => {
   const cancelled = installRun({ conclusion: "cancelled", created_at: "2026-09-08T05:00:00Z" });
   const { notes } = preflight(ghWith([run()], [installRun(), cancelled]));
-  expect(notes[1]).toMatch(/^✔ Install\/update lanes: green/u);
+  expect(notes[2]).toMatch(/^✔ Install\/update lanes: green/u);
 });
 
 test("warns and proceeds with no full install/update run yet", () => {
   const { sha, notes } = preflight(ghWith([run()], []));
   expect(sha).toBe("abc123");
-  expect(notes[1]).toMatch(/No completed full install\/update run on main yet/u);
+  expect(notes[2]).toMatch(/No completed full install\/update run on main yet/u);
 });
 
 test("refuses when the install/update runs cannot be read, naming the override", () => {
@@ -219,4 +276,36 @@ test("refuses a Linux-only manual validation", () => {
     display_title: "full-validation (workflow_dispatch, lanes: linux)",
   });
   expect(() => preflight(ghWith([linux]))).toThrow(/No full-validation run/u);
+});
+
+test("accepts an all-lanes manual validation dispatched on the release branch", () => {
+  const full = run({
+    event: "workflow_dispatch",
+    head_branch: "release/0.8",
+    display_title: "full-validation (workflow_dispatch, lanes: all)",
+  });
+  expect(preflight(ghWith([full]), { git: branchGit() }).sha).toBe("abc123");
+});
+
+test("on a release branch, names the dispatch that validates that branch", () => {
+  expect(() => preflight(ghWith([]), { git: branchGit() })).toThrow(
+    /gh workflow run full-validation\.yml --ref release\/0\.8/u,
+  );
+});
+
+test("says when the release is below the highest one and which pointers it takes", () => {
+  const git = branchGit();
+  const tags = fakeGit({ "tag --list v*": ok("v0.8.1\nv0.9.0\n") });
+  const both = (root, args) => {
+    const command = args.join(" ");
+    return command === "tag --list v*" ? tags(root, args) : git(root, args);
+  };
+  const { notes } = preflightTag("/repo", "v0.8.2", {
+    git: both,
+    checkVersion: vi.fn(),
+    gh: ghWith([run()]),
+  });
+  expect(notes[1]).toBe(
+    "ℹ v0.8.2 is below the highest release: it publishes under the npm dist-tag release-0.8 and is not marked Latest.",
+  );
 });

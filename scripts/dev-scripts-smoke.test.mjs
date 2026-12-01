@@ -2073,11 +2073,6 @@ describe("release.yml verification permissions", () => {
     const workflow = parse(readFileSync(join(repoRoot, ".github/workflows/release.yml"), "utf8"));
 
     expect(workflow.permissions).toMatchObject({ actions: "read", contents: "read" });
-    const ancestry = workflow.jobs.verify.steps.find(
-      (step) => step.name === "The tagged commit is on main",
-    );
-    expect(ancestry.env.REPOSITORY_TOKEN).toBe("${{ github.token }}");
-    expect(ancestry.run).toContain("extraheader=$auth_header");
     const verdict = workflow.jobs.verify.steps.find(
       (step) => step.name === "Full validation passed at the tagged commit",
     );
@@ -2233,6 +2228,7 @@ describe("release.yml verification permissions", () => {
     );
     expect(configured.env).toEqual({
       NODE_AUTH_TOKEN: "${{ secrets.OMNESIS_RELEASE_REGISTRY_TOKEN }}",
+      NPM_DIST_TAG: "${{ needs.verify.outputs.npm_dist_tag }}",
     });
     expect(configured.run).toContain('[ -n "$NODE_AUTH_TOKEN" ]');
     expect(configured.run).toContain('--registry "$PACKAGE_REGISTRY"');
@@ -2243,6 +2239,7 @@ describe("release.yml verification permissions", () => {
       NODE_AUTH_TOKEN: "${{ secrets.NPM_TOKEN }}",
       OMNESIS_ALLOW_PUBLIC_NPM_PUBLISH: "1",
       NPM_CONFIG_PROVENANCE: "true",
+      NPM_DIST_TAG: "${{ needs.verify.outputs.npm_dist_tag }}",
     });
     expect(dryRun.if).toBe("needs.verify.outputs.armed != 'true'");
   });
@@ -2257,6 +2254,50 @@ describe("release.yml verification permissions", () => {
     expect(notes.env.PACKAGES_PUBLISHED).toBe("${{ needs.verify.outputs.armed }}");
     // github-release.test.mjs covers what the shared module attaches.
     expect(notes.run).toBe("node scripts/release/github-release.mjs release");
+  });
+
+  // A release tag may sit on any branch, and a patch to an older line can be
+  // released after a newer release: it must never move a pointer backwards.
+  it("releases a tag on any branch, moving only the pointers its version earns", async () => {
+    const { parse } = await import("yaml");
+    const workflow = parse(readFileSync(join(repoRoot, ".github/workflows/release.yml"), "utf8"));
+    const verify = workflow.jobs.verify;
+    expect(
+      verify.steps.some((step) => /merge-base|on main/u.test(`${step.name}\n${step.run}`)),
+    ).toBe(false);
+    expect(
+      verify.steps.find((step) => step.uses?.startsWith("actions/checkout@")).with,
+    ).toMatchObject({ "fetch-depth": 0 });
+    const pointers = verify.steps.find((step) => step.id === "pointers");
+    expect(pointers.run).toContain(
+      'node scripts/release/highest-version.mjs pointers "$RELEASE_TAG" | tee -a "$GITHUB_OUTPUT"',
+    );
+    expect(verify.outputs).toMatchObject({
+      npm_dist_tag: "${{ steps.pointers.outputs.npm_dist_tag }}",
+      latest: "${{ steps.pointers.outputs.latest }}",
+      line_tag: "${{ steps.pointers.outputs.line_tag }}",
+    });
+
+    const packageSteps = workflow.jobs.packages.steps;
+    for (const name of ["Publish to configured registry", "Publish to npmjs with provenance"]) {
+      const step = packageSteps.find((entry) => entry.name === name);
+      expect(step.run).toContain('--tag "$NPM_DIST_TAG"');
+      expect(step.run).not.toContain("--tag latest");
+    }
+
+    const tags = workflow.jobs["images-manifest"].steps.find((step) => step.id === "meta").with
+      .tags;
+    expect(tags).toContain(
+      "type=semver,pattern={{major}}.{{minor}},value=${{ env.RELEASE_TAG }},enable=${{ needs.verify.outputs.line_tag == 'true' }}",
+    );
+    expect(
+      workflow.jobs["images-manifest"].steps.find((step) => step.id === "meta").with.flavor,
+    ).toBe("latest=false");
+
+    const create = workflow.jobs["github-release"].steps.find(
+      (step) => step.name === "Create the GitHub Release",
+    );
+    expect(create.run).toContain('--latest="${{ needs.verify.outputs.latest }}"');
   });
 });
 
@@ -2681,10 +2722,10 @@ describe("full-validation workflow topology", () => {
     expect(scan.run).toContain("SEMGREP_SEND_METRICS=off");
   });
 
-  it("runs the full suite on every push to main and every pull request into it", () => {
+  it("runs the full suite on every push to main and every pull request into it or a release branch", () => {
     const workflow = workflows["full-validation"];
     expect(workflow.on.push).toEqual({ branches: ["main"] });
-    expect(workflow.on.pull_request).toEqual({ branches: ["main"] });
+    expect(workflow.on.pull_request).toEqual({ branches: ["main", "release/**"] });
     expect(workflow.on.pull_request_target).toBeUndefined();
     expect(workflow.on).toHaveProperty("workflow_dispatch");
     expect(workflow.concurrency["cancel-in-progress"]).toBe(

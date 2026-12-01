@@ -23,6 +23,7 @@ on:
       - "website/**"
       - "scripts/blog/**"
       - "scripts/site/**"
+      - "scripts/release/highest-version.mjs"
       - "wrangler.jsonc"
       - ".github/workflows/site.yml"
   pull_request:
@@ -30,6 +31,7 @@ on:
       - "website/**"
       - "scripts/blog/**"
       - "scripts/site/**"
+      - "scripts/release/highest-version.mjs"
       - "wrangler.jsonc"
       - ".github/workflows/site.yml"
   workflow_dispatch:
