@@ -14,8 +14,8 @@ const workflow = parse(
 );
 const job = workflow.jobs["native-desktop"];
 const matrix = [
-  { arch: "arm64", os: "macos-26" },
-  { arch: "x64", os: "macos-26-intel" },
+  { arch: "arm64", os: "macos-26", ui_tests: true },
+  { arch: "x64", os: "macos-26-intel", ui_tests: false },
 ];
 
 test("desktop CI runs the full native job independently on ARM and Intel", () => {
@@ -221,6 +221,55 @@ test.skipIf(process.platform === "win32").each([
 });
 
 test.skipIf(process.platform === "win32").each([
+  { uiTests: "true", skipped: false },
+  { uiTests: "false", skipped: true },
+])(
+  "the native test run skips only the XCUITest bundle where UI tests are off (%j)",
+  async ({ uiTests, skipped }) => {
+    const root = await mkdtemp(join(tmpdir(), "omnesis-ui-scope-ci-"));
+    try {
+      await mkdir(join(root, "build"));
+      const step = job.steps.find(
+        (candidate) => candidate.name === "Build and exercise native application",
+      );
+      expect(step.env).toEqual({ DESKTOP_UI_TESTS: "${{ matrix.ui_tests }}" });
+      const result = spawnSync(
+        "/bin/bash",
+        [
+          "--noprofile",
+          "--norc",
+          "-e",
+          "-o",
+          "pipefail",
+          "-c",
+          `
+xcodebuild() { if [ "\${@: -1}" = test-without-building ]; then printf '%s\n' "$*" >> "$RECEIPT"; fi; return 0; }
+python3() { return 0; }
+node() { printf '{}\n'; }
+` + step.run,
+        ],
+        {
+          cwd: root,
+          env: {
+            PATH: "/usr/bin:/bin",
+            RECEIPT: join(root, "test-call"),
+            DESKTOP_UI_TESTS: uiTests,
+          },
+          encoding: "utf8",
+          timeout: 3000,
+        },
+      );
+      expect(result.status).toBe(0);
+      const call = (await readFile(join(root, "test-call"), "utf8")).trim();
+      expect(call.endsWith("test-without-building")).toBe(true);
+      expect(call.includes("-skip-testing:OmnesisDesktopUITests")).toBe(skipped);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test.skipIf(process.platform === "win32").each([
   { build: 0, testExit: 0, expected: 0 },
   { build: 0, testExit: 23, expected: 23 },
   { build: 19, testExit: 0, expected: 19 },
@@ -345,7 +394,7 @@ test("external AX diagnosis has an independent hosted job and runner-only opt-in
   });
   expect(diagnostic["timeout-minutes"]).toBe(20);
   expect(diagnostic).not.toHaveProperty("needs");
-  expect(diagnostic).not.toHaveProperty("continue-on-error");
+  expect(diagnostic["continue-on-error"]).toBe("${{ matrix.arch == 'x64' }}");
   expect(diagnostic).not.toHaveProperty("env");
   expect(diagnostic.steps[0].with).toEqual(job.steps[0].with);
   for (const step of diagnostic.steps.filter((step) => step.uses))

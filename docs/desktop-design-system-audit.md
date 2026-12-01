@@ -80,6 +80,12 @@ gate remain open.
 
 ## Unqualified follow-ups
 
+The XCUITest bundle runs on the Apple silicon desktop job only. On the hosted
+Intel runner, every UI query times out before reaching any window, the plain
+AppKit control included, so the Intel job builds the app and runs every hosted
+test without its UI tests, and the Intel external AX diagnostic keeps running
+without failing the run.
+
 Sheets that carry native toolbars (Source Settings, Add a source, source repair,
 move and access setup) now size to an ideal height that may shrink. On the
 hosted 1024×768 display, the Source Settings sheet was capped at the screen's
