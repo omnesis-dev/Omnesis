@@ -292,6 +292,86 @@ describe("requesting an update", () => {
     expect(sent).toEqual([behind]);
   });
 
+  test("a device already on the target has an earlier failure closed out, without a command", async () => {
+    const id = pair("agent-host", "collector");
+    updateDeviceCapabilities(db, id, { version: BEHIND, sourceCommit: COMMIT }, 1);
+    setDeviceUpdateRequest(db, id, {
+      desiredVersion: `commit:${"b".repeat(40)}`,
+      state: "failed",
+      detail: "Reconnected without commit bbbbbbbbbbbb — the update did not land.",
+    });
+    const { server, sent } = fakeWs(async () => ({ accepted: true }));
+
+    const outcomes = await service(server).request(undefined, { kind: "commit", commit: COMMIT });
+
+    expect(outcomes).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(rowOf(id)).toMatchObject({
+      desiredVersion: null,
+      updateState: "installed",
+      updateDetail: "Already on commit aaaaaaaaaaaa.",
+    });
+  });
+
+  test("a settled row naming an older build is rewritten for the build the device runs", async () => {
+    const id = pair("host-collector", "collector", TARGET);
+    setDeviceUpdateRequest(db, id, {
+      desiredVersion: null,
+      state: "installed",
+      detail: "Reconnected on 9.9.1.",
+    });
+
+    await service(fakeWs(async () => ({ accepted: true })).server).request();
+
+    expect(rowOf(id)).toMatchObject({
+      desiredVersion: null,
+      updateState: "installed",
+      updateDetail: `Already on ${TARGET}.`,
+    });
+  });
+
+  test("an update still pending or in flight on a current device is left to settle itself", async () => {
+    const dispatched = pair("dispatched-collector", "collector", TARGET);
+    const pending = pair("pending-collector", "collector", TARGET);
+    setDeviceUpdateRequest(db, dispatched, { desiredVersion: "9.9.3", state: "dispatched" });
+    setDeviceUpdateRequest(db, pending, { desiredVersion: "9.9.3", state: "pending" });
+
+    await service(fakeWs(async () => ({ accepted: true })).server).request();
+
+    expect(rowOf(dispatched)).toMatchObject({ desiredVersion: "9.9.3", updateState: "dispatched" });
+    expect(rowOf(pending)).toMatchObject({ desiredVersion: "9.9.3", updateState: "pending" });
+  });
+
+  test("a request naming devices closes out only those devices' rows", async () => {
+    const named = pair("named-collector", "collector", TARGET);
+    const other = pair("other-collector", "collector", TARGET);
+    for (const id of [named, other]) {
+      setDeviceUpdateRequest(db, id, { desiredVersion: "9.9.1", state: "failed", detail: "old" });
+    }
+
+    const outcomes = await service(fakeWs(async () => ({ accepted: true })).server).request([
+      named,
+    ]);
+
+    expect(outcomes).toEqual([
+      { id: named, name: "named-collector", state: "current", detail: `Already on ${TARGET}.` },
+    ]);
+    expect(rowOf(named)).toMatchObject({ updateState: "installed", desiredVersion: null });
+    expect(rowOf(other)).toMatchObject({ updateState: "failed", desiredVersion: "9.9.1" });
+  });
+
+  test("a device with no update history is left without one", async () => {
+    const id = pair("fresh-collector", "collector", TARGET);
+
+    await service(fakeWs(async () => ({ accepted: true })).server).request();
+
+    expect(rowOf(id)).toMatchObject({
+      desiredVersion: null,
+      updateState: null,
+      updateDetail: null,
+    });
+  });
+
   test("two overlapping requests command the device once", async () => {
     // Two operators pressing "Update all", or one pressing it twice. The
     // second must not rewind a row already claimed by the first.
