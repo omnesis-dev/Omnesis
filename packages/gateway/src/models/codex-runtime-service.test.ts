@@ -22,6 +22,7 @@ import {
   CodexRuntimeLifecycleConflictError,
 } from "./codex-runtime-lifecycle.js";
 import { CodexRuntimeUpdater } from "./codex-runtime-updater.js";
+import { BACKGROUND_TOOL_TIMEOUT_MS } from "./lane-tool-timeout.js";
 import { CodexGenerationSupervisor } from "./codex-generation-supervisor.js";
 import {
   CodexRuntimeService,
@@ -827,6 +828,41 @@ describe("CodexRuntimeService parsers", () => {
     },
     10000,
   );
+
+  it("gives a background turn's tools the background deadline and leaves the other lanes on the backend default", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "omnesis-codex-tool-deadline-"));
+    const deadlines = new Map<string, number>();
+    const turn = vi
+      .spyOn(CodexAppServerRuntime.prototype, "runTurn")
+      .mockImplementation(async function* (opts) {
+        deadlines.set(opts.input.messageId, opts.toolTimeoutMs);
+        yield* [];
+      });
+    const service = new CodexRuntimeService({ configDir: dir });
+    try {
+      for (const lane of ["background", "interactive", "inference"] as const)
+        for await (const event of service
+          .createBackend({ model: "gpt-example-frontier", lane })
+          .runTurn({
+            sessionId: "synthetic-session",
+            messageId: lane,
+            userMessage: "synthetic",
+            systemPrompt: "",
+            history: [],
+            tools: [],
+          }))
+          void event;
+      expect(Object.fromEntries(deadlines)).toEqual({
+        background: BACKGROUND_TOOL_TIMEOUT_MS,
+        interactive: 60_000,
+        inference: 60_000,
+      });
+    } finally {
+      turn.mockRestore();
+      await service.dispose();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 
   it("defaults to four background turns with independent interactive capacity and immediate refill", async () => {
     const dir = await mkdtemp(join(tmpdir(), "omnesis-codex-capacity-"));
