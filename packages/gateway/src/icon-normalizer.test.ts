@@ -12,6 +12,7 @@ import {
   normalizeSourceMetaIcons,
 } from "./icon-normalizer.js";
 import { SOURCE_ICON_MAX_BYTES } from "./icon-limits.js";
+import { processLevelFailures, UNROUTABLE_TARGETS } from "./unroutable-test-utils.js";
 import type { AddressInfo } from "node:net";
 
 const SAMPLE_PNG_BASE64 =
@@ -153,6 +154,36 @@ describe("normalizeIcon", () => {
       );
     }
   });
+
+  it.each(UNROUTABLE_TARGETS)(
+    "rejects a pinned request to the unroutable $address without a process-level error",
+    async ({ address, family }) => {
+      let outcome: PromiseSettledResult<Response> | undefined;
+      const failures = await processLevelFailures(async () => {
+        [outcome] = await Promise.allSettled([
+          _requestPinnedIconForTest(
+            "https://icon.example/favicon.png",
+            address,
+            family,
+            AbortSignal.timeout(2_000),
+          ),
+        ]);
+      });
+      expect(outcome?.status).toBe("rejected");
+      expect(failures).toEqual([]);
+    },
+  );
+
+  it("returns null, and leaves the process running, when the icon host's IPv6 address is unroutable", async () => {
+    // A DNS answer with an IPv6 address on a host without an IPv6 route.
+    const ipv6Lookup = async () => [{ address: "100::1", family: 6 as const }];
+    let icon: string | null | undefined;
+    const failures = await processLevelFailures(async () => {
+      icon = await normalizeIcon("https://icon.example/favicon.png", fetch, ipv6Lookup);
+    });
+    expect(icon).toBeNull();
+    expect(failures).toEqual([]);
+  }, 20_000);
 
   it("treats Content-Type-less responses with leading '<' as SVG", async () => {
     const fetcher = (async () => {
