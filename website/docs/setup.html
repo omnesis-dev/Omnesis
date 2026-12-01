@@ -1215,17 +1215,19 @@ omnesis.example.com {
           the page focused. Sites that a dedicated source already covers (Gmail, Drive, Notion and
           others) are skipped, so a page is not captured twice. A collector announces those sites
           when it starts, so until one has connected, none are skipped, and duplicates are removed
-          at search time instead. Mail, messaging and password-manager sites (Gmail, Outlook, Proton
-          Mail, Slack, WhatsApp Web, Telegram, Discord, 1Password, Bitwarden and others), and the
-          message pages of Facebook, LinkedIn, X, Instagram and Reddit, are skipped from the start,
-          whether or not a collector has connected. The extension never captures:
+          at search time instead. Mail, messaging and password-manager apps (Gmail, Outlook, Proton
+          Mail, Slack workspaces, WhatsApp Web, Telegram, Discord channels, 1Password, Bitwarden and
+          others), and the message pages of Facebook, LinkedIn, X, Instagram and Reddit, are skipped
+          from the start, whether or not a collector has connected; the public help, blog and
+          developer pages of the same companies are captured like any other page. The extension
+          never captures:
         </p>
         <ul>
           <li>pages in incognito or private windows, and any page that is not HTTPS;</li>
           <li>Chrome's own pages, the extension's own pages, and the gateway's portal;</li>
           <li>
-            pages on excluded domains, on sites a dedicated source covers, on your own sites, and
-            pages deleted for good;
+            pages on excluded domains, on sites a dedicated source covers, and pages deleted for
+            good;
           </li>
           <li>
             sign-in, single-sign-on, multi-factor and API-key pages, wherever the address names
@@ -1379,12 +1381,8 @@ omnesis.example.com {
               <tr>
                 <td>Mail, messaging or password site</td>
                 <td>
-                  The site is a mail, messaging or password-manager site, which is never captured.
+                  The page is in a mail, messaging or password-manager app, which is never captured.
                 </td>
-              </tr>
-              <tr>
-                <td>One of your own tools</td>
-                <td>The site is one of your own sites, set on the gateway.</td>
               </tr>
               <tr>
                 <td>Sign-in, payment or credentials page</td>
