@@ -240,6 +240,13 @@ describe("SearchPipeline (no embedder — BM25 only)", () => {
     }
   });
 
+  test("a literal query keeps its filter-like words as text", async () => {
+    const response = await pipeline.search({ text: "type:email #budget", literal: true });
+    expect(response.query.parsedFilters ?? {}).toEqual({});
+    const typed = await pipeline.search({ text: "type:email #budget" });
+    expect(typed.query.parsedFilters).toMatchObject({ documentTypes: ["email"], tags: ["budget"] });
+  });
+
   test("filters by source ID", async () => {
     const response = await pipeline.search({
       text: "budget",

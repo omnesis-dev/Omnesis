@@ -42,8 +42,10 @@ export function knowledgeMirrorSearch(
     "SELECT external_id FROM documents WHERE id=? AND source_id=?",
   );
   return async (query, limit, signal) => {
+    // The query is a claim's own sentence. Read as a typed query, a `#` in it
+    // would become a tag filter that no knowledge mirror can satisfy.
     const result = await port.search(
-      { query, limit, filters: { documentTypes: [KNOWLEDGE_DOCUMENT_TYPE] } },
+      { query, literal: true, limit, filters: { documentTypes: [KNOWLEDGE_DOCUMENT_TYPE] } },
       signal,
     );
     const ids: string[] = [];

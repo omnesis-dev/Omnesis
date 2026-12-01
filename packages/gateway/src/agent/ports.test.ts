@@ -535,6 +535,23 @@ describe("createGatewaySearchPort.search", () => {
     score: 1,
   };
 
+  test("hands a literal query to the pipeline as literal, and a typed one as typed", async () => {
+    const seen: { text: string; literal?: boolean }[] = [];
+    const pipeline = {
+      search: async (query: { text: string; literal?: boolean }) => {
+        seen.push({ text: query.text, ...(query.literal ? { literal: true } : {}) });
+        return { timing: { totalMs: 1 }, results: [] };
+      },
+    } as unknown as SearchPipeline;
+    const port = createGatewaySearchPort(pipeline);
+    await port.search({ query: "Ticket #4821 moved from:billing", literal: true });
+    await port.search({ query: "budget" });
+    expect(seen).toEqual([
+      { text: "Ticket #4821 moved from:billing", literal: true },
+      { text: "budget" },
+    ]);
+  });
+
   test("stable search surfaces grounded memory without experimental loops", async () => {
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
     vi.stubEnv("OMNESIS_SYNTHETIC", "0");

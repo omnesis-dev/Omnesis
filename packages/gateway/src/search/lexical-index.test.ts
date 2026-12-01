@@ -785,6 +785,30 @@ describe("bm25Search — rank-first", () => {
     expect(windows).toEqual([1_200]);
   });
 
+  test("a tag filter still narrows the ranking by the predicates a ranker can apply", () => {
+    seedCorpus(40);
+    const asked: { k: number; filter: unknown }[] = [];
+    const recording: LexicalRanker = {
+      rules: VERSION_0,
+      rank: (_db, _q, k, opts) => {
+        asked.push({ k, filter: opts?.filter });
+        return [];
+      },
+    };
+    const result = bm25Search(
+      db,
+      "budget",
+      { documentTypes: ["email"], sourceIds: ["notes"], tags: ["urgent"], includeHidden: true },
+      10,
+      { ranker: recording },
+    );
+    expect(asked).toEqual([{ k: 200, filter: { documentTypes: ["email"], sourceIds: ["notes"] } }]);
+    expect(result).toMatchObject({ candidates: [], ranker: "memory" });
+    asked.length = 0;
+    bm25Search(db, "budget", { tags: ["urgent"], includeHidden: true }, 10, { ranker: recording });
+    expect(asked).toEqual([{ k: 200, filter: undefined }]);
+  });
+
   test("a ranker that throws hands the query to FTS5", () => {
     seedCorpus(40);
     const failing: LexicalRanker = {

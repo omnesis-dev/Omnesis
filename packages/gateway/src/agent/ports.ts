@@ -157,7 +157,7 @@ export function createGatewaySearchPort(
       // Capture before retrieval: later publication must not bless an older result.
       // Restricted callers must not learn global corpus activity metadata.
       const coverage = !authorization?.restricted ? pipeline.retrievalCoverage?.() : undefined;
-      const parsed = authorization?.restricted ? parseQuery(input.query) : null;
+      const parsed = authorization?.restricted && !input.literal ? parseQuery(input.query) : null;
       if (parsed) rejectUnsupportedRestrictedFilters(parsed.tokens);
       const requestedFilters = parsed ? mergeFilters(parsed.filters, input.filters) : input.filters;
       let permitted = authorization && db ? permittedSourceIds(db, authorization) : null;
@@ -177,6 +177,7 @@ export function createGatewaySearchPort(
       const response = await pipeline.search(
         {
           text: parsed?.text ?? input.query,
+          ...(input.literal ? { literal: true } : {}),
           limit: input.limit,
           ...(input.timeZone ? { timeZone: input.timeZone } : {}),
           filters: requestedFilters

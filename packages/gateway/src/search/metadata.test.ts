@@ -2,7 +2,12 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, test, expect } from "vitest";
-import { buildMetadataFilter, buildPostJoinFilter, hasPostJoinFilter } from "./metadata.js";
+import {
+  buildLexicalFilter,
+  buildMetadataFilter,
+  buildPostJoinFilter,
+  hasPostJoinFilter,
+} from "./metadata.js";
 import { hiddenSourceIdsToExclude } from "./hidden-sources.js";
 
 // Filters that don't explicitly name a hidden source carry a standing
@@ -96,6 +101,33 @@ describe("buildMetadataFilter", () => {
   test("uses custom table alias", () => {
     const { clause } = buildMetadataFilter({ sourceIds: ["gmail:test"] }, "chunks");
     expect(clause).toContain("chunks.source_id");
+  });
+});
+
+describe("buildLexicalFilter", () => {
+  test("carries sources, types and dates, and nothing when there are none", () => {
+    expect(
+      buildLexicalFilter({
+        sourceIds: ["notes"],
+        documentTypes: ["email"],
+        dateFrom: "2026-03-01",
+        dateTo: "2026-03-31",
+        includeHidden: true,
+      }),
+    ).toEqual({
+      sourceIds: ["notes"],
+      documentTypes: ["email"],
+      dateFrom: "2026-03-01",
+      dateTo: "2026-03-31T23:59:59.999Z",
+    });
+    expect(buildLexicalFilter({ includeHidden: true })).toBeNull();
+  });
+
+  test("keeps what a ranker can apply when tags are set, and leaves the tags to the join", () => {
+    expect(
+      buildLexicalFilter({ documentTypes: ["knowledge"], tags: ["urgent"], includeHidden: true }),
+    ).toEqual({ documentTypes: ["knowledge"] });
+    expect(buildLexicalFilter({ tags: ["urgent"], includeHidden: true })).toBeNull();
   });
 });
 
