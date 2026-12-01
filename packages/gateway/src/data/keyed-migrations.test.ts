@@ -14,6 +14,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createDatabase } from "../db.js";
+import { schemaObjects } from "../testing/schema-shape.js";
 import {
   CURSOR_COMPAT_KEYS,
   CURSOR_COMPAT_SCHEMA_VERSION,
@@ -117,6 +118,37 @@ describe("the keyed migration list", () => {
     expect(MIGRATIONS.at(-1)!.version).toBe(LEGACY_SCHEMA_HEAD);
     expect(LATEST_SCHEMA_VERSION).toBe(KEYED_SCHEMA_VERSION);
     expect(KEYED_SCHEMA_VERSION).toBeGreaterThan(LEGACY_SCHEMA_HEAD * 1000);
+  });
+
+  test("every keyed migration is idempotent: running it again on a migrated database changes nothing", () => {
+    // A fork's or a release branch's database can apply a migration under its
+    // key and then meet it again in another order; it must be harmless to run
+    // twice.
+    const db = new Database(":memory:") as unknown as Db;
+    try {
+      runSchemaSetup(db);
+      runMigrations(db);
+      setSyncState(db, "notes:fixture", { page: 3 });
+      const snapshot = () => ({
+        schema: schemaObjects(db as unknown as Database.Database),
+        rows: Object.fromEntries(
+          db
+            .prepare<[], { name: string }>(
+              "SELECT name FROM sqlite_master WHERE type = 'table' AND sql NOT LIKE 'CREATE VIRTUAL%' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+            )
+            .all()
+            .map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}"`).all()]),
+        ),
+      });
+      const before = snapshot();
+      for (const m of KEYED_MIGRATIONS) {
+        if (m.ownTransaction) m.up(db);
+        else db.transaction(() => m.up(db))();
+        expect(snapshot(), m.key).toEqual(before);
+      }
+    } finally {
+      db.close();
+    }
   });
 
   test("the key pattern accepts dated names and refuses anything else", () => {
