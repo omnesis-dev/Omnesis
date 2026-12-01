@@ -223,6 +223,11 @@ export class FleetUpdateService {
     const targets = entries.filter((entry) =>
       wanted ? wanted.has(entry.id) : entry.disposition.kind === "update",
     );
+    for (const entry of entries) {
+      if (entry.disposition.kind !== "current") continue;
+      if (wanted && !wanted.has(entry.id)) continue;
+      await this.recordAlreadyCurrent(entry.id, target);
+    }
 
     const outcomes: FleetUpdateOutcome[] = [];
     // An id naming no device is answered rather than dropped: silence would
@@ -305,6 +310,36 @@ export class FleetUpdateService {
     const claimed = await this.claim(id, "dispatched", null, target);
     if (!claimed) return this.alreadyUnderWay(id, name);
     return this.dispatch(id, name, wsServer, target, options);
+  }
+
+  /**
+   * Close out a finished request on a device that is already on this run's
+   * target. Its row otherwise keeps describing an earlier request for as long
+   * as no later one is sent — a failure the device has since moved past, or a
+   * build it no longer runs — and every view of the fleet shows that as its
+   * state. A row still `pending` or `dispatched` is an update that may yet
+   * act, so it is left for its own result or reconnect to settle.
+   */
+  private async recordAlreadyCurrent(id: DeviceId, target: FleetTarget): Promise<void> {
+    const device = getDevice(this.db, id);
+    if (!device || device.revokedAt !== null) return;
+    const state = device.updateState;
+    if (state !== "installed" && state !== "failed" && state !== "restart-pending") return;
+    const detail = `Already on ${targetLabel(target)}.`;
+    if (device.desiredVersion === null && state === "installed" && device.updateDetail === detail) {
+      return;
+    }
+    await this.w.setDeviceUpdateRequest(id, {
+      desiredVersion: null,
+      state: "installed",
+      detail,
+      onlyIfState: state,
+      onlyIfDesiredVersion: device.desiredVersion,
+      onlyIfReportedVersion: device.version,
+      ...(target.kind === "commit"
+        ? { onlyIfSourceCommit: device.capabilities.sourceCommit ?? null }
+        : {}),
+    });
   }
 
   /** What the row now says about this request, as an outcome. */
