@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -160,8 +160,16 @@ describe("keyed migrations on a patch branch", () => {
 
   test("reads keys in list order and the numbered head of either layout", () => {
     expect(
-      parseMigrationKeys(readFileSync(join(repoRoot, KEYED_MIGRATIONS_FILE), "utf8")).length,
-    ).toBeGreaterThan(0);
+      parseMigrationKeys(
+        '  {\n    key: "2030-01-02-b",\n  },\n  {\n    key: "2030-01-01-a",\n  },\n',
+      ),
+    ).toEqual(["2030-01-02-b", "2030-01-01-a"]);
+    // A tree from before keyed migrations, such as an older release branch,
+    // has no such file.
+    const own = join(repoRoot, KEYED_MIGRATIONS_FILE);
+    if (existsSync(own)) {
+      expect(parseMigrationKeys(readFileSync(own, "utf8")).length).toBeGreaterThan(0);
+    }
     expect(parseNumberedHead("export const LEGACY_SCHEMA_HEAD = 225;\n")).toBe(225);
     expect(parseNumberedHead("export const LATEST_SCHEMA_VERSION = 220;\n")).toBe(220);
   });

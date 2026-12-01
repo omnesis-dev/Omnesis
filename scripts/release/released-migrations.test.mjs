@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { KEYED_MIGRATIONS_FILE, parseMigrationKeys } from "./patch-schema-check.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -83,11 +84,19 @@ test("refuses a malformed file", () => {
   );
 });
 
-test("reads this tree's own migrations", async () => {
+test("reads this tree's own migrations, as the patch schema check reads them", async () => {
   const tree = await migrationsOfTree(repoRoot);
   expect(tree.numberedHead).toBeGreaterThan(0);
-  expect(tree.keyed.length).toBeGreaterThan(0);
   expect(new Set(tree.keyed).size).toBe(tree.keyed.length);
+  // A tree from before keyed migrations, such as an older release branch,
+  // records its numbered head and no keys.
+  const own = join(repoRoot, KEYED_MIGRATIONS_FILE);
+  if (existsSync(own)) {
+    expect(tree.keyed.length).toBeGreaterThan(0);
+    expect(tree.keyed).toEqual(parseMigrationKeys(readFileSync(own, "utf8")));
+  } else {
+    expect(tree.keyed).toEqual([]);
+  }
 });
 
 test("a release's entry is read from its own record, or derived for a release before the record", () => {
