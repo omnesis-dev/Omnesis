@@ -46,6 +46,8 @@ const api = vi.hoisted(() => ({
 vi.mock("../api.js", () => api);
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { SourcesView } from "./sources.js";
+// @ts-expect-error — portal is plain JS without sibling declarations.
+import { ADD_SOURCE_PATH, AddSourceFlow } from "./add-source.js";
 
 const companion = {
   id: "invented-companion",
@@ -106,21 +108,38 @@ describe("Sources companion discovery through Add source", () => {
     else globalThis.window = originalWindow;
   });
 
-  test("an external companion remains discoverable without a collector, with real guide links and no automatic setup", async () => {
+  async function openFlow(sourceType: string | null) {
+    await act(async () =>
+      render(
+        h(AddSourceFlow, {
+          key: sourceType ?? "",
+          sourceType,
+          onAdded: vi.fn(),
+          onSelectType: vi.fn(),
+          onBackToCatalogue: vi.fn(),
+          onLeave: vi.fn(),
+          onFinish: vi.fn(),
+        }),
+        host,
+      ),
+    );
+    await vi.waitFor(() => expect(host.querySelector("[data-setup-guide]")).toBeTruthy());
+  }
+
+  test("Add source opens the catalogue page without promoting or setting up anything", async () => {
     await act(async () => render(h(SourcesView, {}), host));
     await vi.waitFor(() => expect(host.textContent).not.toContain("Loading…"));
     expect(host.querySelector(".extension-promo")).toBeNull();
     const add = host.querySelector(".sources-add-btn") as HTMLButtonElement;
     expect(add).toBeTruthy();
     expect(add.disabled).toBe(false);
-    expectNoSetupMutation();
     await act(async () => add.click());
-    await vi.waitFor(() => expect(host.textContent).toContain("Invented companion"));
-    const tile = [...host.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("Invented companion"),
-    ) as HTMLButtonElement;
-    expect(tile).toBeTruthy();
-    await act(async () => tile.click());
+    expect(navigation).toHaveBeenCalledExactlyOnceWith(ADD_SOURCE_PATH);
+    expectNoSetupMutation();
+  });
+
+  test("an external companion remains discoverable without a collector, with real guide links and no automatic setup", async () => {
+    await openFlow(companion.id);
     expect(host.querySelector('[data-setup-guide="available"]')).toBeTruthy();
     expect(host.textContent).toContain("Install the invented companion");
     expect(host.textContent).not.toContain("No online collector");
@@ -154,14 +173,7 @@ describe("Sources companion discovery through Add source", () => {
         },
       ],
     });
-    await act(async () => render(h(SourcesView, {}), host));
-    await vi.waitFor(() => expect(host.textContent).not.toContain("Loading…"));
-    await act(async () => (host.querySelector(".sources-add-btn") as HTMLButtonElement).click());
-    await vi.waitFor(() => expect(host.textContent).toContain("Invented companion"));
-    const tile = [...host.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("Invented companion"),
-    ) as HTMLButtonElement;
-    await act(async () => tile.click());
+    await openFlow(companion.id);
     expect(host.querySelector('[data-setup-guide="available"]')).toBeTruthy();
     expectNoSetupMutation();
   });
