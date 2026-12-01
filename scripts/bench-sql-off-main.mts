@@ -13,18 +13,17 @@
  * production store, and fills `documents` with invented notes and messages of
  * a few kilobytes each across a dozen sources and three years. `measure` opens
  * the store the way the gateway's main thread does (read-only, its default page
- * cache), starts one io read worker the way the gateway does, mounts the
+ * cache), starts the SQL query runner the way the gateway does, mounts the
  * analytics routes as the server does, and posts operator queries, recording
- * request latency, the longest event-loop block (`monitorEventLoopDelay`), the
- * worker's own execution time where the route uses it, and RSS. Each run opens
- * a fresh handle and worker, so its first request reads a cold page cache; a
- * second request on the same handle is the warm case. `capture` writes the
+ * request latency, the longest event-loop block (`monitorEventLoopDelay`) and
+ * RSS. Each run opens a fresh handle and worker, so its first request reads a
+ * cold page cache; a second request on the same handle is the warm case. `capture` writes the
  * status, content type and body (with the measured `timing` zeroed) of every
  * behaviour case, so two checkouts' outputs can be diffed for parity.
  *
  * Copy the script into another checkout to measure that checkout's route: it
  * imports the route code relative to its own location, and a checkout whose
- * `/sql` takes no read worker ignores the one offered. Never point it at a live
+ * `/sql` takes no SQL query runner ignores the one offered. Never point it at a live
  * config directory; it writes the store it measures.
  */
 
@@ -36,16 +35,11 @@ import { Hono } from "hono";
 
 import { SCOPE_ADMIN } from "@omnesis/types";
 import { createDatabase, openReadOnlyDatabase } from "../packages/gateway/src/db.js";
-import { Scheduler } from "../packages/gateway/src/scheduler/scheduler.js";
-import { IoTaskRunner } from "../packages/gateway/src/scheduler/runners/io.js";
-import { ioGateFromScheduler } from "../packages/gateway/src/scheduler/io-ops.js";
+import { SqlQueryRunner } from "../packages/gateway/src/sql-query-runner.js";
 import { errorResponse, HttpError } from "../packages/gateway/src/http/errors.js";
 import { strictRoute } from "../packages/gateway/src/http/scope.js";
 import { mountAnalyticsRoutes } from "../packages/gateway/src/http/routes/analytics.js";
 
-const WORKER_URL = new URL("../packages/gateway/src/workers/io-worker.ts", import.meta.url);
-const LOADER_URL = new URL("../packages/gateway/src/workers/register-tsx.mjs", import.meta.url)
-  .href;
 /** The gateway's defaults for the main read handle and each io read handle. */
 const MAIN_READ_CACHE_BYTES = 256 * 1024 * 1024;
 const IO_READ_CACHE_BYTES = 64 * 1024 * 1024;
@@ -139,30 +133,23 @@ function loadKey(): string {
   return readFileSync(keyPath, "utf8").trim();
 }
 
-async function startWorker() {
-  const scheduler = new Scheduler({ enablePreemption: false });
-  scheduler.registerRunner(
-    new IoTaskRunner({
-      gatewayDbPath: dbPath,
-      gatewayDbKeyHex: loadKey(),
-      concurrency: 1,
-      cacheSizeBytes: IO_READ_CACHE_BYTES,
-      heartbeatIntervalMs: 1_000,
-      heartbeatWarnGapMs: 10_000,
-      workerUrl: WORKER_URL,
-      workerExecArgv: ["--import", LOADER_URL],
-    }),
-  );
-  await scheduler.start();
-  return { scheduler, gate: ioGateFromScheduler(scheduler) };
+function startWorker(): SqlQueryRunner {
+  return new SqlQueryRunner({
+    dbPath,
+    keyHex: loadKey(),
+    cacheSizeBytes: IO_READ_CACHE_BYTES,
+    backgroundWorkerNice: 0,
+    // The gateway's ceiling, so the measurement is never cut short.
+    timeoutMs: () => 60_000,
+  });
 }
 
-async function openApp() {
+function openApp() {
   const db = openReadOnlyDatabase(dbPath, {
     encryptionKey: Buffer.from(loadKey(), "hex"),
     cacheSizeBytes: MAIN_READ_CACHE_BYTES,
   });
-  const worker = await startWorker();
+  const runner = startWorker();
   const app = new Hono();
   app.onError((err, c) => {
     if (err instanceof HttpError) return errorResponse(c, err);
@@ -186,18 +173,14 @@ async function openApp() {
     db,
     analyticsService: null,
     sourceService: {} as never,
-    // The gateway's read worker. A checkout whose `/sql` reads on the main
-    // handle ignores it.
-    ...({ ioGate: worker.gate } as object),
+    // The gateway's SQL worker. A checkout whose `/sql` reads elsewhere
+    // ignores it.
+    ...({ sqlQueryRunner: runner } as object),
   } as never);
   return {
     app,
-    workerExecMs: () => {
-      const stats = worker.scheduler.taskStats("io.sqliteQuery", 3_600);
-      return stats ? stats.totalExecMs : null;
-    },
     close: async () => {
-      await worker.scheduler.dispose();
+      await runner.close();
       db.close();
     },
   };
@@ -292,7 +275,7 @@ const CASES: Array<[string, Record<string, unknown>]> = [
 ];
 
 async function capture(out: string): Promise<void> {
-  const { app, close } = await openApp();
+  const { app, close } = openApp();
   const results: Array<{ name: string } & Answer> = [];
   for (const [name, request] of CASES) results.push({ name, ...(await post(app, request)) });
   writeFileSync(out, JSON.stringify(results, null, 2));
@@ -351,11 +334,10 @@ async function measure(runs: number): Promise<void> {
   for (const [name, request] of PROBES) {
     const cold = { ms: [] as number[], blocked: [] as number[] };
     const warm = { ms: [] as number[], blocked: [] as number[] };
-    const workerMs: number[] = [];
     const rss: number[] = [];
     let bytes = 0;
     for (let run = 0; run < runs; run++) {
-      const { app, close, workerExecMs } = await openApp();
+      const { app, close } = openApp();
       const rssBefore = process.memoryUsage().rss;
       const first = await timed(app, request);
       const second = await timed(app, request);
@@ -365,15 +347,12 @@ async function measure(runs: number): Promise<void> {
       cold.blocked.push(first.blockedMs);
       warm.ms.push(second.ms);
       warm.blocked.push(second.blockedMs);
-      const exec = workerExecMs();
-      if (exec !== null) workerMs.push(exec / 2);
       rss.push((process.memoryUsage().rss - rssBefore) / 1024 / 1024);
       await close();
     }
     console.log(`${name} (${(bytes / 1024).toFixed(0)} KiB body)`);
     console.log(`  fresh handle  latency ${summary(cold.ms)}; blocked ${summary(cold.blocked)}`);
     console.log(`  warm handle   latency ${summary(warm.ms)}; blocked ${summary(warm.blocked)}`);
-    if (workerMs.length) console.log(`  worker exec per request ${summary(workerMs)}`);
     console.log(`  process RSS growth per run ${summary(rss).replaceAll(" ms", " MiB")}`);
   }
 }
@@ -385,5 +364,5 @@ else {
   console.error(`unknown mode ${mode}`);
   process.exit(2);
 }
-// A disposed io worker can leave a handle that keeps the process alive.
+// A closed worker thread can leave a handle that keeps the process alive.
 process.exit(0);

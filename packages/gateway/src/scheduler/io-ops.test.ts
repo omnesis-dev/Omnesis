@@ -3,7 +3,7 @@
 
 /**
  * Coverage check for `IoOps` ↔ `ioHandlers`, `ioJournalHandlers` and
- * `ioSqlHandlers`.
+ * `ioIndexHandlers`.
  *
  * The type system already enforces `IO_OP_DEFS[].name: ComputeOpName`,
  * so a misspelling fails at compile time. This file exercises the same
@@ -19,9 +19,8 @@ import { ioReadOpNames } from "./read-port.js";
 import { IO_READS } from "./io-read-ports.js";
 import { ioJournalHandlers } from "./io-journal-handlers.js";
 import { ioIndexHandlers } from "./io-index-handlers.js";
-import { ioSqlHandlers } from "./io-sql-handlers.js";
 
-const allHandlers = { ...ioHandlers, ...ioJournalHandlers, ...ioSqlHandlers, ...ioIndexHandlers };
+const allHandlers = { ...ioHandlers, ...ioJournalHandlers, ...ioIndexHandlers };
 
 describe("IoOps registry coverage", () => {
   test("every IoOps entry has a matching handler", () => {
@@ -40,9 +39,7 @@ describe("IoOps registry coverage", () => {
   });
 
   test("no op name is served from two handles", () => {
-    const tables = [ioHandlers, ioJournalHandlers, ioSqlHandlers, ioIndexHandlers].map((t) =>
-      Object.keys(t),
-    );
+    const tables = [ioHandlers, ioJournalHandlers, ioIndexHandlers].map((t) => Object.keys(t));
     const names = tables.flat();
     expect(new Set(names).size).toBe(names.length);
   });

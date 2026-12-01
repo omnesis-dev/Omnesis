@@ -1983,6 +1983,22 @@ const gateway = z
         "Read-worker slots kept free of background compute so an interactive read never waits behind an in-flight background scan. Clamped to ioConcurrency-1. Default 1; 0 disables.",
       )
       .optional(),
+    /**
+     * The operator's own SQL over the document database: `POST /sql`
+     * (`omnesis sql --db sqlite`). Resolution lives in
+     * `packages/gateway/src/sql-query-runner.ts` (`resolveSqlTimeoutMs`).
+     */
+    sql: z
+      .object({
+        timeout: positiveDuration
+          .describe(
+            "How long a document-database SQL query (omnesis sql --db sqlite, POST /sql) may run before the gateway stops it and answers 504. Analytics queries have no limit. Between 1s and 60s; a value outside is clamped. Default 15s. The OMNESIS_SQL_TIMEOUT_MS environment variable, in milliseconds, takes precedence.",
+          )
+          .optional(),
+      })
+      .strict()
+      .describe("Limits on the operator's own SQL queries.")
+      .optional(),
     readHandle: z
       .object({
         cacheSizeBytes: z

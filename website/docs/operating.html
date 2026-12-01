@@ -782,6 +782,15 @@ omnesis storage cancel JOB_ID --yes</pre>
           take longer to show.
         </p>
         <p>
+          <code>gateway.sql.timeout</code> limits how long one query of the document database (<code
+            >omnesis sql --db sqlite</code
+          >, or the portal's SQL tab in SQLite mode) may run; analytics queries have no limit. It
+          defaults to <code>15s</code> and is held between <code>1s</code> and <code>60s</code>; a
+          query past it is stopped and answers 504 with advice on narrowing it. The
+          <code>OMNESIS_SQL_TIMEOUT_MS</code> environment variable, in milliseconds, takes
+          precedence over the setting. A change applies to the next query.
+        </p>
+        <p>
           <code>gateway.backfill.plannerStatistics.interval</code> keeps SQLite's query-planner
           statistics (the <code>sqlite_stat1</code> table) current. It is <code>off</code> by
           default. Set it to a cadence such as <code>1h</code> and restart the gateway to turn it

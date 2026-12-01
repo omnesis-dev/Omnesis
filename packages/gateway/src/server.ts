@@ -231,6 +231,7 @@ import type { StorageAccounting } from "./storage/accounting.js";
 import type { StoragePressureManager } from "./storage/pressure.js";
 import type { SemanticSearchStatus } from "@omnesis/source-sdk";
 import type { DiskUsageSnapshot } from "@omnesis/core/doctor";
+import type { SqlQueryRunner } from "./sql-query-runner.js";
 import type { TlsLifecyclePort } from "./http/routes/admin/internals.js";
 import type { AgentCertificateTrust } from "./tls-lifecycle/agent-trust.js";
 import type { DocumentPreviewStore } from "./previews/store.js";
@@ -284,6 +285,11 @@ export function createServer(
      * writer-queue cost.
      */
     ioGate?: IComputeScheduler;
+    /**
+     * The worker threads the operator's `POST /sql` runs on, under its time
+     * limit. Absent (tests), the query runs on the calling thread.
+     */
+    sqlQueryRunner?: Pick<SqlQueryRunner, "run">;
     /**
      * Read worker for the status cache's periodic refresh and for the replica
      * ledger reads of an analytics page. Absent, they read on the main handle.
@@ -2549,8 +2555,8 @@ export function createServer(
     db,
     analyticsService,
     sourceService,
-    // Read-worker gate — runs `/sql` off the main event loop.
-    ioGate: opts?.ioGate,
+    // `/sql` runs on worker threads of its own, under its time limit.
+    ...(opts?.sqlQueryRunner ? { sqlQueryRunner: opts.sqlQueryRunner } : {}),
   });
 
   // Push status / test, used by `omnesis push status|test`. Shares the

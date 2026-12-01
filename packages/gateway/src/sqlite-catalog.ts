@@ -644,8 +644,8 @@ export interface SqliteQueryResult {
  * with "attempt to write a readonly database"; `prepare` refuses a
  * multi-statement script, and `all` refuses a statement that returns
  * no rows (`ATTACH`, `VACUUM`, `PRAGMA user_version = 7`) before
- * running it. `/sql` reaches it through `readSqliteQuery`, on the
- * io worker's user-SQL handle (`workers/io-worker.ts`).
+ * running it. `/sql` reaches it through `readSqliteQuery`, on a
+ * thread of its own (`workers/sql-query-worker.ts`).
  */
 export function runSqliteQuery(db: Db, opts: SqliteQueryRequest): SqliteQueryResult {
   // Cap the per-query limit so a runaway SELECT can't exhaust the
@@ -708,7 +708,7 @@ export function runSqliteQuery(db: Db, opts: SqliteQueryRequest): SqliteQueryRes
 export type SqliteQueryRead = { json: string } | { error: string };
 
 /**
- * `runSqliteQuery`, serialized where it runs. On the io worker that keeps the
+ * `runSqliteQuery`, serialized where it runs. On the SQL worker that keeps the
  * encoding of up to `SQL_ROW_CAP` rows off the main event loop, and the reply
  * crosses the thread boundary as one string rather than a graph of rows. The
  * string is what `c.json` would have produced from the result, BLOB cells

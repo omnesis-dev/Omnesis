@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * `POST /sql` on the real io worker, against a temp database: every query
+ * `POST /sql` on the real SQL worker, against a temp database: every query
  * answers exactly what the same query answers on a read-only handle of the
  * route's own, the main thread's handle is never asked to run it, and the
  * worker runs it on a connection of its own, configured like the gateway's
@@ -18,23 +18,17 @@ import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createDatabase } from "../../db.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
-import { Scheduler } from "../../scheduler/scheduler.js";
-import { IoTaskRunner } from "../../scheduler/runners/io.js";
-import { ioGateFromScheduler, type IoGate } from "../../scheduler/io-ops.js";
+import { SqlQueryRunner } from "../../sql-query-runner.js";
 import { errorResponse, HttpError } from "../errors.js";
 import { strictRoute } from "../scope.js";
 import { mountAnalyticsRoutes, type AnalyticsRoutesDeps } from "./analytics.js";
 import type Database from "better-sqlite3";
 import type { AppEnv } from "./types.js";
 
-const WORKER_URL = new URL("../../workers/io-worker.ts", import.meta.url);
-const LOADER_URL = new URL("../../workers/register-tsx.mjs", import.meta.url).href;
-
 const dbPath = join(tmpdir(), `omnesis-test-${randomUUID()}.db`);
 const routes = new Set<ReturnType<typeof mountAnalyticsRoutes>>();
 let db: Database.Database;
-let scheduler: Scheduler;
-let gate: IoGate;
+let runner: SqlQueryRunner;
 
 function seed(target: Database.Database): void {
   const insert = target.prepare(
@@ -65,7 +59,7 @@ function seed(target: Database.Database): void {
       (3, 'gamma', 1e300, x''), (4, 'δέλτα "quoted"', 0, x'deadbeef');`);
 }
 
-function appWith(gateway?: Pick<IoGate, "sqliteQuery">): {
+function appWith(sqlQueryRunner?: Pick<SqlQueryRunner, "run">): {
   app: Hono<AppEnv>;
   prepare: ReturnType<typeof vi.spyOn>;
 } {
@@ -81,7 +75,7 @@ function appWith(gateway?: Pick<IoGate, "sqliteQuery">): {
     db: db as unknown as AnalyticsRoutesDeps["db"],
     analyticsService: null,
     sourceService: {} as AnalyticsRoutesDeps["sourceService"],
-    ...(gateway ? { ioGate: gateway } : {}),
+    ...(sqlQueryRunner ? { sqlQueryRunner } : {}),
   });
   routes.add(mounted);
   app.onError((err, c) => {
@@ -164,23 +158,15 @@ beforeAll(async () => {
   seed(writer);
   writer.close();
   db = createDatabase(dbPath);
-  scheduler = new Scheduler({ enablePreemption: false });
-  scheduler.registerRunner(
-    new IoTaskRunner({
-      gatewayDbPath: dbPath,
-      concurrency: 1,
-      heartbeatIntervalMs: 1_000,
-      heartbeatWarnGapMs: 10_000,
-      workerUrl: WORKER_URL,
-      workerExecArgv: ["--import", LOADER_URL],
-    }),
-  );
-  await scheduler.start();
-  gate = ioGateFromScheduler(scheduler);
+  runner = new SqlQueryRunner({
+    dbPath,
+    backgroundWorkerNice: 0,
+    timeoutMs: () => 30_000,
+  });
 }, 60_000);
 
 afterAll(async () => {
-  await scheduler?.dispose();
+  await runner?.close();
   for (const mounted of routes) await mounted.close();
   routes.clear();
   db?.close();
@@ -188,10 +174,10 @@ afterAll(async () => {
     if (existsSync(dbPath + suffix)) unlinkSync(dbPath + suffix);
 });
 
-describe("POST /sql on the io worker", () => {
+describe("POST /sql on the SQL worker", () => {
   it("answers every case exactly as the route's own read-only handle does", async () => {
     const direct = appWith();
-    const worker = appWith(gate);
+    const worker = appWith(runner);
     for (const [name, request] of CASES) {
       const expected = await post(direct.app, request);
       const actual = await post(worker.app, request);
@@ -209,7 +195,7 @@ describe("POST /sql on the io worker", () => {
   }, 60_000);
 
   it("refuses a write with the engine's read-only refusal, as a 400", async () => {
-    const { app } = appWith(gate);
+    const { app } = appWith(runner);
     for (const sql of [
       "INSERT INTO fixture_cells (id) VALUES (98) RETURNING id -- LIMIT",
       "UPDATE fixture_cells SET label = 'x' RETURNING id -- LIMIT",
@@ -223,30 +209,26 @@ describe("POST /sql on the io worker", () => {
     }
   });
 
-  it("runs the query as the io op, never on the main thread's handle", async () => {
-    const sqliteQuery = vi.spyOn(gate, "sqliteQuery");
-    const { app, prepare } = appWith(gate);
+  it("runs the query on the SQL worker, never on the main thread's handle", async () => {
+    const run = vi.spyOn(runner, "run");
+    const { app, prepare } = appWith(runner);
     prepare.mockClear();
     const ok = await post(app, { sql: "SELECT id FROM documents ORDER BY id", limit: 3 });
     const refused = await post(app, { sql: "SELECT * FROM nonexistent_table_xyz" });
     expect(ok.status).toBe(200);
     expect(refused.status).toBe(400);
-    expect(sqliteQuery).toHaveBeenCalledTimes(2);
-    expect(sqliteQuery).toHaveBeenNthCalledWith(1, {
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run).toHaveBeenNthCalledWith(1, {
       sql: "SELECT id FROM documents ORDER BY id",
       limit: 3,
     });
     expect(prepare).not.toHaveBeenCalled();
-    // Both ran on the io runner, at the priority a waiting person gets.
-    const stats = scheduler.taskStats("io.sqliteQuery", 3600);
-    expect(stats).toMatchObject({ runner: "io" });
-    expect(stats!.countByPriority.user).toBeGreaterThanOrEqual(2);
-    sqliteQuery.mockRestore();
+    run.mockRestore();
     prepare.mockRestore();
   });
 
   it("runs on a connection of its own, which the operator's PRAGMAs cannot reach past", async () => {
-    const { app } = appWith(gate);
+    const { app } = appWith(runner);
     const pragma = async (name: string) =>
       (
         JSON.parse((await post(app, { sql: `PRAGMA ${name} -- LIMIT` })).body) as {

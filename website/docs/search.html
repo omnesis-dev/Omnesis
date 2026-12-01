@@ -611,6 +611,17 @@ Messages  12.9</pre>
           <a href="sources">sources</a> you have connected.
         </p>
         <p>
+          <code>omnesis sql --db sqlite</code> queries the document database instead, read-only and
+          on a thread of its own, with a time limit: 15 seconds, or what
+          <a href="operating#configuration"><code>gateway.sql.timeout</code></a> sets, between 1 and
+          60 seconds. A query that reaches it is stopped and answers with an error that suggests
+          narrowing it, for example by filtering on <code>source_id</code> and a time range instead
+          of scanning whole tables. SQLite cannot stop a query partway through a step, so a stopped
+          query can keep working in the background until that step ends; while two are still winding
+          down, new ones are refused for a moment. <code>omnesis sql</code> waits 65 seconds for an
+          answer; <code>--timeout</code> sets that wait in seconds.
+        </p>
+        <p>
           A timestamp stored with its zone comes back as a UTC instant
           (<code>2026-10-18T17:28:00.000Z</code>), a date as <code>YYYY-MM-DD</code>, and a
           timestamp stored without a zone as the wall-clock time the source recorded.
