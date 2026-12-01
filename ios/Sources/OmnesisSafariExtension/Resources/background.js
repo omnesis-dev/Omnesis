@@ -16,23 +16,279 @@
   function screenshotsEnabled(policy) {
     return policy.screenshots?.enabled === true && policy.screenshots.available !== false;
   }
+  var DEFAULT_WEB_CAPTURE_RULES = {
+    skipPasswordForms: true,
+    skipPathSegments: [
+      "login",
+      "log-in",
+      "log_in",
+      "logout",
+      "signin",
+      "sign-in",
+      "sign_in",
+      "signup",
+      "sign-up",
+      "sign_up",
+      "register",
+      "password",
+      "reset-password",
+      "forgot-password",
+      "oauth",
+      "oauth2",
+      "authorize",
+      "authenticate",
+      "sso",
+      "saml",
+      "mfa",
+      "2fa",
+      "two-factor",
+      "security_credentials",
+      "api-tokens",
+      "access-tokens",
+      "personal-access-tokens",
+      "personal_access_tokens",
+      "api-keys",
+      "apikeys",
+      "api_keys",
+      "checkout",
+      "payment",
+      "payments",
+      "billing"
+    ]
+  };
+  var GENERIC_SKIP_SEGMENTS = /* @__PURE__ */ new Set([
+    "auth",
+    "password",
+    "passwords",
+    "secrets",
+    "credentials",
+    "payment",
+    "payments",
+    "payment-methods",
+    "payment_methods",
+    "billing",
+    "checkout",
+    "register"
+  ]);
+  var ACCOUNT_SKIP_SEGMENTS = /* @__PURE__ */ new Set([
+    "keys",
+    "token",
+    "tokens",
+    "security",
+    "api",
+    "access",
+    "webhooks"
+  ]);
+  var ACCOUNT_AREAS = /* @__PURE__ */ new Set([
+    "settings",
+    "account",
+    "accounts",
+    "my-account",
+    "console",
+    "dashboard",
+    "admin",
+    "user",
+    "user_settings",
+    "profile",
+    "preferences",
+    "manage"
+  ]);
+  var ACCOUNT_HOST = /^(?:app|dashboard|console|admin|my|manage|account|accounts|portal)\./;
+  var SECRET_STORE_PARENTS = /* @__PURE__ */ new Set(["ui", "vault", "admin", "integrations", "settings"]);
+  var CODE_HOST = /^(?:github\.com|gitlab\.com|bitbucket\.org|codeberg\.org|gitlab\.[a-z0-9.-]+)$/;
+  var CODE_VIEW_SEGMENTS = /* @__PURE__ */ new Set(["blob", "tree", "raw"]);
+  var READING_SEGMENTS = /* @__PURE__ */ new Set([
+    "docs",
+    "doc",
+    "documentation",
+    "wiki",
+    "library",
+    "reference",
+    "guide",
+    "guides",
+    "manual",
+    "blog",
+    "articles",
+    "help",
+    "learn",
+    "commands",
+    "tutorial",
+    "tutorials",
+    "faq"
+  ]);
+  var READING_HOST = /^(?:docs?|developers?|wiki|learn|help|support|blog)\.|(?:^|\.)wikipedia\.org$/;
+  var SKIPPED_SEGMENT_PAIRS = [
+    ["session", "new"],
+    ["sessions", "new"]
+  ];
+  var BUILT_IN_SKIP_DOMAINS = [
+    "mail.google.com",
+    "chat.google.com",
+    "messages.google.com",
+    "voice.google.com",
+    "accounts.google.com",
+    "outlook.live.com",
+    "outlook.office.com",
+    "outlook.office365.com",
+    "login.live.com",
+    "login.microsoftonline.com",
+    "teams.microsoft.com",
+    "mail.yahoo.com",
+    "mail.proton.me",
+    "account.proton.me",
+    "pass.proton.me",
+    "drive.proton.me",
+    "calendar.proton.me",
+    "mail.protonmail.com",
+    "account.protonmail.com",
+    "icloud.com",
+    "app.fastmail.com",
+    "outlook.cloud.microsoft",
+    "teams.live.com",
+    "app.slack.com",
+    "web.whatsapp.com",
+    "web.telegram.org",
+    "messenger.com",
+    "1password.com",
+    "my.1password.eu",
+    "bitwarden.com",
+    "vault.bitwarden.eu",
+    "lastpass.com",
+    "dashlane.com",
+    "keepersecurity.com",
+    "chat.reddit.com"
+  ];
+  var BUILT_IN_SKIP_PAGES = [
+    ["slack.com", "/archives"],
+    ["slack.com", "/messages"],
+    ["slack.com", "/client"],
+    ["discord.com", "/channels"],
+    ["discord.com", "/app"],
+    ["discordapp.com", "/channels"],
+    ["discordapp.com", "/app"],
+    ["fastmail.com", "/mail"],
+    ["facebook.com", "/messages"],
+    ["linkedin.com", "/messaging"],
+    ["x.com", "/messages"],
+    ["twitter.com", "/messages"],
+    ["instagram.com", "/direct"],
+    ["reddit.com", "/message"]
+  ];
+  var TOKEN_LINK_KEYWORD = /^(?:reset|verify|invite|magic|activate|confirm|accept|accept-invitation)(?:[-_](?:password|email|account|link|invite|invitation))?$/;
+  function segmentLooksLikeToken(segment) {
+    if (segment.length < 16 || !/^[A-Za-z0-9_\-=.~]+$/.test(segment)) return false;
+    if (/[A-Za-z]{2,}[-_][A-Za-z0-9]{2,}/.test(segment) && /[A-Za-z]{3,}[-_]/.test(segment)) {
+      return false;
+    }
+    const digits = /[0-9]/.test(segment);
+    const letters = /[A-Za-z]/.test(segment);
+    return digits && letters || /[a-z]/.test(segment) && /[A-Z]/.test(segment);
+  }
+  function pathSegments(pathname) {
+    return pathname.split("/").map((raw) => {
+      let segment = raw;
+      try {
+        segment = decodeURIComponent(segment);
+      } catch {
+      }
+      return segment.split(";")[0];
+    }).filter(Boolean);
+  }
+  function pathIsSecretLink(pathname) {
+    const segments = pathSegments(pathname);
+    return segments.some((segment, index) => {
+      const lower = segment.toLowerCase();
+      if (lower === "cdn-cgi" && segments[index + 1]?.toLowerCase().split(".")[0] === "access") {
+        return true;
+      }
+      const next = segments[index + 1];
+      return TOKEN_LINK_KEYWORD.test(lower) && next !== void 0 && segmentLooksLikeToken(next);
+    });
+  }
+  function comparableHost(host) {
+    return host.trim().toLowerCase().replace(/\.+$/, "");
+  }
   var MAX_CAPTURE_DOMAIN_CHARS = 253;
   function pauseActive(pause, now) {
     if (!pause) return false;
     return pause.until === null || pause.until > now;
   }
-  function pathHasSkippedSegment(pathname, segments) {
-    if (segments.length === 0) return false;
-    const wanted = new Set(segments.map((segment) => segment.toLowerCase()));
-    for (const raw of pathname.split("/")) {
-      let segment = raw.toLowerCase();
-      try {
-        segment = decodeURIComponent(segment);
-      } catch {
+  function segmentNames(segment) {
+    const lower = segment.toLowerCase();
+    const dot = lower.indexOf(".");
+    return dot > 0 ? [lower, lower.slice(0, dot)] : [lower];
+  }
+  function pathIsSkippedByRules(host, pathname, segments) {
+    const comparable = comparableHost(host);
+    const parts = pathSegments(pathname).map((segment) => segment.toLowerCase());
+    const specific = new Set(
+      segments.map((segment) => segment.toLowerCase()).filter((name) => !GENERIC_SKIP_SEGMENTS.has(name) && !ACCOUNT_SKIP_SEGMENTS.has(name))
+    );
+    const codeHost = CODE_HOST.test(comparable);
+    const accountHost = ACCOUNT_HOST.test(comparable);
+    const firstAccountArea = parts.findIndex((part) => ACCOUNT_AREAS.has(part));
+    const codeView = parts.some(
+      (part, index) => CODE_VIEW_SEGMENTS.has(part) && (codeHost || parts[index - 1] === "-" || index >= 2)
+    );
+    const reading = READING_HOST.test(comparable) || parts.some((part) => READING_SEGMENTS.has(part));
+    const exempt = firstAccountArea < 0 && (codeView || reading);
+    return parts.some((part, index) => {
+      if (index > 0 && SKIPPED_SEGMENT_PAIRS.some(([a, b]) => parts[index - 1] === a && part === b)) {
+        return true;
       }
-      if (segment && wanted.has(segment)) return true;
+      if (part === "secrets" && index > 0 && SECRET_STORE_PARENTS.has(parts[index - 1])) return true;
+      return segmentNames(part).some((name) => {
+        if (specific.has(name)) return true;
+        const generic = GENERIC_SKIP_SEGMENTS.has(name);
+        if (!generic && !ACCOUNT_SKIP_SEGMENTS.has(name)) return false;
+        if (exempt) return false;
+        const belowAccount = firstAccountArea >= 0 && firstAccountArea < index;
+        if (belowAccount || accountHost) return true;
+        return generic && index <= 1 && !codeHost;
+      });
+    });
+  }
+  function extrasNameCredentialPage(url, segments) {
+    const specific = new Set(
+      segments.map((segment) => segment.toLowerCase()).filter((name) => !GENERIC_SKIP_SEGMENTS.has(name) && !ACCOUNT_SKIP_SEGMENTS.has(name))
+    );
+    const values = [];
+    for (const target of judgedUrls(url)) {
+      for (const [key, value] of target.searchParams) {
+        if (SECTION_PARAMS.has(key.toLowerCase())) values.push(value);
+      }
+      if (target.hash && !/^#!?\//.test(target.hash)) values.push(target.hash.slice(1));
     }
-    return false;
+    return values.some((value) => specific.has(value.trim().toLowerCase()));
+  }
+  var SECTION_PARAMS = /* @__PURE__ */ new Set(["section", "tab", "page", "view", "panel", "pane", "screen"]);
+  function judgedUrls(url) {
+    const route = url.hash.startsWith("#/") ? url.hash.slice(1) : url.hash.startsWith("#!/") ? url.hash.slice(2) : null;
+    if (route === null) return [url];
+    try {
+      return [url, new URL(route, url.origin)];
+    } catch {
+      return [url];
+    }
+  }
+  function judgedPaths(url) {
+    return judgedUrls(url).map((target) => target.pathname);
+  }
+  function pageIsBuiltInSkip(host, paths) {
+    return BUILT_IN_SKIP_PAGES.some(([domain, prefix]) => {
+      if (!hostIsOwned(host, [domain])) return false;
+      const wanted = pathSegments(prefix).map((segment) => segment.toLowerCase());
+      return paths.some((path) => {
+        const parts = pathSegments(path).map((segment) => segment.toLowerCase());
+        return wanted.every((segment, index) => parts[index] === segment);
+      });
+    });
+  }
+  function pathIsSkipped(url, host, policySegments) {
+    const segments = [...DEFAULT_WEB_CAPTURE_RULES.skipPathSegments, ...policySegments];
+    return judgedPaths(url).some(
+      (path) => pathIsSecretLink(path) || pathIsSkippedByRules(host, path, segments)
+    ) || extrasNameCredentialPage(url, segments);
   }
   function judgeCaptureUrl(policy, url, context) {
     let parsed;
@@ -41,13 +297,16 @@
     } catch {
       return { allowed: false, reason: "invalid-url" };
     }
-    const host = parsed.hostname.toLowerCase();
+    const host = comparableHost(parsed.hostname);
     if (hostIsOwned(host, [context.gatewayHost])) return { allowed: false, reason: "gateway-host" };
     if (hostIsOwned(host, policy.excludedDomains)) {
       return { allowed: false, reason: "excluded-domain" };
     }
     if (hostIsOwned(host, policy.ownedDomains)) return { allowed: false, reason: "owned-domain" };
-    if (pathHasSkippedSegment(parsed.pathname, policy.rules.skipPathSegments)) {
+    if (hostIsOwned(host, BUILT_IN_SKIP_DOMAINS) || pageIsBuiltInSkip(host, judgedPaths(parsed))) {
+      return { allowed: false, reason: "built-in-domain" };
+    }
+    if (pathIsSkipped(parsed, host, policy.rules.skipPathSegments)) {
       return { allowed: false, reason: "skipped-path" };
     }
     if (pauseActive(policy.pause, context.now)) return { allowed: false, reason: "paused" };

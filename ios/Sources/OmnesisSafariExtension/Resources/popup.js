@@ -150,7 +150,7 @@
       return {
         state: "capturing",
         headline: "This page is not captured",
-        detail: page.reason === "password-field" ? "Pages with a password field are never read." : `Connected to ${status.gatewayHost}.`,
+        detail: page.reason === "sensitive-field" ? "Pages with a password, code or card field are never read." : `Connected to ${status.gatewayHost}.`,
         ...capturing
       };
     }
