@@ -84,6 +84,17 @@ function lexicographicAfter(
   return alternatives.map((alternative) => `(${alternative})`).join(" OR ");
 }
 
+/** An analytics query ran past the time limit it was given and was interrupted. */
+export class AnalyticsQueryTimeoutError extends Error {
+  constructor(
+    readonly timeoutMs: number,
+    cause?: unknown,
+  ) {
+    super(`SQL query timed out after ${timeoutMs}ms`, { cause });
+    this.name = "AnalyticsQueryTimeoutError";
+  }
+}
+
 class QueryDeadline {
   private readonly expiresAt: number | null;
 
@@ -205,10 +216,11 @@ class QueryDeadline {
     }
   }
 
-  timeoutError(phase: string, cause?: unknown): Error {
-    return new Error(`SQL query timed out after ${this.timeoutMs}ms`, {
-      cause: cause ?? new Error(`SQL execution deadline elapsed during ${phase}`),
-    });
+  timeoutError(phase: string, cause?: unknown): AnalyticsQueryTimeoutError {
+    return new AnalyticsQueryTimeoutError(
+      this.timeoutMs ?? 0,
+      cause ?? new Error(`SQL execution deadline elapsed during ${phase}`),
+    );
   }
 
   private cancelledError(phase: string, cause?: unknown): Error {

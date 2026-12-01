@@ -199,6 +199,7 @@ import {
   backfillOptsFromRuntime,
   resolveRuntimeSettings,
 } from "./runtime-settings.js";
+import { resolveSqlTimeoutMs, SqlQueryRunner } from "./sql-query-runner.js";
 import { PublicAddress } from "./public-address.js";
 import { SearchPipeline } from "./search/pipeline.js";
 import { SearchWorkerPool } from "./workers/search-pool.js";
@@ -634,6 +635,17 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   );
   await scheduler.start();
   complete("workers");
+  // The operator's own SQL (`POST /sql`) runs on threads of its own rather
+  // than the io pool: a query past its time limit is stopped by terminating its
+  // thread, which on a shared io worker would end other reads too.
+  const sqlTimeoutMs = () => resolveSqlTimeoutMs(configStore.get().gateway?.sql?.timeout);
+  const sqlQueryRunner = new SqlQueryRunner({
+    dbPath: DB_PATH,
+    ...(storageEncryption.mainDbKeyHex ? { keyHex: storageEncryption.mainDbKeyHex } : {}),
+    cacheSizeBytes: runtime.ioReadCacheSizeBytes,
+    backgroundWorkerNice: runtime.backgroundWorkerNice,
+    timeoutMs: sqlTimeoutMs,
+  });
 
   // One install-aware release lookup per gateway, kept out of spawned E2E
   // gateways so the test lane is hermetic even when the host has network access.
@@ -2887,6 +2899,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // The MCP address for agents on this computer, opened once the portal serves (below).
   let localMcp = new LocalMcpListener(null, { state: "starting" });
   const app = createServer(db, DB_PATH, {
+    sqlQueryRunner,
+    sqlTimeoutMs,
     previewStore,
     localMcp: () => localMcp.state(),
     portalSignals,
@@ -4271,6 +4285,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         `Route resource cleanup failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
       );
     }
+    await sqlQueryRunner.close();
     await ownedProcessShutdown.join(tlsCleanup);
     // A warm still scanning competes with the sidecar persist below for I/O and
     // the shutdown budget; its thread is throwaway, so stop it first — after the

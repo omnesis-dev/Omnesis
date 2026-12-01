@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * `POST /sql` runs in a worker thread under a deadline, so a slow query cannot
- * freeze the gateway's event loop. These tests use a real on-disk store and a
- * real worker: the property is about threads, which a stub cannot show.
+ * `POST /sql` runs on worker threads of its own under a time limit, so a slow
+ * query cannot freeze the gateway's event loop, and one that runs too long is
+ * stopped without disturbing any other. These tests use a real on-disk store
+ * and real workers: the property is about threads, which a stub cannot show.
  */
 
 import { randomBytes } from "node:crypto";
@@ -12,19 +13,28 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
-import { SCOPE_ADMIN } from "@omnesis/types";
+import { SCOPE_ADMIN, SCOPE_READ } from "@omnesis/types";
 import { Hono } from "hono";
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { AnalyticsQueryTimeoutError } from "../../analytics/query-runner.js";
 import { openEncryptedSqlite } from "../../sqlite-encryption.js";
-import { resolveSqlTimeoutMs, type SqlQueryRunner } from "../../sql-query-runner.js";
+import {
+  resolveSqlTimeoutMs,
+  SQL_ABANDONED_LIMIT,
+  SQL_QUEUE_LIMIT,
+  SQL_TIMEOUT_DEFAULT_MS,
+  SQL_TIMEOUT_MAX_MS,
+  SQL_WORKER_LIMIT,
+  SqlQueryRunner,
+  type SqlQueryRunnerOptions,
+} from "../../sql-query-runner.js";
 import { errorResponse, HttpError } from "../errors.js";
 import { scope, strictRoute } from "../scope.js";
 import { mountAnalyticsRoutes } from "./analytics.js";
 import type { AnalyticsRoutesDeps } from "./analytics.js";
-import type { AnalyticsService } from "../services/AnalyticsService.js";
 import type { AppEnv } from "./types.js";
 
-/** A query that burns CPU inside SQLite for a few seconds (no table needed). */
+/** A query that keeps SQLite busy for a few seconds (no table needed). */
 const slowSql = (rows: number) =>
   `WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x<${rows}) SELECT count(*) AS n FROM c`;
 
@@ -54,20 +64,31 @@ afterAll(() => {
 
 const runners: SqlQueryRunner[] = [];
 const handles: Database.Database[] = [];
+const routes: Array<{ close(): Promise<void> }> = [];
 
 afterEach(async () => {
   await Promise.all(runners.splice(0).map((r) => r.close()));
+  await Promise.all(routes.splice(0).map((r) => r.close()));
   for (const h of handles.splice(0)) h.close();
 });
 
+function runnerFor(path: string, extra: Partial<SqlQueryRunnerOptions> = {}): SqlQueryRunner {
+  const runner = new SqlQueryRunner({
+    dbPath: path,
+    backgroundWorkerNice: 0,
+    timeoutMs: () => SQL_TIMEOUT_DEFAULT_MS,
+    ...extra,
+  });
+  runners.push(runner);
+  return runner;
+}
+
 function appFor(
   path: string,
-  extra: Partial<AnalyticsRoutesDeps> = {},
+  runner: SqlQueryRunner | null,
   opts: { writable?: boolean } = {},
 ): Hono<AppEnv> {
-  const db = opts.writable
-    ? new Database(path)
-    : (new Database(path, { readonly: true }) as Database.Database);
+  const db = opts.writable ? new Database(path) : new Database(path, { readonly: true });
   handles.push(db);
   const app = strictRoute(new Hono<AppEnv>());
   app.use("*", async (c, next) => {
@@ -75,13 +96,14 @@ function appFor(
     await next();
   });
   app.get("/health", scope.public(), (c) => c.json({ status: "ok" }));
-  mountAnalyticsRoutes(app, {
-    db: db as unknown as AnalyticsRoutesDeps["db"],
-    analyticsService: null as unknown as AnalyticsService,
-    sourceService: {} as AnalyticsRoutesDeps["sourceService"],
-    onSqlQueryRunner: (r) => runners.push(r),
-    ...extra,
-  });
+  routes.push(
+    mountAnalyticsRoutes(app, {
+      db: db as unknown as AnalyticsRoutesDeps["db"],
+      analyticsService: null,
+      sourceService: {} as AnalyticsRoutesDeps["sourceService"],
+      ...(runner ? { sqlQueryRunner: runner } : {}),
+    }),
+  );
   app.onError((err, c) => {
     if (err instanceof HttpError) return errorResponse(c, err);
     throw err;
@@ -101,7 +123,9 @@ function post(app: Hono<AppEnv>, body: unknown): Promise<Response> {
 
 describe("POST /sql in a worker thread", () => {
   test("a SELECT answers as it did on the main thread", async () => {
-    const res = await post(appFor(plainPath), { sql: "SELECT id, label FROM probe ORDER BY id" });
+    const res = await post(appFor(plainPath, runnerFor(plainPath)), {
+      sql: "SELECT id, label FROM probe ORDER BY id",
+    });
     expect(res.status).toBe(200);
     const data = (await res.json()) as Record<string, unknown>;
     expect(data.columns).toEqual(["id", "label"]);
@@ -116,62 +140,49 @@ describe("POST /sql in a worker thread", () => {
 
   test("opens an encrypted store with the same key", async () => {
     // Only the worker reads the store, so it is the one that needs the key.
-    const res = await post(appFor(encryptedPath, { sqlEncryptionKey: key }), {
-      sql: "SELECT label FROM probe",
-    });
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as { rows: unknown[][] }).rows).toEqual([["sealed"]]);
+    const runner = runnerFor(encryptedPath, { keyHex: key.toString("hex") });
+    const res = await runner.run({ sql: "SELECT label FROM probe" });
+    expect("json" in res && JSON.parse(res.json).rows).toEqual([["sealed"]]);
+  }, 30_000);
+
+  test("a store the worker cannot open fails the query at once, not at the deadline", async () => {
+    // Keyed store, no key: the worker reports it cannot open it, and the
+    // waiting query fails then rather than waiting out its limit.
+    const runner = runnerFor(encryptedPath, { timeoutMs: () => 30_000 });
+    const started = Date.now();
+    await expect(runner.run({ sql: "SELECT 1" })).rejects.toThrow(/could not open the store/);
+    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(runner.threadCounts.live).toBe(0);
   }, 30_000);
 
   test("writes are refused by the worker's read-only handle", async () => {
-    const res = await post(appFor(plainPath, {}, { writable: true }), {
-      sql: "INSERT INTO probe (label) VALUES ('nope')",
+    const runner = runnerFor(plainPath);
+    const app = appFor(plainPath, runner, { writable: true });
+    // The trailing comment keeps the route's LIMIT wrapper off, so the write
+    // reaches the engine and is refused there.
+    const res = await post(app, {
+      sql: "INSERT INTO probe (label) VALUES ('nope') RETURNING id -- LIMIT",
     });
     expect(res.status).toBe(400);
-    // The query is wrapped as a sub-select, so SQLite may name the syntax rather than
-    // the read-only handle; either way nothing is written.
-    expect(((await res.json()) as { error: string }).error).toMatch(
-      /readonly|read-only|syntax error/i,
-    );
-    const count = await post(appFor(plainPath), { sql: "SELECT count(*) FROM probe" });
+    expect(await res.json()).toEqual({
+      error: "attempt to write a readonly database",
+      code: "BAD_REQUEST",
+    });
+    const count = await post(app, { sql: "SELECT count(*) FROM probe" });
     expect(((await count.json()) as { rows: unknown[][] }).rows).toEqual([[2]]);
   }, 30_000);
 
   test("a bad query is a 400 and the worker stays usable", async () => {
-    const app = appFor(plainPath);
+    const app = appFor(plainPath, runnerFor(plainPath));
     const bad = await post(app, { sql: "SELECT * FROM no_such_table" });
     expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { error: string }).error).toBe("no such table: no_such_table");
     const ok = await post(app, { sql: "SELECT 1 AS one" });
     expect(ok.status).toBe(200);
   }, 30_000);
 
-  test("an in-memory store runs inline", async () => {
-    const mem = new Database(":memory:");
-    mem.exec("CREATE TABLE t (v INTEGER); INSERT INTO t VALUES (7)");
-    handles.push(mem);
-    const app = strictRoute(new Hono<AppEnv>());
-    app.use("*", async (c, next) => {
-      c.set("auth", {
-        authMethod: "bearer",
-        scopes: [SCOPE_ADMIN],
-        tokenId: null,
-        deviceId: null,
-      });
-      await next();
-    });
-    mountAnalyticsRoutes(app, {
-      db: mem as unknown as AnalyticsRoutesDeps["db"],
-      analyticsService: null as unknown as AnalyticsService,
-      sourceService: {} as AnalyticsRoutesDeps["sourceService"],
-      onSqlQueryRunner: (r) => runners.push(r),
-    });
-    const res = await post(app, { sql: "SELECT v FROM t" });
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as { rows: unknown[][] }).rows).toEqual([[7]]);
-  });
-
   test("a slow query does not block the event loop or /health", async () => {
-    const app = appFor(plainPath);
+    const app = appFor(plainPath, runnerFor(plainPath));
     // Warm the worker so the measurement below is the query, not the spawn.
     expect((await post(app, { sql: "SELECT 1" })).status).toBe(200);
 
@@ -200,8 +211,9 @@ describe("POST /sql in a worker thread", () => {
     expect(maxGap).toBeLessThan(500);
   }, 60_000);
 
-  test("a query past the deadline is a 504 with a hint, and the next query respawns a worker", async () => {
-    const app = appFor(plainPath, { sqlTimeoutMs: 1_000 });
+  test("a query past the deadline is a 504 with a hint, its thread is stopped, and the next query starts a new one", async () => {
+    const runner = runnerFor(plainPath, { timeoutMs: () => 1_000 });
+    const app = appFor(plainPath, runner);
     expect((await post(app, { sql: "SELECT 1" })).status).toBe(200);
 
     const started = Date.now();
@@ -213,32 +225,185 @@ describe("POST /sql in a worker thread", () => {
     expect(body.code).toBe("GATEWAY_TIMEOUT");
     expect(body.error).toContain("1000 ms");
     expect(body.error).toContain("source_id =");
+    expect(body.error).toContain("gateway.sql.timeout");
     expect(body.detail).toEqual({ timeoutMs: 1000 });
+    // The stopped thread is no longer the runner's; it is winding down.
+    expect(runner.threadCounts).toEqual({ live: 0, ready: 0, windingDown: 1 });
 
     const after = await post(app, { sql: "SELECT label FROM probe ORDER BY id" });
     expect(after.status).toBe(200);
     expect(((await after.json()) as { rows: unknown[][] }).rows).toEqual([["alpha"], ["beta"]]);
+    // The stopped thread exits once SQLite's step returns.
+    await expect.poll(() => runner.threadCounts.windingDown, { timeout: 30_000 }).toBe(0);
   }, 60_000);
 
-  test("close() stops the worker and refuses later queries", async () => {
-    const app = appFor(plainPath);
+  test("a query stopped at its deadline does not end a concurrent one", async () => {
+    let limit = 30_000;
+    const runner = runnerFor(plainPath, { timeoutMs: () => limit });
+    const app = appFor(plainPath, runner);
+    // A long query under a generous limit, then a runaway one under a short one.
+    const long = post(app, { sql: slowSql(25_000_000) });
+    await new Promise((r) => setTimeout(r, 100));
+    limit = 1_000;
+    const runaway = await post(app, { sql: slowSql(50_000_000) });
+    expect(runaway.status).toBe(504);
+    const res = await long;
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { rows: unknown[][] }).rows).toEqual([[25_000_000]]);
+  }, 60_000);
+
+  test("the limit covers waiting for a worker: a query that cannot start in time is a 504 saying so", async () => {
+    let limit = 30_000;
+    const runner = runnerFor(plainPath, { timeoutMs: () => limit });
+    const app = appFor(plainPath, runner);
+    const busy = Array.from({ length: SQL_WORKER_LIMIT }, () =>
+      post(app, { sql: slowSql(25_000_000) }),
+    );
+    await new Promise((r) => setTimeout(r, 100));
+    limit = 1_000;
+    const waiting = await post(app, { sql: "SELECT 1" });
+    expect(waiting.status).toBe(504);
+    const body = (await waiting.json()) as { error: string };
+    expect(body.error).toContain("before it started");
+    for (const res of await Promise.all(busy)) expect(res.status).toBe(200);
+  }, 60_000);
+
+  test("past the waiting limit, a query is refused at once with 503 and Retry-After", async () => {
+    const runner = runnerFor(plainPath, { timeoutMs: () => 30_000 });
+    const app = appFor(plainPath, runner);
+    // Start every worker first, so the burst below fills them and then the queue.
+    await Promise.all(
+      Array.from({ length: SQL_WORKER_LIMIT }, () => runner.run({ sql: "SELECT 1" })),
+    );
+    await expect.poll(() => runner.threadCounts.ready, { timeout: 20_000 }).toBe(SQL_WORKER_LIMIT);
+    const running = Array.from({ length: SQL_WORKER_LIMIT + SQL_QUEUE_LIMIT }, () =>
+      runner.run({ sql: slowSql(3_000_000) }),
+    );
+    const refused = await post(app, { sql: "SELECT 1" });
+    expect(refused.status).toBe(503);
+    expect(refused.headers.get("retry-after")).toBe("1");
+    expect(((await refused.json()) as { code: string }).code).toBe("QUEUE_FULL");
+    for (const read of await Promise.all(running)) expect("json" in read).toBe(true);
+    expect(runner.threadCounts.live).toBeLessThanOrEqual(SQL_WORKER_LIMIT);
+  }, 60_000);
+
+  test("while stopped threads are still winding down, new queries are refused", async () => {
+    const runner = runnerFor(plainPath, { timeoutMs: () => 1_000 });
+    for (let i = 0; i < SQL_ABANDONED_LIMIT; i++) {
+      await expect(runner.run({ sql: slowSql(50_000_000) })).rejects.toThrow(/1000 ms limit/);
+    }
+    expect(runner.threadCounts.windingDown).toBe(SQL_ABANDONED_LIMIT);
+    await expect(runner.run({ sql: "SELECT 1" })).rejects.toThrow(/still winding down/);
+    await expect.poll(() => runner.threadCounts.windingDown, { timeout: 30_000 }).toBe(0);
+    expect("json" in (await runner.run({ sql: "SELECT 1" }))).toBe(true);
+  }, 90_000);
+
+  test("close() stops the workers and refuses later queries with 503", async () => {
+    const runner = runnerFor(plainPath);
+    const app = appFor(plainPath, runner);
     expect((await post(app, { sql: "SELECT 1" })).status).toBe(200);
-    await runners[0]!.close();
+    const inFlight = runner.run({ sql: slowSql(8_000_000) });
+    await runner.close();
+    await expect(inFlight).rejects.toThrow(/shutting down/);
     const res = await post(app, { sql: "SELECT 1" });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(503);
+    expect(runner.threadCounts.live).toBe(0);
   }, 30_000);
+
+  test("without a runner (route tests), the query runs on a read-only handle of the route's own", async () => {
+    const res = await post(appFor(plainPath, null, { writable: true }), {
+      sql: "SELECT label FROM probe ORDER BY id",
+    });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { rows: unknown[][] }).rows).toEqual([["alpha"], ["beta"]]);
+  });
+});
+
+describe("POST /analytics/sql under the same limit", () => {
+  function analyticsApp(sql: (...args: unknown[]) => Promise<unknown>, limitMs?: number) {
+    const app = strictRoute(new Hono<AppEnv>());
+    app.use("*", async (c, next) => {
+      c.set("auth", { authMethod: "bearer", scopes: [SCOPE_READ], tokenId: null, deviceId: null });
+      await next();
+    });
+    const db = new Database(plainPath, { readonly: true });
+    handles.push(db);
+    routes.push(
+      mountAnalyticsRoutes(app, {
+        db: db as unknown as AnalyticsRoutesDeps["db"],
+        analyticsService: { sql } as unknown as AnalyticsRoutesDeps["analyticsService"],
+        sourceService: {} as AnalyticsRoutesDeps["sourceService"],
+        ...(limitMs === undefined ? {} : { sqlTimeoutMs: () => limitMs }),
+      }),
+    );
+    app.onError((err, c) => {
+      if (err instanceof HttpError) return errorResponse(c, err);
+      throw err;
+    });
+    return (body: unknown) =>
+      app.request("/analytics/sql", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+  }
+
+  test("passes the limit to DuckDB, which interrupts the query; the answer is a 504 with the hint", async () => {
+    const sql = vi.fn(async (...args: unknown[]) => {
+      throw new AnalyticsQueryTimeoutError(args[3] as number);
+    });
+    const post = analyticsApp(sql, 2_500);
+    const res = await post({ sql: "SELECT count(*) FROM range(1000000000)", limit: 10 });
+    expect(sql).toHaveBeenCalledWith(
+      "SELECT count(*) FROM range(1000000000)",
+      10,
+      undefined,
+      2_500,
+    );
+    expect(res.status).toBe(504);
+    const body = (await res.json()) as { error: string; code: string; detail: unknown };
+    expect(body.code).toBe("GATEWAY_TIMEOUT");
+    expect(body.error).toContain("Analytics query stopped at the 2500 ms limit");
+    expect(body.error).toContain("gateway.sql.timeout");
+    expect(body.detail).toEqual({ timeoutMs: 2_500 });
+  });
+
+  test("without a configured limit it uses the environment's or 15 s; other errors stay 400", async () => {
+    const sql = vi.fn(async () => {
+      throw new Error("Table with name missing does not exist!");
+    });
+    const post = analyticsApp(sql);
+    const res = await post({ sql: "SELECT * FROM missing" });
+    expect(sql.mock.calls[0]![3]).toBe(resolveSqlTimeoutMs());
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { code: string }).code).toBe("BAD_REQUEST");
+  });
 });
 
 describe("resolveSqlTimeoutMs", () => {
   test("defaults to 15 s", () => {
-    expect(resolveSqlTimeoutMs({})).toBe(15_000);
-    expect(resolveSqlTimeoutMs({ OMNESIS_SQL_TIMEOUT_MS: "" })).toBe(15_000);
-    expect(resolveSqlTimeoutMs({ OMNESIS_SQL_TIMEOUT_MS: "soon" })).toBe(15_000);
+    expect(resolveSqlTimeoutMs(undefined, {})).toBe(15_000);
+    expect(resolveSqlTimeoutMs(undefined, { OMNESIS_SQL_TIMEOUT_MS: "" })).toBe(15_000);
+    expect(resolveSqlTimeoutMs(undefined, { OMNESIS_SQL_TIMEOUT_MS: "soon" })).toBe(15_000);
   });
 
-  test("clamps to 1 s .. 60 s", () => {
-    expect(resolveSqlTimeoutMs({ OMNESIS_SQL_TIMEOUT_MS: "5" })).toBe(1_000);
-    expect(resolveSqlTimeoutMs({ OMNESIS_SQL_TIMEOUT_MS: "20000" })).toBe(20_000);
-    expect(resolveSqlTimeoutMs({ OMNESIS_SQL_TIMEOUT_MS: "999999" })).toBe(60_000);
+  test("clamps the environment value to 1 s .. 60 s", () => {
+    expect(resolveSqlTimeoutMs(undefined, { OMNESIS_SQL_TIMEOUT_MS: "5" })).toBe(1_000);
+    expect(resolveSqlTimeoutMs(undefined, { OMNESIS_SQL_TIMEOUT_MS: "20000" })).toBe(20_000);
+    expect(resolveSqlTimeoutMs(undefined, { OMNESIS_SQL_TIMEOUT_MS: "999999" })).toBe(60_000);
+  });
+
+  test("takes gateway.sql.timeout, clamped the same way", () => {
+    expect(resolveSqlTimeoutMs("30s", {})).toBe(30_000);
+    expect(resolveSqlTimeoutMs("500ms", {})).toBe(1_000);
+    expect(resolveSqlTimeoutMs("5m", {})).toBe(SQL_TIMEOUT_MAX_MS);
+    // A bare number below 1000 is refused by parseDuration; the default stands.
+    expect(resolveSqlTimeoutMs("500", {})).toBe(15_000);
+  });
+
+  test("the environment variable wins over the setting; an unusable one does not", () => {
+    expect(resolveSqlTimeoutMs("30s", { OMNESIS_SQL_TIMEOUT_MS: "2000" })).toBe(2_000);
+    expect(resolveSqlTimeoutMs("30s", { OMNESIS_SQL_TIMEOUT_MS: "soon" })).toBe(30_000);
+    expect(resolveSqlTimeoutMs("30s", { OMNESIS_SQL_TIMEOUT_MS: " " })).toBe(30_000);
   });
 });

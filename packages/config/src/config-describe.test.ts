@@ -241,6 +241,7 @@ const EXPECTED_INVENTORY = [
   "/gateway/snapshotAbsence/maxMarksPerSnapshot [number]",
   "/gateway/snapshotAbsence/minAge [duration]",
   "/gateway/snapshotAbsence/minObservations [number]",
+  "/gateway/sql/timeout [duration]",
   "/gateway/stalls/enabled [boolean]",
   "/gateway/stalls/profile/cooldown [duration]",
   "/gateway/stalls/profile/duration [duration]",

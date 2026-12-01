@@ -24,6 +24,7 @@ import { DEFAULT_MAX_TOOL_ITERATIONS } from "@omnesis/agent";
 import { DEFAULT_NOTE_AGENT_ENABLED } from "./brain/note-agent/runner.js";
 import { resolveStoragePolicy } from "./storage/pressure.js";
 import { resolveRuntimeSettings } from "./runtime-settings.js";
+import { resolveSqlTimeoutMs } from "./sql-query-runner.js";
 import { IO_POOL_MAX, SEARCH_POOL_MAX } from "./worker-pool-sizing.js";
 import { resolveNearDupConfig } from "./near-dupes/config.js";
 import { DATE_ENRICHMENT_DEFAULTS } from "./enrichment/dates/config.js";
@@ -149,6 +150,9 @@ describe("CONFIG_DEFAULTS cross-check against live resolvers", () => {
       rt.snapshotAbsenceMaxMarksPerSnapshot,
     );
     expect(defMs("/gateway/snapshotAbsence/deletionGrace")).toBe(rt.snapshotAbsenceDeletionGraceMs);
+    // The SQL time limit is hand-copied between CONFIG_DEFAULTS and the
+    // gateway's resolver (config can't import from gateway); pin the two together.
+    expect(defMs("/gateway/sql/timeout")).toBe(resolveSqlTimeoutMs(undefined, {}));
     // readHandle caches are hand-copied between CONFIG_DEFAULTS and the runtime
     // DEFAULTS (config can't import from gateway); pin the two together.
     expect(defAt("/gateway/readHandle/cacheSizeBytes")).toBe(rt.readCacheSizeBytes);

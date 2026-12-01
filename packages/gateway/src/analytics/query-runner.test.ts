@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AnalyticsConnectionPool } from "./connection-pool.js";
 import { AnalyticsCatalogStore } from "./catalog-store.js";
-import { AnalyticsQueryRunner } from "./query-runner.js";
+import { AnalyticsQueryRunner, AnalyticsQueryTimeoutError } from "./query-runner.js";
 
 function deferred() {
   let resolve!: () => void;
@@ -150,6 +150,10 @@ describe.each([false, true])("user-SQL sandbox (encrypted=%s)", (encrypted) => {
           message: mode === "abort" ? "SQL query was cancelled" : "SQL query timed out after 100ms",
         }),
       );
+      if (mode === "timeout") {
+        expect(await query).toBeInstanceOf(AnalyticsQueryTimeoutError);
+        expect(await query).toMatchObject({ timeoutMs: 100 });
+      }
       await pool.serializeWrite(() =>
         pool.withConn(async ({ conn }) => {
           await conn.run("INSERT INTO sample VALUES (2)");

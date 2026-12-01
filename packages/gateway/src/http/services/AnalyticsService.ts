@@ -433,7 +433,7 @@ export class AnalyticsService {
     return result;
   }
 
-  async sql(sql: string, limit?: number, sourceId?: string) {
+  async sql(sql: string, limit?: number, sourceId?: string, timeoutMs?: number) {
     // A source reads only what it declared. It is named rather than trusted
     // with a table list: the gate resolves ownership from the catalog rows the
     // source's own schemas created, so a source cannot widen its own scope.
@@ -448,6 +448,7 @@ export class AnalyticsService {
     // silently reach a table holding every account's rows.
     return this.analyticsDb.executeQuery(sql, {
       limit,
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
       ...(sourceId === undefined
         ? {}
         : {

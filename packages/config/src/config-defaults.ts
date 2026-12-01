@@ -252,6 +252,9 @@ export const CONFIG_DEFAULTS = {
     pushWakeRetry: DEFAULT_PUSH_WAKE_RETRY_SETTINGS,
     // Mirrors DEFAULTS.ioReservedUserSlots in the gateway's runtime-settings.
     ioReservedUserSlots: 1,
+    // Mirrors SQL_TIMEOUT_DEFAULT_MS in the gateway's sql-query-runner; the
+    // cross-check test pins the two together.
+    sql: { timeout: "15s" },
     // Mirrors DEFAULTS.readCacheSizeBytes / ioReadCacheSizeBytes in the
     // gateway's runtime-settings (config can't import from gateway).
     readHandle: {
