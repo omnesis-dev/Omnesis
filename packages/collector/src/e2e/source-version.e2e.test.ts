@@ -190,18 +190,43 @@ describe("source version — one account across builds (default universe)", () =
     // Through all of it no document was replaced or touched.
     const final = documentsOf(harness, NOTES);
     expect(identity(final)).toEqual(identity(original));
-    // Each document whose version rose is queued once for whoever keeps a
-    // copy of it; that is every document of the account.
-    const queued = withStore(harness, (db) =>
+    // Each document whose version rose is queued for the index copy, which
+    // takes it off the queue once its row there carries the new version; that
+    // is every document of the account. The indexer may run at any moment, so
+    // a document is either still queued or already copied at its version.
+    const queued = new Set(
+      withStore(harness, (db) =>
+        db
+          .prepare<[string], { id: string }>(
+            `SELECT q.document_id AS id FROM document_filter_index_queue q
+               JOIN documents d ON d.id = q.document_id WHERE d.source_id = ?`,
+          )
+          .all(NOTES)
+          .map((row) => row.id),
+      ),
+    );
+    const versions = withStore(harness, (db) =>
       db
-        .prepare<[string], { id: string }>(
-          `SELECT q.document_id AS id FROM document_filter_index_queue q
-             JOIN documents d ON d.id = q.document_id WHERE d.source_id = ? ORDER BY 1`,
+        .prepare<[string], { id: string; version: number }>(
+          "SELECT id, source_version AS version FROM documents WHERE source_id = ?",
+        )
+        .all(NOTES),
+    );
+    const index = new SqliteDatabase(harness.indexDbPath, { readonly: true });
+    const copied = new Map(
+      index
+        .prepare<[string], { id: string; version: number }>(
+          `SELECT document_id AS id, source_version AS version
+             FROM index_filter_documents WHERE source_id = ?`,
         )
         .all(NOTES)
-        .map((row) => row.id),
+        .map((row) => [row.id, row.version]),
     );
-    expect(queued).toEqual(final.map((document) => document.id).sort());
+    index.close();
+    expect(versions).toHaveLength(NOTE_COUNT);
+    expect(
+      versions.filter(({ id, version }) => !queued.has(id) && copied.get(id) !== version),
+    ).toEqual([]);
   }, 300_000);
 
   test("a source's declared version reaches its documents, cursor row and first enumeration", async () => {
