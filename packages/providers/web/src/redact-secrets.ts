@@ -75,7 +75,7 @@ const MAX_KEY_CHARS = 64 * 1024;
  * Characters a page can hide inside a token to break it up: zero-width
  * spaces and joiners, invisible operators and separators, the BOM, soft hyphens.
  */
-const HIDDEN_CHARACTERS = /[\u00AD\u200B-\u200D\u2060-\u2064\uFEFF]/g;
+const HIDDEN_CHARACTER = /[\u00AD\u200B-\u200D\u2060-\u2064\uFEFF]/;
 
 /**
  * A chain of single-backtick code spans whose closing and opening ticks touch
@@ -518,10 +518,10 @@ function replaceSpans(text: string, spans: Span[]): string {
   return out + text.slice(last);
 }
 
-/** Redact every private key, trying the key pattern only where an armour line starts. */
-function redactPrivateKeys(text: string): string {
-  if (!text.includes("-----BEGIN")) return text;
-  let out = "";
+/** The spans of every private key, trying the key pattern only where an armour line starts. */
+function privateKeySpans(text: string): Span[] {
+  const spans: Span[] = [];
+  if (!text.includes("-----BEGIN")) return spans;
   let last = 0;
   for (let at = text.indexOf("-----BEGIN"); at >= 0; at = text.indexOf("-----BEGIN", at + 1)) {
     if (at < last) continue;
@@ -530,31 +530,78 @@ function redactPrivateKeys(text: string): string {
     PRIVATE_KEY.lastIndex = 0;
     const match = PRIVATE_KEY.exec(piece);
     if (!match) continue;
-    out += text.slice(last, start) + REDACTED_SECRET;
     last = start + match[0].length;
+    spans.push([start, last]);
   }
-  return last === 0 ? text : out + text.slice(last);
+  return spans;
 }
 
-/** Join every chain of touching code spans into one span. */
-function mergeAdjacentCodeSpans(text: string): string {
-  if (!text.includes("``")) return text;
-  return text.replace(CODE_SPAN_CHAIN, (chain) => `\`${chain.slice(1, -1).replace(/``/g, "")}\``);
+/**
+ * `text` as the rules read it, with each of its characters' index in `text`:
+ * without the characters a page can hide inside a token, and with every
+ * chain of touching code spans joined into one. Only the rules read it; the
+ * text a page keeps is the original, with nothing but its secrets replaced.
+ */
+function visibleText(text: string): { visible: string; origin: number[] | null } {
+  // Most text holds neither, and is read as it is, with no index map.
+  if (!HIDDEN_CHARACTER.test(text) && !text.includes("``")) return { visible: text, origin: null };
+  let hiddenFree = "";
+  const kept: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (HIDDEN_CHARACTER.test(text[i]!)) continue;
+    hiddenFree += text[i]!;
+    kept.push(i);
+  }
+  if (!hiddenFree.includes("``")) return { visible: hiddenFree, origin: kept };
+  // Inside a chain, every pair of touching ticks between two spans is dropped.
+  const dropped = new Set<number>();
+  CODE_SPAN_CHAIN.lastIndex = 0;
+  for (
+    let match = CODE_SPAN_CHAIN.exec(hiddenFree);
+    match;
+    match = CODE_SPAN_CHAIN.exec(hiddenFree)
+  ) {
+    const inner = match.index + 1;
+    const body = match[0].slice(1, -1);
+    for (let at = body.indexOf("``"); at >= 0; at = body.indexOf("``", at + 2)) {
+      dropped.add(inner + at);
+      dropped.add(inner + at + 1);
+    }
+  }
+  let visible = "";
+  const origin: number[] = [];
+  for (let i = 0; i < hiddenFree.length; i++) {
+    if (dropped.has(i)) continue;
+    visible += hiddenFree[i]!;
+    origin.push(kept[i]!);
+  }
+  return { visible, origin };
 }
 
-/** Strip the characters a page can hide inside a token, and join split code spans. */
-function visibleText(text: string): string {
-  return mergeAdjacentCodeSpans(text.replace(HIDDEN_CHARACTERS, ""));
-}
-
-/** Apply the line rules to every line of `text`, after its private keys. */
+/**
+ * Find every credential in `text` as the rules read it, and replace exactly
+ * those characters in `text` itself. A text with no credential comes back as
+ * it was, its hidden characters and code spans included, so a page that holds
+ * no secret is stored and hashed as sent.
+ */
 function redact(text: string, withAssignments: boolean): string {
-  const lines = redactPrivateKeys(visibleText(text)).split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    if (line.length > 0) lines[i] = replaceSpans(line, lineSpans(line, withAssignments));
+  const { visible, origin } = visibleText(text);
+  const spans = privateKeySpans(visible);
+  let lineStart = 0;
+  for (const line of visible.split("\n")) {
+    if (line.length > 0) {
+      for (const [a, b] of lineSpans(line, withAssignments)) {
+        spans.push([lineStart + a, lineStart + b]);
+      }
+    }
+    lineStart += line.length + 1;
   }
-  return lines.join("\n");
+  if (spans.length === 0) return text;
+  if (!origin) return replaceSpans(text, spans);
+  return replaceSpans(
+    text,
+    spans.map(([a, b]): Span => [origin[a]!, origin[b - 1]! + 1]),
+  );
 }
 
 /**

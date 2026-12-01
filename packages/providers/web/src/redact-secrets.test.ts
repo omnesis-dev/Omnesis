@@ -176,6 +176,32 @@ describe("redactSecrets", () => {
     );
   });
 
+  it("leaves text without a secret exactly as it was, hidden characters and code spans included", () => {
+    const texts = [
+      // A family emoji joined by zero-width joiners.
+      "Fictional trip photos: \u{1F468}\u200d\u{1F469}\u200d\u{1F467} at the lake.",
+      // Persian, which needs the zero-width non-joiner to render correctly.
+      "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u0628\u0631\u0648\u0645",
+      // A soft hyphen, a word joiner and a byte-order mark.
+      "An extra\u00adordinarily long word\u2060here and a BOM \ufeff at the start.",
+      // Touching code spans that hold no credential.
+      "Run `npm``install` and then `start`.",
+    ];
+    for (const text of texts) {
+      expect(redactSecrets(text)).toBe(text);
+      expect(redactShapedSecrets(text)).toBe(text);
+    }
+  });
+
+  it("keeps the text around a split token as it was, and redacts the hidden characters inside it", () => {
+    const token = join("gh", "p_", FILLER, "AbCd");
+    const hidden = `${token.slice(0, 10)}\u200b${token.slice(10)}`;
+    const text = `Team\u00adwiki \u{1F468}\u200d\u{1F469}: ${hidden} done`;
+    const once = redactSecrets(text);
+    expect(once).toBe(`Team\u00adwiki \u{1F468}\u200d\u{1F469}: ${REDACTED_SECRET} done`);
+    expect(redactSecrets(once)).toBe(once);
+  });
+
   it("redacts the whole of a bearer JWT, underscores included", () => {
     const jwt = join("ey", "J", "hbGciOi_JIUzI1", ".ey", "J", "zdWIi_OiJmaWN0", ".sig_nat-ure");
     expect(redactSecrets(`Authorization: Bearer ${jwt}`)).toBe(`Authorization: ${REDACTED_SECRET}`);
