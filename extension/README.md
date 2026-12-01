@@ -78,7 +78,8 @@ against a real gateway with a stand-in for the app.
   shared pause, the excluded domains, the page-screenshot switch, the hosts other sources own, the
   built-in privacy rules and the pages the user deleted for good. `judgeCaptureUrl` also applies
   rules no gateway can switch off: the built-in mail, messaging and password-manager sites
-  (`BUILT_IN_SKIP_DOMAINS`, in force before any collector announces owned domains), the default
+  (`BUILT_IN_SKIP_DOMAINS`, in force before any collector announces owned domains) and the
+  message pages of public sites (`BUILT_IN_SKIP_PAGES`), the default
   credential path segments, Cloudflare Access paths and token links, including in a fragment-routed
   path (`/#/settings/tokens`). The worker keeps a copy under `omnesis.capture.policy.v1`
   (15-minute TTL, refreshed on the drain alarm, on popup open and from each of its own edits) and

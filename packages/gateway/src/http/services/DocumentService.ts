@@ -465,14 +465,17 @@ export class DocumentService {
     // Pause ingestion under low disk before any write.
     this.assertDiskSpace();
 
-    // Captured web pages are redacted and judged against the capture policy
+    // Captured web pages are judged against the capture policy and redacted
     // again here, whichever route they came through, as the backstop to the
-    // extension's own rules. A refused page is answered like one deleted for
-    // good: named as suppressed, and not written.
-    const { kept: docs, refused } = partitionCapturableDocuments(
-      await redactWebDocuments(this.applyMaxAgeCutoff(documents)),
+    // extension's own rules: judged first, by the address they arrived with,
+    // so redaction cannot hide a token link. A refused page is answered like
+    // one deleted for good: named as suppressed, and not written.
+    const judged = partitionCapturableDocuments(
+      this.applyMaxAgeCutoff(documents),
       this.deps.webCapturePolicy?.(),
     );
+    const refused = judged.refused;
+    const docs = await redactWebDocuments(judged.kept);
     this.assertDocumentBatchContracts(docs, streams, replicaVersionPolicies);
     const effectiveWriteEpochs: Record<string, number> = {};
     const rejectedSourceIds: string[] = [];
@@ -943,10 +946,12 @@ export class DocumentService {
     }
     const documents =
       rawDocuments.length > 0
-        ? partitionCapturableDocuments(
-            await redactWebDocuments(this.applyMaxAgeCutoff(rawDocuments)),
-            this.deps.webCapturePolicy?.(),
-          ).kept
+        ? await redactWebDocuments(
+            partitionCapturableDocuments(
+              this.applyMaxAgeCutoff(rawDocuments),
+              this.deps.webCapturePolicy?.(),
+            ).kept,
+          )
         : rawDocuments;
     this.assertDocumentBatchContracts(
       documents,

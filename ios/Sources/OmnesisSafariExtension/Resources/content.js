@@ -9834,6 +9834,14 @@ ${a.join("\n")}
 
   // ../packages/providers/web/src/redact-secrets.ts
   var REDACTED_SECRET = "[redacted]";
+  var MAX_CAPTURED_TEXT_CHARS = 2e5;
+  var MAX_CAPTURED_TITLE_CHARS = 1e4;
+  function capCapturedText(text) {
+    if (text.length <= MAX_CAPTURED_TEXT_CHARS) return text;
+    const slice = text.slice(0, MAX_CAPTURED_TEXT_CHARS);
+    const lastBreak = slice.lastIndexOf("\n");
+    return (lastBreak > MAX_CAPTURED_TEXT_CHARS * 0.8 ? slice.slice(0, lastBreak) : slice).trimEnd();
+  }
   var tok = (chars) => String.raw`(?:\\?[${chars}])`;
   var from = (chars) => String.raw`(?<![\\${chars}])`;
   var US = String.raw`\\?_`;
@@ -9845,6 +9853,9 @@ ${a.join("\n")}
   var WINDOW_CONTEXT = 64;
   var MAX_KEY_CHARS = 64 * 1024;
   var HIDDEN_CHARACTER = /[\u00AD\u200B-\u200D\u2060-\u2064\uFEFF]/;
+  function isHiddenCharacter(code) {
+    return code === 173 || code >= 8203 && code <= 8205 || code >= 8288 && code <= 8292 || code === 65279;
+  }
   var CODE_SPAN_CHAIN = /(?<!`)`(?=([^`\s][^`\n]*))\1``(?:(?=([^`\n]+))\2``)*(?=([^`\n]+))\3`(?!`)/g;
   var PRIVATE_KEY_BEGIN = String.raw`\\?-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----`;
   var PRIVATE_KEY_END = String.raw`\\?-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----`;
@@ -10141,7 +10152,7 @@ ${a.join("\n")}
     let hiddenFree = "";
     const kept = [];
     for (let i = 0; i < text.length; i++) {
-      if (HIDDEN_CHARACTER.test(text[i])) continue;
+      if (isHiddenCharacter(text.charCodeAt(i))) continue;
       hiddenFree += text[i];
       kept.push(i);
     }
@@ -10219,8 +10230,6 @@ ${code}
     return match ? match[1].toLowerCase() : "";
   }
   var MIN_EXTRACTED_CHARS = 25;
-  var MAX_EXTRACTED_CHARS = 2e5;
-  var MAX_EXTRACTED_TITLE_CHARS = 1e4;
   function extractReadableText(doc, url) {
     const fallbackTitle = (doc.title ?? "").trim();
     const clone = doc.cloneNode(true);
@@ -10249,15 +10258,9 @@ ${code}
       text = toMarkdown(bodyHtml(doc));
     }
     return {
-      title: redactSecrets((parsedTitle || fallbackTitle).slice(0, MAX_EXTRACTED_TITLE_CHARS)),
-      text: redactSecrets(capLength(text))
+      title: redactSecrets((parsedTitle || fallbackTitle).slice(0, MAX_CAPTURED_TITLE_CHARS)),
+      text: redactSecrets(capCapturedText(text))
     };
-  }
-  function capLength(text) {
-    if (text.length <= MAX_EXTRACTED_CHARS) return text;
-    const slice = text.slice(0, MAX_EXTRACTED_CHARS);
-    const lastBreak = slice.lastIndexOf("\n");
-    return (lastBreak > MAX_EXTRACTED_CHARS * 0.8 ? slice.slice(0, lastBreak) : slice).trimEnd();
   }
   function bodyHtml(doc) {
     if (!doc.body) return "";

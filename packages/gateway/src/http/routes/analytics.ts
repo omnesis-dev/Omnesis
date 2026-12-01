@@ -169,15 +169,15 @@ export function mountAnalyticsRoutes(
       // before any of its records are read.
       if (raw.sourceId) enforceWriteScopeForSource(auth.scopes, raw.sourceId);
       else enforceBroadWriteScope(auth.scopes);
-      // Web visit rows are redacted and judged against the capture policy here,
-      // as the backstop to the extension's own rules (see sources/web/ingest.ts).
+      // Web visit rows are judged against the capture policy, by the address
+      // they arrived with, and then redacted here, as the backstop to the
+      // extension's own rules (see sources/web/ingest.ts).
       const body = {
         ...raw,
-        records: filterCapturableVisits(
+        records: await redactWebVisitRecords(
           raw.sourceId,
           raw.tableName,
-          redactWebVisitRecords(raw.sourceId, raw.tableName, raw.records),
-          webCapturePolicy?.(),
+          filterCapturableVisits(raw.sourceId, raw.tableName, raw.records, webCapturePolicy?.()),
         ),
       };
 

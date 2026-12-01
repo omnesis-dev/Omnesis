@@ -1218,9 +1218,9 @@ omnesis.example.com {
           at search time instead. Mail, messaging and password-manager apps (Gmail, Outlook, Proton
           Mail, Slack workspaces, WhatsApp Web, Telegram, Discord channels, 1Password, Bitwarden and
           others), and the message pages of Facebook, LinkedIn, X, Instagram and Reddit, are skipped
-          from the start, whether or not a collector has connected; the public help, blog and
-          developer pages of the same companies are captured like any other page. The extension
-          never captures:
+          from the start, whether or not a collector has connected. Password-manager sites are
+          skipped whole; the public help, blog and developer pages of Slack, Discord, Proton and
+          Fastmail are captured like any other page. The extension never captures:
         </p>
         <ul>
           <li>pages in incognito or private windows, and any page that is not HTTPS;</li>
@@ -1231,11 +1231,13 @@ omnesis.example.com {
           </li>
           <li>
             sign-in, single-sign-on, multi-factor and API-key pages, wherever the address names
-            them; registration, password, checkout, payment, billing, token, key and secrets pages
-            where the address puts them at the top of a site or under its account settings, never on
-            a documentation, wiki or blog page or a file in a code repository; Cloudflare Access
-            pages; and links that carry their own token, such as a password-reset or invitation
-            link;
+            them; registration, password, checkout, payment and billing pages where the address puts
+            them at the top of a site or under its account settings; token, key, security, API,
+            access and webhook pages under an account's settings or on an application's own host
+            (such as <code>app.</code> or <code>console.</code>); Cloudflare Access pages; and links
+            that carry their own token, such as a password-reset or invitation link. None of these
+            words refuses a documentation, wiki or blog page or a file in a code repository unless
+            its address is under an account's settings;
           </li>
           <li>
             any page with a password, one-time-code or payment-card field, including fields inside a

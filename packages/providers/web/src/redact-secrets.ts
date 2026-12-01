@@ -17,7 +17,7 @@
  *   JWT's two encoded JSON segments, a private key's armour, a password in a
  *   URL or a `curl -u`, a connection-string key, an `Authorization` header
  *   with its scheme. They are precise, so they are also the rules applied to
- *   text already stored ({@link redactShapedSecrets}).
+ *   addresses ({@link redactShapedSecrets}).
  * - **Assignment** rules match a value assigned to one of a short list of
  *   credential names (`password`, `api_key`, `DB_PASSWORD`, `<password>`,
  *   `define('DB_PASSWORD', …)`) when the value itself looks like a credential.
@@ -45,6 +45,28 @@
 export const REDACTED_SECRET = "[redacted]";
 
 /**
+ * Longest captured page text, in characters. An infinite-scroll feed can
+ * render an unbounded amount of content; the extension truncates there, and
+ * the gateway does the same to a page from a client that did not, so
+ * redacting a page always costs a bounded amount.
+ */
+export const MAX_CAPTURED_TEXT_CHARS = 200_000;
+
+/** Longest captured page title, in characters, so redacting it is bounded too. */
+export const MAX_CAPTURED_TITLE_CHARS = 10_000;
+
+/**
+ * `text` cut to {@link MAX_CAPTURED_TEXT_CHARS}, at the last line break when
+ * that keeps most of it.
+ */
+export function capCapturedText(text: string): string {
+  if (text.length <= MAX_CAPTURED_TEXT_CHARS) return text;
+  const slice = text.slice(0, MAX_CAPTURED_TEXT_CHARS);
+  const lastBreak = slice.lastIndexOf("\n");
+  return (lastBreak > MAX_CAPTURED_TEXT_CHARS * 0.8 ? slice.slice(0, lastBreak) : slice).trimEnd();
+}
+
+/**
  * The extension hands over Markdown, and Markdown escapes some of the
  * characters credentials are made of: Turndown writes `ghp_x` in prose as
  * `ghp\_x`. So every pattern accepts a backslash before any character it
@@ -63,9 +85,9 @@ const ALNUM = "A-Za-z0-9";
 const B64URL_DOT = "A-Za-z0-9_.-";
 
 /** Longest piece of a line one pattern is run over. */
-export const WINDOW_CHARS = 4096;
+const WINDOW_CHARS = 4096;
 /** How far consecutive windows overlap; a token up to this long is seen whole in one of them. */
-export const WINDOW_OVERLAP = 512;
+const WINDOW_OVERLAP = 512;
 /** Characters before a window a pattern may look back at, so a lookbehind sees what precedes it. */
 const WINDOW_CONTEXT = 64;
 /** Longest private key body read after an armour line. */
@@ -76,6 +98,16 @@ const MAX_KEY_CHARS = 64 * 1024;
  * spaces and joiners, invisible operators and separators, the BOM, soft hyphens.
  */
 const HIDDEN_CHARACTER = /[\u00AD\u200B-\u200D\u2060-\u2064\uFEFF]/;
+
+/** {@link HIDDEN_CHARACTER} for one UTF-16 code unit, without a regex per character. */
+function isHiddenCharacter(code: number): boolean {
+  return (
+    code === 0x00ad ||
+    (code >= 0x200b && code <= 0x200d) ||
+    (code >= 0x2060 && code <= 0x2064) ||
+    code === 0xfeff
+  );
+}
 
 /**
  * A chain of single-backtick code spans whose closing and opening ticks touch
@@ -254,7 +286,7 @@ const CREDENTIAL_ENV_NAME =
  * `_SECRET_KEY`. A name that only contains one (`token_endpoint`,
  * `secret_name`, `PRIVATE_KEY_FILE`) is not one.
  */
-export function namesCredential(identifier: string): boolean {
+function namesCredential(identifier: string): boolean {
   const name = identifier.replace(/\\/g, "");
   return (
     CREDENTIAL_NAMES.has(name.toLowerCase().replace(/-/g, "_")) || CREDENTIAL_ENV_NAME.test(name)
@@ -304,7 +336,7 @@ const EXAMPLE_PASSWORD =
  * A value that follows an explicit authorization scheme (`Basic dXNlcjpwYXNz`)
  * skips the shape tests: base64 of a short user and password can be all letters.
  */
-export function looksLikeCredential(raw: string, afterScheme = false): boolean {
+function looksLikeCredential(raw: string, afterScheme = false): boolean {
   const quoted = /^(["']).*\1$/.test(raw);
   const value = quoted ? raw.slice(1, -1) : raw.replace(/[;,)\]}`*]+$/, "");
   if (value.length < 8 || value.length > 512) return false;
@@ -547,7 +579,7 @@ function visibleText(text: string): { visible: string; origin: number[] | null }
   let hiddenFree = "";
   const kept: number[] = [];
   for (let i = 0; i < text.length; i++) {
-    if (HIDDEN_CHARACTER.test(text[i]!)) continue;
+    if (isHiddenCharacter(text.charCodeAt(i))) continue;
     hiddenFree += text[i]!;
     kept.push(i);
   }
@@ -607,8 +639,7 @@ function redact(text: string, withAssignments: boolean): string {
  * Replace every credential recognised by its shape alone — vendor prefixes,
  * JWTs, private keys, URL and `curl -u` passwords, connection-string keys,
  * `Authorization` headers — with {@link REDACTED_SECRET}. These rules have no
- * false positives worth the name, so they are the ones applied to text
- * already stored and to addresses.
+ * false positives worth the name, so they are the ones applied to addresses.
  */
 export function redactShapedSecrets(text: string): string {
   if (!text) return text;

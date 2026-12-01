@@ -23,6 +23,7 @@ import {
 } from "@omnesis/provider-web/capture-policy";
 import { SCOPE_ADMIN, SCOPE_READ, SCOPE_WRITE_ALL, SourceType, writeScope } from "@omnesis/types";
 import { SourceId, type Scope } from "@omnesis/types";
+import { MAX_CAPTURED_TEXT_CHARS } from "@omnesis/provider-web/redact-secrets";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { createServer } from "../../server.js";
 import { DocumentPreviewStore } from "../../previews/store.js";
@@ -32,7 +33,6 @@ import { createDevice } from "../../data/repositories/DeviceRepository.js";
 import { getSource } from "../../data/repositories/SourceRepository.js";
 import { createToken } from "../../data/repositories/TokenRepository.js";
 import type { AnalyticsTableSchema } from "@omnesis/source-sdk";
-import type { OmnesisConfig } from "@omnesis/config";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
@@ -633,6 +633,35 @@ describe("the backstop on ingest", () => {
     const rows = (await analyticsDb.executeQuery("SELECT url FROM page_visits", { limit: 10 }))
       .rows;
     expect(rows.map((row) => String(row[0]))).toEqual(["https://blog.example.org/post"]);
+  });
+
+  test("a token link is judged by the address it arrived with, before redaction", async () => {
+    const jwt = [
+      "ey",
+      "JhbGciOiJIUzI1NiJ9",
+      ".ey",
+      "JzdWIiOiJmaWN0aW9uYWwifQ",
+      ".c2lnbmF0dXJl",
+    ].join("");
+    const link = `https://app.example.org/magic/${jwt}`;
+    const result = await pushPages(link);
+    expect(result).toMatchObject({ ingested: 0, suppressed: [`id-${link}`] });
+    expect(webDocUrls()).toEqual([]);
+  });
+
+  test("a page longer than the extension's cap is stored cut to it", async () => {
+    const line = "An invented line of a very long fictional page.\n";
+    const page = { ...webPage("https://a.example/long"), content: line.repeat(10_000) };
+    const res = await call("/documents", browserToken, {
+      method: "POST",
+      body: JSON.stringify({ documents: [page] }),
+    });
+    expect(res.status).toBe(200);
+    const stored = db
+      .prepare<[], { content: string }>("SELECT content FROM documents WHERE source_id = 'web'")
+      .get();
+    expect(stored!.content.length).toBeLessThanOrEqual(MAX_CAPTURED_TEXT_CHARS);
+    expect(stored!.content.length).toBeGreaterThan(MAX_CAPTURED_TEXT_CHARS * 0.8);
   });
 
   test("a web page with no http(s) address is turned away", async () => {

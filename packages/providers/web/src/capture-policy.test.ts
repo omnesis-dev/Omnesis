@@ -8,7 +8,6 @@ import {
   isWebCapturePolicy,
   judgeCaptureUrl,
   normalizeCaptureDomain,
-  pathHasSkippedSegment,
   pathIsSecretLink,
   pauseActive,
   pauseRemainingMs,
@@ -62,19 +61,22 @@ describe("pause", () => {
   });
 });
 
-describe("pathHasSkippedSegment", () => {
-  it("matches whole segments only, case-insensitively, after decoding", () => {
-    const segments = ["login", "checkout"];
-    expect(pathHasSkippedSegment("/account/Login", segments)).toBe(true);
-    expect(pathHasSkippedSegment("/shop/check%6fut/step-2", segments)).toBe(true);
-    expect(pathHasSkippedSegment("/blog/login-tips-for-admins", segments)).toBe(false);
-    expect(pathHasSkippedSegment("/", segments)).toBe(false);
-    expect(pathHasSkippedSegment("/login", [])).toBe(false);
+describe("skipped path segments", () => {
+  const at = (path: string) =>
+    judgeCaptureUrl(policy(), `https://shop.example.org${path}`, {
+      gatewayHost: "omnesis.example.net",
+      now: NOW,
+    }).allowed;
+  it("match whole segments only, case-insensitively, after decoding", () => {
+    expect(at("/account/Login")).toBe(false);
+    expect(at("/shop/check%6fut/step-2")).toBe(false);
+    expect(at("/blog/login-tips-for-admins")).toBe(true);
+    expect(at("/")).toBe(true);
   });
-  it("matches a segment with a file extension by its stem", () => {
-    expect(pathHasSkippedSegment("/members/login.php", ["login"])).toBe(true);
-    expect(pathHasSkippedSegment("/members/.login", ["login"])).toBe(false);
-    expect(pathHasSkippedSegment("/members/logins.html", ["login"])).toBe(false);
+  it("match a segment with a file extension by its stem", () => {
+    expect(at("/members/login.php")).toBe(false);
+    expect(at("/members/.login")).toBe(true);
+    expect(at("/members/logins.html")).toBe(true);
   });
 });
 
@@ -257,6 +259,15 @@ describe("judgeCaptureUrl", () => {
       expect(judgeCaptureUrl(policy(), url, context), url).toEqual({ allowed: true });
     }
   });
+  it("still refuses an account's own credential pages on documentation and code hosts", () => {
+    for (const url of [
+      "https://github.com/settings/tokens",
+      "https://docs.example.com/settings/api-keys",
+      "https://github.com/example-org/dashboard/settings/secrets/actions",
+    ]) {
+      expect(judgeCaptureUrl(policy(), url, context).allowed, url).toBe(false);
+    }
+  });
   it("reads a section-picking query value, never a search for a credential word", () => {
     for (const url of [
       "https://example.com/settings?tab=api-keys",
@@ -364,6 +375,10 @@ const ORDINARY_PAGES = [
   "https://stackoverflow.com/questions/12345678/jwt-token-expired-error",
   "https://www.reddit.com/r/selfhosted/comments/abc123/best_password_manager/",
   "https://www.reddit.com/r/PersonalFinanceCanada/",
+  "https://cloud.example.com/docs/authentication/api-keys",
+  "https://auth.example.com/docs/authenticate/login/passwordless",
+  "https://developer.example.com/docs/guides/mfa/enroll-a-factor",
+  "https://github.com/example-org/dashboard/tree/main/modules/api",
   "https://www.reddit.com/r/NoStupidQuestions/comments/abc123/fictional_question/",
   "https://example.com/products/keyboard-keys",
   "https://example.com/shop/keys",

@@ -226,9 +226,11 @@
     );
     const codeHost = CODE_HOST.test(comparable);
     const accountHost = ACCOUNT_HOST.test(comparable);
-    const firstAccountArea = parts.findIndex((part) => ACCOUNT_AREAS.has(part));
     const codeView = parts.some(
       (part, index) => CODE_VIEW_SEGMENTS.has(part) && (codeHost || parts[index - 1] === "-" || index >= 2)
+    );
+    const firstAccountArea = parts.findIndex(
+      (part, index) => ACCOUNT_AREAS.has(part) && !(codeHost && codeView && index < 2)
     );
     const reading = READING_HOST.test(comparable) || parts.some((part) => READING_SEGMENTS.has(part));
     const exempt = firstAccountArea < 0 && (codeView || reading);
@@ -238,7 +240,7 @@
       }
       if (part === "secrets" && index > 0 && SECRET_STORE_PARENTS.has(parts[index - 1])) return true;
       return segmentNames(part).some((name) => {
-        if (specific.has(name)) return true;
+        if (specific.has(name)) return !exempt;
         const generic = GENERIC_SKIP_SEGMENTS.has(name);
         if (!generic && !ACCOUNT_SKIP_SEGMENTS.has(name)) return false;
         if (exempt) return false;

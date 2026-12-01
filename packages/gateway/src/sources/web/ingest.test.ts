@@ -80,19 +80,19 @@ describe("redactWebDocuments", () => {
 });
 
 describe("redactWebVisitRecords", () => {
-  it("redacts page titles in the web source's page_visits rows", () => {
+  it("redacts page titles in the web source's page_visits rows", async () => {
     const records = [{ url: "https://a.example/", title: `Token ${TOKEN}` }, { title: null }];
-    expect(redactWebVisitRecords("web", "page_visits", records)).toEqual([
+    expect(await redactWebVisitRecords("web", "page_visits", records)).toEqual([
       { url: "https://a.example/", title: "Token [redacted]" },
       { title: null },
     ]);
   });
 
-  it("leaves other tables and sources alone", () => {
+  it("leaves other tables and sources alone", async () => {
     const records = [{ title: `Token ${TOKEN}` }];
-    expect(redactWebVisitRecords("web", "other_table", records)).toBe(records);
-    expect(redactWebVisitRecords("health", "page_visits", records)).toBe(records);
-    expect(redactWebVisitRecords(undefined, "page_visits", records)).toBe(records);
+    expect(await redactWebVisitRecords("web", "other_table", records)).toBe(records);
+    expect(await redactWebVisitRecords("health", "page_visits", records)).toBe(records);
+    expect(await redactWebVisitRecords(undefined, "page_visits", records)).toBe(records);
   });
 });
 
@@ -101,9 +101,9 @@ describe("the web source type, whatever its account suffix", () => {
     const [out] = await redactWebDocuments([doc("web:alt", `Token ${TOKEN}`, `Body ${TOKEN}`)]);
     expect(out!.title).toBe("Token [redacted]");
     expect(out!.content).toBe("Body [redacted]");
-    expect(redactWebVisitRecords("web:alt", "Page_Visits", [{ title: `T ${TOKEN}` }])).toEqual([
-      { title: "T [redacted]" },
-    ]);
+    expect(
+      await redactWebVisitRecords("web:alt", "Page_Visits", [{ title: `T ${TOKEN}` }]),
+    ).toEqual([{ title: "T [redacted]" }]);
   });
 });
 
@@ -132,8 +132,8 @@ describe("redaction of addresses and metadata", () => {
     expect(out!.contentHash).toBe(page.contentHash);
   });
 
-  it("strips credentials from a visit's address and browser label", () => {
-    const [row] = redactWebVisitRecords("web", "page_visits", [
+  it("strips credentials from a visit's address and browser label", async () => {
+    const [row] = await redactWebVisitRecords("web", "page_visits", [
       {
         url: "https://app.example.com/x?api_key=k&id=1",
         title: "Page",
