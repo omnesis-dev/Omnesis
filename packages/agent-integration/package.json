@@ -30,14 +30,14 @@
   },
   "dependencies": {
     "@modelcontextprotocol/client": "2.4.0",
-    "ws": "^8.23.0",
+    "ws": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@omnesis/platform": "*",
     "@omnesis/types": "*",
     "@types/ws": "^8.18.2",
-    "openclaw": "2026.11.6"
+    "openclaw": "2026.11.11"
   },
   "files": [
     "dist",
