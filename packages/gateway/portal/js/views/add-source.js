@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-// Add Source modal — ports the CLI `add` UX (packages/cli/src/commands/add.ts)
-// to the browser. Drives the gateway's /admin/sources/* endpoints:
+// The Add a source page (/portal/sources/add[/<type>]) — ports the CLI `add`
+// UX (packages/cli/src/commands/add.ts) to the browser. The page replaces the
+// Sources list so the catalogue has the whole content width; the address
+// names the picked source type, so the browser's Back returns to the
+// catalogue and a link can open one type's flow directly. The step within a
+// type's flow stays in memory: a step like a running sign-in cannot be
+// rebuilt from an address, so reloading starts the type's flow again.
+// Drives the gateway's /admin/sources/* endpoints:
 //
 //   1. Pick a descriptor, each labelled with what the gateway already lists
 //      of it: nothing (add), configured instances (set up another host), an
@@ -17,9 +23,9 @@
 //      payload. Cancel posts to /admin/auth-flows/:id/cancel.
 //   5. POST /add for every account the gateway does not list yet, POST
 //      /members for every one it does that admits this device, then refresh
-//      the parent and end on a step that states each add, join and refusal.
-//      The modal stays open on that report — it is the only place a join is
-//      explained in the joining device's terms
+//      the source icons and end on a step that states each add, join and
+//      refusal. The flow stays on that report — it is the only place a join
+//      is explained in the joining device's terms
 //
 // Known limitations:
 //   - Import-based sources (WhatsApp chat exports) require absolute server-side
@@ -48,7 +54,8 @@ import {
   updateSourceMemberConfig,
   validateSourceParam,
 } from "../api.js";
-import { sourceIcon } from "../lib/format.js";
+import { refreshSourceMeta, sourceIcon } from "../lib/format.js";
+import { navigate, replaceRoute } from "../lib/router.js";
 import { joinCandidates } from "../lib/join-candidates.js";
 import { KindIcon } from "../lib/device-kind-icon.js";
 import { AuthStep, useAuthFlow } from "../components/auth-flow.js";
@@ -57,6 +64,10 @@ import { CopyBlock } from "../components/copy-button.js";
 import { ExtensionPromoCard } from "../components/extension-promo.js";
 import { SetupMarkdown } from "../components/setup-markdown.js";
 import { CredentialsWizard } from "./credentials-wizard.js";
+
+const SOURCES_PATH = "/portal/sources";
+/** The catalogue's address; `${ADD_SOURCE_PATH}/<type>` opens one type's flow. */
+export const ADD_SOURCE_PATH = `${SOURCES_PATH}/add`;
 
 // Prefer the descriptor's own icon (freshest — pushed from collector over WS)
 // over the sync_state cache, which lags behind code updates until a source
@@ -431,16 +442,71 @@ export function accountRefusal(choice, deviceLabel) {
 }
 
 /**
- * AddSourceModal — pass `onClose` to dismiss, `onAdded(sourceIds)` for every
- * outcome that changed gateway state (an add, a join, a move, a resume), with
- * the ids it touched.
+ * The routed page: binds the flow's navigation to the portal's history.
  *
- * `onAdded` refreshes the parent; it does not close the modal. The modal ends
- * on its own `done` step, which is the only place the operator is told what a
- * join or a move means for the device that gained the source — closing on the
- * same commit would render that report unreachable.
+ * Picking a type pushes its address, so Back from a type's flow returns to
+ * the catalogue. Leaving a type from inside the page pops that entry when
+ * the page pushed it, rather than stacking a second catalogue entry; an
+ * address opened directly is replaced instead. Finishing replaces the type's
+ * entry with the Sources list, so Back from there does not start the
+ * finished flow over.
+ *
+ * Each address gets its own flow (`key`): a request still out for a type
+ * the operator has left lands on an unmounted flow instead of steering the
+ * page it left, the catalogue reloads what is configured after an add, and
+ * leaving a type cancels its sign-in. The filter outlives the flow so the
+ * catalogue comes back as it was left.
  */
-export function AddSourceModal({ onClose, onAdded }) {
+export function AddSourcePage({ sourceType = null }) {
+  const pushedTypeRef = useRef(false);
+  const [filter, setFilter] = useState("");
+  return html`<${AddSourceFlow}
+    key=${sourceType ?? ""}
+    sourceType=${sourceType}
+    filter=${filter}
+    onFilter=${setFilter}
+    onSelectType=${(id) => {
+      if (navigate(`${ADD_SOURCE_PATH}/${encodeURIComponent(id)}`)) pushedTypeRef.current = true;
+    }}
+    onBackToCatalogue=${() => {
+      if (pushedTypeRef.current) {
+        pushedTypeRef.current = false;
+        history.back();
+      } else {
+        replaceRoute(ADD_SOURCE_PATH);
+      }
+    }}
+    onLeave=${() => navigate(SOURCES_PATH)}
+    onFinish=${() => replaceRoute(SOURCES_PATH)}
+    onAdded=${() => refreshSourceMeta()}
+  />`;
+}
+
+/**
+ * The add flow, with its navigation passed in.
+ *
+ * `sourceType` is the type the address names, or null for the catalogue. A
+ * flow serves one address for its lifetime: it asks for another through
+ * `onSelectType(id)` and `onBackToCatalogue()`, and the page mounts a new
+ * flow for it. `onLeave()` returns to the Sources list from the catalogue,
+ * and `onFinish()` once a flow has ended. `filter` and `onFilter` hold the
+ * catalogue's filter text. `onAdded(sourceIds)`
+ * fires for every outcome that changed gateway state (an add, a join, a
+ * move, a resume), with the ids it touched.
+ *
+ * The flow ends on its own `done` step, which is the only place the operator
+ * is told what a join or a move means for the device that gained the source.
+ */
+export function AddSourceFlow({
+  sourceType = null,
+  filter = "",
+  onFilter,
+  onSelectType,
+  onBackToCatalogue,
+  onLeave,
+  onFinish,
+  onAdded,
+}) {
   const [step, setStep] = useState("picker"); // picker | devicePick | join | configure | enable | exclusive | paused | params | discover | auth | adding | done | notice | error
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -487,7 +553,6 @@ export function AddSourceModal({ onClose, onAdded }) {
   const [paramErrors, setParamErrors] = useState({});
   const [discoveredAccounts, setDiscoveredAccounts] = useState(null); // array or null
   const [selectedAccounts, setSelectedAccounts] = useState([]);
-  const [filter, setFilter] = useState("");
   const [finalResult, setFinalResult] = useState(null); // { sourceIds }
   const [flowError, setFlowError] = useState(null);
   /** Neutral end-state message (e.g. nothing left to add) — not a failure. */
@@ -578,9 +643,9 @@ export function AddSourceModal({ onClose, onAdded }) {
    * "currently configured" state, then advance to the params step (or
    * skip it when the descriptor has none).
    *
-   * On snapshot fetch failure the modal falls back to the device picker
-   * so the user can pick a different collector — without this, a single
-   * transient failure would strand them on the error screen.
+   * On snapshot fetch failure the flow falls back to the device picker
+   * when there is another collector to pick, and otherwise says why on the
+   * error step.
    */
   async function applyDeviceSelection(d, picked) {
     try {
@@ -592,7 +657,7 @@ export function AddSourceModal({ onClose, onAdded }) {
       setSnapshot(resolved);
     } catch (e) {
       setFlowError(`Couldn't load sources from ${picked.name}: ${errorText(e)}`);
-      setStep(pendingDevices.length > 1 ? "devicePick" : "picker");
+      setStep(pendingDevices.length > 1 ? "devicePick" : "error");
       return;
     }
     if (d.params && d.params.length > 0) {
@@ -602,18 +667,12 @@ export function AddSourceModal({ onClose, onAdded }) {
     }
   }
 
-  // Escape key closes the modal.
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === "Escape") handleClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  function handleClose() {
-    // If mid-auth, cancel the flow on the gateway side.
-    cancelAuthRun();
-    onClose?.();
-  }
+  // Leaving the page — the sidebar, Back, or a finished flow — cancels a
+  // sign-in still running on the gateway. Unmounting alone would only close
+  // the event stream and leave the flow running there.
+  const cancelAuthRef = useRef(cancelAuthRun);
+  cancelAuthRef.current = cancelAuthRun;
+  useEffect(() => () => { cancelAuthRef.current(); }, []);
 
   // Annotate the descriptor list with what the gateway already lists of it,
   // on any device (`describeTileState`). Gateway-side data rather than the
@@ -624,7 +683,7 @@ export function AddSourceModal({ onClose, onAdded }) {
   // marked `configured` and rendered inert. Keeping it keeps the catalogue
   // stable and shows the source is set up; making it inert keeps the user out
   // of a flow whose only possible outcome is "nothing left to add".
-  const visibleDescriptors = useMemo(() => {
+  const tiles = useMemo(() => {
     return descriptors
       .map((d) => {
         const state = d.setupGuide === "browser-extension"
@@ -635,28 +694,41 @@ export function AddSourceModal({ onClose, onAdded }) {
       // Externally fed sources with an install guide stay discoverable;
       // their guide replaces the collector setup flow.
       .filter(({ d }) => d.setupGuide === "browser-extension" || !(d.pushBased || d.execution === "external"))
-      .filter(({ d }) => {
-        if (!filter.trim()) return true;
-        const q = filter.toLowerCase();
-        return (
-          d.name.toLowerCase().includes(q) ||
-          d.id.toLowerCase().includes(q) ||
-          (d.description || "").toLowerCase().includes(q) ||
-          d.provider.name.toLowerCase().includes(q)
-        );
-      });
-  }, [descriptors, registeredSources, devices, filter]);
+      .sort((a, b) => a.d.name.localeCompare(b.d.name));
+  }, [descriptors, registeredSources, devices]);
 
-  // Group by provider for the picker
-  const byProvider = useMemo(() => {
-    const map = new Map();
-    for (const v of visibleDescriptors) {
-      const list = map.get(v.d.provider.id) ?? { name: v.d.provider.name, items: [] };
-      list.items.push(v);
-      map.set(v.d.provider.id, list);
+  const visibleTiles = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    if (!q) return tiles;
+    return tiles.filter(({ d }) =>
+      d.name.toLowerCase().includes(q) ||
+      d.id.toLowerCase().includes(q) ||
+      (d.description || "").toLowerCase().includes(q) ||
+      d.provider.name.toLowerCase().includes(q),
+    );
+  }, [tiles, filter]);
+
+  // Open the type the address names once the catalogue has loaded.
+  useEffect(() => {
+    if (loading || loadError || !sourceType) return;
+    const tile = tiles.find(({ d }) => d.id === sourceType);
+    if (!tile) {
+      setFlowError(`No connected collector offers a source called “${sourceType}”.`);
+      setStep("error");
+    } else if (tile.configured) {
+      setDescriptor(tile.d);
+      setFlowNotice(`${tile.d.name} is already set up on ${tile.state.hostName}, and it supports one account.`);
+      setStep("notice");
+    } else {
+      selectDescriptor(tile.d, tile.state);
     }
-    return map;
-  }, [visibleDescriptors]);
+  }, [loading]);
+
+  /** Go to `next`; the catalogue is another address, so another flow. */
+  function showStep(next) {
+    if (next === "picker") onBackToCatalogue?.();
+    else setStep(next);
+  }
 
   // --- Picker step ---
   function selectDescriptor(d, state) {
@@ -711,7 +783,7 @@ export function AddSourceModal({ onClose, onAdded }) {
    */
   function startAddOn(d, devs) {
     if (devs.length === 0) {
-      setLoadError(`No online collector hosts "${d.id}".`);
+      setFlowError(`No online collector hosts "${d.id}".`);
       setStep("error");
       return;
     }
@@ -1061,7 +1133,7 @@ export function AddSourceModal({ onClose, onAdded }) {
 
   async function cancelAuth() {
     await cancelAuthRun();
-    setStep("picker");
+    showStep("picker");
   }
 
   // --- Add ---
@@ -1156,57 +1228,58 @@ export function AddSourceModal({ onClose, onAdded }) {
   // falling through to null.
   const stepViews = {
     picker: () => html`<${Picker}
-      byProvider=${byProvider}
+      tiles=${visibleTiles}
       filter=${filter}
-      onFilter=${setFilter}
+      onFilter=${onFilter}
       registeredSources=${registeredSources}
-      onPick=${selectDescriptor}
+      onPick=${(d) => onSelectType?.(d.id)}
       hasDescriptors=${descriptors.length > 0}
     />`,
     installation: () => html`
       <${ExtensionPromoCard} />
       <div class="add-source-actions">
-        <button class="btn-tiny" onClick=${() => setStep("picker")}>Back</button>
+        <button class="btn-tiny" onClick=${() => showStep("picker")}>back</button>
       </div>
     `,
     devicePick: () => html`<${DevicePickStep}
       descriptor=${descriptor}
+      error=${flowError}
       devices=${pendingDevices}
       onPick=${pickDeviceAndContinue}
-      onBack=${() => setStep("picker")}
+      onBack=${() => showStep("picker")}
     />`,
     join: () => html`<${JoinStep}
       descriptor=${descriptor}
       state=${tileState}
       onJoin=${(device) => joinFrom(tileState.source, device)}
       onConfigure=${(device) => beginMemberAction("edit", tileState.source, device)}
-      onBack=${() => setStep("picker")}
+      onBack=${() => showStep("picker")}
     />`,
     configure: () => html`<${MemberConfigureStep}
       descriptor=${descriptor}
       state=${tileState}
       onConfigure=${(device) => beginMemberAction("edit", tileState.source, device)}
-      onBack=${() => setStep("picker")}
+      onBack=${() => showStep("picker")}
     />`,
     enable: () => html`<${EnableModeStep}
       descriptor=${descriptor}
       state=${tileState}
       onEnable=${() =>
         enableDesiredMode(tileState.source, tileState.desiredMode, tileState.continuation)}
-      onBack=${() => setStep("picker")}
+      onBack=${() => showStep("picker")}
     />`,
     exclusive: () => html`<${ExclusiveStep}
       descriptor=${descriptor}
       state=${tileState}
       targets=${moveTargets(tileState.source, devices)}
       onMove=${(device) => setMoveTarget(device)}
-      onBack=${() => setStep("picker")}
+      onBack=${() => showStep("picker")}
     />`,
     paused: () => html`<${PausedStep}
       descriptor=${descriptor}
       state=${tileState}
       onResume=${() => resumePaused(tileState.source)}
-      onBack=${() => setStep("picker")}
+      onBack=${() => showStep("picker")}
     />`,
     params: () => html`<${ParamsForm}
       descriptor=${
@@ -1215,7 +1288,7 @@ export function AddSourceModal({ onClose, onAdded }) {
       params=${params}
       errors=${paramErrors}
       onChange=${setParams}
-      onBack=${() => setStep(memberAction ? tileState?.kind ?? "picker" : "picker")}
+      onBack=${() => showStep(memberAction ? tileState?.kind ?? "picker" : "picker")}
       onContinue=${validateAndContinue}
     />`,
     discover: () => html`<${DiscoverStep}
@@ -1223,7 +1296,7 @@ export function AddSourceModal({ onClose, onAdded }) {
       discovered=${discoveredAccounts}
       selected=${selectedAccounts}
       onToggle=${(a, on) => setSelectedAccounts((sel) => (on ? [...sel, a] : sel.filter((x) => x !== a)))}
-      onBack=${() => setStep(descriptor?.params?.length ? "params" : "picker")}
+      onBack=${() => showStep(descriptor?.params?.length ? "params" : "picker")}
       onContinue=${confirmDiscoveredAccounts}
       onAddAnother=${descriptor?.hasAuthFlow ? () => startAuth(descriptor, params) : null}
     />`,
@@ -1237,42 +1310,34 @@ export function AddSourceModal({ onClose, onAdded }) {
     done: () => html`<${DoneStep}
       descriptor=${descriptor}
       result=${finalResult}
-      onClose=${handleClose}
+      onAddAnother=${() => showStep("picker")}
+      onClose=${onFinish}
     />`,
     notice: () => html`<${NoticeStep}
       message=${flowNotice}
-      onBack=${() => setStep("picker")}
-      onClose=${handleClose}
+      onBack=${() => showStep("picker")}
+      onClose=${onFinish}
     />`,
     error: () => html`<${ErrorStep}
       message=${flowError}
-      onBack=${() => setStep("picker")}
-      onClose=${handleClose}
+      onBack=${() => showStep("picker")}
+      onClose=${onFinish}
     />`,
   };
   const renderStep = () => (stepViews[step] ?? stepViews.error)();
 
   return html`
-    <div class="add-source-backdrop" onClick=${handleClose}>
-      <div class="add-source-modal" onClick=${(e) => e.stopPropagation()}>
-        <div class="add-source-header">
-          <div>
-            <h3>Add a source</h3>
-            ${descriptor && html`<div class="add-source-breadcrumb">
-              ${descriptor.provider.name} · ${descriptor.name}
-              ${descriptor.experimental && html`<span class="add-source-experimental">Experimental</span>`}
-            </div>`}
-          </div>
-          <button class="btn-tiny" onClick=${handleClose}>close</button>
-        </div>
-
-        <div class="add-source-body">
-          ${loading
-            ? html`<div class="add-source-loading">Loading descriptors…</div>`
-            : loadError
-              ? html`<div class="sources-banner-v2 error">${loadError}</div>`
-              : renderStep()}
-        </div>
+    <div class=${`add-source-page${step === "picker" ? " is-catalogue" : ""}`}>
+      <${PageHeader}
+        descriptor=${descriptor}
+        onBack=${descriptor || sourceType ? () => showStep("picker") : onLeave}
+      />
+      <div class="add-source-body">
+        ${loading
+          ? html`<div class="add-source-loading">Loading sources…</div>`
+          : loadError
+            ? html`<div class="sources-banner-v2 error">${loadError}</div>`
+            : renderStep()}
       </div>
       ${moveTarget && tileState?.source && html`<${ConfirmModal}
         open
@@ -1302,6 +1367,39 @@ export function AddSourceModal({ onClose, onAdded }) {
 }
 
 // ---- Sub-components ----
+
+/**
+ * The way back on its own row above the title, as on the access-level pages.
+ * In the catalogue it leaves for the Sources list; inside a type's flow it
+ * returns to the catalogue, and the title names the type. A type's heading
+ * takes focus when it opens, so a screen reader hears the new page; the
+ * catalogue gives focus to its filter instead.
+ */
+function PageHeader({ descriptor, onBack }) {
+  const headingRef = useRef(null);
+  // The provider only says something the name does not ("Google" over
+  // "Gmail"); a provider named like its source would just repeat the title.
+  const showProvider = descriptor && descriptor.provider.name !== descriptor.name;
+  useEffect(() => { if (descriptor) headingRef.current?.focus(); }, [descriptor?.id]);
+  return html`<header class="access-page-header add-source-page-header">
+    <button type="button" class="doc-back access-page-back" onClick=${onBack}>
+      ← ${descriptor ? "Choose another source" : "Back to sources"}
+    </button>
+    ${descriptor
+      ? html`<div>
+          <span class="access-eyebrow">Add a source</span>
+          <h1 ref=${headingRef} tabIndex="-1" class="add-source-page-title">
+            <span class="add-source-page-icon">${descriptorIcon(descriptor)}</span>
+            ${descriptor.name}
+          </h1>
+          ${(showProvider || descriptor.experimental) && html`<p class="add-source-page-meta">
+            ${showProvider && descriptor.provider.name}
+            ${descriptor.experimental && html`<span class="add-source-experimental">Experimental</span>`}
+          </p>`}
+        </div>`
+      : html`<h1 ref=${headingRef} tabIndex="-1" class="add-source-page-title">Add a source</h1>`}
+  </header>`;
+}
 
 function NoCollectorHint() {
   const gwUrl = window.location.origin;
@@ -1348,40 +1446,33 @@ function SourceTile({ item, onPick }) {
   `;
 }
 
-function Picker({ byProvider, filter, onFilter, registeredSources, onPick, hasDescriptors }) {
+function Picker({ tiles, filter, onFilter, registeredSources, onPick, hasDescriptors }) {
   const configuredCount = (registeredSources || []).filter((s) => s.enabled !== false).length;
-  // Flat sorted list — every source fits in one compact grid so the
-  // whole catalog is visible without scrolling / category hunt.
-  const flat = [];
-  for (const [, group] of byProvider.entries()) {
-    for (const item of group.items) flat.push(item);
-  }
-  flat.sort((a, b) => a.d.name.localeCompare(b.d.name));
-
   // Experimental sources are pulled into their own section below the stable
   // catalogue, so the "Experimental" flag lives in a section heading rather
   // than a per-card badge. The section only renders when at least one
   // experimental source is present (which already implies the gateway is in
   // experimental mode, since the collector hides them otherwise).
-  const stable = flat.filter(({ d }) => !d.experimental);
-  const experimental = flat.filter(({ d }) => d.experimental);
+  const stable = tiles.filter(({ d }) => !d.experimental);
+  const experimental = tiles.filter(({ d }) => d.experimental);
 
-  const noCollector = !hasDescriptors;
+  const filterRef = useRef(null);
+  useEffect(() => { filterRef.current?.focus(); }, [hasDescriptors]);
+
+  if (!hasDescriptors) return html`<${NoCollectorHint} />`;
 
   return html`
     <div class="add-source-picker">
-      ${noCollector
-        ? html`<${NoCollectorHint} />`
-        : html`
       <input
         class="add-source-filter"
-        type="text"
+        type="search"
         placeholder="Filter sources…"
+        aria-label="Filter sources"
         value=${filter}
         onInput=${(e) => onFilter(e.target.value)}
-        autofocus
+        ref=${filterRef}
       />
-      ${flat.length === 0
+      ${tiles.length === 0
         ? html`<div class="add-source-empty">No sources match "${filter}".</div>`
         : html`
           ${stable.length > 0 && html`
@@ -1399,7 +1490,6 @@ function Picker({ byProvider, filter, onFilter, registeredSources, onPick, hasDe
       ${configuredCount > 0 && html`
         <div class="add-source-footer-hint">${configuredCount} source${configuredCount === 1 ? "" : "s"} already configured.</div>
       `}
-      `}
     </div>
   `;
 }
@@ -1409,9 +1499,10 @@ function Picker({ byProvider, filter, onFilter, registeredSources, onPick, hasDe
  * that's advertised by more than one online collector. Auto-skipped when
  * exactly one collector hosts the source.
  */
-function DevicePickStep({ descriptor, devices, onPick, onBack }) {
+function DevicePickStep({ descriptor, devices, error, onPick, onBack }) {
   return html`
     <div class="add-source-form">
+      ${error && html`<div class="sources-banner-v2 error">${error}</div>`}
       <p class="add-source-step-hint">
         Multiple collectors host <strong>${descriptor.name}</strong>. Pick one:
       </p>
@@ -1689,11 +1780,11 @@ function DiscoverStep({ descriptor, discovered, selected, onToggle, onBack, onCo
 }
 
 /**
- * What the modal carried out, and what it could not. A selection is settled
+ * What the flow carried out, and what it could not. A selection is settled
  * account by account, so an add, a join and a refusal can all belong to the
  * same outcome — each is stated rather than the first one standing for all.
  */
-function DoneStep({ descriptor, result, onClose }) {
+function DoneStep({ descriptor, result, onAddAnother, onClose }) {
   const added = result?.sourceIds || [];
   const joined = result?.joined || [];
   const moved = result?.moved || null;
@@ -1743,6 +1834,7 @@ function DoneStep({ descriptor, result, onClose }) {
         </div>
       `)}
       <div class="add-source-actions">
+        <button class="btn-tiny" onClick=${onAddAnother}>Add another source</button>
         <button class="btn-primary" onClick=${onClose}>Done</button>
       </div>
     </div>
@@ -1767,7 +1859,7 @@ function ErrorStep({ message, onBack, onClose }) {
       <div class="sources-banner-v2 error">${message || "Something went wrong."}</div>
       <div class="add-source-actions">
         <button class="btn-tiny" onClick=${onBack}>back</button>
-        <button class="btn-tiny" onClick=${onClose}>close</button>
+        <button class="btn-tiny" onClick=${onClose}>Back to sources</button>
       </div>
     </div>
   `;
