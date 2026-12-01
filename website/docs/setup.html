@@ -1215,7 +1215,12 @@ omnesis.example.com {
           the page focused. Sites that a dedicated source already covers (Gmail, Drive, Notion and
           others) are skipped, so a page is not captured twice. A collector announces those sites
           when it starts, so until one has connected, none are skipped, and duplicates are removed
-          at search time instead. The extension never captures:
+          at search time instead. Mail, messaging and password-manager apps (Gmail, Outlook, Proton
+          Mail, Slack workspaces, WhatsApp Web, Telegram, Discord channels, 1Password, Bitwarden and
+          others), and the message pages of Facebook, LinkedIn, X, Instagram and Reddit, are skipped
+          from the start, whether or not a collector has connected. Password-manager sites are
+          skipped whole; the public help, blog and developer pages of Slack, Discord, Proton and
+          Fastmail are captured like any other page. The extension never captures:
         </p>
         <ul>
           <li>pages in incognito or private windows, and any page that is not HTTPS;</li>
@@ -1225,8 +1230,18 @@ omnesis.example.com {
             good;
           </li>
           <li>
-            sign-in, registration, password, single-sign-on, checkout, payment and billing pages,
-            and any page with a password field.
+            sign-in, single-sign-on, multi-factor and API-key pages, wherever the address names
+            them; registration, password, checkout, payment and billing pages where the address puts
+            them at the top of a site or under its account settings; token, key, security, API,
+            access and webhook pages under an account's settings or on an application's own host
+            (such as <code>app.</code> or <code>console.</code>); Cloudflare Access pages; and links
+            that carry their own token, such as a password-reset or invitation link. None of these
+            words refuses a documentation, wiki or blog page or a file in a code repository unless
+            its address is under an account's settings;
+          </li>
+          <li>
+            any page with a password, one-time-code or payment-card field, including fields inside a
+            page component's shadow DOM.
           </li>
         </ul>
         <p>
@@ -1234,7 +1249,23 @@ omnesis.example.com {
           and how long the page was focused. Form values, drafts in editable fields, raw HTML and
           scripts never do, and images only as the optional page screenshot below. Credentials in
           the address (tokens, signatures, one-time codes, passwords, session ids, an OAuth
-          callback's code and state) are removed before it is recorded.
+          callback's code and state) are removed before it is recorded. Credentials shown on the
+          page itself are replaced with
+          <code>[redacted]</code> in the title and text before the page leaves the browser: bearer
+          tokens, JSON Web Tokens, private keys, API keys with a known prefix (OpenAI and Anthropic
+          <code>sk-</code>, AWS, Azure, GitHub, GitLab, Google, Hugging Face, npm, PyPI, SendGrid,
+          Slack, Stripe, Discord and Telegram), the password in a URL or a
+          <code>curl -u</code> argument, the key in a connection string, the credential in an
+          <code>Authorization</code> header, and a value that looks like a credential assigned to a
+          credential's own name: <code>password</code>, <code>secret</code>, <code>token</code>,
+          <code>api_key</code>, <code>accessToken</code> and the like, an environment name such as
+          <code>DB_PASSWORD</code> or <code>NPM_TOKEN</code>, a
+          <code>&lt;password&gt;</code> element or <code>define('DB_PASSWORD', …)</code>. A name
+          that only contains one (<code>token_endpoint</code>, <code>secret_name</code>), and a
+          type, a reference, a path or a placeholder after a name, is left as it is. When a page
+          arrives, the gateway redacts it again, its address and metadata included, and turns away a
+          page the capture settings refuse or that has no web address, so a browser that missed
+          either cannot store the page.
         </p>
         <p>
           The capture token can add pages but cannot search or read. The extension loads no remote
@@ -1350,12 +1381,24 @@ omnesis.example.com {
                 <td>A dedicated source already syncs this site.</td>
               </tr>
               <tr>
-                <td>Sign-in or payment page</td>
-                <td>The address names a sign-in, password, checkout or payment step.</td>
+                <td>Mail, messaging or password site</td>
+                <td>
+                  The page is in a mail, messaging or password-manager app, which is never captured.
+                </td>
               </tr>
               <tr>
-                <td>Password field on this page</td>
-                <td>The page has a password field, so nothing on it is captured.</td>
+                <td>Sign-in, payment or credentials page</td>
+                <td>
+                  The address names a sign-in, password, multi-factor, checkout or payment step, a
+                  page that manages keys or tokens, or a link that carries its own token.
+                </td>
+              </tr>
+              <tr>
+                <td>Password, code or card field on this page</td>
+                <td>
+                  The page has a password, one-time-code or payment-card field, so nothing on it is
+                  captured.
+                </td>
               </tr>
               <tr>
                 <td>Capture paused</td>
