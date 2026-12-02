@@ -107,7 +107,8 @@ export async function buildDesktopAnalytics(
       cwd,
       env,
       stdio: "inherit",
-      timeout: 30 * 60 * 1000,
+      // DuckDB alone takes over half an hour with two workers on an Intel runner.
+      timeout: 90 * 60 * 1000,
     });
   try {
     const toolArchive = await acquireAnalyticsSource(pins.tools.cmake, sourceCache);
