@@ -376,6 +376,7 @@ describe("TranscribeService", () => {
 
   test("readiness: a local model also needs the Whisper runtime, probed once", async () => {
     let probes = 0;
+    const checkAudioDecoder = vi.fn(async () => true);
     const svc = new TranscribeService({
       resolveAssignment: () => ({
         role: "transcriber",
@@ -385,6 +386,7 @@ describe("TranscribeService", () => {
         available: true,
       }),
       deps: {
+        checkAudioDecoder,
         loadModule: async () => {
           probes++;
           throw new Error("Cannot find module 'smart-whisper'");
@@ -399,10 +401,12 @@ describe("TranscribeService", () => {
     expect(svc.readiness().runnable).toBe(false);
     svc.readiness();
     expect(probes).toBe(1);
+    expect(checkAudioDecoder).not.toHaveBeenCalled();
   });
 
   test("settledReadiness waits for the Whisper runtime probe", async () => {
     let probes = 0;
+    const checkAudioDecoder = vi.fn(async () => true);
     const svc = new TranscribeService({
       resolveAssignment: () => ({
         role: "transcriber",
@@ -412,6 +416,7 @@ describe("TranscribeService", () => {
         available: true,
       }),
       deps: {
+        checkAudioDecoder,
         loadModule: async () => {
           probes++;
           return { Whisper: class {} };
@@ -421,6 +426,7 @@ describe("TranscribeService", () => {
     await expect(svc.settledReadiness()).resolves.toEqual({ runnable: true });
     await expect(svc.settledReadiness()).resolves.toEqual({ runnable: true });
     expect(probes).toBe(1);
+    expect(checkAudioDecoder).toHaveBeenCalledTimes(1);
   });
 
   test("a failed runtime probe retries and model status recovers without reassignment", async () => {
@@ -430,9 +436,11 @@ describe("TranscribeService", () => {
       if (!available) throw new Error("optional runtime unavailable");
       return { Whisper: class {} };
     });
+    // Keep the synthetic TTL clock away from the OS decoder's real deadlines.
+    const checkAudioDecoder = vi.fn(async () => true);
     const svc = new TranscribeService({
       resolveAssignment: () => assignment,
-      deps: { loadModule },
+      deps: { loadModule, checkAudioDecoder },
     });
     const now = vi.spyOn(Date, "now").mockReturnValue(100_000);
     try {
@@ -443,14 +451,18 @@ describe("TranscribeService", () => {
         reason: LOCAL_WHISPER_UNAVAILABLE,
       });
       expect(assignment.available).toBe(true);
+      expect(checkAudioDecoder).not.toHaveBeenCalled();
       available = true;
       await svc.settledReadiness();
       expect(loadModule).toHaveBeenCalledTimes(1);
+      expect(checkAudioDecoder).not.toHaveBeenCalled();
       now.mockReturnValue(100_000 + LOCAL_RUNTIME_RETRY_MS);
       const recovered = await svc.settledReadiness();
       expect(recovered).toEqual({ runnable: true });
       expect(withTranscriberReadiness(assignment, recovered)).toBe(assignment);
       expect(loadModule).toHaveBeenCalledTimes(2);
+      expect(checkAudioDecoder).toHaveBeenCalledTimes(1);
+      expect(checkAudioDecoder).toHaveBeenCalledWith(expect.any(AbortSignal));
     } finally {
       now.mockRestore();
       await svc.dispose();
