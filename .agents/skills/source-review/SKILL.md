@@ -405,6 +405,14 @@ This section owns the deletion contract; § 13 and § 15 refer back to it.
   than reported absent. The gateway treats an omission as a claim to be
   corroborated over time, but a snapshot built from a partial read still
   starts a deletion clock on items that exist.
+- Snapshot omissions need **fresh repeated confirmations**, including when
+  the upstream is unchanged or the collector resumes after a long offline
+  gap. A change-only snapshot or a confirmation window that expires while
+  offline can strand deleted data forever. Prove periodic complete reads
+  continue without re-emitting unchanged documents. A complete delta chain
+  may maintain an inventory, but an expired token or a legacy cursor without
+  a certified inventory must complete a fresh enumeration first. Never replay
+  cached IDs without a successful read that establishes their freshness.
 - A source with several backing stores may narrow the assertion instead of
   withholding it: `presentClaims` (from `SnapshotEnumeration.claims()`) names
   each store read in full and what it holds, and every document carries the
@@ -746,6 +754,11 @@ code as `*.test.ts`:
   each pending phase, sync several unchanged or impaired cycles, and assert
   preserved IDs, no duplicate rows and no false deletion evidence. Exercise
   real create/update/delete/move paths and a permanently unreadable sibling.
+- **Deletion convergence while quiet** — delete an item, carry the returned
+  cursor through several unchanged syncs across the absence age floor, and
+  assert fresh complete claims continue. Repeat after a collector restart or
+  offline gap longer than any initial confirmation window, and prove an
+  unavailable store or interrupted enumeration never advances the claim.
 - **Cross-boundary failures** — auth through subprocess/client parsing; hybrid
   documents plus multiple table writes with failures between planes; unchanged
   checkpoint until every required write succeeds, including replay.
