@@ -1686,7 +1686,12 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                 <td>
                   Typed analytics tables for activity, exercise, sleep, vitals, body, nutrition,
                   cycles, and mindfulness. <a href="#several-devices">Per device</a>: each Android
-                  phone adds its own data.
+                  phone adds its own data. Missed deletions after an expired changes token can be
+                  reconciled with full history access and permission for every record type in the
+                  affected table. Fresh inventories run on three daily passes, then weekly.
+                  Incomplete or partially authorized inventories are withheld, as are inventories
+                  exceeding 100,000 record IDs or 8 MiB of encoded keys per table; ordinary changes
+                  and explicit deletions continue syncing.
                 </td>
               </tr>
               <tr>

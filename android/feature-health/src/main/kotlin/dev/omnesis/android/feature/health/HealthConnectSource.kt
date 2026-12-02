@@ -19,6 +19,8 @@ import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.reflect.KClass
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonElement
 
 /**
@@ -60,6 +62,8 @@ data class HealthPage(
     val unit: HealthSyncUnit,
     val deletedIds: List<String> = emptyList(),
     val deleteKeyColumn: String? = null,
+    val presentKeys: List<Map<String, JsonElement>>? = null,
+    val observationId: String? = null,
 )
 
 /**
@@ -116,8 +120,8 @@ class HealthSyncException(
  *    from a previous, larger version of a record can't linger. The advanced
  *    token persists only after the full drain. An expired token re-baselines
  *    the type — existing rows dedup via PK upsert; deletions that happened
- *    during the blind window are accepted as lost (the Changes API has no
- *    replay past expiry).
+ *    during the blind window are recovered through complete authorized table
+ *    inventories, corroborated periodically by the gateway.
  *  - SecurityException mid-sync → the type is skipped; its token is dropped
  *    only if the read permission is confirmed gone (a background read without
  *    the background-read grant throws the same exception and must keep it).
@@ -136,6 +140,7 @@ class HealthConnectSource(
     private val settings: HealthSettings,
     private val clock: () -> Instant = Instant::now,
     private val pageSize: Int = 500,
+    private val presenceMaxIds: Int = 100_000,
 ) {
     companion object {
         const val SOURCE_TYPE = "health-connect"
@@ -172,7 +177,19 @@ class HealthConnectSource(
                 HealthTypeCatalog.readPermissionFor(entry) in granted
         }
 
-        val readsHistory = HealthTypeCatalog.entries.any { readable(it) && cursor.tokenFor(it.name) == null }
+        val recovery = HealthPresenceRecovery(cursor, clock(), presenceMaxIds,
+            HealthTypeCatalog.entries.filter(::readable), granted)
+        for (inventory in recovery.inventories.values) {
+            currentCoroutineContext().ensureActive()
+            try {
+                inventory.token = withRateLimitRetry {
+                    client.getChangesToken(ChangesTokenRequest(inventory.entries.map { it.recordType }.toSet()))
+                }
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) { inventory.complete = false
+            } catch (e: LinkageError) { inventory.complete = false }
+        }
+        val readsHistory = HealthTypeCatalog.entries.any { readable(it) && (cursor.tokenFor(it.name) == null || recovery.inventoryFor(it) != null) }
         if (readsHistory) {
             progress.phase("reading-history", "Reading Health Connect history", HealthTypeCatalog.entries.size)
         } else {
@@ -180,6 +197,7 @@ class HealthConnectSource(
         }
 
         for (entry in HealthTypeCatalog.entries) {
+            currentCoroutineContext().ensureActive()
             try {
                 // A disabled category or a missing permission keeps the token: a
                 // later re-grant resumes via changes replay (or re-baselines on
@@ -191,10 +209,18 @@ class HealthConnectSource(
                 }
 
                 try {
-                    val result = syncEntry(entry, current, onPage)
+                    val inventory = recovery.inventoryFor(entry)?.takeIf { it.complete }
+                    val hadToken = current.tokenFor(entry.name) != null
+                    val result = syncEntry(entry, current, onPage, inventory.takeUnless { hadToken })
                     current = result.cursor
+                    if (result.recovered) current = recovery.reset(current, entry.tableName)
                     upserted += result.upserted
                     deleted += result.deleted
+                    if (inventory != null && hadToken) {
+                        val complete = readHistory(entry, HealthSyncUnit(entry.name, null), inventory,
+                            normalizeRows = false) {}
+                        if (!complete) throw HealthHistoryIncompleteException()
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: SecurityException) {
@@ -204,6 +230,7 @@ class HealthConnectSource(
                     // apart: only a confirmed revocation drops the token (so a
                     // future re-grant starts from a fresh baseline); otherwise
                     // the type keeps its token for the next foreground pass.
+                    recovery.invalidate(entry)
                     skipped += entry.name
                     val stillGranted = withRateLimitRetry { client.permissionController.getGrantedPermissions() }
                     if (HealthTypeCatalog.readPermissionFor(entry) !in stillGranted) {
@@ -214,6 +241,7 @@ class HealthConnectSource(
                     // type at all (a record class newer than the installed module).
                     // Skip the type and keep its token; a provider update may start
                     // serving it.
+                    recovery.invalidate(entry)
                     skipped += entry.name
                 } catch (e: LinkageError) {
                     // Same failure surfaced at class-link time: the platform-backed
@@ -221,7 +249,14 @@ class HealthConnectSource(
                     // types newer than the device's module (seen with
                     // MindfulnessSessionRecord on the API 35 image). Per-type, not
                     // fatal — skip and continue with the remaining types.
+                    recovery.invalidate(entry)
                     skipped += entry.name
+                } catch (e: HealthInventoryReadException) {
+                    recovery.invalidate(entry)
+                    failed += "${entry.name} unrestricted history unavailable; ordinary changes were saved"
+                } catch (e: HealthHistoryIncompleteException) {
+                    recovery.invalidate(entry)
+                    failed += "${entry.name} history paging incomplete; retry a full read"
                 } catch (e: RemoteException) {
                     // The Health Connect provider hit an INTERNAL error serving this
                     // type's read — e.g. its "while parsing a protocol message, the
@@ -233,12 +268,50 @@ class HealthConnectSource(
                     // in the returned `failed` list; the token is left untouched, so a
                     // later provider/data change re-attempts it.
                     Log.w("Omnesis:health", "Health Connect provider failed to read ${entry.name}; skipping this type: ${e.message}")
+                    recovery.invalidate(entry)
                     failed += entry.name
                 } catch (e: Exception) {
                     throw HealthSyncException(current, upserted, deleted, e)
                 }
             } finally {
                 progress.advance()
+            }
+        }
+
+        for ((table, inventory) in recovery.inventories) {
+            currentCoroutineContext().ensureActive()
+            current = recovery.attempted(current, table)
+            try {
+                if (!inventory.complete) {
+                    failed += "$table inventory incomplete: ${inventory.failureReason ?: "check complete history permissions and retry"}"
+                    continue
+                }
+                // One table-wide token bridges ALL type reads, including changes
+                // to early types while later types are still being enumerated.
+                inventory.drain(selfPackageName) { token -> withRateLimitRetry { client.getChanges(token) } }
+                val finalGrants = withRateLimitRetry { client.permissionController.getGrantedPermissions() }
+                if (!recovery.authorized(inventory, finalGrants, settings.enabledCategories)) {
+                    failed += "$table inventory permissions changed; grant complete history access and retry"
+                    continue
+                }
+                if (!inventory.complete) {
+                    failed += "$table inventory exceeds the safe membership limit; sync changes continue"
+                    continue
+                }
+                currentCoroutineContext().ensureActive()
+                onPage(inventory.page())
+                current = recovery.acknowledged(current, table)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: HealthInventoryIncompleteException) {
+                current = recovery.reset(current, table)
+                failed += "$table inventory changed before completion; retry a complete history read"
+            } catch (e: HealthPageGivenUpException) {
+                failed += "$table inventory was refused; no absence was asserted"
+            } catch (e: LinkageError) {
+                failed += "$table inventory unavailable on this Health Connect version"
+            } catch (e: Exception) {
+                throw HealthSyncException(current, upserted, deleted, e)
             }
         }
 
@@ -253,7 +326,7 @@ class HealthConnectSource(
         return SyncOutcome(current, upserted, deleted, skipped, failed)
     }
 
-    private data class EntryResult(val cursor: HealthCursor, val upserted: Int, val deleted: Int)
+    private data class EntryResult(val cursor: HealthCursor, val upserted: Int, val deleted: Int, val recovered: Boolean = false)
 
     /**
      * Runs a Health Connect read, retrying with exponential backoff when the provider
@@ -291,9 +364,10 @@ class HealthConnectSource(
         entry: CatalogEntry,
         cursor: HealthCursor,
         onPage: suspend (HealthPage) -> Unit,
+        initialInventory: HealthInventory? = null,
     ): EntryResult {
         val token = cursor.tokenFor(entry.name)
-            ?: return baseline(entry, cursor, onPage)
+            ?: return baseline(entry, cursor, onPage, initialInventory)
 
         var nextToken = token
         var upserted = 0
@@ -311,7 +385,7 @@ class HealthConnectSource(
                 // primary key on re-ingest, so no duplication. If baseline ALSO
                 // throws, it propagates to the per-type skip in sync().
                 val rebaselined = baseline(entry, cursor, onPage)
-                return EntryResult(rebaselined.cursor, upserted + rebaselined.upserted, deleted)
+                return EntryResult(rebaselined.cursor, upserted + rebaselined.upserted, deleted, recovered = true)
             }
             if (response.changesTokenExpired) {
                 // The provider GC'd this token; replay is impossible. Pages
@@ -319,10 +393,9 @@ class HealthConnectSource(
                 // valid — their rows dedup by primary key and their deletions
                 // have been delivered. Re-baseline the type: re-read rows
                 // dedup the same way, but deletions made during the blind
-                // window (between the expired token and now) are lost until
-                // the records age out.
+                // window require a complete table inventory on a later pass.
                 val rebaselined = baseline(entry, cursor, onPage)
-                return EntryResult(rebaselined.cursor, upserted + rebaselined.upserted, deleted)
+                return EntryResult(rebaselined.cursor, upserted + rebaselined.upserted, deleted, recovered = true)
             }
             val folded = fold(response.changes)
             try {
@@ -408,6 +481,7 @@ class HealthConnectSource(
         entry: CatalogEntry,
         cursor: HealthCursor,
         onPage: suspend (HealthPage) -> Unit,
+        inventory: HealthInventory? = null,
     ): EntryResult {
         // Token before read: anything written while we page through history shows
         // up in the first delta sync instead of falling into a gap.
@@ -416,11 +490,19 @@ class HealthConnectSource(
 
         var upserted = 0
         try {
-            readHistory(entry, unit) { emitted ->
+            val complete = readHistory(entry, unit, inventory) { emitted ->
                 onPage(emitted)
                 upserted += emitted.records.size
             }
+            if (!complete) throw HealthHistoryIncompleteException()
+        } catch (e: HealthInventoryReadException) {
+            // A provider may reject the unrestricted audit range. Withhold its
+            // table claim and retain the ordinary, already-supported sync path.
+            inventory?.complete = false
+            val result = syncEntry(entry, cursor, onPage)
+            return result.copy(upserted = upserted + result.upserted)
         } catch (e: HealthPageGivenUpException) {
+            inventory?.complete = false
             // The uploader gave up on this type's history. The token was taken
             // before the read, so adopting it here leaves the type syncing
             // normally from now on — only the history behind it is lost.
@@ -434,10 +516,13 @@ class HealthConnectSource(
     private suspend fun readHistory(
         entry: CatalogEntry,
         unit: HealthSyncUnit,
+        inventory: HealthInventory?,
+        normalizeRows: Boolean = true,
         onPage: suspend (HealthPage) -> Unit,
-    ) {
-        // One fixed end bound for the whole read: a page token is only valid
-        // against the filter it was issued for.
+    ): Boolean {
+        // One fixed filter for the whole read: page tokens require the same
+        // bounds. Audits include the entire provider millisecond time domain,
+        // including existing future-dated records; normal reads end at now.
         val end = clock()
 
         val buffer = mutableListOf<Map<String, JsonElement>>()
@@ -447,39 +532,56 @@ class HealthConnectSource(
         // as soon as a page makes no forward progress: zero records, no record id we
         // haven't already seen, or a page token identical to the one we just sent.
         val seenIds = HashSet<String>()
+        var complete = true
         var pageToken: String? = null
-        do {
+        while (true) {
+            currentCoroutineContext().ensureActive()
             @Suppress("UNCHECKED_CAST")
-            val response = withRateLimitRetry {
+            val response = try { withRateLimitRetry {
                 client.readRecords(
                     ReadRecordsRequest(
                         recordType = entry.recordType as KClass<Record>,
-                        timeRangeFilter = TimeRangeFilter.between(Instant.EPOCH, end),
+                        timeRangeFilter = if (inventory == null) TimeRangeFilter.before(end)
+                            else TimeRangeFilter.between(Instant.ofEpochMilli(Long.MIN_VALUE),
+                                Instant.ofEpochMilli(Long.MAX_VALUE)),
                         pageSize = pageSize,
                         pageToken = pageToken,
                     ),
                 )
+            } } catch (e: CancellationException) { throw e
+            } catch (e: Exception) {
+                if (inventory != null) throw HealthInventoryReadException(e)
+                throw e
             }
             var freshInPage = 0
             for (record in response.records) {
+                currentCoroutineContext().ensureActive()
                 if (!seenIds.add(record.metadata.id)) continue
                 freshInPage++
                 if (record.metadata.dataOrigin.packageName == selfPackageName) continue
-                buffer += HealthNormalizer.normalize(record, accountId)
+                inventory?.add(record.metadata.id)
+                if (!normalizeRows && inventory?.complete == false) return false
+                if (normalizeRows) buffer += HealthNormalizer.normalize(record, accountId)
             }
             while (buffer.size >= pageSize) {
                 val chunk = buffer.subList(0, pageSize).toList()
                 buffer.subList(0, pageSize).clear()
                 onPage(page(entry, chunk, unit))
             }
-            val next = response.pageToken
-            if (response.records.isEmpty() || freshInPage == 0 || next == pageToken) break
+            val next = response.pageToken?.takeIf { it.isNotEmpty() }
+            if (next == null) break
+            if (response.records.isEmpty() || freshInPage == 0 || next == pageToken) {
+                inventory?.complete = false
+                complete = false
+                break
+            }
             pageToken = next
-        } while (pageToken != null)
+        }
 
         if (buffer.isNotEmpty()) {
             onPage(page(entry, buffer.toList(), unit))
         }
+        return complete
     }
 
     /** Chunk rows + deletions into pages of at most [pageSize] combined items. */
