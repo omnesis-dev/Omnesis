@@ -54,19 +54,11 @@ enum RealtimeProtocol {
 
 /// Capability reads are read-only and use the same pinned gateway transport as chat.
 enum RealtimeCapability {
-    // Realtime voice builds only into the demo app, which sets `OMNESIS_REALTIME_VOICE`.
-    // Its live transport links WebRTC, whose BoringSSL is not Apple's encryption, so the
-    // production app leaves the whole feature out rather than ship that library.
-    #if OMNESIS_REALTIME_VOICE
     static let includedInBuild = true
-    #else
-    static let includedInBuild = false
-    #endif
 
-    /// Whether to offer a voice call: never from a build without realtime voice, whatever
-    /// the gateway advertises, and otherwise to an experimental gateway that supports it.
-    static func offered(pairing: Pairing, experimental: Bool, session: URLSessionLike = OmnesisURLSession.shared) async -> Bool {
-        guard includedInBuild, experimental else { return false }
+    /// Experimental mode alone never opts a gateway into calling.
+    static func offered(pairing: Pairing, experimental: Bool, enabled: Bool = false, session: URLSessionLike = OmnesisURLSession.shared) async -> Bool {
+        guard experimental, enabled else { return false }
         return await (try? available(pairing: pairing, session: session)) ?? false
     }
 
@@ -80,7 +72,7 @@ enum RealtimeCapability {
         let (data, response) = try await session.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         if let discovery = try? JSONDecoder().decode(LiveCapabilityDiscovery.self, from: data),
-           let live = discovery.live, live.supportsVersionOne { return .live }
+           let live = discovery.live, live.supportsVersionTwo { return .live }
         guard let capability = try? JSONDecoder().decode(RealtimeCapabilityPayload.self, from: data),
               let range = capability.protocolRange,
               RealtimeProtocol.negotiatedVersion(minimum: range.min, maximum: range.max) != nil else { return nil }
@@ -121,13 +113,13 @@ private struct LiveCapabilityPayload: Decodable {
         case protocolRange = "protocol"
     }
 
-    var supportsVersionOne: Bool {
-        guard transport == "webrtc", configuredAgent,
+    var supportsVersionTwo: Bool {
+        guard transport == "websocket", configuredAgent,
               !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         if let range = protocolRange {
-            return range.min > 0 && range.min <= 1 && range.max >= 1 && range.max >= range.min
+            return range.min > 0 && range.min <= 2 && range.max >= 2 && range.max >= range.min
         }
-        // Initial Live gateways advertised only their single version.
-        return version == 1
+        // A gateway may advertise a single version instead of a range.
+        return version == 2
     }
 }

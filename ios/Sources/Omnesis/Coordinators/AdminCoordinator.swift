@@ -76,6 +76,8 @@ final class AdminCoordinator {
     /// "voicemails"` automatically labels its results correctly.
     private(set) var sourceUnitNameByType: [String: String] = [:]
     private(set) var statusSnapshot: StatusSnapshot?
+    /// Invalidates feature discovery even when the refreshed Lab flags are unchanged.
+    private(set) var gatewayCapabilityRevision = UUID()
     private(set) var indexStats: IndexStats?
     /// Open tasks on today's page, for the device's local day — the number
     /// the drawer's Tasks entry carries ("Tasks (4)"). 0 whenever the gateway
@@ -492,6 +494,7 @@ final class AdminCoordinator {
         guard revision == sourceRegistryRevision, searchClient === client else { return }
         if let s {
             statusSnapshot = s
+            gatewayCapabilityRevision = UUID()
             if !s.tasksAvailable { TaskWidgetAppBridge.clearSnapshot() }
         }
         if let i {

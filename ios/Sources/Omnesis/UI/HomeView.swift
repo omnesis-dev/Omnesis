@@ -407,7 +407,10 @@ struct HomeView: View {
             settingsDestination = .models(initialRole: nil)
             withAnimation(MenuReveal.openCloseAnimation) { menuOpen = false }
         }
-        .sheet(item: $settingsDestination, onDismiss: sheetDidDismiss) { destination in
+        .sheet(item: $settingsDestination, onDismiss: {
+            Task { await store.refreshGatewayStats() }
+            sheetDidDismiss()
+        }) { destination in
             SettingsView(initialDestination: destination)
                 .environment(store)
                 .omnesisColorScheme()

@@ -10,7 +10,7 @@ export type LabFlags = Record<LabFeatureId, boolean>;
 
 export function createLabTable(db: Database.Database): void {
   db.exec(`CREATE TABLE IF NOT EXISTS lab_features (
-    id TEXT PRIMARY KEY CHECK (id IN ('brain', 'tasks', 'watches')),
+    id TEXT PRIMARY KEY CHECK (id IN ('brain', 'tasks', 'watches', 'realtimeCalling')),
     enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
   )`);
 }
@@ -30,7 +30,7 @@ export function setLabFlag(db: Database.Database, id: LabFeatureId, enabled: boo
 }
 
 export function labOptIns(db: Database.Database): LabFlags {
-  const flags: LabFlags = { brain: false, tasks: false, watches: false };
+  const flags: LabFlags = { brain: false, tasks: false, watches: false, realtimeCalling: false };
   for (const row of db
     .prepare<[], { id: LabFeatureId; enabled: number }>("SELECT id, enabled FROM lab_features")
     .all())
@@ -55,5 +55,6 @@ export function labFlags(db: Database.Database): LabFlags {
     brain: enabled && flags.brain,
     tasks: enabled && flags.tasks,
     watches: enabled && flags.watches,
+    realtimeCalling: enabled && flags.realtimeCalling,
   };
 }

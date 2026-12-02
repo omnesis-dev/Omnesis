@@ -3,29 +3,45 @@
 
 import Foundation
 
-/// No provider commands are sent by the app's data channel. The gateway's
-/// trusted sideband alone changes session context and handles delegations.
+/// Audio uses the paired gateway; only its trusted provider connection changes
+/// session context and handles delegations.
 @MainActor
 protocol LiveVoiceMedia: AnyObject {
     var onEvent: ((Data) -> Void)? { get set }
     var onFailure: ((Error) -> Void)? { get set }
     var onLevels: ((Double, Double) -> Void)? { get set }
-    func offer() async throws -> String
-    func connect(answer: String) async throws
+    func connect(path: String) async throws
     func startMicrophone() async throws
     func enableMicrophone(_ enabled: Bool)
     func close()
 }
 
-/// Audio level may be zero for genuine captured silence. Readiness requires
-/// progress in the SDK's captured-sample duration, not an activation request.
-struct LiveMicrophoneProgress {
-    private var previous: Double?
+/// Authenticated media connections never accept a provider URL or arbitrary gateway path.
+enum LiveAudioProtocol {
+    static func mediaRequest(pairing: Pairing, path: String) throws -> URLRequest {
+        guard pairing.url.scheme == "https", path.hasPrefix("/agent/realtime/sessions/"),
+              path.hasSuffix("/media"),
+              let id = path.split(separator: "/").dropFirst(3).first,
+              UUID(uuidString: String(id)) != nil,
+              path == "/agent/realtime/sessions/\(id)/media",
+              var parts = URLComponents(url: pairing.url, resolvingAgainstBaseURL: false) else {
+            throw URLError(.badURL)
+        }
+        parts.scheme = "wss"
+        parts.path = path
+        parts.query = nil
+        parts.fragment = nil
+        guard let url = parts.url else { throw URLError(.badURL) }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(pairing.token)", forHTTPHeaderField: "Authorization")
+        return request
+    }
 
-    mutating func observe(duration: Double) -> Bool {
-        guard duration.isFinite, duration >= 0 else { return false }
-        let advanced = previous.map { duration > $0 } ?? false
-        previous = duration
-        return advanced
+    static func outputPCM(_ event: [String: Any], retainedBytes: Int) throws -> Data {
+        guard let encoded = event["delta"] as? String, let pcm = Data(base64Encoded: encoded),
+              !pcm.isEmpty, pcm.count.isMultiple(of: 2), pcm.count <= 48000 - retainedBytes else {
+            throw RealtimeCallFailure(code: "playback_failed", fatal: true, retryable: true)
+        }
+        return pcm
     }
 }

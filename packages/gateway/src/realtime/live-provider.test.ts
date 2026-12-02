@@ -30,80 +30,65 @@ class Socket extends EventEmitter {
     this.emit("message", Buffer.from(JSON.stringify(value)));
   }
 }
-function fixture(options: { response?: Response; timeoutMs?: number; manualOpen?: boolean } = {}) {
+function fixture(options: { timeoutMs?: number; manualOpen?: boolean } = {}) {
   const socket = new Socket();
-  const fetcher = vi.fn<typeof fetch>().mockImplementation((_url, init) => {
-    if (String(_url).endsWith("/hangup"))
-      return Promise.resolve(new Response(null, { status: 200 }));
-    expect(init?.redirect).toBe("error");
-    return Promise.resolve(
-      options.response ??
-        Response.json({
-          session: { id: "live_example" },
-          transport: { type: "webrtc", sdp: "answer" },
-        }),
-    );
-  });
   const connect = vi.fn((_url: string, _options: Ws.ClientOptions) => {
-    if (!options.manualOpen) queueMicrotask(() => socket.open());
+    if (!options.manualOpen)
+      queueMicrotask(() => {
+        socket.open();
+        socket.event({ type: "session.started", session: { id: "live_example" } });
+      });
     return socket as unknown as Ws;
   });
   const callbacks = { onEvent: vi.fn(), onFailure: vi.fn() };
   const provider = new OpenAILiveProvider({
     apiKey: "test-secret",
-    fetch: fetcher,
     connect,
     timeoutMs: options.timeoutMs ?? 1000,
   });
   const start = (signal?: AbortSignal) =>
-    provider.create({ sdp: "offer", instructions: "Delegate work.", signal }, callbacks);
-  return { socket, fetcher, connect, callbacks, provider, start };
+    provider.create({ instructions: "Delegate work.", signal }, callbacks);
+  return { socket, connect, callbacks, provider, start };
 }
 
-describe("OpenAILiveProvider", () => {
-  it("creates server-owned client delegation and attaches before returning an answer", async () => {
+describe("OpenAILiveProvider primary WebSocket", () => {
+  it("starts server-owned PCM client delegation and waits for session.started", async () => {
     const f = fixture({ manualOpen: true });
     const pending = f.start();
-    await vi.waitFor(() => expect(f.connect).toHaveBeenCalledOnce());
     let resolved = false;
     void pending.then(() => {
       resolved = true;
     });
+    f.socket.open();
     await Promise.resolve();
     expect(resolved).toBe(false);
-    expect(f.socket.listenerCount("message")).toBe(1);
-    expect(f.socket.listenerCount("error")).toBe(1);
-    f.socket.open();
+    expect(f.connect.mock.calls[0]).toMatchObject([
+      "wss://api.openai.com/v1/live/sessions",
+      { headers: { Authorization: "Bearer test-secret" }, maxPayload: 128 * 1024 },
+    ]);
+    expect(f.socket.sent).toEqual([
+      {
+        type: "session.start",
+        session: {
+          model: "gpt-live-1",
+          store: false,
+          instructions: "Delegate work.",
+          input: [],
+          delegation: { type: "client" },
+          audio: { format: { type: "audio/pcm", rate: 24000 }, output: { voice: "marin" } },
+        },
+      },
+    ]);
+    f.socket.event({ type: "session.started", session: { id: "live_example" } });
     const session = await pending;
-    expect(session.sdp).toBe("answer");
-    expect(f.connect.mock.calls[0][0]).toBe(
-      "wss://api.openai.com/v1/live/sessions/live_example/attach",
-    );
-    const request = JSON.parse(f.fetcher.mock.calls[0][1]!.body as string);
-    expect(request.session).toMatchObject({
-      model: "gpt-live-1",
-      delegation: { type: "client" },
-      store: false,
-      client: { data_channel: { allowed_client_events: [] } },
+    expect(session.id).toBe("live_example");
+    session.send({ type: "session.input_audio.append", audio: "AAA=" });
+    expect(f.socket.sent.at(-1)).toEqual({ type: "session.input_audio.append", audio: "AAA=" });
+    f.socket.event({ type: "session.output_audio.delta", delta: "AAA=" });
+    expect(f.callbacks.onEvent).toHaveBeenCalledWith({
+      type: "session.output_audio.delta",
+      delta: "AAA=",
     });
-    expect(request.session.audio.format).toBeUndefined();
-    expect(request.session.client.data_channel.allowed_server_events).toEqual(
-      [
-        "session.started",
-        "session.closed",
-        "session.input_transcript.delta",
-        "session.output_transcript.delta",
-      ].map((type) => ({ type })),
-    );
-    expect(f.socket.sent).toEqual([]); // Attaching must never send session.start.
-    f.socket.event({
-      type: "session.delegation.created",
-      delegation: { id: "del_example", target: "client" },
-      offset_ms: 10,
-    });
-    expect(f.callbacks.onEvent).toHaveBeenCalledWith(expect.objectContaining({ offset_ms: 10 }));
-    f.socket.event({ type: "session.input_audio.append", audio: "private-audio" });
-    expect(f.callbacks.onEvent).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -112,87 +97,103 @@ describe("OpenAILiveProvider", () => {
     [404, "model_unavailable"],
     [429, "rate_limited"],
     [503, "provider_error"],
-  ])("maps HTTP%s without exposing provider prose", async (status, code) => {
-    const f = fixture({ response: new Response("PRIVATE_SENTINEL", { status: Number(status) }) });
-    await expect(f.start()).rejects.toMatchObject({ detail: { code } });
-    expect(f.connect).not.toHaveBeenCalled();
-  });
-
-  it("preserves allowlisted quota code on rejected creation", async () => {
-    const f = fixture({
-      response: Response.json(
-        { error: { code: "project_spend_limit_exceeded", message: "PRIVATE_SENTINEL" } },
-        { status: 429 },
-      ),
-    });
-    await expect(f.start()).rejects.toMatchObject({
-      detail: { code: "project_spend_limit_exceeded", retryable: false },
-    });
-  });
-
-  it("hangs up a created orphan when attachment fails", async () => {
+  ])("maps handshake HTTP%s without exposing provider prose", async (status, code) => {
     const f = fixture({ manualOpen: true });
-    const pending = f.start();
-    const rejection = expect(pending).rejects.toMatchObject({
-      detail: { code: "connection_error" },
-    });
-    await vi.waitFor(() => expect(f.connect).toHaveBeenCalledOnce());
-    f.socket.emit("error", new Error("PRIVATE_SENTINEL"));
-    await rejection;
-    expect(f.fetcher.mock.calls[1][0]).toBe(
-      "https://api.openai.com/v1/live/sessions/live_example/hangup",
-    );
-    expect(f.socket.terminate).toHaveBeenCalled();
-  });
-
-  it("preserves typed attachment HTTP rejection ahead of generic socket close", async () => {
-    const f = fixture({ manualOpen: true });
-    const pending = f.start();
-    const rejection = expect(pending).rejects.toMatchObject({
-      detail: { code: "quota_exhausted", retryable: false },
-    });
-    await vi.waitFor(() => expect(f.connect).toHaveBeenCalledOnce());
-    const response = Object.assign(new PassThrough(), { statusCode: 429 });
+    const pending = expect(f.start()).rejects.toMatchObject({ detail: { code } });
+    const response = Object.assign(new PassThrough(), { statusCode: status });
     f.socket.emit("unexpected-response", {}, response);
     f.socket.emit("error", new Error("PRIVATE_SENTINEL"));
+    f.socket.emit("close");
+    response.end("PRIVATE_SENTINEL");
+    await pending;
+    expect(f.callbacks.onFailure).not.toHaveBeenCalled();
+  });
+
+  it("preserves typed quota failure ahead of generic handshake close", async () => {
+    const f = fixture({ manualOpen: true });
+    const pending = expect(f.start()).rejects.toMatchObject({
+      detail: { code: "quota_exhausted", retryable: false },
+    });
+    const response = Object.assign(new PassThrough(), { statusCode: 429 });
+    f.socket.emit("unexpected-response", {}, response);
     f.socket.emit("close");
     response.end(
       JSON.stringify({ error: { code: "insufficient_quota", message: "PRIVATE_SENTINEL" } }),
     );
-    await rejection;
-    expect(f.fetcher).toHaveBeenCalledTimes(2);
-    expect(f.callbacks.onFailure).not.toHaveBeenCalled();
+    await pending;
   });
 
-  it("cleans up malformed answers that contain a known provider identity", async () => {
-    const f = fixture({
-      response: Response.json({
-        session: { id: "live_example" },
-        transport: { type: "webrtc", sdp: 10 },
-      }),
-    });
-    await expect(f.start()).rejects.toMatchObject({ detail: { code: "protocol_error" } });
-    expect(f.fetcher).toHaveBeenCalledTimes(2);
+  it("rejects malformed startup and closes the primary connection", async () => {
+    const f = fixture({ manualOpen: true });
+    const pending = expect(f.start()).rejects.toMatchObject({ detail: { code: "protocol_error" } });
+    f.socket.open();
+    f.socket.event({ type: "session.started", session: { id: 42 } });
+    await pending;
+    expect(f.socket.terminate).toHaveBeenCalledOnce();
   });
 
-  it("aborts pending attachment and cleans up independently of the caller signal", async () => {
+  it("aborts pending startup and closes the socket", async () => {
     const f = fixture({ manualOpen: true });
     const abort = new AbortController();
-    const pending = f.start(abort.signal);
-    const rejection = expect(pending).rejects.toMatchObject({ detail: { code: "timeout" } });
-    await vi.waitFor(() => expect(f.connect).toHaveBeenCalledOnce());
+    const pending = expect(f.start(abort.signal)).rejects.toMatchObject({
+      detail: { code: "timeout" },
+    });
     abort.abort();
-    await rejection;
-    expect(f.fetcher.mock.calls[1][1]!.signal!.aborted).toBe(false);
+    await pending;
+    expect(f.socket.terminate).toHaveBeenCalledOnce();
   });
 
-  it("bounds creation response bodies and rejects oversized caller SDP before I/O", async () => {
-    const f = fixture({ response: new Response("x".repeat(130 * 1024)) });
-    await expect(f.start()).rejects.toMatchObject({ detail: { code: "protocol_error" } });
+  it("bounds history before opening a socket and uses output_text for assistant context", async () => {
+    const f = fixture();
     await expect(
-      f.provider.create({ sdp: "x".repeat(65 * 1024), instructions: "" }, f.callbacks),
+      f.provider.create(
+        {
+          instructions: "",
+          input: [{ role: "user", content: [{ type: "input_text", text: "x".repeat(8193) }] }],
+        },
+        f.callbacks,
+      ),
     ).rejects.toMatchObject({ detail: { code: "protocol_error" } });
-    expect(f.fetcher).toHaveBeenCalledOnce();
+    expect(f.connect).not.toHaveBeenCalled();
+    await f.provider.create(
+      {
+        instructions: "",
+        input: [{ role: "assistant", content: [{ type: "input_text", text: "Which workshop?" }] }],
+      },
+      f.callbacks,
+    );
+    expect(f.socket.sent[0]).toMatchObject({
+      session: {
+        input: [
+          {
+            type: "message",
+            role: "assistant",
+            content: [{ type: "output_text", text: "Which workshop?" }],
+          },
+        ],
+      },
+    });
+  });
+
+  it("validates raw PCM frames and bounds outgoing buffering", async () => {
+    const f = fixture();
+    const session = await f.start();
+    for (const audio of ["x", "AAAA", "=".repeat(4), "A".repeat(65540)])
+      expect(() => session.send({ type: "session.input_audio.append", audio })).toThrow();
+    expect(() =>
+      session.send({
+        type: "session.commentary.append",
+        delegation_id: null,
+        event_id: "too_large",
+        content: "x".repeat(501),
+      }),
+    ).toThrow();
+    expect(f.socket.sent).toHaveLength(1);
+    f.socket.bufferedAmount = 3 * 1024 * 1024;
+    expect(() => session.send({ type: "session.input_audio.append", audio: "AAA=" })).toThrow();
+    expect(f.callbacks.onFailure).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "connection_error" }),
+    );
   });
 
   it("correlates append commands and confirms final cumulative usage before closing", async () => {
@@ -206,76 +207,16 @@ describe("OpenAILiveProvider", () => {
     });
     const closing = session.close();
     expect(session.close()).toBe(closing);
-    expect(f.socket.terminate).not.toHaveBeenCalled();
     f.socket.event({ type: "session.usage.updated", usage: { seconds: 3 } });
     f.socket.event({ type: "session.closed", usage: { seconds: 4 } });
     await expect(closing).resolves.toEqual({ usageConfirmed: true, seconds: 4 });
-    expect(f.callbacks.onEvent).toHaveBeenCalledWith({
-      type: "session.closed",
-      usage: { seconds: 4 },
-    });
-    expect(f.socket.sent.filter((e) => e.type === "session.close")).toHaveLength(1);
-    expect(f.socket.terminate).toHaveBeenCalledOnce();
+    expect(f.socket.sent.filter((event) => event.type === "session.close")).toHaveLength(1);
   });
 
-  it("normalizes canonical assistant history to the documented output-text schema", async () => {
-    const f = fixture();
-    await f.provider.create(
-      {
-        sdp: "offer",
-        instructions: "Delegate work.",
-        input: [
-          { role: "user", content: [{ type: "input_text", text: "Find the workshop." }] },
-          { role: "assistant", content: [{ type: "input_text", text: "Which workshop?" }] },
-        ],
-      },
-      f.callbacks,
-    );
-    const request = JSON.parse(f.fetcher.mock.calls[0][1]!.body as string);
-    expect(request.session.input).toEqual([
-      {
-        type: "message",
-        role: "user",
-        content: [{ type: "input_text", text: "Find the workshop." }],
-      },
-      {
-        type: "message",
-        role: "assistant",
-        content: [{ type: "output_text", text: "Which workshop?" }],
-      },
-    ]);
-  });
-
-  it("bounds history and outgoing appends before sending provider commands", async () => {
-    const f = fixture();
-    await expect(
-      f.provider.create(
-        {
-          sdp: "offer",
-          instructions: "",
-          input: [{ role: "user", content: [{ type: "input_text", text: "x".repeat(8193) }] }],
-        },
-        f.callbacks,
-      ),
-    ).rejects.toMatchObject({ detail: { code: "protocol_error" } });
-    expect(f.fetcher).not.toHaveBeenCalled();
-    const session = await f.start();
-    expect(() =>
-      session.send({
-        type: "session.commentary.append",
-        delegation_id: null,
-        event_id: "too_large",
-        content: "x".repeat(501),
-      }),
-    ).toThrow();
-    expect(f.socket.sent).toHaveLength(0);
-  });
-
-  it("reports incomplete finalization despite a successful REST fallback", async () => {
+  it("reports incomplete finalization and terminates on a bounded deadline", async () => {
     const f = fixture({ timeoutMs: 10 });
     const session = await f.start();
     await expect(session.close()).resolves.toEqual({ usageConfirmed: false, seconds: undefined });
-    expect(f.fetcher).toHaveBeenCalledTimes(2);
     expect(f.socket.terminate).toHaveBeenCalledOnce();
   });
 

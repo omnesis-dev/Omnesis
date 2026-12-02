@@ -186,7 +186,7 @@ public struct OmnesisApp: App {
     }
 
     static var cloudPairingDemoScenario: String? {
-        #if OMNESIS_REALTIME_VOICE && targetEnvironment(simulator)
+        #if OMNESIS_DEMO && targetEnvironment(simulator)
         CloudPairingDemoSurface.Scenario(rawValue: ProcessInfo.processInfo.environment["DEMO_CLOUD_PAIRING"] ?? "")?.rawValue
         #else
         nil
@@ -195,7 +195,7 @@ public struct OmnesisApp: App {
 
     @ViewBuilder
     private func cloudPairingDemoRoot(_ scenario: String) -> some View {
-        #if OMNESIS_REALTIME_VOICE && targetEnvironment(simulator)
+        #if OMNESIS_DEMO && targetEnvironment(simulator)
         if let mode = CloudPairingDemoSurface.Scenario(rawValue: scenario) { CloudPairingDemoSurface(scenario: mode) }
         #else
         EmptyView()
@@ -884,6 +884,10 @@ public final class AppStore {
         adminCoord.statusSnapshot
     }
 
+    public var gatewayCapabilityRevision: UUID {
+        adminCoord.gatewayCapabilityRevision
+    }
+
     /// Whether the paired gateway runs in experimental mode. Drives the
     /// gating of not-yet-battle-tested UI (the Watches menu entry, the Deep
     /// Research slash command). Defaults to `false` until `/status` has been
@@ -899,6 +903,10 @@ public final class AppStore {
 
     public var brainEnabled: Bool {
         statusSnapshot?.brainEnabled == true
+    }
+
+    public var realtimeCallingEnabled: Bool {
+        experimentalEnabled && statusSnapshot?.lab?.realtimeCalling == true
     }
 
     public var watchesEnabled: Bool {

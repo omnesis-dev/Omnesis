@@ -6,6 +6,7 @@ import { callError, RealtimeAdmissionError } from "./call-error.js";
 import { LiveCall, type LiveOffer, type LiveAnswer } from "./live-call.js";
 import { OpenAILiveProvider, LIVE_MODEL, type LiveProvider } from "./live-provider.js";
 import { observeLiveProvider, type ModelCallHealth } from "./model-health.js";
+import type { LiveMediaPeer } from "./live-media.js";
 import type { AgentService } from "../agent/service.js";
 import type { LiveVoiceUsageSample } from "./live-voice-usage.js";
 
@@ -49,9 +50,9 @@ export class LiveVoiceService {
     )
       return undefined;
     return {
-      version: 1 as const,
-      protocol: { min: 1 as const, max: 1 as const },
-      transport: "webrtc" as const,
+      version: 2 as const,
+      protocol: { min: 2 as const, max: 2 as const },
+      transport: "websocket" as const,
       model: LIVE_MODEL,
       configuredAgent: true as const,
     };
@@ -73,7 +74,7 @@ export class LiveVoiceService {
     const fingerprint = createHash("sha256")
       .update(
         JSON.stringify({
-          sdp: offer.sdp,
+          transport: offer.transport,
           conversationId: offer.conversationId,
           timeZone: offer.timeZone,
         }),
@@ -138,6 +139,15 @@ export class LiveVoiceService {
 
   status(owner: string, token: string, id: string) {
     return this.own(owner, token, id).call.status();
+  }
+
+  attachMedia(owner: string, token: string, id: string, peer: LiveMediaPeer) {
+    const entry = this.own(owner, token, id);
+    entry.call.attachMedia(peer);
+    return {
+      receive: (raw: string) => entry.call.receiveMedia(raw),
+      close: () => entry.call.end(),
+    };
   }
 
   ready(owner: string, token: string, id: string): void {

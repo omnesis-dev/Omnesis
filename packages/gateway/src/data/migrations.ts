@@ -5025,6 +5025,17 @@ export const MIGRATIONS: readonly Migration[] = [
     description: "persist bounded history cleanup commands and restart authority",
     up: addHistoryCleanup,
   },
+  {
+    version: 221,
+    description: "add the explicit real-time calling Lab opt-in",
+    up(db) {
+      db.exec(`ALTER TABLE lab_features RENAME TO lab_features_before_calling`);
+      createLabTable(db);
+      db.exec(`INSERT INTO lab_features (id, enabled)
+        SELECT id, enabled FROM lab_features_before_calling;
+        DROP TABLE lab_features_before_calling;`);
+    },
+  },
 ];
 
 /**

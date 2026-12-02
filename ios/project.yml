@@ -31,9 +31,7 @@ settings:
     MARKETING_VERSION: "0.7.8"
     CURRENT_PROJECT_VERSION: "349"
     TARGETED_DEVICE_FAMILY: "1,2" # iPhone + iPad
-    # The pinned WebRTC binary has an arm64 simulator slice. Apply this
-    # consistently to apps, hosted tests and their embedded iOS targets;
-    # physical-device and watchOS architectures retain Xcode's defaults.
+    # Use one simulator architecture across apps, tests and embedded targets.
     "ARCHS[sdk=iphonesimulator*]": arm64
     SWIFT_STRICT_CONCURRENCY: targeted
     # Point at our custom Info.plist + entitlements (instead of letting
@@ -61,8 +59,6 @@ packages:
   SwiftASN1:
     url: https://github.com/apple/swift-asn1.git
     exactVersion: 1.7.4
-  WebRTC:
-    path: Vendor/WebRTC
   SwiftDraw:
     url: https://github.com/swhitty/SwiftDraw.git
     exactVersion: 0.29.0
@@ -184,8 +180,6 @@ targets:
       # over the gateway's pinned connection.
       - target: OmnesisNotificationService
         embed: true
-      # No WebRTC: realtime voice ships in OmnesisDemo only, so this app
-      # carries no non-Apple encryption (see TESTFLIGHT.md § Export compliance).
       - package: SwiftASN1
       - package: SwiftDraw
     settings:
@@ -233,8 +227,6 @@ targets:
       - path: Resources/Assets.xcassets
       - path: Resources/BrandSymbols.xcassets
       - path: Resources/Fonts
-      - path: Resources/ThirdParty
-        buildPhase: resources
       - path: Resources/AppPrivacy/PrivacyInfo.xcprivacy
     dependencies:
       # Its own watch app and complications, paired with this app rather
@@ -243,13 +235,11 @@ targets:
         embed: true
       - package: SwiftASN1
       - package: SwiftDraw
-      - package: WebRTC
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(OMNESIS_BUNDLE_ID).demo
         PRODUCT_NAME: OmnesisDemo
-        # Realtime voice and its WebRTC transport build into this app only.
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) OMNESIS_REALTIME_VOICE
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) OMNESIS_DEMO
         INFOPLIST_FILE: Info-Demo.plist
         OMNESIS_ENTITLEMENTS_FILE: Omnesis-Demo.entitlements
         CODE_SIGN_ENTITLEMENTS: $(OMNESIS_ENTITLEMENTS_FILE)
@@ -429,8 +419,7 @@ targets:
         BUNDLE_LOADER: "$(TEST_HOST)"
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Omnesis.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Omnesis"
 
-  # Hosted in OmnesisDemo, the only app that builds realtime voice: the tests
-  # that drive its WebRTC transport.
+  # Hosted demo app capability checks.
   OmnesisDemoTests:
     type: bundle.unit-test
     platform: iOS
@@ -438,7 +427,6 @@ targets:
       - path: Tests/OmnesisDemoTests
     dependencies:
       - target: OmnesisDemo
-      - package: WebRTC
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

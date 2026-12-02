@@ -56,7 +56,12 @@ const log = createLogger("gateway:http").child("routes:status");
 export interface StatusRoutesDeps {
   /** Whether this installation has the gateway's own Tailscale device (its helper program). */
   tailscaleEmbed?: boolean;
-  getLabStatus?: () => { brain: boolean; tasks: boolean; watches: boolean };
+  getLabStatus?: () => {
+    brain: boolean;
+    tasks: boolean;
+    watches: boolean;
+    realtimeCalling?: boolean;
+  };
   db: Db;
   dbPath?: string;
   config?: OmnesisConfig;
@@ -209,8 +214,14 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
         // integration — transcript ingestion and Answer through /mcp — is
         // generally available, so this is the seam that keeps a default
         // gateway's integration honest instead of half-installed.
-        subscriptions: (deps.getLabStatus?.() ?? { brain: false, tasks: false, watches: false })
-          .watches,
+        subscriptions: (
+          deps.getLabStatus?.() ?? {
+            brain: false,
+            tasks: false,
+            watches: false,
+            realtimeCalling: false,
+          }
+        ).watches,
       },
       compat: {
         schema: GATEWAY_COMPAT.stores.mainDb.version,
@@ -531,7 +542,12 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
       ? getConfigHealth()
       : { degradedRoles: [], lastConfigError: null };
 
-    const lab = deps.getLabStatus?.() ?? { brain: false, tasks: false, watches: false };
+    const lab = deps.getLabStatus?.() ?? {
+      brain: false,
+      tasks: false,
+      watches: false,
+      realtimeCalling: false,
+    };
     const brainGate = getBriefsStatus
       ? getBriefsStatus()
       : {
