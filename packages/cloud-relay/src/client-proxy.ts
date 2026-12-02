@@ -118,10 +118,13 @@ export function createRelayClientProxy(
     stream.once("close", () => {
       routed.delete(stream);
     });
-    if (stream instanceof Socket)
-      stream.setTimeout(dependencies.stallMs ?? UPSTREAM_STALL_MS, () => {
+    if (stream instanceof Socket) {
+      stream.setTimeout(dependencies.stallMs ?? UPSTREAM_STALL_MS);
+      // A quiet response may fire this event before a later upload needs the same guard.
+      stream.on("timeout", () => {
         if (stream.writableLength > 0) stream.destroy();
       });
+    }
     return { stream, path };
   };
   const pool = new HttpUpstreamPool((signal) => open(signal, false));

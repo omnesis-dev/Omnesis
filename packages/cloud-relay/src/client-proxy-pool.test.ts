@@ -18,7 +18,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function setup(adaptivePath?: AdaptiveGatewayPath) {
+async function setup(adaptivePath?: AdaptiveGatewayPath, stallMs?: number) {
   const gateway = await echoGateway();
   cleanup.push(() => gateway.close());
   let connections = 0;
@@ -33,6 +33,7 @@ async function setup(adaptivePath?: AdaptiveGatewayPath) {
       adaptivePath,
     },
     {
+      stallMs,
       connect: async (...args) => {
         connections++;
         if (redirect) {
@@ -364,3 +365,39 @@ test("cancellation while a cached acquisition returns discards the lease before 
   expect(f.gateway.requests.map((req) => req.path)).toEqual(["/warm"]);
   expect(f.connections()).toBe(1);
 });
+
+test("a reused TLS connection retains upload stall detection while permitting a quiet response", async () => {
+  const stallMs = 2_000;
+  const f = await setup(undefined, stallMs);
+  let uploads = 0;
+  f.gateway.server.removeAllListeners("request");
+  f.gateway.server.on("request", (req, res) => {
+    if (req.url === "/stalled") {
+      uploads++;
+      // Leaving the body unread fills both peers' buffers, so the adapter holds
+      // bytes that the established connection no longer accepts.
+      return;
+    }
+    req.resume();
+    if (req.url === "/quiet") {
+      // An idle response has no queued upload bytes and must outlive the same timer.
+      setTimeout(() => res.end("quiet response"), stallMs * 1.5);
+    } else res.end("warm response");
+  });
+  expect(await read(await response(`${f.url}/warm`))).toBe("warm response");
+  const quiet = await response(`${f.url}/quiet`);
+  expect(await read(quiet)).toBe("quiet response");
+  expect(f.connections()).toBe(1);
+  const stalled = await fetch(`${f.url}/stalled`, {
+    method: "POST",
+    headers: { authorization: "Bearer fixture-token" },
+    body: Buffer.alloc(48 * 1024 * 1024),
+  }).then(
+    (reply) => reply.status,
+    () => "closed",
+  );
+  expect([502, "closed"]).toContain(stalled);
+  expect(f.connections()).toBe(1);
+  expect(uploads).toBe(1);
+  await until(() => f.upstreams[0]!.destroyed);
+}, 20_000);

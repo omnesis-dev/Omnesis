@@ -2,8 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { PassThrough } from "node:stream";
+import { Socket } from "node:net";
 import { afterEach, expect, test, vi } from "vitest";
 import { HTTP_IDLE_CONNECTIONS, HTTP_IDLE_MS, HttpUpstreamPool } from "./http-upstream-pool.js";
+import type { ClientRequest } from "node:http";
 
 const pools: HttpUpstreamPool[] = [];
 afterEach(() => {
@@ -147,3 +149,20 @@ test("a half-closed idle socket is discarded instead of being borrowed", async (
   expect(ended.stream.destroyed).toBe(true);
   next.discard();
 });
+
+test.each([undefined, 120_000])(
+  "HTTP reuse restores the original transfer timeout (%s) after idle socket management",
+  async (timeout) => {
+    const stream = new Socket();
+    if (timeout !== undefined) stream.setTimeout(timeout);
+    const pool = new HttpUpstreamPool(() => Promise.resolve({ stream, path: "local" }));
+    pools.push(pool);
+    const lease = await pool.acquire(new AbortController().signal);
+    lease.agent.keepSocketAlive(stream);
+    const request = { reusedSocket: false } as ClientRequest;
+    lease.agent.reuseSocket(stream, request);
+    expect(request.reusedSocket).toBe(true);
+    expect(stream.timeout).toBe(timeout ?? 0);
+    lease.discard();
+  },
+);

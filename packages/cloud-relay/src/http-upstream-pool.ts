@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { Agent } from "node:http";
+import { Socket } from "node:net";
 import type { Duplex } from "node:stream";
 
 /** Idle connections consume the relay's per-device stream budget too. */
@@ -58,6 +59,16 @@ export class HttpUpstreamPool {
     }
     const agent = new Agent({ keepAlive: true, maxSockets: 1, maxFreeSockets: 1 });
     agent.createConnection = () => stream;
+    if (stream instanceof Socket) {
+      const transferTimeout = stream.timeout ?? 0;
+      const reuseSocket = agent.reuseSocket.bind(agent);
+      agent.reuseSocket = (socket, request) => {
+        reuseSocket(socket, request);
+        // The HTTP agent sets an idle timeout while free. Restore the transfer's stall guard
+        // on reuse without adding a request timeout that would close a healthy quiet response.
+        stream.setTimeout(transferTimeout);
+      };
+    }
     let timer: ReturnType<typeof setTimeout> | undefined;
     let discarded = false;
     const lease: HttpUpstream = {

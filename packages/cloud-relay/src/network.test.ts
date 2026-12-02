@@ -223,7 +223,8 @@ test("an upstream failure after response headers closes the lease without replac
   let upstream!: ClientRequest;
   // Keep the real HTTP request object but hold its socket assignment so the failure boundary
   // is deterministic: response headers have already been committed when the transport fails.
-  vi.spyOn(lease.agent, "addRequest").mockImplementation((req) => {
+  const agent = lease.agent as typeof lease.agent & { addRequest(req: ClientRequest): void };
+  vi.spyOn(agent, "addRequest").mockImplementation((req) => {
     upstream = req;
   });
   const writeHead = vi.spyOn(response, "writeHead");
