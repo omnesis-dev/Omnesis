@@ -27,6 +27,11 @@ export interface AppleNotesSyncCursor extends Record<string, unknown> {
    */
   cycleQueueTotal?: number;
   /**
+   * Rows read so far in the current cycle, written beside `cycleQueueTotal`
+   * and cleared with it. A malformed value reads as 0 (see `cycle-progress.ts`).
+   */
+  cycleProcessed?: number;
+  /**
    * Signature of the snapshot ID set we last reported to the gateway —
    * `"<count>:<maxModificationDate>"`. The signature query is one cheap
    * COUNT/MAX scan; the full ID enumeration only runs when the signature
@@ -41,6 +46,7 @@ export function isAppleNotesSyncCursor(v: unknown): v is AppleNotesSyncCursor {
   if (typeof c.lastModifiedTimestamp !== "number") return false;
   if (c.lastModifiedPk !== undefined && typeof c.lastModifiedPk !== "number") return false;
   if (c.cycleQueueTotal !== undefined && typeof c.cycleQueueTotal !== "number") return false;
+  // `cycleProcessed` is deliberately unchecked: a malformed one reads as 0.
   if (c.lastSnapshotSignature !== undefined && typeof c.lastSnapshotSignature !== "string")
     return false;
   return true;
@@ -145,6 +151,11 @@ export interface AppleContactsSyncCursor extends Record<string, unknown> {
   /** Queue size pinned at cycle start; cleared when cycle ends. */
   cycleQueueTotal?: number;
   /**
+   * Rows read so far in the current cycle, written beside `cycleQueueTotal`
+   * and cleared with it. A malformed value reads as 0 (see `cycle-progress.ts`).
+   */
+  cycleProcessed?: number;
+  /**
    * Signature of the snapshot ID set we last reported to the gateway —
    * `"<count>:<maxModificationDate>"` joined per source DB with `|`. Cheap
    * scan runs every cycle; the costly multi-DB enumeration only fires when
@@ -161,6 +172,7 @@ export function isAppleContactsSyncCursor(v: unknown): v is AppleContactsSyncCur
   if (c.bootstrapInProgress !== undefined && typeof c.bootstrapInProgress !== "boolean")
     return false;
   if (c.cycleQueueTotal !== undefined && typeof c.cycleQueueTotal !== "number") return false;
+  // `cycleProcessed` is deliberately unchecked: a malformed one reads as 0.
   if (c.lastSnapshotSignature !== undefined && typeof c.lastSnapshotSignature !== "string")
     return false;
   return true;
@@ -267,6 +279,11 @@ export interface AppleRemindersSyncCursor extends Record<string, unknown> {
   lastModifiedPk?: number;
   /** Queue size pinned at cycle start; cleared when cycle ends. */
   cycleQueueTotal?: number;
+  /**
+   * Rows read so far in the current cycle, written beside `cycleQueueTotal`
+   * and cleared with it. A malformed value reads as 0 (see `cycle-progress.ts`).
+   */
+  cycleProcessed?: number;
 }
 
 export function isAppleRemindersSyncCursor(v: unknown): v is AppleRemindersSyncCursor {
@@ -275,6 +292,7 @@ export function isAppleRemindersSyncCursor(v: unknown): v is AppleRemindersSyncC
   if (typeof c.lastModifiedTimestamp !== "number") return false;
   if (c.lastModifiedPk !== undefined && typeof c.lastModifiedPk !== "number") return false;
   if (c.cycleQueueTotal !== undefined && typeof c.cycleQueueTotal !== "number") return false;
+  // `cycleProcessed` is deliberately unchecked: a malformed one reads as 0.
   return true;
 }
 
@@ -384,6 +402,11 @@ export interface AppleCalendarSyncCursor extends Record<string, unknown> {
   /** Queue size pinned at cycle start; cleared when cycle ends. */
   cycleQueueTotal?: number;
   /**
+   * Rows read so far in the current cycle, written beside `cycleQueueTotal`
+   * and cleared with it. A malformed value reads as 0 (see `cycle-progress.ts`).
+   */
+  cycleProcessed?: number;
+  /**
    * Signature of the snapshot ID set we last reported to the gateway —
    * `"<count>:<maxModKey>:<maxRowId>:<sumModKey>"`. The signature query is
    * one cheap aggregate scan; the full ID enumeration only runs when the
@@ -411,6 +434,7 @@ export function isAppleCalendarSyncCursor(v: unknown): v is AppleCalendarSyncCur
   ]) {
     if (c[key] !== undefined && typeof c[key] !== "number") return false;
   }
+  // `cycleProcessed` is deliberately unchecked: a malformed one reads as 0.
   for (const key of ["rescanPending", "bootstrapInProgress"]) {
     if (c[key] !== undefined && typeof c[key] !== "boolean") return false;
   }
@@ -548,6 +572,11 @@ export interface AppleCallLogSyncCursor extends Record<string, unknown> {
   /** Queue size pinned at cycle start; cleared when cycle ends. */
   cycleQueueTotal?: number;
   /**
+   * Rows read so far in the current cycle, written beside `cycleQueueTotal`
+   * and cleared with it. A malformed value reads as 0 (see `cycle-progress.ts`).
+   */
+  cycleProcessed?: number;
+  /**
    * Content signature at the last completed day reconciliation. Legacy
    * count/max/sum signatures remain accepted and force a canonical walk.
    */
@@ -577,6 +606,7 @@ export function isAppleCallLogSyncCursor(v: unknown): v is AppleCallLogSyncCurso
   ]) {
     if (c[key] !== undefined && typeof c[key] !== "number") return false;
   }
+  // `cycleProcessed` is deliberately unchecked: a malformed one reads as 0.
   if (c.bootstrapInProgress !== undefined && typeof c.bootstrapInProgress !== "boolean")
     return false;
   if (c.lastSnapshotSignature !== undefined && typeof c.lastSnapshotSignature !== "string")

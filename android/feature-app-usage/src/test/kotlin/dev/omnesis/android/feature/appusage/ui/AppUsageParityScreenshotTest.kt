@@ -22,6 +22,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import dev.omnesis.android.transport.SyncPassProgress
 
 /**
  * Render-review screenshots for the App Usage settings section across its
@@ -155,5 +156,17 @@ class AppUsageParityScreenshotTest {
                     lastResult = AppUsageSyncCoordinator.SyncResult.NeedsAttention("authentication failed — re-pair this device"),
                 ),
             )()
+        }
+
+    @Test
+    fun settings_progress_indeterminate_light() =
+        capture("app_usage_settings_progress_indeterminate_light", dark = false) {
+            section(enabledState().copy(lastResult = null, pass = SyncPassProgress("reading-events", "Reading app usage", processed = 1_204)))()
+        }
+
+    @Test
+    fun settings_progress_indeterminate_dark() =
+        capture("app_usage_settings_progress_indeterminate_dark", dark = true) {
+            section(enabledState().copy(lastResult = null, pass = SyncPassProgress("reading-events", "Reading app usage", processed = 1_204)))()
         }
 }

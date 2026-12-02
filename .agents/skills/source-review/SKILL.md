@@ -271,6 +271,11 @@ local`). `link-widget` also needs `widgetOrigins` and `widgetRenderer`, or
   hangs until timeout. An OAuth redirect is built from
   `callbacks.publicBaseUrl` with `callbacks.flowId` as `state`, so a
   collector behind NAT still completes.
+- A source entry of a `defineProvider()` may declare its own `authType`,
+  `credentials`, `authenticate` and `cleanupCredentials` when its siblings
+  sign in differently; each replaces the provider's for that source only.
+  Check the entry's credentials are cleaned up by its own `cleanupCredentials`
+  and never by a sibling's.
 - No fixed local callback port. A second concurrent add of the same provider
   must not fail with an address-in-use error.
 - Credentials are written only through the shared secret-file helpers in
@@ -439,6 +444,16 @@ This section owns the deletion contract; § 13 and § 15 refer back to it.
 - Attachments go through `resolveAttachmentConfig(sourceConfig, {
 includeAudioTypes })` and the injected `extractAttachment`; no bespoke
   allow-list.
+- **Preview images.** A source that makes them declares `documentPreviews`
+  and offers each through `host.previews`; it never uploads one itself. It
+  does not await an offer inside `sync()` (the offer waits for that sync's
+  page), records each outcome when it arrives, and keeps its own record of
+  what it offered so an unchanged file is not rendered every sync: `refused`
+  waits for the file to change, `deferred` is retried on a schedule,
+  `not-found` forgets the record, and a resync starts over. Rendering is lazy,
+  bounded in time and size, writes only to private temporary paths, and never
+  modifies the user's original file. A JPEG at most 512 KB. Tests use
+  `fakePreviewSink`.
 - **Analytics reads.** The `analytics.query` handle reaches only the tables
   this source declares — its own, plus any shared with a sibling of the same
   type — and only as a single SELECT. A source that reads a table it does not
@@ -476,7 +491,10 @@ includeAudioTypes })` and the injected `extractAttachment`; no bespoke
   categorical columns carry `description` and `allowedValues` /
   `canonicalValues`; `boundDocument` keys equal the primary key as a set;
   `sharedDiscriminatorColumn` when sibling sources share a table, or one
-  source's removal drops the sibling's rows. Fixed schemas evolve
+  source's removal drops the sibling's rows and a sibling's deleting page is
+  refused with 409 `ANALYTICS_TABLE_NOT_SHAREABLE`. A device-hosted source's
+  schema (sent by the phone app) needs it as much as a collector's: a
+  synthetic twin and a real phone are two accounts. Fixed schemas evolve
   additively; `dynamicColumns: true` only when upstream users can reshape
   the table.
 

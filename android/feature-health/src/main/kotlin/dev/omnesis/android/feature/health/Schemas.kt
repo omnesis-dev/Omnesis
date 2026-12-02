@@ -23,6 +23,15 @@ import dev.omnesis.android.transport.dto.RecordDisplaySpec
  * [HealthTypeCatalog.deleteKeyColumnFor]).
  */
 object HealthSchemas {
+    /**
+     * The column carrying the source account on every row, declared as each
+     * table's `sharedDiscriminatorColumn` so another Health Connect account on
+     * the same gateway (a phone under a different account, a synthetic twin)
+     * shares the tables without either account's deletions reaching the
+     * other's rows.
+     */
+    const val ACCOUNT_COLUMN = "account_id"
+
     private val recordingMethods = listOf(
         "actively_recorded",
         "automatically_recorded",
@@ -268,6 +277,7 @@ object HealthSchemas {
             "VO2 max, wheelchair pushes, activity intensity.",
         columns = hcSampleColumns("hc_activity"),
         primaryKey = listOf("id"),
+        sharedDiscriminatorColumn = ACCOUNT_COLUMN,
         deleteKey = HealthTypeCatalog.deleteKeyColumnFor("hc_activity")?.let(::listOf),
         exampleQueries = listOf(
             "SELECT date_trunc('day', start_time) AS day, SUM(value) AS steps FROM hc_activity " +
@@ -286,6 +296,7 @@ object HealthSchemas {
             "body temperature, respiratory rate.",
         columns = hcSampleColumns("hc_vitals"),
         primaryKey = listOf("id"),
+        sharedDiscriminatorColumn = ACCOUNT_COLUMN,
         deleteKey = HealthTypeCatalog.deleteKeyColumnFor("hc_vitals")?.let(::listOf),
         exampleQueries = listOf(
             "SELECT date_trunc('day', start_time) AS day, ROUND(AVG(value),0) AS avg_hr FROM hc_vitals " +
@@ -302,6 +313,7 @@ object HealthSchemas {
             "basal metabolic rate.",
         columns = hcSampleColumns("hc_body"),
         primaryKey = listOf("id"),
+        sharedDiscriminatorColumn = ACCOUNT_COLUMN,
         deleteKey = HealthTypeCatalog.deleteKeyColumnFor("hc_body")?.let(::listOf),
         exampleQueries = listOf(
             "SELECT start_time, value FROM hc_body WHERE metric_slug = 'weight' " +
@@ -318,6 +330,7 @@ object HealthSchemas {
             "one row per nutrient reading.",
         columns = hcSampleColumns("hc_nutrition"),
         primaryKey = listOf("id"),
+        sharedDiscriminatorColumn = ACCOUNT_COLUMN,
         deleteKey = HealthTypeCatalog.deleteKeyColumnFor("hc_nutrition")?.let(::listOf),
         exampleQueries = listOf(
             "SELECT date_trunc('day', start_time) AS day, SUM(value) AS kcal FROM hc_nutrition " +
@@ -380,6 +393,7 @@ object HealthSchemas {
             AnalyticsColumn(name = "metadata", type = "JSON", description = "Extra fields", nullable = true),
         ),
         primaryKey = listOf("id"),
+        sharedDiscriminatorColumn = ACCOUNT_COLUMN,
         deleteKey = HealthTypeCatalog.deleteKeyColumnFor("hc_sleep")?.let(::listOf),
         exampleQueries = listOf(
             "SELECT date_trunc('day', start_time) AS night, " +
@@ -439,6 +453,7 @@ object HealthSchemas {
             AnalyticsColumn(name = "metadata", type = "JSON", description = "Extra fields", nullable = true),
         ),
         primaryKey = listOf("id"),
+        sharedDiscriminatorColumn = ACCOUNT_COLUMN,
         deleteKey = HealthTypeCatalog.deleteKeyColumnFor("hc_mindfulness")?.let(::listOf),
         semanticTimeColumn = "start_time",
         record = RecordDisplaySpec(
@@ -501,6 +516,7 @@ object HealthSchemas {
             AnalyticsColumn(name = "metadata", type = "JSON", description = "Extra fields", nullable = true),
         ),
         primaryKey = listOf("id"),
+        sharedDiscriminatorColumn = ACCOUNT_COLUMN,
         deleteKey = HealthTypeCatalog.deleteKeyColumnFor("hc_exercise")?.let(::listOf),
         semanticTimeColumn = "start_time",
         record = RecordDisplaySpec(
@@ -581,6 +597,7 @@ object HealthSchemas {
             AnalyticsColumn(name = "metadata", type = "JSON", description = "Extra fields", nullable = true),
         ),
         primaryKey = listOf("id"),
+        sharedDiscriminatorColumn = ACCOUNT_COLUMN,
         deleteKey = HealthTypeCatalog.deleteKeyColumnFor("hc_cycle")?.let(::listOf),
         exampleQueries = listOf(
             "SELECT date_trunc('day', start_time) AS day, text_value AS flow FROM hc_cycle " +

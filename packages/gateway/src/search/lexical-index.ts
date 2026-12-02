@@ -35,7 +35,10 @@
  * background loop ({@link LexicalIndex.follow}, see lexical-index-follower.ts)
  * applies the log between queries, so a query rarely finds more than a moment
  * of changes. A ranker past its delta cap, or whose log was pruned past its
- * position, declines until the next build.
+ * position, declines until the next build. It says so through
+ * {@link LexicalIndexOptions.onAlert}, once per reason, and it gives advance
+ * notice once its delta passes {@link LexicalIndexLimits.rebuildAtDeltaFraction}
+ * of the cap, so its owner can rebuild before the ranker has to decline.
  *
  * Everything in {@link LexicalIndexData} is a typed array or a number, so the
  * arrays can live on `SharedArrayBuffer`s and serve several search workers
@@ -72,8 +75,21 @@ const PREFIX_EXPANSIONS = 32;
 const CHANGES_BATCH = 250;
 /** Time one query may spend catching up on changes before it declines instead. */
 const CHANGES_BUDGET_MS = 25;
-/** Past this many live delta postings a ranker declines until the next build — a memory bound. */
-const DELTA_MAX_POSTINGS = 2_000_000;
+/**
+ * Past this many live delta postings a ranker declines until the next build — a
+ * memory bound. The operator setting `search.lexicalIndex.deltaMaxPostings`
+ * replaces it; this is its default.
+ */
+export const DEFAULT_DELTA_MAX_POSTINGS = 2_000_000;
+/**
+ * Share of the delta cap at which a ranker asks for a rebuild. Half the cap
+ * leaves the other half for the changes written while the rebuild runs: at
+ * about 111 postings a chunk the default cap is about 18k changed chunks, and a build
+ * of a 6M-chunk index takes about 11 minutes, so the old ranker keeps serving
+ * through it at up to about 800 changed chunks a minute, and the new one
+ * starts well under its cap.
+ */
+const REBUILD_AT_DELTA_FRACTION = 0.5;
 /**
  * Retired delta postings tolerated before a compaction, whatever the live
  * count, so a small delta is not rewritten on every change.
@@ -91,18 +107,23 @@ export class LexicalIndex implements LexicalRanker {
   private readonly limits: Required<LexicalIndexLimits>;
   /** The lexical version this index was built with; queries and changed chunks are cut by it. */
   readonly rules: LexicalVersion;
+  private readonly onAlert: ((alert: LexicalIndexAlert) => void) | undefined;
+  /** The delta passed the rebuild threshold and the owner has been told. */
+  private filling = false;
 
   constructor(
     readonly data: LexicalIndexData,
-    limits: LexicalIndexLimits = {},
+    options: LexicalIndexOptions = {},
   ) {
     this.rules = lexicalVersion(data.version) ?? { version: data.version, tokenize: data.tokenize };
     this.limits = {
-      changesBatch: limits.changesBatch ?? CHANGES_BATCH,
-      changesBudgetMs: limits.changesBudgetMs ?? CHANGES_BUDGET_MS,
-      maxDeltaPostings: limits.maxDeltaPostings ?? DELTA_MAX_POSTINGS,
-      deltaCompactMinRetired: limits.deltaCompactMinRetired ?? DELTA_COMPACT_MIN_RETIRED,
+      changesBatch: options.changesBatch ?? CHANGES_BATCH,
+      changesBudgetMs: options.changesBudgetMs ?? CHANGES_BUDGET_MS,
+      maxDeltaPostings: options.maxDeltaPostings ?? DEFAULT_DELTA_MAX_POSTINGS,
+      deltaCompactMinRetired: options.deltaCompactMinRetired ?? DELTA_COMPACT_MIN_RETIRED,
+      rebuildAtDeltaFraction: options.rebuildAtDeltaFraction ?? REBUILD_AT_DELTA_FRACTION,
     };
+    this.onAlert = options.onAlert;
     this.termCount = data.termStart.length - 1;
     this.accumulator = new Float64Array(data.docCount);
     this.prefixFreq = new Float64Array(data.docCount);
@@ -340,7 +361,8 @@ export class LexicalIndex implements LexicalRanker {
       `SELECT rowid, content, title, source_id, document_type, source_created_at
          FROM chunks WHERE rowid IN (SELECT value FROM json_each(?))`,
     );
-    const { changesBatch, maxDeltaPostings, deltaCompactMinRetired } = this.limits;
+    const { changesBatch, maxDeltaPostings, deltaCompactMinRetired, rebuildAtDeltaFraction } =
+      this.limits;
     for (let batches = 0; ; batches++) {
       if (batches > 0 && Date.now() - started > budgetMs) {
         // Still behind: the next query or follow continues from here.
@@ -348,8 +370,15 @@ export class LexicalIndex implements LexicalRanker {
       }
       const changes = read.all(live.lastSeq, changesBatch);
       if (changes.length === 0) return "current";
-      if (changes[0].seq > live.lastSeq + 1 && this.prunedPast(db, live.lastSeq)) {
+      const oldestSeq = changes[0].seq > live.lastSeq + 1 ? this.oldestSeq(db) : null;
+      if (oldestSeq !== null && oldestSeq > live.lastSeq + 1) {
         live.declined = true;
+        this.alert({
+          reason: "log-pruned",
+          changeSeq: this.data.changeSeq,
+          appliedSeq: live.lastSeq,
+          oldestSeq,
+        });
         return "declined";
       }
       const rowids = [...new Set(changes.map((c) => c.chunk_rowid))];
@@ -377,7 +406,12 @@ export class LexicalIndex implements LexicalRanker {
       const delta = live.delta;
       if (delta.livePostings > maxDeltaPostings) {
         live.declined = true;
+        this.alert(this.deltaAlert("delta-full"));
         return "declined";
+      }
+      if (!this.filling && delta.livePostings > maxDeltaPostings * rebuildAtDeltaFraction) {
+        this.filling = true;
+        this.alert(this.deltaAlert("delta-filling"));
       }
       const retired = delta.postingCount - delta.livePostings;
       if (retired > Math.max(deltaCompactMinRetired, delta.livePostings)) this.compactDelta();
@@ -385,11 +419,32 @@ export class LexicalIndex implements LexicalRanker {
     }
   }
 
-  private prunedPast(db: Db, seq: number): boolean {
-    const min = db
-      .prepare<[], { seq: number | null }>("SELECT min(seq) AS seq FROM chunks_fts_changes")
-      .get()?.seq;
-    return min != null && min > seq + 1;
+  private oldestSeq(db: Db): number | null {
+    return (
+      db.prepare<[], { seq: number | null }>("SELECT min(seq) AS seq FROM chunks_fts_changes").get()
+        ?.seq ?? null
+    );
+  }
+
+  private deltaAlert(reason: "delta-filling" | "delta-full"): LexicalIndexAlert {
+    const { delta, lastSeq } = this.live;
+    return {
+      reason,
+      changeSeq: this.data.changeSeq,
+      appliedSeq: lastSeq,
+      livePostings: delta.livePostings,
+      maxDeltaPostings: this.limits.maxDeltaPostings,
+      deltaChunks: delta.live,
+    };
+  }
+
+  /** Tell the owner; a listener that throws must not fail the query that tripped it. */
+  private alert(alert: LexicalIndexAlert): void {
+    try {
+      this.onAlert?.(alert);
+    } catch {
+      /* the owner's problem, not the query's */
+    }
   }
 
   /** Drop every indexed posting of `rowid`: mask it in the arrays, retire its delta doc. */
@@ -543,7 +598,44 @@ export interface LexicalIndexLimits {
   maxDeltaPostings?: number;
   /** Retired delta postings tolerated before a compaction, however few are live. */
   deltaCompactMinRetired?: number;
+  /** Share of `maxDeltaPostings` past which the ranker raises a `delta-filling` alert. */
+  rebuildAtDeltaFraction?: number;
 }
+
+export interface LexicalIndexOptions extends LexicalIndexLimits {
+  /**
+   * Called once per reason: when the delta passes `rebuildAtDeltaFraction` of
+   * its cap, and when the ranker declines until the next build. Called on the
+   * ranker's own thread, from inside a query or a follow slice, so it must
+   * return at once.
+   */
+  onAlert?: (alert: LexicalIndexAlert) => void;
+}
+
+/**
+ * Why a ranker wants a rebuild. `delta-filling` is advance notice; the other
+ * two mean it has given up and BM25 ranks with FTS5 until the next build.
+ * `changeSeq` names the build the ranker was made from; `appliedSeq` is the
+ * last change it applied.
+ */
+export type LexicalIndexAlert =
+  | {
+      reason: "delta-filling" | "delta-full";
+      changeSeq: number;
+      appliedSeq: number;
+      /** Postings the delta holds for chunks' latest text. */
+      livePostings: number;
+      maxDeltaPostings: number;
+      /** Chunks the delta holds, each changed since the build. */
+      deltaChunks: number;
+    }
+  | {
+      reason: "log-pruned";
+      changeSeq: number;
+      appliedSeq: number;
+      /** The oldest change the log still keeps, past `appliedSeq + 1`. */
+      oldestSeq: number;
+    };
 
 /** A ranker's view of changes since its arrays were built. */
 interface LiveChanges {

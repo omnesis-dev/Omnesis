@@ -120,11 +120,15 @@ nothing until the first row of it lands — which can be hours or days later. A
 fingerprint check run as part of a deploy will pass, and the pause, if there is
 one, comes afterwards with no deploy near it.
 
-`omnesis watch restamp` remains the operator-driven form of the same thing, and
-is what to reach for after a move that pauses watches: it re-validates every
-watch, re-stamps and resumes the ones that still hold, and leaves the rest
-paused and unchanged with their diagnostics — so a watch is never stamped as
-"checked against this world" unless it was.
+`omnesis watch restamp` (`POST /admin/watch/restamp`) remains the bulk operator-driven
+form of the same thing, and `POST /admin/watch/watches/:id/restamp` does the same for a
+single watch — backing the per-watch **Accept & resume** / **Re-stamp** action in the
+portal's Watches detail banner (which also shows which source profile, metadata field,
+analytics table or person entry moved on that watch's surface) and the **Re-stamp all**
+summary banner on the Watches list. Both routes re-validate first, re-stamp and resume
+what still holds, and leave anything that no longer validates paused and unchanged with
+its diagnostics — so a watch is never stamped as "checked against this world" unless it
+was.
 
 A watch added today starts at the **journal head**. "Tell me when someone emails
 about X" is a claim about what happens next, and a watch that woke on four years
@@ -852,9 +856,9 @@ All under `gateway.watch` in `config.json`, all optional.
 | `idleIntervalMs`            | 15000   | And when nothing is arriving                                       |
 | `batchSize`                 | 500     | Journal events written per drain                                   |
 | `queueCapacity`             | 50000   | Captured document events that may wait in memory                   |
-| `evaluateIntervalMs`        | 5000    | How often the watches are evaluated                                |
+| `evaluateIntervalMs`        | 1000    | How often the watches are evaluated                                |
 | `idleEvaluateIntervalMs`    | 30000   | And when there is nothing to read — also how late a timer can fire |
-| `eventsPerWatch`            | 200     | Journal events handed to one watch per evaluation                  |
+| `eventsPerWatch`            | 1000    | Journal events handed to one watch per evaluation                  |
 | `traceRetained`             | 2000    | Trace records kept per watch — how much of a week stays reviewable |
 | `judge.dailyCap`            | 200     | Judge calls per UTC day across every watch; 0 or at least 2        |
 | `judge.perWatchDailyCap`    | 50      | And for any one watch; 0 or at least 2                             |

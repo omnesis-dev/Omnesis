@@ -63,6 +63,7 @@ export interface MigrationProgress {
 export interface StartupMigrationEvent extends MigrationProgress {
   phase: "planned" | "started" | "committed" | "failed";
   version?: number;
+  key?: string;
 }
 
 export interface StartupStepSnapshot {

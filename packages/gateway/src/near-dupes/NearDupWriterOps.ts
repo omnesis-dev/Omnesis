@@ -707,15 +707,68 @@ export function bumpNearDupAlgo(
 }
 
 /**
- * One-shot cleanup pass over rows tagged with non-active algos.
- * Yieldable in `algoSweepChunkSize` chunks. Idle when no rows remain
- * for any non-active algo.
+ * One cleanup pass over rows tagged with non-active algos, at most
+ * `algoSweepChunkSize` rows per table. Idle when no rows remain for any
+ * non-active algo.
  */
 export interface AlgoSweepResult {
   cleared: number;
   done: boolean;
 }
 
+/**
+ * The stale-algo pass's deletes, two per table: the rows of every version
+ * sorting below the active one, then of every version sorting above it. Each
+ * binds the active version and a row limit.
+ *
+ * Two one-sided ranges rather than `algo_version != ?`, because a `!=` is not
+ * a range: no index can serve it, so the delete reads the whole table, and
+ * its LIMIT only stops the read early when there is something to find. In the
+ * steady state there is nothing (a bump is rare, and every pass after the
+ * last one finds nothing), so a `!=` would read every table in full on every
+ * sweep tick. A one-sided range seeks an index that leads with the version
+ * and costs log time whether or not it finds rows. Keep them two statements:
+ * SQLite may plan `algo_version < ? OR algo_version > ?` as a search on one
+ * side only.
+ *
+ * `near_dup_edges` filters on `+algo_version`, which only its expression
+ * index `idx_near_dup_edges_stale_algo` serves. An ordinary index on the
+ * version would also match the per-document lookups'
+ * `algo_version = ? AND (doc_a = ? OR doc_b = ?)`, and SQLite prefers it to
+ * their two document-id seeks, reading every edge of the active version
+ * instead of one document's.
+ *
+ * Rowid tables page by `rowid IN (... LIMIT ?)` because better-sqlite3 is not
+ * built with `SQLITE_ENABLE_UPDATE_DELETE_LIMIT`; `near_dup_df` is WITHOUT
+ * ROWID and pages by its primary key.
+ */
+export const STALE_ALGO_DELETE_SQL: ReadonlyArray<{
+  table: string;
+  below: string;
+  above: string;
+}> = (
+  [
+    ["near_dup_signatures", "rowid", "algo_version"],
+    ["near_dup_lsh_buckets", "rowid", "algo_version"],
+    ["near_dup_edges", "rowid", "+algo_version"],
+    ["near_dup_df", "algo_version, generation, shingle", "algo_version"],
+  ] as const
+).map(([table, key, version]) => {
+  const remove = (side: "<" | ">"): string =>
+    `DELETE FROM ${table} WHERE (${key}) IN (
+       SELECT ${key} FROM ${table} WHERE ${version} ${side} ? LIMIT ?
+     )`;
+  return { table, below: remove("<"), above: remove(">") };
+});
+
+/**
+ * Each delete is its own statement, and the token is checked after each one
+ * that removed rows, so a write waiting behind the pass waits for at most one
+ * chunk. A delete that found nothing cost a seek and is never a reason to
+ * stop: yielding there would let a busy writer, which requests a yield on
+ * every call, hold the pass on the same empty first range forever. So a
+ * preempted pass has always cleared something, and reports `done: false`.
+ */
 export function algoSweepStep(
   db: Db,
   config: ResolvedNearDupConfig,
@@ -725,71 +778,16 @@ export function algoSweepStep(
   const active = config.algorithm.algoVersion;
   const chunk = config.scheduler.algoSweepChunkSize;
   let cleared = 0;
-
-  // Rowid-bearing tables: paginate via `rowid IN (... LIMIT ?)` so
-  // each pass bounds the writer-busy window. better-sqlite3 isn't
-  // built with `SQLITE_ENABLE_UPDATE_DELETE_LIMIT`, so we can't
-  // `DELETE ... LIMIT` directly.
-  for (const table of ["near_dup_signatures", "near_dup_lsh_buckets", "near_dup_edges"] as const) {
-    if (token?.requested()) return { cleared, done: false };
-    const result = db
-      .prepare(
-        `DELETE FROM ${table} WHERE algo_version != ? AND rowid IN (
-          SELECT rowid FROM ${table} WHERE algo_version != ? LIMIT ?
-        )`,
-      )
-      .run(active, active, chunk);
-    cleared += result.changes;
+  for (const { below, above } of STALE_ALGO_DELETE_SQL) {
+    let budget = chunk;
+    for (const sql of [below, above]) {
+      if (budget === 0) break;
+      const { changes } = db.prepare(sql).run(active, budget);
+      cleared += changes;
+      budget -= changes;
+      if (changes > 0 && token?.requested()) return { cleared, done: false };
+    }
   }
-
-  // Whether any row for a non-active algo exists at all.
-  //
-  // The delete below cannot answer this cheaply: `algo_version != ?` is not
-  // a range, so it reads the table, and its LIMIT only short-circuits when
-  // there is something to find. Proving ABSENCE therefore costs a full
-  // read — which is the steady state, because an algo bump is rare and
-  // every tick after the last one has nothing to do.
-  //
-  // The primary key starts with `algo_version`, so the two seeks below
-  // answer the same question in log time: the greatest version below the
-  // active one, and the least above it. If neither exists, there is nothing
-  // to retire and the read is skipped entirely.
-  const otherAlgoBelow = db
-    .prepare<[string], { algo_version: string }>(
-      "SELECT algo_version FROM near_dup_df WHERE algo_version < ? ORDER BY algo_version DESC LIMIT 1",
-    )
-    .get(active);
-  const otherAlgoAbove = db
-    .prepare<[string], { algo_version: string }>(
-      "SELECT algo_version FROM near_dup_df WHERE algo_version > ? ORDER BY algo_version LIMIT 1",
-    )
-    .get(active);
-  const staleAlgoRowsExist = otherAlgoBelow !== undefined || otherAlgoAbove !== undefined;
-
-  // `near_dup_df` is WITHOUT ROWID, so we can't paginate by rowid.
-  // Pre-#chunkSize fix: this ran as an unbounded DELETE, which can
-  // hold the writer for several seconds when the corpus has churned
-  // through multiple algo bumps and stacked up tens of millions of
-  // stale shingle rows. Paginate by the (algo_version, shingle) PK
-  // instead, one chunk per pass.
-  if (staleAlgoRowsExist && !token?.requested()) {
-    const dfResult = db
-      .prepare(
-        `DELETE FROM near_dup_df WHERE (algo_version, generation, shingle) IN (
-           SELECT algo_version, generation, shingle FROM near_dup_df
-            WHERE algo_version != ?
-            LIMIT ?
-         )`,
-      )
-      .run(active, chunk);
-    cleared += dfResult.changes;
-  }
-
-  // Superseded generations of the ACTIVE algo. A rebuild publishes by
-  // moving `live_generation` and leaves the generation it replaced in
-  // place, so this is what reclaims it — in the same bounded chunks as
-  // everything above, because the whole reason the rebuild stopped
-  // deleting is that an unbounded delete holds the writer.
   return { cleared, done: cleared === 0 };
 }
 

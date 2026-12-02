@@ -41,6 +41,40 @@ describe("resolveModelDisplay", () => {
     });
   });
 
+  it("marks a model on a confidential backend, and only that one", () => {
+    const http = {
+      role: "agent" as const,
+      kind: "http" as const,
+      backendKey: "tinfoil",
+      url: "https://inference.tinfoil.sh",
+      model: "deepseek-v4-1-flash",
+      allowRemoteInference: true,
+      available: true,
+    };
+    expect(resolveModelDisplay({ ...http, confidential: { provider: "tinfoil" } })).toMatchObject({
+      providerLabel: "Tinfoil",
+      modelName: "deepseek-v4-1-flash",
+      confidential: true,
+    });
+    expect(resolveModelDisplay(http)).not.toHaveProperty("confidential");
+    expect(
+      resolveModelDisplay({
+        role: "decision",
+        kind: "decision",
+        backendKey: "tinfoil",
+        preset: "tinfoil",
+        model: "decision-medium",
+        url: "https://inference.tinfoil.sh/v1/decisions",
+        protocol: "openai-decisions",
+        onHost: false,
+        allowRemoteInference: true,
+        hasApiKey: true,
+        confidential: { provider: "tinfoil" },
+        available: true,
+      }),
+    ).toMatchObject({ providerLabel: "Tinfoil", confidential: true });
+  });
+
   it("projects an Anthropic assignment to its catalog name + brand", () => {
     const a: ResolvedAssignment = {
       role: "agent",

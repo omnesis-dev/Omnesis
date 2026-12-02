@@ -26,13 +26,14 @@ info = read_plist(app)
 expect(info["CFBundleIdentifier"], base, "app bundle ID")
 expect(
     info["BGTaskSchedulerPermittedIdentifiers"],
-    [f"{base}.refresh", f"{base}.photosBackfill"],
+    [f"{base}.refresh", f"{base}.photosBackfill", f"{base}.backfill"],
     "app background task IDs",
 )
 
 for name, suffix in (
     ("OmnesisNotificationService", "notification-service"),
     ("OmnesisWidgets", "widgets"),
+    ("OmnesisSafariExtension", "safari-extension"),
 ):
     extension = app / "PlugIns" / f"{name}.appex"
     expect(read_plist(extension)["CFBundleIdentifier"], f"{base}.{suffix}", name)
@@ -56,11 +57,11 @@ if not app_group.endswith(f"{base}.notifications"):
     raise SystemExit(f"Keychain group does not end in {base}.notifications: {app_group!r}")
 
 # Every build reaches its gateway on the home network and signs in to the cloud
-# account through the browser, so the app and both extensions explain local
+# account through the browser, so the app and every extension explain local
 # network use and the app also registers the Google callback scheme: the
 # reversed client ID it was built with.
 bundles = {"app": info}
-for name in ("OmnesisNotificationService", "OmnesisWidgets"):
+for name in ("OmnesisNotificationService", "OmnesisWidgets", "OmnesisSafariExtension"):
     bundles[name] = read_plist(app / "PlugIns" / f"{name}.appex")
 for label, plist in bundles.items():
     expect(bool(plist.get("NSLocalNetworkUsageDescription")), True, f"{label} local network usage text present")
@@ -70,5 +71,15 @@ callback = ".".join(reversed(client_id.split(".")))
 expect(callback.startswith("com.googleusercontent.apps."), True, "Google client ID is an iOS OAuth client")
 expect(schemes, ["omnesis", callback], "app URL schemes")
 expect(info.get("OmnesisCloudRelayURL", "").startswith("https://"), True, "cloud relay URL is HTTPS")
+safari_group = info["OmnesisSafariAccessGroup"]
+expect(
+    read_plist(app / "PlugIns" / "OmnesisSafariExtension.appex")["OmnesisSafariAccessGroup"],
+    safari_group,
+    "app and Safari extension Keychain group",
+)
+if not safari_group.endswith(f"{base}.safari"):
+    raise SystemExit(f"Keychain group does not end in {base}.safari: {safari_group!r}")
+if not (app / "PlugIns" / "OmnesisSafariExtension.appex" / "manifest.json").is_file():
+    raise SystemExit("Safari extension bundle has no manifest.json at its root")
 
 print(f"Verified processed app, extension, widget and Watch identities for {base}")

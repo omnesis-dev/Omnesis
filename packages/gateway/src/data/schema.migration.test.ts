@@ -16,7 +16,16 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { runSchemaSetup } from "./schema.js";
-import { LATEST_SCHEMA_VERSION, MIGRATIONS, runMigrations, type Migration } from "./migrations.js";
+import {
+  KEYED_MIGRATIONS,
+  KEYED_SCHEMA_VERSION,
+  LATEST_SCHEMA_VERSION,
+  LEGACY_SCHEMA_HEAD,
+  MIGRATIONS,
+  runMigrations,
+  type KeyedMigration,
+  type Migration,
+} from "./migrations.js";
 import { createDevice } from "./repositories/DeviceRepository.js";
 import type { Db } from "./types.js";
 
@@ -168,111 +177,113 @@ describe("runSchemaSetup", () => {
 });
 
 describe("runMigrations", () => {
-  test("baseline: empty migration list bumps user_version to LATEST on a fresh DB", () => {
+  const userVersion = (): number =>
+    (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
+
+  test("baseline: empty migration list takes a fresh DB to the numbered head, then keyed mode", () => {
     runSchemaSetup(db);
-    const before = (db.prepare("PRAGMA user_version").get() as { user_version: number })
-      .user_version;
-    expect(before).toBe(0);
+    expect(userVersion()).toBe(0);
 
     runMigrations(db, { migrations: [] });
 
-    const after = (db.prepare("PRAGMA user_version").get() as { user_version: number })
-      .user_version;
-    expect(after).toBe(LATEST_SCHEMA_VERSION);
+    expect(userVersion()).toBe(KEYED_SCHEMA_VERSION);
+    expect(LATEST_SCHEMA_VERSION).toBe(KEYED_SCHEMA_VERSION);
   });
 
-  test("runs an unapplied migration and records it in schema_migrations", () => {
+  test("runs an unapplied numbered migration and records it in schema_migrations", () => {
     runSchemaSetup(db);
 
-    const calls: Array<{ id: string; v: number }> = [];
+    const calls: string[] = [];
     const m: Migration = {
-      version: LATEST_SCHEMA_VERSION + 1,
+      version: 1,
       description: "test: add column foo",
       up(d) {
         d.exec("ALTER TABLE devices ADD COLUMN foo TEXT");
-        calls.push({ id: "m1", v: LATEST_SCHEMA_VERSION + 1 });
+        calls.push("m1");
       },
     };
 
-    runMigrations(db, { migrations: [m] });
+    runMigrations(db, { migrations: [m], legacyHead: 2 });
 
-    expect(calls).toHaveLength(1);
+    expect(calls).toEqual(["m1"]);
     const cols = db
       .prepare<[], { name: string }>("SELECT name FROM pragma_table_info('devices')")
       .all()
       .map((r) => r.name);
     expect(cols).toContain("foo");
-    const v = (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
-    expect(v).toBe(LATEST_SCHEMA_VERSION + 1);
+    // Below the numbered head, the database stays numbered.
+    expect(userVersion()).toBe(1);
 
     const recorded = db
       .prepare<[], { version: number; description: string }>(
         "SELECT version, description FROM schema_migrations ORDER BY version",
       )
       .all();
-    expect(recorded).toEqual([
-      { version: LATEST_SCHEMA_VERSION + 1, description: "test: add column foo" },
-    ]);
+    expect(recorded).toEqual([{ version: 1, description: "test: add column foo" }]);
   });
 
   test("re-running with the same head is a no-op", () => {
     runSchemaSetup(db);
     const m: Migration = {
-      version: LATEST_SCHEMA_VERSION + 1,
+      version: 1,
       description: "noop test",
       up(d) {
         d.exec("CREATE TABLE noop_test (id INTEGER PRIMARY KEY)");
       },
     };
-    runMigrations(db, { migrations: [m] });
-    runMigrations(db, { migrations: [m] }); // must not throw or re-run
+    runMigrations(db, { migrations: [m], legacyHead: 1 });
+    runMigrations(db, { migrations: [m], legacyHead: 1 }); // must not throw or re-run
 
     const rows = db
       .prepare<[], { c: number }>("SELECT COUNT(*) AS c FROM schema_migrations")
       .get()!;
     expect(rows.c).toBe(1);
+    expect(userVersion()).toBe(KEYED_SCHEMA_VERSION);
   });
 
   test("a failing migration rolls back and doesn't bump user_version", () => {
     runSchemaSetup(db);
-    // First seed user_version at baseline (no migrations to run).
-    runMigrations(db, { migrations: [] });
-    const v0 = (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
-    expect(v0).toBe(LATEST_SCHEMA_VERSION);
+    const ok: Migration = { version: 1, description: "ok", up() {} };
+    runMigrations(db, { migrations: [ok], legacyHead: 3 });
+    expect(userVersion()).toBe(1);
 
     const m: Migration = {
-      version: LATEST_SCHEMA_VERSION + 1,
+      version: 2,
       description: "intentional failure",
-      up() {
+      up(d) {
+        d.exec("CREATE TABLE half_done (id INTEGER PRIMARY KEY)");
         throw new Error("boom");
       },
     };
-    expect(() => runMigrations(db, { migrations: [m] })).toThrow(/intentional failure/);
-    const v = (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
-    expect(v).toBe(LATEST_SCHEMA_VERSION); // failed migration rolled back; baseline preserved
+    expect(() => runMigrations(db, { migrations: [ok, m], legacyHead: 3 })).toThrow(
+      /migration 2 \(intentional failure\) failed/,
+    );
+    expect(userVersion()).toBe(1); // failed migration rolled back
+    expect(
+      db.prepare("SELECT name FROM sqlite_master WHERE name = 'half_done'").get(),
+    ).toBeUndefined();
   });
 
   test("runs migrations in order even when the input list is shuffled", () => {
     runSchemaSetup(db);
     const order: number[] = [];
     const m2: Migration = {
-      version: LATEST_SCHEMA_VERSION + 2,
+      version: 2,
       description: "m2",
       up() {
         order.push(2);
       },
     };
     const m1: Migration = {
-      version: LATEST_SCHEMA_VERSION + 1,
+      version: 1,
       description: "m1",
       up() {
         order.push(1);
       },
     };
-    runMigrations(db, { migrations: [m2, m1] });
+    runMigrations(db, { migrations: [m2, m1], legacyHead: 3 });
     expect(order).toEqual([1, 2]);
-    const v = (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
-    expect(v).toBe(LATEST_SCHEMA_VERSION + 2);
+    expect(userVersion()).toBe(2);
   });
 
   test("DirtyMarks UPSERT self-heals when a refresh_meta seed row is missing", async () => {
@@ -593,19 +604,20 @@ describe("migration list is append-only, contiguous, and well-formed", () => {
 
   // Version 1 is the implicit baseline (the schema as first shipped); the
   // first real migration is version 2. From there the chain must be gap-free
-  // up to the head so an install pinned at any version replays cleanly to
-  // LATEST — see the retention policy in migrations.ts. A deleted step is a
-  // tombstone (no-op `up`), never a removed slot.
+  // up to the numbered head so an install pinned at any version replays
+  // cleanly to it — see the retention policy in migrations.ts. A deleted step
+  // is a tombstone (no-op `up`), never a removed slot. The chain is closed:
+  // new migrations are keyed.
   const FIRST_MIGRATION_VERSION = 2;
 
   test("has no duplicate versions", () => {
     expect(new Set(versions).size).toBe(versions.length);
   });
 
-  test(`is contiguous from v${FIRST_MIGRATION_VERSION} to LATEST_SCHEMA_VERSION`, () => {
+  test(`is contiguous from v${FIRST_MIGRATION_VERSION} to LEGACY_SCHEMA_HEAD`, () => {
     expect(Math.min(...versions)).toBe(FIRST_MIGRATION_VERSION);
     const missing: number[] = [];
-    for (let v = FIRST_MIGRATION_VERSION; v <= LATEST_SCHEMA_VERSION; v++) {
+    for (let v = FIRST_MIGRATION_VERSION; v <= LEGACY_SCHEMA_HEAD; v++) {
       if (!versions.includes(v)) missing.push(v);
     }
     // A non-empty list means a gap: tombstone the missing version(s) with a
@@ -613,8 +625,11 @@ describe("migration list is append-only, contiguous, and well-formed", () => {
     expect(missing).toEqual([]);
   });
 
-  test("head of the list equals LATEST_SCHEMA_VERSION", () => {
-    expect(Math.max(...versions)).toBe(LATEST_SCHEMA_VERSION);
+  test("is closed at LEGACY_SCHEMA_HEAD: new migrations are keyed", () => {
+    expect(
+      Math.max(...versions),
+      "the numbered chain is closed — add a keyed migration to keyed-migrations.ts instead",
+    ).toBe(LEGACY_SCHEMA_HEAD);
   });
 
   test("every migration has a description and an up() function", () => {
@@ -727,6 +742,15 @@ describe("migration 131 — source membership", () => {
   test("backfills membership, re-keys sync_state to the shared row, and adds revoked_at", () => {
     seedPre131(db);
     runSchemaSetup(db);
+    // Later provenance metadata must not enter the legacy cursor table
+    // before migration 131 has copied its original columns without loss.
+    expect(
+      db
+        .prepare(
+          "SELECT name FROM pragma_table_info('sync_state') WHERE name = 'last_error_device_id'",
+        )
+        .get(),
+    ).toBeUndefined();
     runMigrations(db);
 
     // Membership backfilled from the owning device.
@@ -751,6 +775,15 @@ describe("migration 131 — source membership", () => {
         label: "fixture label",
       },
     ]);
+
+    expect(
+      db
+        .prepare(
+          "SELECT last_error_device_id FROM sync_state WHERE source_id = ? AND device_id = ''",
+        )
+        .get("test-source:acct1"),
+    ).toEqual({ last_error_device_id: null });
+    expect(() => runMigrations(db)).not.toThrow();
 
     // Devices grew the revocation stamp.
     const deviceCols = db
@@ -851,15 +884,16 @@ describe("migration 131 — source membership", () => {
     const before = db
       .prepare<[], { user_version: number }>("PRAGMA user_version")
       .get()?.user_version;
-    const boom: Migration = {
-      version: LATEST_SCHEMA_VERSION + 1,
+    const boom: KeyedMigration = {
+      key: "2099-01-01-failing-rebuild",
       description: "own-transaction migration that fails",
       ownTransaction: true,
+      invalidatesSourceCursors: false,
       up() {
         throw new Error("simulated rebuild failure");
       },
     };
-    expect(() => runMigrations(db, { migrations: [...MIGRATIONS, boom] })).toThrow(
+    expect(() => runMigrations(db, { keyed: [...KEYED_MIGRATIONS, boom] })).toThrow(
       /simulated rebuild failure/,
     );
     expect(
@@ -867,10 +901,10 @@ describe("migration 131 — source membership", () => {
     ).toBe(before);
     expect(
       db
-        .prepare<[number], { n: number }>(
-          "SELECT COUNT(*) AS n FROM schema_migrations WHERE version = ?",
+        .prepare<[string], { n: number }>(
+          "SELECT COUNT(*) AS n FROM applied_migrations WHERE key = ?",
         )
-        .get(boom.version)!.n,
+        .get(boom.key)!.n,
     ).toBe(0);
   });
 });

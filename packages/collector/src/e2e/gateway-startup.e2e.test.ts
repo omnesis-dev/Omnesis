@@ -17,6 +17,7 @@ import { createDatabase } from "@omnesis/gateway/src/db.js";
 import { createDevice } from "@omnesis/gateway/src/data/repositories/DeviceRepository.js";
 import { createToken } from "@omnesis/gateway/src/data/repositories/TokenRepository.js";
 import { LATEST_SCHEMA_VERSION } from "@omnesis/gateway/src/data/schema-version.js";
+import { KEYED_MIGRATIONS } from "@omnesis/gateway/src/data/keyed-migrations.js";
 import {
   e2eApplicationStatus,
   e2eProcessExit,
@@ -30,6 +31,8 @@ import type { StartupSnapshot } from "@omnesis/gateway/src/startup/manager.js";
 import type { ChildProcess } from "node:child_process";
 
 const ROOT = join(import.meta.dirname, "../../../..");
+/** The migration a fixture forgets, so its boot is a real upgrade. */
+const HEAD_MIGRATION = KEYED_MIGRATIONS.at(-1)!.key;
 const BOOT_BUDGET = gatewayBootBudgetMs();
 const PROGRESS_PATH = "/.well-known/omnesis-startup";
 /** Holds the gateway's module prewarm until a release file exists; see the preload. */
@@ -108,10 +111,9 @@ async function fixture(options: { gate?: boolean; invalidConfig?: boolean } = {}
   const db = createDatabase(join(dir, "omnesis.db"));
   const device = createDevice(db, { name: "Startup fixture", kind: "cli" });
   const { token } = createToken(db, device.id, [SCOPE_ADMIN, SCOPE_READ]);
-  // The head migration is idempotent: keep the current schema but replay its
-  // version stamp so this is a real upgrade boot with committed progress.
-  db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(LATEST_SCHEMA_VERSION);
-  db.pragma(`user_version = ${LATEST_SCHEMA_VERSION - 1}`);
+  // The newest migration is idempotent: keep the current schema but forget
+  // that it ran, so this is a real upgrade boot with committed progress.
+  db.prepare("DELETE FROM applied_migrations WHERE key = ?").run(HEAD_MIGRATION);
   let gated = options.gate === true;
   if (gated) db.exec("BEGIN IMMEDIATE");
   const release = (): void => {
@@ -327,10 +329,8 @@ describe("gateway startup through its production entrypoint", () => {
       });
       expect(world.db.pragma("user_version", { simple: true })).toBe(LATEST_SCHEMA_VERSION);
       expect(
-        world.db
-          .prepare("SELECT version FROM schema_migrations WHERE version = ?")
-          .get(LATEST_SCHEMA_VERSION),
-      ).toMatchObject({ version: LATEST_SCHEMA_VERSION });
+        world.db.prepare("SELECT key FROM applied_migrations WHERE key = ?").get(HEAD_MIGRATION),
+      ).toMatchObject({ key: HEAD_MIGRATION });
       expect((await exchange(gateway.port, "/admin/devices")).status).toBe(401);
       expect(
         (
@@ -343,11 +343,9 @@ describe("gateway startup through its production entrypoint", () => {
         authenticated: false,
       });
       if (page) {
-        await page.waitForFunction(
-          () => (document.getElementById("app")?.childElementCount ?? 0) > 0,
-          undefined,
-          { timeout: BOOT_BUDGET },
-        );
+        // The dependency-free recovery screen fills #app before sign-in initializes.
+        // Wait for the requested view before inspecting the consumed token and session.
+        await page.locator(".models-overview").waitFor({ timeout: BOOT_BUDGET });
         const final = new URL(page.url());
         expect(final.pathname).toBe("/portal/settings/models");
         expect(final.searchParams.get("startup-fixture")).toBe("fictional");
@@ -359,7 +357,6 @@ describe("gateway startup through its production entrypoint", () => {
           fetch("/portal/api/session").then((response) => response.json()),
         );
         expect(session).toMatchObject({ authenticated: true });
-        await page.locator(".models-overview").waitFor({ timeout: BOOT_BUDGET });
         await page.screenshot({
           path: join(tmpdir(), "omnesis-gateway-startup-portal.png"),
           fullPage: true,

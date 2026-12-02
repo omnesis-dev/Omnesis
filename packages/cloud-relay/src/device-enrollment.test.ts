@@ -4,6 +4,7 @@
 import { createHash, createPublicKey, generateKeyPairSync, sign } from "node:crypto";
 import { describe, expect, test } from "vitest";
 import {
+  deviceKeyBindingTranscript,
   deviceKeyThumbprint,
   enrollmentNonce,
   enrollmentSignatureTranscript,
@@ -74,6 +75,17 @@ describe("cross-platform vectors", () => {
       }).toString(),
     ).toBe(
       '["omnesis-device-token-rotation-v1","99999999-8888-4777-8666-555555555555","bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","Y2hhbGxlbmdlY2hhbGxlbmdlY2hhbGxlbmdlY2hhbGw","cf8e024c4f3ae3b188f18ea464529450e7d54f36ceafce6ac1db70b7668fa5ba"]',
+    );
+  });
+  test("binding transcript", () => {
+    expect(
+      deviceKeyBindingTranscript({
+        deviceId: "99999999-8888-4777-8666-555555555555",
+        challenge: VECTOR.challenge,
+        devicePublicKey: VECTOR.devicePublicKey,
+      }).toString(),
+    ).toBe(
+      '["omnesis-device-key-binding-v1","99999999-8888-4777-8666-555555555555","Y2hhbGxlbmdlY2hhbGxlbmdlY2hhbGxlbmdlY2hhbGw","cf8e024c4f3ae3b188f18ea464529450e7d54f36ceafce6ac1db70b7668fa5ba"]',
     );
   });
   test("the vector key parses as P-256", () => {

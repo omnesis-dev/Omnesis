@@ -365,6 +365,10 @@ export default defineProvider<AppleContext>({
       // emitted as separate attachment child-docs. iMessage only — the other
       // Apple sources are not conversation streams.
       conversational: true,
+      // Photos, videos and PDFs get a thumbnail, made on the Mac with sips and
+      // Quick Look and kept in the gateway's preview store, unless the
+      // source's `documentPreviews` setting switches them off.
+      documentPreviews: true,
       contract: {
         state: appleImessageStateSpec,
         requires: ["state-envelope"],
@@ -398,12 +402,17 @@ export default defineProvider<AppleContext>({
           extractAttachment: host?.extractAttachment,
           transcribeAudio: host?.transcribeAudio,
           isTranscriptionVocabularyEnabled: host?.isTranscriptionVocabularyEnabled,
-          // The config ROOT, not `host.stateDir`. The transcript cache lives at
+          // The config ROOT, not `host.stateDir`. The transcript cache, which
+          // also keeps what reading each attachment found, lives at
           // `<configDir>/apple-imessage/` with no account segment, so it is
           // shared by every Apple account on the host. Pointing it at the
           // per-account state dir would orphan the existing cache -- re-running
           // speech-to-text over every clip in it -- and silently fragment it.
           configDir: host?.configDir,
+          phoneRegion: ctx.phoneRegion,
+          previews: host?.previews,
+          previewLedgerPath: host ? join(host.stateDir, "imessage-previews.db") : undefined,
+          thumbnailsSwitchedOff: sourceConfig?.documentPreviews === false,
         });
 
         return {

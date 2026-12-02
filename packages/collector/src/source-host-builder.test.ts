@@ -5,7 +5,12 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { accountStateDir, buildProviderHost, buildSourceHost } from "./source-host-builder.js";
+import {
+  accountStateDir,
+  buildProviderHost,
+  buildSourceHost,
+  sourceSavesPreviews,
+} from "./source-host-builder.js";
 import type { GatewayClient } from "@omnesis/source-sdk";
 
 function tempConfigDir(): string {
@@ -261,5 +266,68 @@ describe("a provider context", () => {
       declaresAnalytics: false,
     });
     expect(source.stateDir).toBe(provider.stateDir);
+  });
+});
+
+describe("document previews", () => {
+  function outboxSpy() {
+    const sinks: Array<{ sourceId: string; providerId: string }> = [];
+    const outbox = {
+      sinkFor: (source: { sourceId: string; providerId: string }) => {
+        sinks.push(source);
+        return { offer: () => Promise.resolve("deferred" as const) };
+      },
+    };
+    return { outbox, sinks };
+  }
+
+  it("lends a sink, bound to the source, only to a source that declares previews", () => {
+    const { outbox, sinks } = outboxSpy();
+    const declared = buildSourceHost({
+      ...inputs("/cfg"),
+      sourceId: "acme-photos:person@example.com",
+      sourceType: "acme-photos",
+      declaresAnalytics: false,
+      providerId: "acme:person@example.com",
+      previewOutbox: outbox,
+      declaresPreviews: true,
+    });
+    expect(declared.previews).toBeDefined();
+    expect(sinks).toEqual([
+      { sourceId: "acme-photos:person@example.com", providerId: "acme:person@example.com" },
+    ]);
+
+    const undeclared = buildSourceHost({
+      ...inputs("/cfg"),
+      sourceId: "acme-mail:person@example.com",
+      sourceType: "acme-mail",
+      declaresAnalytics: false,
+      previewOutbox: outbox,
+      declaresPreviews: false,
+    });
+    expect(undeclared.previews).toBeUndefined();
+    expect(sinks).toHaveLength(1);
+  });
+
+  it("are saved by a declaring source unless its settings switch them off", () => {
+    expect(sourceSavesPreviews(true, undefined)).toBe(true);
+    expect(sourceSavesPreviews(true, {})).toBe(true);
+    expect(sourceSavesPreviews(true, { documentPreviews: true })).toBe(true);
+    expect(sourceSavesPreviews(true, { documentPreviews: false })).toBe(false);
+    expect(sourceSavesPreviews(false, { documentPreviews: true })).toBe(false);
+    expect(sourceSavesPreviews(undefined, undefined)).toBe(false);
+  });
+
+  it("is absent without an outbox, and never offered to a provider context", () => {
+    const host = buildSourceHost({
+      ...inputs("/cfg"),
+      sourceId: "acme-photos:person@example.com",
+      sourceType: "acme-photos",
+      declaresAnalytics: false,
+      declaresPreviews: true,
+    });
+    expect(host.previews).toBeUndefined();
+    const provider = buildProviderHost(inputs("/cfg"));
+    expect((provider as unknown as Record<string, unknown>).previews).toBeUndefined();
   });
 });

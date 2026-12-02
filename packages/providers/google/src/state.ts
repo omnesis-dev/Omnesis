@@ -5,9 +5,9 @@
  * What each Google source persists between runs, and how an older shape is
  * carried forward.
  *
- * Gmail, Drive and Contacts each hold a fixed-size cursor — a phase tag plus
- * a handful of scalar tokens — that has never changed shape, so their specs
- * are a `decode` and nothing else. Calendar is the exception: see
+ * Gmail, Drive and Contacts each hold a bounded cursor whose fields are all
+ * optional, so a cursor written by an earlier build still decodes and their
+ * specs are a `decode` and nothing else. Calendar is the exception: see
  * {@link googleCalendarStateSpec}.
  */
 
@@ -22,8 +22,10 @@ import type { ContactsSyncCursor } from "./contacts.js";
 import type { CalendarSyncCursor } from "./calendar.js";
 
 /**
- * Gmail's cursor is a `historyId`/pagination bookmark, never an accumulating
- * structure — nothing here grows with the size of the mailbox.
+ * Gmail's cursor is a `historyId`/pagination bookmark plus the map of the
+ * drafts the corpus holds (`draftId → message id`), capped at
+ * `GMAIL_MAX_DRAFTS` (500) entries. Nothing in it grows with the size of the
+ * mailbox; the drafts map grows with the number of open drafts, up to its cap.
  *
  * `historyId` expiring (Gmail retains history for about a week) or the whole
  * cursor going unreadable both fall back to the existing bootstrap phase,
@@ -58,11 +60,13 @@ export const googleDriveStateSpec: SourceStateSpec<DriveSyncCursor> = {
 };
 
 /**
- * Contacts' cursor is a `syncToken`/pagination bookmark plus a per-cycle
- * counter — fixed in size regardless of how many contacts exist.
+ * Contacts' cursor is a `syncToken`/pagination bookmark, the signature of the
+ * field set those tokens were issued for, and a per-cycle counter — fixed in
+ * size regardless of how many contacts exist.
  *
  * A People API "sync token expired" error already drops the token and
- * re-bootstraps; an unreadable cursor takes the same path. Contacts are not
+ * re-bootstraps, as does a token issued for another field set or recorded
+ * without one; an unreadable cursor takes the same path. Contacts are not
  * pruned by Google on their own, so re-listing them all costs time, not data.
  */
 export const googleContactsStateSpec: SourceStateSpec<ContactsSyncCursor> = {

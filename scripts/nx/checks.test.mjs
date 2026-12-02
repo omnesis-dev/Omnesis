@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -17,7 +17,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { promisify } from "node:util";
+import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   allE2EBundles,
   behavioralBundles,
@@ -25,7 +26,13 @@ import {
   repositoryE2ETests,
 } from "./bundles.mjs";
 import { assertTreeFingerprint, treeFingerprint } from "./tree-state.mjs";
-import { buildPlan, jsonCommand } from "./checks.mjs";
+import {
+  AffectedProjects,
+  buildPlan,
+  jsonCommand,
+  nxInvocation,
+  releasePlanning,
+} from "./checks.mjs";
 
 const originalCwd = process.cwd();
 const roots = [];
@@ -53,6 +60,8 @@ function fixture() {
 function buildFixturePlan(files) {
   return buildPlan({ base: "HEAD", files });
 }
+// Plans of one tree share one Nx project graph; stop its child once the file is done.
+afterAll(releasePlanning);
 
 describe("Nx change selection", () => {
   test("gateway bootstrap changes select startup and ownership lifecycle coverage", () => {
@@ -98,6 +107,35 @@ describe("Nx change selection", () => {
       "ios-snapshot",
     ]);
     expect(behavioralBundles(["docs/brain.md", "website/docs/search.html"])).toEqual([]);
+  });
+
+  test("a changed E2E suite selects the bundle that owns it", () => {
+    expect(behavioralBundles(["packages/collector/src/e2e/recordings.e2e.test.ts"])).toContain(
+      "ingestion-providers",
+    );
+    expect(
+      behavioralBundles(["packages/providers/example/src/example-sync.e2e.test.ts"]),
+    ).toContain("ingestion-providers");
+    expect(behavioralBundles(["packages/collector/src/e2e/portal.e2e.test.ts"])).toContain(
+      "portal",
+    );
+  });
+
+  test("the gateway's audio intake selects the ingestion bundle", () => {
+    for (const file of [
+      "packages/gateway/src/http/routes/recordings.ts",
+      "packages/gateway/src/recordings/service.ts",
+      "packages/gateway/src/transcribe/queue.ts",
+      "packages/gateway/src/http/routes/transcription-vocabulary.ts",
+      "packages/gateway/src/http/routes/voice-notes.ts",
+    ])
+      expect(behavioralBundles([file])).toContain("ingestion-providers");
+    for (const file of [
+      "packages/gateway/src/brain/transcripts.ts",
+      "packages/gateway/src/observability/flight-recorder.ts",
+      "packages/gateway/src/brain/record-check/check.ts",
+    ])
+      expect(behavioralBundles([file])).not.toContain("ingestion-providers");
   });
 
   test("the subscription runtime services select the agent bundle", () => {
@@ -158,8 +196,8 @@ describe("Nx change selection", () => {
     );
   });
 
-  test("planner and E2E launcher edits select only workspace script checks", () => {
-    const plan = buildFixturePlan([
+  test("planner and E2E launcher edits select only workspace script checks", async () => {
+    const plan = await buildFixturePlan([
       "scripts/nx/checks.mjs",
       "scripts/nx/bundles.mjs",
       "scripts/run-e2e.mjs",
@@ -176,25 +214,25 @@ describe("Nx change selection", () => {
     ]);
   });
 
-  test("plugin marketplace edits run the workspace plugin checks", () => {
+  test("plugin marketplace edits run the workspace plugin checks", async () => {
     for (const file of [
       ".claude-plugin/marketplace.json",
       ".agents/plugins/marketplace.json",
       ".github/plugin/marketplace.json",
     ]) {
-      const plan = buildFixturePlan([file]);
+      const plan = await buildFixturePlan([file]);
       expect(plan.fallback).toBeNull();
       expect(plan.tasks).toContain("omnesis-workspace:nx-unit");
     }
-    const withPortal = buildFixturePlan([
+    const withPortal = await buildFixturePlan([
       "packages/gateway/portal/js/views/access/connect-dialog.js",
       ".agents/plugins/marketplace.json",
     ]);
     expect(withPortal.tasks).toContain("omnesis-workspace:nx-unit");
   });
 
-  test("version-only native release inputs request metadata validation without device tests", () => {
-    const plan = buildFixturePlan([
+  test("version-only native release inputs request metadata validation without device tests", async () => {
+    const plan = await buildFixturePlan([
       "android/app/build.gradle.kts",
       "ios/project.yml",
       "ios/Info.plist",
@@ -204,23 +242,28 @@ describe("Nx change selection", () => {
     expect(plan.tasks).toEqual(["omnesis-workspace:nx-guards", "release-metadata"]);
   });
 
-  test("narrative release files do not request behavioral bundles", () => {
+  test("narrative release files do not request behavioral bundles", async () => {
     expect(
       behavioralBundles([
         ".changeset/example.md",
         "packages/agent/CHANGELOG.md",
         "packages/watch/README.md",
+        "TELEMETRY.md",
       ]),
     ).toEqual([]);
     process.chdir(originalCwd);
-    const changeset = buildFixturePlan([".changeset/example.md"]);
+    const changeset = await buildFixturePlan([".changeset/example.md"]);
     expect(changeset.fallback).toBeNull();
     expect(changeset.bundles).toEqual([]);
+    process.chdir(originalCwd);
+    const telemetry = await buildFixturePlan(["TELEMETRY.md"]);
+    expect(telemetry.fallback).toBeNull();
+    expect(telemetry.bundles).toEqual([]);
   });
 
-  test("global and workspace-owned inputs retain their script validation", () => {
+  test("global and workspace-owned inputs retain their script validation", async () => {
     process.chdir(originalCwd);
-    const broad = buildFixturePlan(["nx.json"]);
+    const broad = await buildFixturePlan(["nx.json"]);
     expect(broad.affectedProjects).toEqual([]);
     expect(broad.tasks).toEqual(
       expect.arrayContaining([
@@ -229,11 +272,11 @@ describe("Nx change selection", () => {
       ]),
     );
     expect(broad.tasks.some((task) => /@omnesis\/.+:nx-unit$/.test(task))).toBe(false);
-    expect(buildFixturePlan(["website/index.html"]).affectedProjects).toEqual([
+    expect((await buildFixturePlan(["website/index.html"])).affectedProjects).toEqual([
       "omnesis-workspace",
     ]);
-    expect(buildFixturePlan(["docs/brain.md"]).bundles).toEqual([]);
-    const unmapped = buildFixturePlan(["packages/new-area/src/index.ts"]);
+    expect((await buildFixturePlan(["docs/brain.md"])).bundles).toEqual([]);
+    const unmapped = await buildFixturePlan(["packages/new-area/src/index.ts"]);
     expect(unmapped.fallback).toMatchObject({
       reason: "unsupported paths",
       paths: ["packages/new-area/src/index.ts"],
@@ -241,17 +284,40 @@ describe("Nx change selection", () => {
     expect(unmapped.tasks).toContain("omnesis-workspace:nx-unit-all");
   });
 
-  test("plans repository lint once instead of once per affected project", () => {
+  test("plans repository lint once instead of once per affected project", async () => {
     process.chdir(originalCwd);
-    const plan = buildFixturePlan(["packages/core/src/index.ts"]);
+    const plan = await buildFixturePlan(["packages/core/src/index.ts"]);
     expect(plan.tasks.filter((task) => task.endsWith(":nx-lint"))).toEqual([
       "omnesis-workspace:nx-lint",
     ]);
   });
 
-  test("representative Nx plans narrow leaf, portal, search and native changes", () => {
+  test("a file another project's unit config tests or measures selects that project", async () => {
     process.chdir(originalCwd);
-    const provider = buildFixturePlan(["packages/providers/google/src/index.ts"]);
+    const covered = await buildFixturePlan(["packages/gateway/src/http/step-up.ts"]);
+    expect(covered.affectedProjects).toContain("@omnesis/cloud-relay");
+    expect(covered.tasks).toContain("@omnesis/cloud-relay:nx-unit");
+    expect(covered.taskReasons["@omnesis/cloud-relay:nx-unit"]).toBe(
+      "unit config tests or measures packages/gateway/src/http/step-up.ts",
+    );
+
+    // The portal-only narrowing keeps a project that reaches the changed file.
+    const portal = await buildFixturePlan(["packages/gateway/portal/js/lib/gateway-passkey.js"]);
+    expect(portal.affectedProjects).toEqual(["@omnesis/cloud-relay", "omnesis-portal"]);
+    // A glob in the config reaches the files it matches.
+    expect(
+      (await buildFixturePlan(["packages/gateway/portal/js/components/cloud-pairing-login.js"]))
+        .affectedProjects,
+    ).toContain("@omnesis/cloud-relay");
+
+    const unrelated = await buildFixturePlan(["packages/gateway/src/runtime.ts"]);
+    expect(unrelated.affectedProjects).toContain("@omnesis/gateway");
+    expect(unrelated.affectedProjects).not.toContain("@omnesis/cloud-relay");
+  });
+
+  test("representative Nx plans narrow leaf, portal, search and native changes", async () => {
+    process.chdir(originalCwd);
+    const provider = await buildFixturePlan(["packages/providers/google/src/index.ts"]);
     expect(provider.affectedProjects).toEqual([
       "@omnesis/collector",
       "@omnesis/provider-google",
@@ -260,16 +326,46 @@ describe("Nx change selection", () => {
     ]);
     expect(provider.bundles).toEqual(["ingestion-providers", "source-lifecycle"]);
 
-    const portal = buildFixturePlan(["packages/gateway/portal/js/app.js"]);
+    const portal = await buildFixturePlan(["packages/gateway/portal/js/app.js"]);
     expect(portal.affectedProjects).toEqual(["omnesis-portal"]);
     expect(portal.bundles).toEqual(["portal"]);
 
-    expect(buildFixturePlan(["packages/gateway/src/search/query.ts"]).bundles).toContain(
+    expect((await buildFixturePlan(["packages/gateway/src/search/query.ts"])).bundles).toContain(
       "search-graph",
     );
-    const ios = buildFixturePlan(["ios/Sources/Omnesis/UI/SettingsView.swift"]);
+    const ios = await buildFixturePlan(["ios/Sources/Omnesis/UI/SettingsView.swift"]);
     expect(ios.affectedProjects).toEqual(["omnesis-workspace"]);
     expect(ios.bundles).toEqual(["ios-logic", "ios-snapshot"]);
+  });
+
+  test("one project graph answers each file set as nx show projects --affected does", async () => {
+    process.chdir(originalCwd);
+    const files = [
+      "packages/providers/google/src/index.ts",
+      "packages/gateway/portal/js/app.js",
+      "scripts/release/stage.mjs",
+      "packages/core/src/not-a-file.ts",
+    ];
+    const nx = nxInvocation([
+      "show",
+      "projects",
+      "--affected",
+      `--files=${files.join(",")}`,
+      "--json",
+    ]);
+    const cli = promisify(execFile)(nx.command, nx.args, {
+      encoding: "utf8",
+      env: { ...process.env, NX_DAEMON: "false" },
+      maxBuffer: 32 * 1024 * 1024,
+    });
+    const graph = new AffectedProjects();
+    try {
+      const answers = await Promise.all([files, files.slice(1, 2)].map((set) => graph.query(set)));
+      expect(answers[0]).toEqual(JSON.parse((await cli).stdout));
+      expect(answers[1]).toEqual(["omnesis-portal", "omnesis-workspace"]);
+    } finally {
+      graph.close();
+    }
   });
 
   test("every E2E test is reachable from at least one full bundle", () => {
@@ -562,6 +658,48 @@ process.exit(1);
     expect(process.stderr.write).not.toHaveBeenCalledWith(
       expect.stringContaining("Trying once more."),
     );
+  });
+
+  /** A stand-in for the affected-projects child that names one project per file. */
+  const answering = `
+process.on("disconnect", () => process.exit(0));
+process.on("message", ({ id, files }) => process.send({ id, projects: files.map((file) => "owner:" + file) }));
+process.send({ ready: true });
+`;
+
+  test("an affected child that dies without a word is started once more", async () => {
+    const query = command(`if (run === 1) process.kill(process.pid, "SIGKILL");\n${answering}`);
+    const warned = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const graph = new AffectedProjects(query.path);
+    try {
+      expect(await graph.query(["kept.ts"])).toEqual(["owner:kept.ts"]);
+      expect(await graph.query(["renamed.ts"])).toEqual(["owner:renamed.ts"]);
+    } finally {
+      graph.close();
+    }
+    expect(query.runs()).toBe(2);
+    const warning = warned.mock.calls.map(([text]) => String(text)).join("");
+    if (process.platform === "win32") expect(warning).toMatch(/exited [1-9]\d*/u);
+    else expect(warning).toContain(`${query.path} was killed by SIGKILL`);
+    expect(warning).toContain("Trying once more.");
+  });
+
+  test("a second silent death of the affected child fails its queries", async () => {
+    const query = command(`process.exit(7);`);
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const graph = new AffectedProjects(query.path);
+    const error = await graph.query(["kept.ts"]).catch((failure) => failure);
+    expect(query.runs()).toBe(2);
+    expect(error.message.split("\n")[0]).toBe(`${process.execPath} ${query.path} exited 7`);
+    await expect(graph.query(["kept.ts"])).rejects.toBe(error);
+  });
+
+  test("an affected child that explains its failure on stderr is not started again", async () => {
+    const query = command(`console.error("Failed to process project graph."); process.exit(1);`);
+    const graph = new AffectedProjects(query.path);
+    const error = await graph.query(["kept.ts"]).catch((failure) => failure);
+    expect(query.runs()).toBe(1);
+    expect(error.message).toContain("stderr:\nFailed to process project graph.");
   });
 
   test("output that is not JSON is not tried again", () => {

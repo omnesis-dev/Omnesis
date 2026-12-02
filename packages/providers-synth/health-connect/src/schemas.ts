@@ -380,6 +380,7 @@ export const HC_ACTIVITY: AnalyticsTableSchema = {
     "Steps, distance, active/total calories, floors & elevation climbed, VO2 max, wheelchair pushes, activity intensity.",
   columns: hcSampleColumns("hc_activity"),
   primaryKey: ["id"],
+  sharedDiscriminatorColumn: "account_id",
   // A tall table: one upstream record fans out into several rows sharing
   // `record_id`, and the upstream deletes the record, not the row.
   deleteKey: ["record_id"],
@@ -401,6 +402,7 @@ export const HC_VITALS: AnalyticsTableSchema = {
     "Heart rate, resting heart rate, HRV, blood pressure, SpO2, blood glucose, body temperature, respiratory rate.",
   columns: hcSampleColumns("hc_vitals"),
   primaryKey: ["id"],
+  sharedDiscriminatorColumn: "account_id",
   // A tall table: one upstream record fans out into several rows sharing
   // `record_id`, and the upstream deletes the record, not the row.
   deleteKey: ["record_id"],
@@ -421,6 +423,7 @@ export const HC_BODY: AnalyticsTableSchema = {
     "Weight, height, body fat, lean mass, bone mass, body water mass, basal metabolic rate.",
   columns: hcSampleColumns("hc_body"),
   primaryKey: ["id"],
+  sharedDiscriminatorColumn: "account_id",
   // A tall table: one upstream record fans out into several rows sharing
   // `record_id`, and the upstream deletes the record, not the row.
   deleteKey: ["record_id"],
@@ -441,6 +444,7 @@ export const HC_NUTRITION: AnalyticsTableSchema = {
     "Per-nutrient intake (energy, macros, micros) and hydration, one row per nutrient reading.",
   columns: hcSampleColumns("hc_nutrition"),
   primaryKey: ["id"],
+  sharedDiscriminatorColumn: "account_id",
   // A tall table: one upstream record fans out into several rows sharing
   // `record_id`, and the upstream deletes the record, not the row.
   deleteKey: ["record_id"],
@@ -503,6 +507,7 @@ export const HC_SLEEP: AnalyticsTableSchema = {
     { name: "metadata", type: "JSON", description: "Extra fields", nullable: true },
   ],
   primaryKey: ["id"],
+  sharedDiscriminatorColumn: "account_id",
   // A tall table: one upstream record fans out into several rows sharing
   // `session_id`, and the upstream deletes the record, not the row.
   deleteKey: ["session_id"],
@@ -555,6 +560,7 @@ export const HC_MINDFULNESS: AnalyticsTableSchema = {
     { name: "metadata", type: "JSON", description: "Extra fields", nullable: true },
   ],
   primaryKey: ["id"],
+  sharedDiscriminatorColumn: "account_id",
   semanticTimeColumn: "start_time",
   record: {
     titleColumns: ["title", "session_type"],
@@ -607,6 +613,7 @@ export const HC_EXERCISE: AnalyticsTableSchema = {
     { name: "metadata", type: "JSON", description: "Extra fields", nullable: true },
   ],
   primaryKey: ["id"],
+  sharedDiscriminatorColumn: "account_id",
   semanticTimeColumn: "start_time",
   record: {
     titleColumns: ["title", "exercise_type"],
@@ -684,6 +691,7 @@ export const HC_CYCLE: AnalyticsTableSchema = {
     { name: "metadata", type: "JSON", description: "Extra fields", nullable: true },
   ],
   primaryKey: ["id"],
+  sharedDiscriminatorColumn: "account_id",
   exampleQueries: [
     "SELECT date_trunc('day', start_time) AS day, text_value FROM hc_cycle WHERE metric_slug = 'menstruation_flow' ORDER BY day DESC LIMIT 30",
   ],

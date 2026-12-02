@@ -25,6 +25,9 @@ const workflow = () =>
   parse(readFileSync(new URL("../../.github/workflows/windows.yml", import.meta.url), "utf8"));
 
 describe("Windows CI coverage", () => {
+  test("keeps real Git under the build provenance isolation in focused Windows coverage", () => {
+    expect(FOCUSED_UNIT_FILES).toContain("scripts/release/telemetry-build.test.mjs");
+  });
   test("keeps manual history cleanup filesystem ownership in focused Windows coverage", () => {
     for (const file of [
       "packages/gateway/src/storage/history-cleanup.test.ts",
@@ -78,8 +81,22 @@ describe("Windows CI coverage", () => {
     expect(config.on.workflow_dispatch.inputs.lane).toMatchObject({
       type: "choice",
       default: "all",
-      options: ["all", "unit", "adapters", "e2e", "portal"],
+      options: ["all", "unit", "adapters", "e2e", "portal", "agents"],
     });
+    // The agents lane runs only the native agent integrations job: the matrix
+    // job is skipped for it, and for nothing else.
+    const matrixJobRuns = (event, lane = "all") =>
+      runInNewContext(config.jobs.windows.if.slice(3, -2), {
+        github: { event_name: event },
+        inputs: { lane },
+      });
+    expect(matrixJobRuns("workflow_dispatch", "agents")).toBe(false);
+    for (const lane of ["all", "unit", "adapters", "e2e", "portal"])
+      expect(matrixJobRuns("workflow_dispatch", lane)).toBe(true);
+    for (const event of ["schedule", "pull_request"]) {
+      expect(matrixJobRuns(event)).toBe(true);
+      expect(matrixJobRuns(event, "agents")).toBe(true);
+    }
     expect(matrix("workflow_dispatch", "unit").map(({ lane }) => lane)).toEqual([
       "unit",
       "adapters",
@@ -155,7 +172,11 @@ describe("Windows CI coverage", () => {
       });
     expect(enabled("schedule")).toBe(true);
     expect(enabled("workflow_dispatch")).toBe(true);
-    for (const lane of ["unit", "e2e", "portal"]) {
+    expect(enabled("workflow_dispatch", "agents")).toBe(true);
+    expect(enabled("schedule", "agents")).toBe(true);
+    expect(enabled("pull_request", "agents")).toBe(false);
+    expect(enabled("workflow_dispatch", "agents", true)).toBe(false);
+    for (const lane of ["unit", "adapters", "e2e", "portal"]) {
       expect(enabled("workflow_dispatch", lane)).toBe(false);
       expect(enabled("schedule", lane)).toBe(true);
     }
@@ -434,6 +455,12 @@ describe("Windows CI coverage", () => {
     );
     expect(step.run).toContain('if ($env:SHARD) { $checkArgs += "--shard=$env:SHARD" }');
     expect(step.run).toContain("node @checkArgs");
+    // A native crash prints nothing of its own, so the step names the real status.
+    expect(step.run).toContain("$status = $LASTEXITCODE");
+    expect(step.run).toContain(
+      "if ($status -ne 0) { Write-Host ('[step] with-test-embedder.mjs exited {0} (0x{0:X8})' -f $status) }",
+    );
+    expect(step.run).toMatch(/exit \$status\s*$/);
     expect(step.env.SHARD).toBe("${{ matrix.shard }}");
     expect(step.env).toHaveProperty("OMNESIS_TEST_EMBEDDER_CACHE");
   });

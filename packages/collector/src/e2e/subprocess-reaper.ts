@@ -25,8 +25,13 @@ import {
   ownedProcessCleanupReceipt,
 } from "@omnesis/core";
 import { waitForWindowsTreeExit } from "./windows-tree-drain.js";
-import type { ChildProcess } from "node:child_process";
 import { getOwnedE2EProcess, type OwnedE2EProcess } from "./e2e-owned-process.js";
+import {
+  describeGroupMembers,
+  memberIsDead,
+  processGroupMembers,
+} from "./process-group-members.js";
+import type { ChildProcess } from "node:child_process";
 
 /** Process-group leader PIDs of detached children still expected to be alive. */
 const liveGroups = new Set<number>();
@@ -170,17 +175,95 @@ function signalGroup(proc: ChildProcess, signal: NodeJS.Signals): void {
   }
 }
 
-/** Whether any member of the detached process group is still alive. */
-function subprocessGroupAlive(proc: ChildProcess): boolean {
+/**
+ * What `kill(-pgid, 0)` says about the detached process group: `absent` when no
+ * process carries its id, `signalable` when at least one member could be
+ * signalled, `refused` (EPERM) when the group exists but no member could be.
+ *
+ * `refused` does not say whether anything is running. macOS answers EPERM for a
+ * group whose members are all zombies, because its process-group signalling
+ * skips zombies, while Linux signals a zombie and succeeds. Every platform also
+ * answers EPERM when the only members it finds belong to another user, and
+ * those may well be running.
+ */
+type GroupProbe = "absent" | "signalable" | "refused";
+
+function probeSubprocessGroup(proc: ChildProcess): GroupProbe {
   if (process.platform === "win32" || typeof proc.pid !== "number") {
-    return proc.exitCode === null && proc.signalCode === null;
+    return proc.exitCode === null && proc.signalCode === null ? "signalable" : "absent";
   }
   try {
     process.kill(-proc.pid, 0);
-    return true;
+    return "signalable";
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
+    return (error as NodeJS.ErrnoException).code === "EPERM" ? "refused" : "absent";
   }
+}
+
+/** Whether the detached process group still exists — including dead members not yet reaped. */
+function subprocessGroupExists(proc: ChildProcess): boolean {
+  return probeSubprocessGroup(proc) !== "absent";
+}
+
+/**
+ * Whether any member of the detached process group is still running.
+ *
+ * The probe alone cannot tell: on Linux `kill(-pgid, 0)` also succeeds while
+ * every member is a zombie that its parent has not reaped yet, and on macOS it
+ * fails with EPERM for such a group, the same answer it gives for a running
+ * member owned by another user. The leader is reaped by this process's event
+ * loop, whose poll phase can run after the timer that checks the deadline when
+ * the runner is loaded; an orphan is reaped by init or a subreaper on its own
+ * schedule. A dead member holds nothing a later test needs, so a group whose
+ * listed members are all dead counts as gone, whatever the probe said.
+ *
+ * An unknown member is reported alive, never assumed dead: when the members
+ * cannot be listed, the group is running. When none is listed although the
+ * probe found the group, the group emptied in between only if the listing sees
+ * every process. macOS `ps -A` does; Linux `/proc` can hide other users'
+ * processes (`hidepid`), and on Linux EPERM means exactly such a member, so
+ * there the probe's answer stands.
+ */
+function subprocessGroupRunning(proc: ChildProcess): boolean {
+  const probe = probeSubprocessGroup(proc);
+  if (probe === "absent") return false;
+  if (process.platform === "win32" || typeof proc.pid !== "number") return true;
+  const members = processGroupMembers(proc.pid);
+  if (members === null) return true;
+  if (members.length === 0) return probe === "signalable" || process.platform === "linux";
+  return members.some((member) => !memberIsDead(member));
+}
+
+/** How long a dead leader that this process spawned may take to be reaped. */
+const LEADER_REAP_BOUND_MS = 2_000;
+
+/**
+ * Once the group is dead, wait for this process to reap a leader it spawned, so
+ * a resolved teardown still means the child's exit status is known. A dead
+ * child is reaped on the event loop's next poll phase; the bound only guards
+ * against a caller handing in something that is not a real child.
+ */
+async function leaderReaped(proc: ChildProcess): Promise<void> {
+  if (typeof proc.pid !== "number" || proc.exitCode !== null || proc.signalCode !== null) return;
+  const leader = processGroupMembers(proc.pid)?.find((member) => member.pid === proc.pid);
+  if (!leader || leader.ppid !== process.pid) return;
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([
+    new Promise<void>((resolve) => proc.once("exit", () => resolve())),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, LEADER_REAP_BOUND_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+}
+
+/** The group's members still listed, for a failure that has to name them. */
+function survivorsDescription(proc: ChildProcess): string {
+  if (typeof proc.pid !== "number") return "";
+  const members = processGroupMembers(proc.pid, { detail: true });
+  if (members === null) return " (its members could not be listed)";
+  if (members.length === 0) return " (no member is listed any more)";
+  return `: ${describeGroupMembers(members)}`;
 }
 
 /**
@@ -202,13 +285,13 @@ function reapAfterLeaderExit(proc: ChildProcess, pid: number): void {
       });
     return;
   }
-  if (!subprocessGroupAlive(proc)) {
+  if (!subprocessGroupExists(proc)) {
     liveGroups.delete(pid);
     return;
   }
   signalGroup(proc, "SIGKILL");
   const watch = (): void => {
-    if (!subprocessGroupAlive(proc)) {
+    if (!subprocessGroupExists(proc)) {
       liveGroups.delete(pid);
       return;
     }
@@ -218,15 +301,29 @@ function reapAfterLeaderExit(proc: ChildProcess, pid: number): void {
   watch();
 }
 
-/** Resolve true only when the whole process group disappears within `ms`. */
+/** How often a waiting teardown lists the group's members to look past dead ones. */
+const MEMBER_LISTING_INTERVAL_MS = 250;
+
+/**
+ * Resolve true only when no member of the process group is running within `ms`.
+ * The probe is cheap and runs every 25 ms; listing members costs a scan of every
+ * process, so it runs every MEMBER_LISTING_INTERVAL_MS and once more before
+ * giving up.
+ */
 async function groupGoneWithin(proc: ChildProcess, ms: number): Promise<boolean> {
   const deadline = Date.now() + ms;
-  while (subprocessGroupAlive(proc)) {
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) return false;
+  let nextListing = Date.now() + MEMBER_LISTING_INTERVAL_MS;
+  for (;;) {
+    if (!subprocessGroupExists(proc)) return true;
+    const now = Date.now();
+    const remaining = deadline - now;
+    if (remaining <= 0 || now >= nextListing) {
+      if (!subprocessGroupRunning(proc)) return true;
+      if (remaining <= 0) return false;
+      nextListing = now + MEMBER_LISTING_INTERVAL_MS;
+    }
     await new Promise<void>((resolve) => setTimeout(resolve, Math.min(25, remaining)));
   }
-  return true;
 }
 
 const terminations = new WeakMap<ChildProcess, Promise<void>>();
@@ -313,22 +410,17 @@ async function terminateSubprocessGroup(
     }
     throw new Error(`subprocess group ${proc.pid} survived ${initialSignal} and SIGKILL`);
   }
-  if (!subprocessGroupAlive(proc)) {
+  const gone = async (): Promise<void> => {
+    await leaderReaped(proc);
     unregisterSubprocessGroup(proc);
-    return;
-  }
+  };
+  if (!subprocessGroupRunning(proc)) return gone();
   signalGroup(proc, initialSignal);
-  if (await groupGoneWithin(proc, termGraceMs)) {
-    unregisterSubprocessGroup(proc);
-    return;
-  }
+  if (await groupGoneWithin(proc, termGraceMs)) return gone();
   signalGroup(proc, "SIGKILL");
-  if (await groupGoneWithin(proc, killGraceMs)) {
-    unregisterSubprocessGroup(proc);
-    return;
-  }
+  if (await groupGoneWithin(proc, killGraceMs)) return gone();
   throw new Error(
-    `subprocess group ${proc.pid ?? "with no pid"} survived ${initialSignal} and SIGKILL`,
+    `subprocess group ${proc.pid ?? "with no pid"} survived ${initialSignal} and SIGKILL${survivorsDescription(proc)}`,
   );
 }
 

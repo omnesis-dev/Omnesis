@@ -11,6 +11,7 @@ import dev.omnesis.android.feature.activitysegments.ActivitySegmentsIntegration
 import dev.omnesis.android.feature.activitysegments.ActivitySegmentsSessionProvider
 import dev.omnesis.android.feature.activitysegments.ActivitySegmentsSettings
 import dev.omnesis.android.feature.activitysegments.ActivitySegmentsSyncCoordinator
+import dev.omnesis.android.transport.SyncPassProgress
 import dev.omnesis.android.transport.PermissionHealthCoordinator
 import dev.omnesis.android.transport.SourceMembership
 import dev.omnesis.android.transport.SourceSyncStatusReader
@@ -48,6 +49,8 @@ class ActivitySegmentsViewModel @Inject constructor(
         val permissionPermanentlyDenied: Boolean = false,
         val availability: ActivitySegmentsAvailability = ActivitySegmentsAvailability.NotSupported,
         val syncing: Boolean = false,
+        /** This phone's running pass of the source, whoever started it; null while none runs. */
+        val pass: SyncPassProgress? = null,
         /** Outcome of the most recent in-app sync; null until one ran this session. */
         val lastResult: ActivitySegmentsSyncCoordinator.SyncResult? = null,
         /** Gateway-owned status, including background and remotely requested runs. */
@@ -69,6 +72,7 @@ class ActivitySegmentsViewModel @Inject constructor(
         // a StateFlow hands a new collector its current value, so a refusal
         // that already stands is in state before refresh() reads it.
         observeMembershipRefusals()
+        observeSyncPass()
         observeAuthoritativeStatus()
         refresh()
     }
@@ -132,6 +136,12 @@ class ActivitySegmentsViewModel @Inject constructor(
             } catch (_: Exception) {
                 // Preserve the last useful status until a later resume or socket event.
             }
+        }
+    }
+
+    private fun observeSyncPass() {
+        viewModelScope.launch {
+            integration.livePass.progress.collect { pass -> _state.update { it.copy(pass = pass) } }
         }
     }
 

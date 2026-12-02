@@ -898,7 +898,7 @@ describe("AppleCalendarSource", () => {
     const inc2 = await source.sync(inc1.cursor);
     expect(inc2.documents).toHaveLength(1);
     expect(inc2.hasMore).toBe(false);
-    expect(inc2.progress).toEqual({ phase: "incremental", processed: 1, total: 101 });
+    expect(inc2.progress).toEqual({ phase: "incremental", processed: 101, total: 101 });
 
     const ids = new Set([...inc1.documents, ...inc2.documents].map((d) => d.externalId));
     expect(ids.size).toBe(101);
@@ -1121,6 +1121,43 @@ describe("AppleCalendarSource", () => {
     expect(page1.progress).toEqual({ phase: "bootstrap", processed: 100, total: 101 });
 
     const page2 = await source.sync(page1.cursor);
+    expect(page2.progress).toEqual({ phase: "bootstrap", processed: 101, total: 101 });
+  });
+
+  test("progress counts each cycle from the start, including a drift rescan", async () => {
+    for (let i = 1; i <= 120; i++) {
+      insertEvent(testDb, { pk: i, lastModified: TS_2024_03_08 + 200 + i });
+    }
+    const b1 = await source.sync(null);
+    expect(b1.progress).toEqual({ phase: "bootstrap", processed: 100, total: 120 });
+    const b2 = await source.sync(b1.cursor);
+    expect(b2.progress).toEqual({ phase: "bootstrap", processed: 120, total: 120 });
+    expect(b2.cursor.cycleProcessed).toBeUndefined();
+
+    // An edit stamped below the watermark schedules a rescan in the same run.
+    testDb
+      .prepare(`UPDATE CalendarItem SET last_modified = ?, summary = ? WHERE ROWID = 1`)
+      .run(TS_2024_03_08 + 100, "Edited title");
+    const drift = await source.sync(b2.cursor);
+    expect(drift.hasMore).toBe(true);
+
+    const r1 = await source.sync(drift.cursor);
+    expect(r1.progress).toEqual({ phase: "rescan", processed: 100, total: 120 });
+    const r2 = await source.sync(r1.cursor);
+    expect(r2.hasMore).toBe(false);
+    expect(r2.progress).toEqual({ phase: "rescan", processed: 120, total: 120 });
+  });
+
+  test("a cursor with a malformed cycleProcessed is accepted and counts from 0", async () => {
+    for (let i = 1; i <= 101; i++) {
+      insertEvent(testDb, { pk: i, lastModified: TS_2024_03_08 + i });
+    }
+    const page1 = await source.sync(null);
+    const cursor = { ...page1.cursor, cycleProcessed: "many" };
+    expect(validateAppleCalendarSyncCursor(cursor)).not.toBeNull();
+
+    const page2 = await source.sync(cursor);
+    expect(page2.documents).toHaveLength(1);
     expect(page2.progress).toEqual({ phase: "bootstrap", processed: 1, total: 101 });
   });
 

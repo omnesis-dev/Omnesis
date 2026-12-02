@@ -278,39 +278,6 @@ extension GatewayRoutingProxyTests {
         XCTAssertTrue(released, "Cancelled listener retained its endpoint")
     }
 
-    func testProductionProxyFallsBackOnlyWhileSelectingTCPBeforeAnyTLSBytes() async throws {
-        let peer = try CloudPairingSOCKSPeer()
-        defer { peer.stop() }
-        let unavailable = try reserveUnavailablePort()
-        defer { Darwin.close(unavailable.fd) }
-        let route = try XCTUnwrap(try GatewayDirectRoute(
-            origin: XCTUnwrap(URL(string: "https://gateway.example.test")),
-            candidates: [
-                GatewayDirectCandidate(address: "127.0.0.1", port: Int(unavailable.port)),
-                GatewayDirectCandidate(address: "127.0.0.1", port: peer.info.targetPort),
-            ],
-            allowLoopbackForTesting: true
-        ))
-        let limits = GatewayRoutingProxy.Limits(handshake: 1, attempt: 0.05, lanBudget: 1, fallback: 0.1, idle: 1)
-        let proxy = try GatewayRoutingProxy(route: route, limits: limits, listenPort: 0)
-        defer { proxy.close() }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForResource = 3
-        proxy.configure(configuration)
-        let pin = PinnedSession(
-            fingerprintHex: peer.info.fingerprint,
-            host: route.host,
-            systemTrust: { _, _ in false },
-            requireCertificateValidity: true
-        )
-        let session = URLSession(configuration: configuration, delegate: pin, delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
-        var request = try URLRequest(url: XCTUnwrap(URL(string: "https://gateway.example.test/probe")))
-        request.setValue("Bearer device-test-token", forHTTPHeaderField: "Authorization")
-        let (data, _) = try await session.data(for: request)
-        try assertCanonicalIdentity(data)
-    }
-
     func testInitialRecoveryRequiresAStableNonzeroEndpoint() throws {
         let route = try GatewayDirectRoute.maintained(origin: XCTUnwrap(URL(string: "https://gateway.example.test")), candidates: [])
         XCTAssertThrowsError(try GatewayRoutingProxy(route: route, limits: .production, listenPort: 0, recoverInitialListener: true))
@@ -384,7 +351,7 @@ extension GatewayRoutingProxyTests {
         }
     }
 
-    private func reserveUnavailablePort() throws -> (fd: Int32, port: UInt16) {
+    func reserveUnavailablePort() throws -> (fd: Int32, port: UInt16) {
         let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { throw URLError(.cannotConnectToHost) }
         var address = sockaddr_in()
@@ -442,7 +409,7 @@ extension GatewayRoutingProxyTests {
         return result
     }
 
-    private func assertCanonicalIdentity(_ data: Data) throws {
+    func assertCanonicalIdentity(_ data: Data) throws {
         let result = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: String])
         XCTAssertEqual(result["sni"], "gateway.example.test")
         XCTAssertEqual(result["host"], "gateway.example.test")

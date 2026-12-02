@@ -31,6 +31,7 @@ import {
 } from "./ws-messages.js";
 import { PAIRING_PROTOCOL_MIN_VERSION, PAIRING_PROTOCOL_VERSION } from "./pairing-protocol.js";
 import { MINIMUM_CLIENT_VERSIONS } from "./client-version.js";
+import { PREVIEW_STORE_SCHEMA_VERSION } from "./utils.js";
 import {
   PUSH_RELAY_PROTOCOL_MAX_VERSION,
   PUSH_RELAY_PROTOCOL_MIN_VERSION,
@@ -43,7 +44,11 @@ import type { DeviceKind } from "@omnesis/types";
  * recovered. Each value is a contract, not just a label:
  *
  * - `numbered-migrations` — a `PRAGMA user_version` chain replayed forward on
- *   boot; the migration list is append-only and contiguous (`omnesis.db`).
+ *   boot; the migration list is append-only and contiguous (`previews.db`).
+ * - `keyed-migrations` — a closed numbered chain replayed forward on boot,
+ *   then migrations identified by key, each applied once and recorded in the
+ *   store (`omnesis.db`). Builds that add migrations on different branches
+ *   never collide on a number.
  * - `derivable` — fully rebuildable from another store, so migrations may
  *   repair or simply wipe-and-rebuild with no rollback promise (`index.db`,
  *   `index.usearch`, rebuilt from `omnesis.db`).
@@ -58,7 +63,12 @@ import type { DeviceKind } from "@omnesis/types";
  *   validates and migrates its own cursor / local store.
  */
 export type StorePolicy =
-  "numbered-migrations" | "derivable" | "source-schema-evolved" | "in-place" | "provider-owned";
+  | "numbered-migrations"
+  | "keyed-migrations"
+  | "derivable"
+  | "source-schema-evolved"
+  | "in-place"
+  | "provider-owned";
 
 export interface StoreCompat {
   readonly policy: StorePolicy;
@@ -68,6 +78,20 @@ export interface StoreCompat {
    * whose policy has no single version number.
    */
   readonly version: number | null;
+  /** The migrations this build knows, for a `keyed-migrations` store. */
+  readonly migrations?: KeyedMigrationsCompat;
+}
+
+export interface KeyedMigrationsCompat {
+  /** The last numbered migration, which every keyed migration follows. */
+  readonly numberedHead: number;
+  /**
+   * The last keyed migration in this build's list, or `null` before any. A
+   * label: builds on different branches can share a head with different sets.
+   */
+  readonly head: string | null;
+  /** How many keyed migrations this build knows. */
+  readonly count: number;
 }
 
 /**
@@ -94,7 +118,7 @@ export interface CompatManifest {
   /** Lockstep product version of this build (semver). */
   readonly productVersion: string;
   readonly stores: {
-    /** `omnesis.db` — the document store; numbered migrations. */
+    /** `omnesis.db` — the document store; keyed migrations. */
     readonly mainDb: StoreCompat;
     /** `index.db` + `index.usearch` — derivable from `omnesis.db`. */
     readonly indexDb: StoreCompat;
@@ -104,6 +128,12 @@ export interface CompatManifest {
     readonly config: StoreCompat;
     /** Per-source sync cursors and provider-local stores. */
     readonly cursors: StoreCompat;
+    /**
+     * `previews.db` — one image per document. Not derivable (a screenshot
+     * cannot be taken again after the fact), so it carries its own numbered
+     * schema in `user_version`, upgraded forward on open.
+     */
+    readonly previewDb: StoreCompat;
   };
   readonly protocols: {
     /** Device WebSocket protocol — exact-match gate (lockstep). */
@@ -155,25 +185,31 @@ export interface ClientCompat {
 }
 
 /**
- * Assemble the manifest from the static `@omnesis/core` facts plus the two
- * runtime numbers the gateway owns: its product version and the main-DB
- * schema head (`LATEST_SCHEMA_VERSION`). Keeping this a builder — rather than
- * a frozen constant — is what lets the gateway feed in
- * `data/migrations.ts`'s `LATEST_SCHEMA_VERSION` without `@omnesis/core`
- * having to depend on `@omnesis/gateway`.
+ * Assemble the manifest from the static `@omnesis/core` facts plus the
+ * runtime facts the gateway owns: its product version, the main-DB schema
+ * version (`LATEST_SCHEMA_VERSION`) and the migrations it knows. Keeping this a
+ * builder — rather than a frozen constant — is what lets the gateway feed in
+ * `data/migrations.ts`'s facts without `@omnesis/core` having to depend on
+ * `@omnesis/gateway`.
  */
 export function buildCompatManifest(args: {
   productVersion: string;
   mainDbSchemaVersion: number;
+  mainDbMigrations: KeyedMigrationsCompat;
 }): CompatManifest {
   return {
     productVersion: args.productVersion,
     stores: {
-      mainDb: { policy: "numbered-migrations", version: args.mainDbSchemaVersion },
+      mainDb: {
+        policy: "keyed-migrations",
+        version: args.mainDbSchemaVersion,
+        migrations: args.mainDbMigrations,
+      },
       indexDb: { policy: "derivable", version: null },
       analyticsDb: { policy: "source-schema-evolved", version: null },
       config: { policy: "in-place", version: CONFIG_SCHEMA_VERSION },
       cursors: { policy: "provider-owned", version: null },
+      previewDb: { policy: "numbered-migrations", version: PREVIEW_STORE_SCHEMA_VERSION },
     },
     protocols: {
       ws: PROTOCOL_VERSION,

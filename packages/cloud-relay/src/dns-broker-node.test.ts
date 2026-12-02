@@ -10,6 +10,7 @@ import * as core from "@omnesis/core";
 import { ensurePrivateDirs, execWindowsJob, inspectWindowsPrivatePathSync } from "@omnesis/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { markedFileError, onWindowsBoundary } from "../test/private-operation-fixture.js";
+import { oneLoginWindow } from "../test/support.js";
 import * as privateCredentials from "./google-credentials.js";
 import { savePrivateJson } from "./google-credentials.js";
 import { FileBrokerStore, createDnsBrokerServer } from "./dns-broker-node.js";
@@ -146,6 +147,7 @@ test("admission limits, broker failures and broken responses end the request", a
       maxPerMinute: 60,
       maxPerMinutePerClient: 1,
     },
+    loginClock: oneLoginWindow,
   });
   try {
     expect((await fetch(`${url}/_dns/v2/health`)).status).toBe(201);

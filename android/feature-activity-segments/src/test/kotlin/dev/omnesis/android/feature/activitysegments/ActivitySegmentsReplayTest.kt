@@ -216,4 +216,31 @@ class ActivitySegmentsReplayTest {
         coordinator().syncNow()
         assertEquals(1, rows.size)
     }
+
+    @Test fun `history replay reports each page against the records it resends`() = runTest {
+        history.upsertAll((0 until 250).map { segment(it) })
+        val events = mutableListOf<JsonObject>()
+        var now = start + 86_400_000L
+        val http = GatewayHttp(OkHttpClient(), server.url("/").toString(), "test-token")
+        val coordinator = ActivitySegmentsSyncCoordinator(
+            buffer, history, AnalyticsClient(http), DocumentsClient(http),
+            ActivitySegmentsSettings(InMemoryKeyValueStore()).apply { activitySegmentsEnabled = true },
+            { true }, { ActivitySegmentsAvailability.Available }, { _, payload -> events += payload },
+            // Every reading of the clock is a few seconds on, so no count is held back.
+            { Instant.ofEpochMilli(now).also { now += 3_000L } },
+        )
+
+        assertTrue(coordinator.syncNow() is ActivitySegmentsSyncCoordinator.SyncResult.Success)
+
+        val reports = events
+            .filter { it["state"]!!.jsonPrimitive.content == "syncing" && "progress" in it }
+            .map { it["progress"]!!.jsonObject }
+        assertEquals(listOf("0", "200", "250"), reports.map { it["processed"]!!.jsonPrimitive.content })
+        reports.forEach {
+            assertEquals("resending-history", it["phase"]!!.jsonPrimitive.content)
+            assertEquals("Resending activity history", it["message"]!!.jsonPrimitive.content)
+            assertEquals("250", it["total"]!!.jsonPrimitive.content)
+        }
+        assertEquals("completed", events.last()["state"]!!.jsonPrimitive.content)
+    }
 }

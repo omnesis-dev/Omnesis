@@ -98,7 +98,7 @@ struct RepairDeviceForm: View {
 
                 if let error {
                     Text(error)
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(Theme.danger)
                 }
 
@@ -108,7 +108,7 @@ struct RepairDeviceForm: View {
                     HStack {
                         if submitting { ProgressView().controlSize(.small) }
                         Text(submitting ? "Generating…" : "Generate repair code")
-                            .font(.system(size: 14, weight: .semibold))
+                            .scaledFont(size: 14, weight: .semibold)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -176,7 +176,7 @@ struct PairDeviceForm: View {
 
                 if let error {
                     Text(error)
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(Theme.danger)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -187,7 +187,7 @@ struct PairDeviceForm: View {
                     HStack {
                         if submitting { ProgressView().controlSize(.small) }
                         Text(submitting ? "Generating…" : "Generate pairing code")
-                            .font(.system(size: 14, weight: .semibold))
+                            .scaledFont(size: 14, weight: .semibold)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -202,7 +202,7 @@ struct PairDeviceForm: View {
     private func field(_ title: String, @ViewBuilder _ control: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text(title)
-                .font(.system(size: 12, weight: .semibold))
+                .scaledFont(size: 12, weight: .semibold)
                 .foregroundStyle(Theme.textSecondary)
             control()
         }
@@ -341,7 +341,7 @@ struct PairingResultView: View {
                     .foregroundStyle(Theme.textSecondary)
                 ForEach(agentConnectCommands(gatewayURL: gatewayURL, pairingCode: pending.pairingCode), id: \.self) { command in
                     Text(command)
-                        .font(.system(size: 12, design: .monospaced))
+                        .scaledFont(size: 12, design: .monospaced)
                         .foregroundStyle(Theme.textPrimary)
                         .textSelection(.enabled)
                         .padding(Theme.Spacing.sm)
@@ -365,11 +365,11 @@ struct PairingResultView: View {
     private var codeBlock: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             Text("PAIRING CODE")
-                .font(.system(size: 10, weight: .semibold))
+                .scaledFont(size: 10, weight: .semibold)
                 .tracking(0.6)
                 .foregroundStyle(Theme.textMuted)
             Text(pending.pairingCode)
-                .font(.system(size: 22, weight: .bold, design: .monospaced))
+                .scaledFont(size: 22, weight: .bold, design: .monospaced)
                 .foregroundStyle(Theme.textPrimary)
                 .textSelection(.enabled)
             ExpiryCountdown(expiresAt: pending.expiresAt)
@@ -473,14 +473,14 @@ struct PairingResultView: View {
                             copied = true
                         } label: {
                             Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-                                .font(.system(size: 12, weight: .medium))
+                                .scaledFont(size: 12, weight: .medium)
                                 .foregroundStyle(Theme.accent)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Copy pairing JSON")
                     }
                     Text(payload)
-                        .font(.system(size: 10, design: .monospaced))
+                        .scaledFont(size: 10, design: .monospaced)
                         .foregroundStyle(Theme.textMuted)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -618,7 +618,7 @@ struct ExpiryCountdown: View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
             let remaining = max(0, (expiresAt - Int64(Date().timeIntervalSince1970 * 1000)) / 1000)
             Text(remaining > 0 ? "expires in \(remaining)s" : "expired — generate a new code")
-                .font(.system(size: 12))
+                .scaledFont(size: 12)
                 .foregroundStyle(remaining > 0 ? Theme.textMuted : Theme.danger)
         }
     }

@@ -7,7 +7,8 @@ import Foundation
 /// (`packages/gateway/src/http/step-up.ts`). Once a passkey is confirmed on the gateway, a change
 /// that loosens it (approving a device, adding a device, a token, automatic joins) needs that
 /// passkey on the gateway's own page when it comes through the relay or from a device that joined
-/// by signing in. The app has no ceremony of its own for it, so it sends the person to that page.
+/// by signing in. Safari capture runs that confirmation from the app (`GatewayStepUp`) where the
+/// gateway offers it; the other actions still send the person to that page.
 ///
 /// - `required` is 428 `STEP_UP_REQUIRED`: the gateway's page can confirm it.
 /// - `unavailable` is 403 `STEP_UP_UNAVAILABLE`: a security lock is on, or the gateway has no

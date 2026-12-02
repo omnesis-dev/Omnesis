@@ -375,6 +375,22 @@ function createContainmentChecker(roots: string[]): (path: string) => string | n
 }
 
 /**
+ * Whether the file at a recorded path may hold other bytes than the ones last
+ * read. A modification time alone misses a save inside one filesystem
+ * timestamp tick — an editor's temporary file renamed over the original, or a
+ * rewrite on a filesystem with whole-second times — and a missed change stays
+ * missed until the next edit. A new file at the path or a new length gives
+ * such a save away. A skip's record may keep the stat of an earlier read (an
+ * unreadable file keeps its last document's), so a skipped file is retried on
+ * its modification time or its age.
+ */
+function changedOnDisk(prev: LocalFileState, file: LocalFileEntry): boolean {
+  if (prev.mtime !== file.mtime) return true;
+  if (prev.skipped) return false;
+  return prev.size !== file.size || fileIdentityKey(prev) !== fileIdentityKey(file);
+}
+
+/**
  * Stable identity ladder, mirroring Obsidian minus frontmatter: a
  * just-vanished file with a matching `(rawHash, size)` is a pure move (the
  * bytes didn't change — the rendered content hash can't be used here because
@@ -666,7 +682,7 @@ export default defineSource({
             prev.fileIdentity !== file.fileIdentity;
           if (cutoffMs !== null && file.mtime < cutoffMs && !needsPartition && !needsExactIdentity)
             continue;
-          if (!prev || prev.mtime !== file.mtime || needsPartition || needsExactIdentity) {
+          if (!prev || changedOnDisk(prev, file) || needsPartition || needsExactIdentity) {
             filesToProcess.push(file);
           } else if (prev.skipped && nowMs - (prev.skippedAt ?? 0) > SKIP_RETRY_MS) {
             // A terminal skip ages out: the operator may have raised a cap
@@ -962,11 +978,10 @@ export default defineSource({
         const snapshot = !hasMore && !strayDocument ? enumeration.result() : undefined;
 
         const cycleTotal = cursor?.cycleQueueTotal ?? filesToProcess.length;
-        // Running total of emitted documents, not this page's count.
-        // Terminally skipped files drain the queue without emitting, so a
-        // cycle with skips honestly ends below 100% — the same accounting
-        // the collector applies downstream.
-        const processed = (cursor?.cycleProcessed ?? 0) + documents.length;
+        // The cycle's running position: every queued file a page has worked
+        // through, including one skipped or left unchanged, which emits no
+        // document.
+        const processed = Math.min(cycleTotal, (cursor?.cycleProcessed ?? 0) + batch.length);
         const updatedCursor: LocalFilesSyncCursor = {
           version: CURSOR_VERSION,
           fileMap: newFileMap,
@@ -979,7 +994,6 @@ export default defineSource({
                 phase: isBootstrap ? "bootstrap" : "incremental",
                 total: cycleTotal,
                 processed,
-                percentComplete: Math.min(100, Math.round((processed / cycleTotal) * 100)),
               }
             : undefined;
 

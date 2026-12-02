@@ -70,6 +70,7 @@ export function DecisionProviderPicker({ overview, chatGrid, onPickBackend, onPi
     providerId=${presetLogoId(preset)}
     fallbackGlyph=${preset ? html`<${Monogram} name=${preset.name} />` : LOCAL_GLYPH}
     title=${backendDisplayName(key, preset)}
+    confidential=${!!(backend.confidential ?? preset?.confidential)}
     subtitle=${subtitle ?? [preset && key !== preset.id ? preset.name : null, decisionWhere(backend.decision)].filter(Boolean).join(" · ")}
     onClick=${() => onPickBackend(key)}
   />`;

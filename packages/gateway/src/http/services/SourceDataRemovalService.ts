@@ -22,7 +22,7 @@ export interface SourceDataRemovalDeps {
   indexWriteGate?: IndexWriteGate;
   analyticsDb?: AnalyticsDb;
   sourceWriteEpochFence?: SourceWriteEpochFence;
-  /** The cognitive-state cascade over deleted document ids (`cascadeCognitiveStateThroughGate`). */
+  /** The deleted-documents cascade over deleted document ids (`cascadeDeletedDocuments`). */
   cascadeCognitionFor: (documentIds: readonly string[]) => Promise<void>;
 }
 

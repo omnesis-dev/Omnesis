@@ -16,8 +16,11 @@
 import { TelegramError, type TgDownloaded, type TgMediaDownload, type TgMessage } from "./types.js";
 
 export interface ReferenceRefreshDeps {
-  /** Download by file id; a stale reference throws `file-reference-expired`. */
-  download(fileId: string): Promise<Uint8Array>;
+  /**
+   * Download by file id; a stale reference throws `file-reference-expired`.
+   * `size` is the file's size when the descriptor knows it.
+   */
+  download(fileId: string, size?: number): Promise<Uint8Array>;
   /** The message as Telegram has it now, or `null` when it is gone. */
   refetch(chatId: number, msgId: number): Promise<TgMessage | null>;
 }
@@ -39,13 +42,13 @@ export async function downloadWithReferenceRefresh(
   deps: ReferenceRefreshDeps,
 ): Promise<TgDownloaded> {
   if (target.size !== undefined && target.size > maxBytes) throw tooLarge();
-  const fetchBounded = async (fileId: string): Promise<Uint8Array> => {
-    const data = await deps.download(fileId);
+  const fetchBounded = async (fileId: string, size?: number): Promise<Uint8Array> => {
+    const data = await deps.download(fileId, size);
     if (data.byteLength > maxBytes) throw tooLarge();
     return data;
   };
   try {
-    return { data: await fetchBounded(target.fileId) };
+    return { data: await fetchBounded(target.fileId, target.size) };
   } catch (err) {
     if (!(err instanceof TelegramError) || err.code !== "file-reference-expired") throw err;
   }
@@ -55,5 +58,5 @@ export async function downloadWithReferenceRefresh(
     throw new TelegramError("not-found", "The message no longer carries this file");
   }
   if (media.size !== undefined && media.size > maxBytes) throw tooLarge();
-  return { data: await fetchBounded(media.fileId), refreshed: media };
+  return { data: await fetchBounded(media.fileId, media.size), refreshed: media };
 }

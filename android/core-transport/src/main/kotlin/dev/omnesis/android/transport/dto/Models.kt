@@ -143,9 +143,18 @@ data class ProviderPreset(
     val builtIn: String? = null,
     /** The provider's decision API; null when it has none, or on a gateway that predates them. */
     val decision: ProviderDecisionPreset? = null,
+    /**
+     * Set when a backend made from this provider is confidential (its requests
+     * are encrypted to an attested hardware enclave). Absent on an ordinary
+     * provider and on a gateway that predates confidential backends.
+     */
+    val confidential: ConfidentialPreset? = null,
 ) {
     val isTypeSafe: Boolean get() = builtIn == "typesafe"
     val isLocal: Boolean get() = kind == "local"
+
+    /** Whether a backend made from this provider is confidential. */
+    val isConfidential: Boolean get() = confidential != null
 
     /** Whether the provider serves an OpenAI-compatible API. */
     val hasOpenAiApi: Boolean get() = !defaultUrl.isNullOrBlank()
@@ -236,10 +245,42 @@ data class BackendStatus(
     val preset: String? = null,
     /** The backend's decision API; null when it has none, or on a gateway that predates them. */
     val decision: BackendDecisionStatus? = null,
+    /**
+     * Set on a confidential backend (requests encrypted to an attested hardware
+     * enclave), with its attestation state. Absent on an ordinary backend and on
+     * a gateway that predates confidential backends.
+     */
+    val confidential: BackendConfidentialStatus? = null,
 ) {
     /** Whether the backend serves an OpenAI-compatible API (every HTTP backend on an older gateway). */
     val hasOpenAiApi: Boolean get() = !url.isNullOrBlank()
+
+    /** Whether the backend is confidential. */
+    val isConfidential: Boolean get() = confidential != null
 }
+
+/**
+ * A provider preset's confidential-inference provider (`presets[].confidential`).
+ * Mirrors the gateway's `ConfidentialInferenceConfig`; only [provider] is
+ * always sent.
+ */
+@Serializable
+data class ConfidentialPreset(
+    /** The confidential-inference provider, e.g. "tinfoil". */
+    val provider: String = "",
+    val enclaveUrl: String? = null,
+    val configRepo: String? = null,
+)
+
+/**
+ * A confidential backend's attestation (`inference.backends.<key>.confidential`).
+ * [state] is "verified", "failed" or "pending"; an unknown value is kept as sent.
+ */
+@Serializable
+data class BackendConfidentialStatus(
+    val provider: String = "",
+    val state: String = "",
+)
 
 /** One Codex model from Codex model discovery. */
 @Serializable
@@ -488,6 +529,8 @@ data class RecentModelEntry(
     val providerLabel: String = "",
     val modelName: String = "",
     val apply: RecentModelApply = RecentModelApply(),
+    /** Whether the model runs on a confidential backend; false on a gateway that predates them. */
+    val confidential: Boolean = false,
 )
 
 /**

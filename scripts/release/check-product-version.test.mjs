@@ -53,6 +53,11 @@ function makeFixture() {
   }
   write("android/app/build.gradle.kts", 'versionCode = 1\nversionName = "0.3.0"\n');
   writeJson("scripts/release/released-cli-surface.json", { version: "0.3.0", commands: {} });
+  writeJson("scripts/release/released-migrations.json", {
+    format: 1,
+    releases: { "v0.3.0": { numberedHead: 12, keyed: [] } },
+    forks: {},
+  });
   return fixture;
 }
 
@@ -110,6 +115,20 @@ test("fails when the recorded CLI surface is not this release's", () => {
   writeJson("scripts/release/released-cli-surface.json", { version: "0.2.0", commands: {} });
   expect(() => checkProductVersion(fixture, "v0.3.0")).toThrow(
     /released-cli-surface\.json: 0\.2\.0/u,
+  );
+});
+
+test("fails when the release's migrations are not recorded", () => {
+  // The convergence test replays every release's order of migrations, so a
+  // release missing from the file is a path it never checks.
+  makeFixture();
+  writeJson("scripts/release/released-migrations.json", {
+    format: 1,
+    releases: { "v0.2.0": { numberedHead: 12, keyed: [] } },
+    forks: {},
+  });
+  expect(() => checkProductVersion(fixture, "v0.3.0")).toThrow(
+    /released-migrations\.json: no v0\.3\.0 entry/u,
   );
 });
 

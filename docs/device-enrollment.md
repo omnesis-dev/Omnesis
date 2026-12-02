@@ -467,8 +467,50 @@ loosening actions will ask, by the same rule as above. The portal then labels th
 button ("Yes, approve with passkey", "Turns on with your passkey"). A `428` that arrives
 anyway first shows a short note ("Confirm it's you") before the browser's prompt.
 These are labels only: every guarded request is still checked on its own, and a
-label never stands in for a step-up. The native admin apps don't run it yet: through the relay,
-those actions answer `428 STEP_UP_REQUIRED` (or `403 STEP_UP_UNAVAILABLE`).
+label never stands in for a step-up.
+
+### Step-up from an app
+
+A native app cannot run the assertion on the gateway's origin itself: it cannot
+claim that origin as an associated domain for every gateway. It runs the
+ceremony on a gateway page in the system's sign-in browser instead
+(`gateway/src/http/step-up-page.ts`), and the step-up id stays between the app
+and the gateway:
+
+1. Refused with `428 STEP_UP_REQUIRED`, the app sends `POST /admin/step-up/page`
+   (admin, with its own credential) with the refusal's `{ method, path,
+bodySha256 }`. The gateway binds a ceremony to that request and the app's
+   device, exactly as `POST /admin/step-up/options` would, and answers
+   `{ ceremony, page, expiresAt }`: a non-secret ceremony id and
+   `<gateway origin>/portal/step-up#<ceremony>`, which lasts five minutes.
+2. The app shows `page` with callback scheme `omnesis-step-up`. The page needs
+   no login. `GET /devices/step-up/:ceremony` tells it the requesting device's
+   name and the action, both in the gateway's words (an app sends neither);
+   `POST /devices/step-up/options` with `{ ceremony }` returns the `step-up`
+   ceremony and `POST /devices/step-up` with `{ ceremony, proof }` checks the
+   assertion with the same verifier as `POST /admin/step-up`, so an assertion
+   made on a relay page or a sibling gateway's is refused (`403
+STEP_UP_REFUSED`). Confirmed, the page returns to
+   `omnesis-step-up://done?ceremony=<ceremony>`. These public routes are rate
+   limited like the approval page's.
+3. The app sends `POST /admin/step-up/page/result` with `{ ceremony }` and the
+   same credential, and gets `{ stepUpId, expiresAt }` once; before the owner
+   confirms it gets `409 STEP_UP_PENDING`, and for a ceremony that is gone,
+   spent, or opened by another credential `404 STEP_UP_EXPIRED`.
+4. It sends the request again with `X-Omnesis-Step-Up`, as above. A second `428`
+   (the id expired or was spent meanwhile) starts the exchange over once.
+
+The step-up id never appears in a URL, and the browser that ran the prompt gets
+nothing it could use: only the credential that opened the ceremony collects it,
+and it is bound to that device's request. While no step-up can start,
+`POST /admin/step-up/page` answers `403 STEP_UP_UNAVAILABLE` like the options
+route. A gateway that serves these routes advertises `appStepUp` in the
+`capabilities` of `/health` and `/status`; an app offers the confirmation only
+then. The iPhone app runs it for the Safari extension's token
+(`ios/Sources/Omnesis/Transport/GatewayStepUp.swift`), started from
+Settings → Safari; approving a device and minting a pairing code from the
+phones still answer `428` (or `403 STEP_UP_UNAVAILABLE`) through the relay, and
+the Android app does not run it yet.
 
 ## Comparison code
 
@@ -607,22 +649,59 @@ joined with (`enrollment.signInId`: the id `omnesis cloud trusted-sign-ins` show
 so a passkey id or a Google account's digest) and join time. The portal shows the
 sign-in in the device's details.
 
+### One device, however it pairs
+
+Sources, memberships and sync cursors hang off the device id, so a phone has to
+land on its own row whichever way it pairs next. A pairing with a code adopts by
+install id, previous id or name, as it always has. A sign-in adopts only by `K`,
+and a row paired with a code has no `K` until the device binds it:
+
+1. While paired, the app asks `POST /devices/key/challenge` and sends
+   `POST /devices/key/bind` with `{ devicePublicKey, challenge, signature }`,
+   signing `["omnesis-device-key-binding-v1", deviceId, challenge, thumbprint(K)]`
+   with its device token. The token says which row; the signature proves `K`.
+2. The gateway fills the row's empty key slot and records nothing else: the row
+   stays a code pairing, with no `enrollment` in any response. A row that holds
+   another key keeps it (`409 DEVICE_KEY_DIFFERS`), a key another row of the kind
+   holds stays there (`409 DEVICE_KEY_HELD_ELSEWHERE`), and binding the key the row
+   already holds is a no-op `200`. Binding releases an earlier hold on `K` (below):
+   the device redeemed a code the owner minted, which is the owner's approval.
+3. A gateway that serves these routes advertises `deviceKeyBinding` in the
+   `capabilities` of `GET /status` and `GET /health`, and the apps call them only
+   then. They bind on every foreground and after every pairing until the gateway
+   answers, once per pairing generation. A pairing with a code clears the row's key
+   (it proved nothing about `K`), so the next generation binds again.
+
+No TLS key is bound into the transcript: binding gives the signer nothing its token
+does not already give it, and only an empty slot is filled.
+
 ### Revocation sticks
 
-Revoking or forgetting a device that joined by signing in records its device key
-in `revoked_device_keys`. A request signed by that key never joins automatically,
+Revoking or forgetting a device that holds a device key records the key in
+`revoked_device_keys`. A request signed by that key never joins automatically,
 whatever the sign-in and the policy: it is held with a comparison code and
 `revokedDevice: true` in `GET /admin/cloud-pairing/requests`, so whoever holds the
 lost device cannot bring it back by signing in again. One approval restores it:
 the redemption adopts the revoked row (same id, sources and cursors), clears
 `revoked_at` and releases the key. Only an approval does; an automatic redemption
-that meets a revoked row or key is refused, so joining automatically never clears
-`revoked_at`. Installing the app again makes a new key, and that request is judged
-on its sign-in like any other device; removing the sign-in (below) covers that.
+that meets a held key is refused. Installing the app again makes a new key, and that
+request is judged on its sign-in like any other device; removing the sign-in
+(below) covers that.
+
+A device that unpairs itself (`DELETE /admin/devices/:id` with its own token, which
+is what Unpair in the apps sends) left on its own: its key is not held. Signing in
+with it again adopts the revoked row automatically under the ordinary policy, as a
+new device would join, so unpairing and signing in with the account keeps the
+device. The owner revoking or forgetting it afterwards holds the key as above.
+The apps match this: Unpair stops collection but keeps each phone source's switch,
+its choices and the Photos delivery epoch for the device id they were made on, so
+a pairing that returns that id resumes from the gateway's per-device cursors; a
+pairing that returns another id starts the phone's sources from their defaults.
 
 `omnesis cloud remove-sign-in <id> --revoke-devices` (the route's
 `?revokeDevices=true`) also revokes every paired device that joined with that
-sign-in, after the sign-in is removed. Without the flag those devices stay paired.
+sign-in, after the sign-in is removed, and holds the key of each one that unpaired
+itself. Without the flag those devices stay paired.
 The portal's revoke dialog for a device that joined by signing in offers to stop
 trusting that sign-in as well, unticked by default.
 
@@ -846,7 +925,7 @@ are, and are now joined by every relay-page sign-in:
 5. A passkey vouched for by Google with a signing key Google has since retired,
    or a sign-in the gateway's owner removed there.
 6. The device key belongs to a device the owner revoked or forgot (Revocation
-   sticks, above).
+   sticks, above). A device that unpaired itself is not held for that.
 
 Each pin records its `source`: `link-page` (the relay's link or signup page),
 `approval` (approving a request signed in on a relay page: desktop or portal),

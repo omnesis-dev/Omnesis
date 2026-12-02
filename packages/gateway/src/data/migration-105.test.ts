@@ -4,7 +4,12 @@
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { runSchemaSetup } from "./schema.js";
-import { LATEST_SCHEMA_VERSION, MIGRATIONS, runMigrations } from "./migrations.js";
+import {
+  LATEST_SCHEMA_VERSION,
+  LEGACY_SCHEMA_HEAD,
+  MIGRATIONS,
+  runMigrations,
+} from "./migrations.js";
 import type { Db } from "./types.js";
 
 describe("migration 105 — conversation read state", () => {
@@ -53,9 +58,9 @@ describe("migration 105 — conversation read state", () => {
     expect(rows?.count).toBe(0);
   });
 
-  test("exists and is the head of the list", () => {
+  test("exists in the numbered chain, which ends at its head", () => {
     expect(MIGRATIONS.find((candidate) => candidate.version === 105)).toBeDefined();
-    expect(MIGRATIONS[MIGRATIONS.length - 1]?.version).toBe(LATEST_SCHEMA_VERSION);
+    expect(MIGRATIONS[MIGRATIONS.length - 1]?.version).toBe(LEGACY_SCHEMA_HEAD);
   });
 
   test("is idempotent when fresh schema setup already created the table", () => {

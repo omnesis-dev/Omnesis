@@ -27,7 +27,13 @@ import {
   unpairBrowser,
   withBestEffortRefresh,
 } from "./options-actions.js";
-import type { CapturePolicySnapshot, ExclusionAck, OptionsToSwMessage } from "./messages.js";
+import type {
+  CapturePolicySnapshot,
+  ExclusionAck,
+  OptionsToSwMessage,
+  PauseAck,
+} from "./messages.js";
+import { installScreenshotSettings } from "./screenshot-settings.js";
 
 /**
  * Options / pairing page controller.
@@ -98,6 +104,13 @@ export function initOptions(
     el.hidden = false;
     $("status").hidden = !$("account-pairing").hidden;
   }
+
+  const screenshotSettings = installScreenshotSettings({
+    element: $,
+    setStatus,
+    send: (message) => chrome.runtime.sendMessage<PauseAck>(message),
+    refresh: refreshExclusions,
+  });
 
   /** A pairing change decides whether there are shared exclusions to show. */
   async function refreshPairedAndExclusions(): Promise<void> {
@@ -465,6 +478,7 @@ export function initOptions(
         : "No domains excluded yet.";
     empty.style.display = list.length ? "none" : "block";
     ($("exclusion-form") as HTMLFormElement).hidden = !paired;
+    await screenshotSettings.render(paired, snapshot);
     for (const domain of list) {
       const li = document.createElement("li");
       li.className = "exclusion-item";

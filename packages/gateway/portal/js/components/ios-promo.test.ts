@@ -11,7 +11,7 @@ vi.mock("../lib/router.js", () => ({ navigate: vi.fn() }));
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { navigate } from "../lib/router.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
-import { TESTFLIGHT_URL, IOS_PAIR_PATH, APPLE_LOGO_URL } from "../lib/ios-links.js";
+import { APP_STORE_URL, TESTFLIGHT_URL, IOS_PAIR_PATH, APPLE_LOGO_URL } from "../lib/ios-links.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { IosPromoCard } from "./ios-promo.js";
 
@@ -36,7 +36,7 @@ describe("IosPromoCard", () => {
     else globalThis.window = originalWindow;
   });
 
-  test("links to TestFlight in a new tab and deep-links pairing with ios preselected", async () => {
+  test("offers stable and beta installs in new tabs and deep-links pairing with ios preselected", async () => {
     await act(async () => {
       render(h(IosPromoCard, {}), host);
     });
@@ -53,11 +53,15 @@ describe("IosPromoCard", () => {
     expect(host.querySelector(".modal-panel")?.getAttribute("role")).toBe("dialog");
     expect(host.textContent).toContain("10,000 testers");
     expect(host.textContent).toContain("App Store");
-    const storeLink = host.querySelector(
-      `a[href="${TESTFLIGHT_URL}"]`,
-    ) as HTMLAnchorElement;
-    expect(storeLink.getAttribute("target")).toBe("_blank");
-    expect(storeLink.getAttribute("rel")).toContain("noopener");
+    for (const [url, label] of [
+      [APP_STORE_URL, "App Store (stable)"],
+      [TESTFLIGHT_URL, "TestFlight (beta)"],
+    ]) {
+      const storeLink = host.querySelector(`a[href="${url}"]`) as HTMLAnchorElement;
+      expect(storeLink.textContent).toBe(label);
+      expect(storeLink.getAttribute("target")).toBe("_blank");
+      expect(storeLink.getAttribute("rel")).toContain("noopener");
+    }
     const pairLink = host.querySelector(
       `a[href="${IOS_PAIR_PATH}"]`,
     ) as HTMLAnchorElement;

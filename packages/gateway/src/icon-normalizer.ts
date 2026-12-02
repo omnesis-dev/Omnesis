@@ -9,6 +9,7 @@ import net from "node:net";
 import { Worker } from "node:worker_threads";
 import { classifyInferenceIp, createLogger, resolveWorkerEntry } from "@omnesis/core";
 import { SOURCE_ICON_MAX_BYTES, SOURCE_ICON_MAX_INPUT_CHARS } from "./icon-limits.js";
+import { pinnedLookup } from "./pinned-lookup.js";
 import type { IncomingHttpHeaders, RequestOptions } from "node:http";
 import type { SourceSyncMeta } from "@omnesis/source-sdk";
 import type { LookupAddress } from "node:dns";
@@ -378,17 +379,7 @@ async function requestPinnedIcon(target: PinnedIconTarget, init: RequestInit): P
       // connection whose address is always the one validated above.
       agent: false,
       headers: init.headers as Record<string, string>,
-      lookup: (_hostname, optionsOrCallback, maybeCallback) => {
-        const options = typeof optionsOrCallback === "object" ? optionsOrCallback : {};
-        const callback =
-          typeof optionsOrCallback === "function" ? optionsOrCallback : maybeCallback;
-        if (!callback) return;
-        if (options.all) {
-          callback(null, [{ address: target.address, family: target.family }]);
-        } else {
-          callback(null, target.address, target.family);
-        }
-      },
+      lookup: pinnedLookup(target),
       method: "GET",
       signal: init.signal ?? undefined,
     };
@@ -434,10 +425,11 @@ export async function _requestPinnedIconForTest(
   rawUrl: string,
   address: string,
   family: 4 | 6,
+  signal?: AbortSignal,
 ): Promise<Response> {
   return requestPinnedIcon(
     { url: new URL(rawUrl), address, family },
-    { headers: { "User-Agent": ICON_FETCH_USER_AGENT } },
+    { headers: { "User-Agent": ICON_FETCH_USER_AGENT }, ...(signal ? { signal } : {}) },
   );
 }
 

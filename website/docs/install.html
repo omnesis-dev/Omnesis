@@ -196,6 +196,15 @@
           </table>
         </div>
 
+        <p>
+          Production gateways include minimal daily installation telemetry, enabled by default. The
+          installer explains its version/platform payload and monthly rotating identifier before
+          reporting can begin; it adds no interactive step. No personal content is collected.
+          Disable it with <code>OMNESIS_TELEMETRY=off</code> in the gateway environment,
+          <code>omnesis config set /telemetry/enabled false</code>, or the portal setting. See
+          <a href="operating#installation-telemetry">Installation telemetry</a>.
+        </p>
+
         <h2 id="requirements">Requirements</h2>
         <ul>
           <li>
@@ -292,11 +301,14 @@ Help me install Omnesis across the devices I choose. Read https://omnesis.dev/in
           <li>Checks the platform: macOS or Linux, amd64 or arm64. Anything else is refused.</li>
           <li>
             Installs Node 24 when no supported Node is on your PATH: Homebrew on macOS, NodeSource
-            on Linux.
+            through apt or dnf on Linux, and the distribution's own Node 24 LTS package through
+            pacman on Arch Linux.
           </li>
           <li>
             For a Linux source install, installs make, C/C++ compilers and Python 3 if they are
-            missing.
+            missing. On Arch Linux it installs them without refreshing the package databases; if
+            pacman reports missing packages, run <code>sudo pacman -Syu</code> and re-run the
+            installer.
           </li>
           <li>
             Installs the newest stable release of the <code>omnesis</code> CLI (a checkout in
@@ -610,6 +622,13 @@ Help me install Omnesis across the devices I choose. Read https://omnesis.dev/in
                 <td>
                   With a collector or harness role: the pairing code, for an unattended install.
                   Without it you are asked, which keeps the code out of shell history.
+                </td>
+              </tr>
+              <tr>
+                <td><code>--code-file &lt;path&gt;</code></td>
+                <td>
+                  With the collector role: read the pairing code from a file only its owner can read
+                  (or set <code>OMNESIS_PAIRING_CODE_FILE</code>), so it is on no command line.
                 </td>
               </tr>
               <tr>
@@ -1801,12 +1820,12 @@ node --import tsx packages/cli/src/index.ts status</pre>
         </p>
         <ul>
           <li>
-            On a second machine, remove its device from the gateway as well. For a collector, first
-            move or detach the sources it hosts (see
-            <a href="sources#managing-sources">Managing sources</a>); then, on the gateway host, run
-            <code>omnesis devices revoke &lt;device&gt; --forget</code>; the uninstall prints the
-            device's name. Revoking a harness machine's device also signs its agent out of its
-            connection.
+            On a second machine, forget its device from the gateway as well. On the gateway host,
+            run <code>omnesis devices revoke &lt;device&gt; --forget</code>; the uninstall prints
+            the device's name. If it hosts sources, choose whether to keep its indexed history (the
+            default) or remove data held only by that device. The portal and mobile apps offer the
+            same choice under <a href="setup#tokens">Settings → Devices</a>. Revoking a harness
+            machine's device also signs its agent out of its connection.
           </li>
           <li>Restart OpenClaw or Hermes so the running harness stops loading the plugin.</li>
           <li>

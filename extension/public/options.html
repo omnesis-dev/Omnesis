@@ -143,6 +143,10 @@
               pages you’re signed in to. Captures go only to the gateway you choose.
             </p>
             <p>
+              Page screenshots are off unless enabled in Settings. When enabled, they save the
+              visible part of each captured page without redaction.
+            </p>
+            <p>
               Incognito windows, sign-in pages and excluded sites are never captured. You can pause
               capture, exclude sites or unpair at any time.
               <a
@@ -158,7 +162,8 @@
                 Capture starts after a page stays focused for at least five seconds. Captures wait
                 in a bounded local retry queue. The gateway credential, stable browser device ID,
                 queue and recent delivery status are stored locally in this Chrome profile. Capture
-                settings are stored on your gateway and shared by its paired browsers.
+                settings, including page screenshots, are stored on your gateway and shared by its
+                paired browsers.
               </p>
             </details>
             <label class="consent" for="capture-consent">
@@ -207,6 +212,26 @@
       </form>
       <ul id="exclusions" class="exclusions"></ul>
       <p id="exclusions-empty" class="hint">No domains excluded yet.</p>
+
+      <section class="settings-section" aria-labelledby="screenshots-title">
+        <h2 id="screenshots-title">Page screenshots</h2>
+        <p class="muted">
+          When this is on, every browser paired to your gateway also saves a screenshot of the
+          visible part of each page it captures, and Omnesis shows it as the page's preview.
+          Screenshots are not redacted the way captured text is: whatever the page shows on screen
+          is in the image. A screenshot is deleted with its page. Off unless you turn it on. Chrome
+          only lets an extension take screenshots with access to all sites, so turning this on asks
+          Chrome for that in this browser; each other paired browser asks once, here.
+        </p>
+        <label class="consent" for="screenshots-toggle">
+          <input id="screenshots-toggle" type="checkbox" disabled />
+          Save a screenshot of each page
+        </label>
+        <button id="allow-screenshots" class="secondary" type="button" hidden>
+          Allow screenshots in this browser
+        </button>
+        <p id="screenshots-hint" class="hint"></p>
+      </section>
     </main>
 
     <div id="notes-entry" class="controls" hidden>

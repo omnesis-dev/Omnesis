@@ -4,8 +4,10 @@
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
+  CURSOR_COMPAT_KEYS,
   CURSOR_COMPAT_SCHEMA_VERSION,
   LATEST_SCHEMA_VERSION,
+  LEGACY_SCHEMA_HEAD,
   MIGRATIONS,
   runDowngradeCompatCheck,
   runMigrations,
@@ -69,7 +71,7 @@ afterEach(() => {
 });
 
 describe("runDowngradeCompatCheck", () => {
-  test("no-ops when dbVersion === LATEST_SCHEMA_VERSION (same version)", () => {
+  test("no-ops on a keyed database whose migrations this build knows", () => {
     // DB is at head, binary is at head — nothing to do.
     const before = db.prepare<[], { cursor: string }>("SELECT cursor FROM sync_state").all();
     runDowngradeCompatCheck(db);
@@ -77,9 +79,9 @@ describe("runDowngradeCompatCheck", () => {
     expect(after).toEqual(before);
   });
 
-  test("no-ops when dbVersion < LATEST_SCHEMA_VERSION (upgrade path)", () => {
+  test("no-ops when a numbered dbVersion < LEGACY_SCHEMA_HEAD (upgrade path)", () => {
     // Simulates a DB that is behind head — the upgrade path; runMigrations handles it.
-    setDbVersion(db, LATEST_SCHEMA_VERSION - 1);
+    setDbVersion(db, LEGACY_SCHEMA_HEAD - 1);
     const before = db.prepare<[], { cursor: string }>("SELECT cursor FROM sync_state").all();
     runDowngradeCompatCheck(db);
     const after = db.prepare<[], { cursor: string }>("SELECT cursor FROM sync_state").all();
@@ -88,10 +90,11 @@ describe("runDowngradeCompatCheck", () => {
 
   test("no-ops when downgrade detected but no sources are incompatible", () => {
     // Sources written at version <= binary's version are safe.
-    writeCursorAtVersion(db, "gmail:alice@example.com", LATEST_SCHEMA_VERSION - 1);
+    writeCursorAtVersion(db, "gmail:alice@example.com", LEGACY_SCHEMA_HEAD - 1);
     writeCursorAtVersion(db, "apple-notes:default", 0);
-    // Simulate the DB having been written by a binary 2 versions ahead of us.
-    setDbVersion(db, LATEST_SCHEMA_VERSION + 2);
+    // Simulate the DB having been written by a build with 2 numbered
+    // migrations this one does not have (a fork, or a release branch).
+    setDbVersion(db, LEGACY_SCHEMA_HEAD + 2);
 
     runDowngradeCompatCheck(db);
 
@@ -100,7 +103,7 @@ describe("runDowngradeCompatCheck", () => {
         "SELECT source_id, cursor FROM sync_state",
       )
       .all();
-    // Both sources are untouched (minimum_gateway_version <= LATEST_SCHEMA_VERSION).
+    // Both sources are untouched (minimum_gateway_version <= LEGACY_SCHEMA_HEAD).
     for (const row of rows) {
       expect(row.cursor).toBe('{"page":1}');
     }
@@ -109,10 +112,10 @@ describe("runDowngradeCompatCheck", () => {
   test("resets incompatible sources and leaves compatible sources untouched", () => {
     const incompatibleId = "gmail:alice@example.com";
     const compatibleId = "apple-notes:default";
-    const futureVersion = LATEST_SCHEMA_VERSION + 5;
+    const futureVersion = LEGACY_SCHEMA_HEAD + 5;
 
     writeCursorAtVersion(db, incompatibleId, futureVersion);
-    writeCursorAtVersion(db, compatibleId, LATEST_SCHEMA_VERSION - 1);
+    writeCursorAtVersion(db, compatibleId, LEGACY_SCHEMA_HEAD - 1);
 
     // Simulate the DB being at a version ahead of us.
     setDbVersion(db, futureVersion);
@@ -133,12 +136,12 @@ describe("runDowngradeCompatCheck", () => {
       )
       .get(compatibleId)!;
     expect(compatible.cursor).toBe('{"page":1}');
-    expect(compatible.minimum_gateway_version).toBe(LATEST_SCHEMA_VERSION - 1);
+    expect(compatible.minimum_gateway_version).toBe(LEGACY_SCHEMA_HEAD - 1);
   });
 
   test("bumps wipe epoch for each reset source", () => {
     const sourceId = "gmail:alice@example.com";
-    const futureVersion = LATEST_SCHEMA_VERSION + 3;
+    const futureVersion = LEGACY_SCHEMA_HEAD + 3;
 
     writeCursorAtVersion(db, sourceId, futureVersion);
     const epochBefore = getWipeEpoch(db, sourceId);
@@ -152,7 +155,7 @@ describe("runDowngradeCompatCheck", () => {
 
   test("a reset revokes every member row's claim, not only the shared row", () => {
     const sourceId = "gmail:alice@example.com";
-    const futureVersion = LATEST_SCHEMA_VERSION + 3;
+    const futureVersion = LEGACY_SCHEMA_HEAD + 3;
 
     writeCursorAtVersion(db, sourceId, futureVersion);
     const memberClaim = beginSyncAttempt(db, sourceId, "device-a");
@@ -167,7 +170,7 @@ describe("runDowngradeCompatCheck", () => {
 
   test("is idempotent — second call is a no-op after the first reset", () => {
     const sourceId = "notion:workspace1";
-    const futureVersion = LATEST_SCHEMA_VERSION + 2;
+    const futureVersion = LEGACY_SCHEMA_HEAD + 2;
 
     writeCursorAtVersion(db, sourceId, futureVersion);
     setDbVersion(db, futureVersion);
@@ -176,7 +179,7 @@ describe("runDowngradeCompatCheck", () => {
     const epochAfterFirst = getWipeEpoch(db, sourceId);
 
     // Reset minimum_gateway_version was set to 0, so the second call sees no
-    // incompatible sources even though dbVersion is still > LATEST_SCHEMA_VERSION.
+    // incompatible sources even though dbVersion is still > LEGACY_SCHEMA_HEAD.
     runDowngradeCompatCheck(db);
     const epochAfterSecond = getWipeEpoch(db, sourceId);
 
@@ -202,7 +205,7 @@ describe("runDowngradeCompatCheck", () => {
     );
 
     // Simulate downgrade scenario.
-    setDbVersion(db, LATEST_SCHEMA_VERSION + 5);
+    setDbVersion(db, LEGACY_SCHEMA_HEAD + 5);
 
     // Should not throw — graceful degradation.
     expect(() => runDowngradeCompatCheck(db)).not.toThrow();
@@ -225,12 +228,12 @@ describe("setSyncState stamps minimum_gateway_version", () => {
       )
       .get("gmail:alice@example.com")!;
     expect(row.minimum_gateway_version).toBe(CURSOR_COMPAT_SCHEMA_VERSION);
-    expect(row.minimum_gateway_version).toBeLessThan(LATEST_SCHEMA_VERSION);
+    expect(row.minimum_gateway_version).toBeLessThan(LEGACY_SCHEMA_HEAD);
   });
 
   test("restamps on subsequent writes", () => {
     // A row an older build stamped with its schema head is lowered on its next write.
-    writeCursorAtVersion(db, "gmail:alice@example.com", LATEST_SCHEMA_VERSION - 1);
+    writeCursorAtVersion(db, "gmail:alice@example.com", LEGACY_SCHEMA_HEAD - 1);
 
     setSyncState(db, "gmail:alice@example.com", { page: 2 });
 
@@ -305,7 +308,7 @@ describe("a downgrade across migrations that leave cursors alone", () => {
       db.prepare("SELECT source_id, device_id, epoch FROM source_wipe_epoch ORDER BY 1, 2").all();
     const epochsBefore = epochs();
 
-    setDbVersion(db, LATEST_SCHEMA_VERSION + 4);
+    setDbVersion(db, LEGACY_SCHEMA_HEAD + 4);
     runDowngradeCompatCheck(db);
 
     expect(read()).toEqual(before);
@@ -315,10 +318,10 @@ describe("a downgrade across migrations that leave cursors alone", () => {
   test("still resets a source when one member's cursor needs a newer schema", () => {
     const sourceId = "example-notes:shared";
     setSyncState(db, sourceId, { page: 1 });
-    writeMemberCursorAtVersion(db, sourceId, "device-a", LATEST_SCHEMA_VERSION + 2);
+    writeMemberCursorAtVersion(db, sourceId, "device-a", LEGACY_SCHEMA_HEAD + 2);
     const sharedEpoch = getWipeEpoch(db, sourceId);
 
-    setDbVersion(db, LATEST_SCHEMA_VERSION + 2);
+    setDbVersion(db, LEGACY_SCHEMA_HEAD + 2);
     runDowngradeCompatCheck(db);
 
     expect(
@@ -351,23 +354,25 @@ describe("a downgrade across migrations that leave cursors alone", () => {
  * flag.
  */
 describe("the cursor-compatibility version", () => {
-  /** Every migration through this version has been decided on. */
-  // Storage cleanup authority does not change provider sync-state interpretation.
-  const REVIEWED_THROUGH = 220;
+  /** Every numbered migration through this version has been decided on. */
+  // Forgotten-device provenance, error attribution and host agent grants and denials leave stored cursors unchanged.
+  const REVIEWED_THROUGH = 225;
   const FLAGGED = [131, 133, 134, 139, 141, 146, 178];
 
-  test("every migration has been decided on", () => {
+  test("every numbered migration has been decided on", () => {
+    // Keyed migrations decide by declaring `invalidatesSourceCursors`, which
+    // their type requires.
     expect(
-      LATEST_SCHEMA_VERSION,
-      "a migration was added: decide whether it changes how stored cursors are interpreted " +
-        "(see the comment above this describe), flag it if so, then raise REVIEWED_THROUGH",
+      LEGACY_SCHEMA_HEAD,
+      "the numbered chain is closed; decide each new keyed migration's invalidatesSourceCursors",
     ).toBe(REVIEWED_THROUGH);
   });
 
-  test("is the highest flagged migration", () => {
+  test("is the highest flagged numbered migration while no keyed migration changes cursors", () => {
     expect(MIGRATIONS.filter((m) => m.invalidatesSourceCursors).map((m) => m.version)).toEqual(
       FLAGGED,
     );
+    expect(CURSOR_COMPAT_KEYS).toBe("");
     expect(CURSOR_COMPAT_SCHEMA_VERSION).toBe(Math.max(...FLAGGED));
   });
 

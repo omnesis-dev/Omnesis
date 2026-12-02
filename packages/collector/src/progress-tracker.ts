@@ -40,19 +40,26 @@ export class ProgressTracker {
   ) {}
 
   /**
-   * Update the status's `progress` block from a per-page progress
-   * report and emit (subject to throttle). `processedDocs` is the
-   * caller's running total — `result.progress.total` is treated as the
-   * cycle's queue size and percentComplete derives from `processed /
-   * total`.
+   * Update the status's `progress` block from a per-page progress report and
+   * emit (subject to throttle).
+   *
+   * A page that reports a `total` owns the count: its `processed` is the
+   * pass's position in the same units as `total` (files walked, rows read,
+   * messages fetched), which the collector cannot know — a page can advance
+   * through many items and write no document, and one item can write several.
+   * The position is held within the total, since a queue that grew after it
+   * was counted is still one pass. A page without a total has nothing to
+   * measure against, so the count is `writtenDocs`, the documents this pass
+   * has written so far.
    */
-  reportPage(status: SourceStatus, pageProgress: SyncProgress, processedDocs: number): void {
+  reportPage(status: SourceStatus, pageProgress: SyncProgress, writtenDocs: number): void {
+    const { total } = pageProgress;
+    const processed =
+      total !== undefined ? Math.min(Math.max(0, pageProgress.processed), total) : writtenDocs;
     status.progress = {
       ...pageProgress,
-      processed: processedDocs,
-      percentComplete: pageProgress.total
-        ? Math.min(100, Math.round((processedDocs / pageProgress.total) * 100))
-        : undefined,
+      processed,
+      percentComplete: total ? Math.round((processed / total) * 100) : undefined,
     };
     // A coverage claim is about the corpus, not this page, so it is copied
     // somewhere the terminal transitions do not clear. A page that makes no

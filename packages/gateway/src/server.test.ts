@@ -25,19 +25,26 @@ import {
 } from "@omnesis/core";
 import { setLabFlag } from "./lab/store.js";
 
-import { computeSnapshotAbsencePlan, createDatabase, getSyncState, getWipeEpoch } from "./db.js";
-import { LATEST_SCHEMA_VERSION } from "./data/migrations.js";
+import { computeSnapshotAbsencePlan, getSyncState, getWipeEpoch } from "./db.js";
+import { createFreshTestDatabase } from "./testing/fresh-database.js";
+import { KEYED_MIGRATIONS, LATEST_SCHEMA_VERSION, LEGACY_SCHEMA_HEAD } from "./data/migrations.js";
 import { fixedPublicAddress } from "./public-address.js";
 import { createServer as createGatewayServer } from "./server.js";
 import { StatusCache } from "./http/services/StatusCache.js";
 import { STATUS_CACHE_READS } from "./http/services/status-cache-reads.js";
 import { ANALYTICS_REPLICA_READS } from "./http/services/analytics-replica-reads.js";
 import { directReadPort } from "./scheduler/read-port.js";
-import { SchedulerQueueFullError } from "./scheduler/types.js";
+import {
+  SqlQueryBusyError,
+  SqlQueryRunnerClosedError,
+  SqlQueryTimeoutError,
+} from "./sql-query-runner.js";
 import {
   addSourceMember,
   createSource,
   getSource,
+  isSourceRemoved,
+  listPendingSourceRemovals,
   listSourceMembers,
   markSourceRemoved,
 } from "./data/repositories/SourceRepository.js";
@@ -161,7 +168,7 @@ function makeDocPayload(externalId = "msg-1", providerId = "google", sourceId = 
 beforeEach(() => {
   testDir = mkdtempSync(join(tmpdir(), "omnesis-server-test-"));
   dbPath = join(testDir, `omnesis-server-test-${randomUUID()}.db`);
-  db = createDatabase(dbPath);
+  db = createFreshTestDatabase(dbPath);
   // Full-scope token used by the shared `req` helper.
   TEST_TOKEN = mintToken([SCOPE_ADMIN, SCOPE_READ, SCOPE_WRITE_ALL]).token;
   DECLARATION_TOKEN = null;
@@ -461,10 +468,17 @@ describe("health endpoint", () => {
     const res = await app.request("/health");
     const body = (await res.json()) as {
       experimental: boolean;
-      compat: { schema: number; ws: number; pairing: number; watchPrivacyPolicy: number };
+      compat: {
+        schema: number;
+        schemaHead: string | null;
+        ws: number;
+        pairing: number;
+        watchPrivacyPolicy: number;
+      };
     };
     expect(typeof body.experimental).toBe("boolean");
     expect(body.compat.schema).toBe(LATEST_SCHEMA_VERSION);
+    expect(body.compat.schemaHead).toBe(KEYED_MIGRATIONS.at(-1)!.key);
     expect(body.compat.ws).toBe(PROTOCOL_VERSION);
     expect(body.compat.pairing).toBe(PAIRING_PROTOCOL_VERSION);
     expect(body.compat.watchPrivacyPolicy).toBe(1);
@@ -485,6 +499,9 @@ describe("health endpoint", () => {
         sourceContract: SOURCE_CONTRACT_WIRE_RANGE,
         taskConversations: { min: 1, max: 1 },
         taskNoteCapture: { min: 1, max: 1 },
+        phoneWebCapture: { min: 1, max: 1 },
+        deviceKeyBinding: { min: 1, max: 1 },
+        appStepUp: { min: 1, max: 1 },
       });
 
       process.env.OMNESIS_SYNTHETIC = "1";
@@ -503,6 +520,9 @@ describe("health endpoint", () => {
         sourceContract: SOURCE_CONTRACT_WIRE_RANGE,
         taskConversations: { min: 1, max: 1 },
         taskNoteCapture: { min: 1, max: 1 },
+        phoneWebCapture: { min: 1, max: 1 },
+        deviceKeyBinding: { min: 1, max: 1 },
+        appStepUp: { min: 1, max: 1 },
         browserNotes: { min: 1, max: 1 },
         browserFind: { min: 1, max: 2 },
         browserFindSuggest: { min: 1, max: 1 },
@@ -626,14 +646,25 @@ describe("compat manifest endpoint", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       productVersion: string;
-      stores: { mainDb: { policy: string; version: number } };
+      stores: {
+        mainDb: {
+          policy: string;
+          version: number;
+          migrations: { numberedHead: number; head: string | null; count: number };
+        };
+      };
       protocols: { ws: number; pairing: number };
       httpApi: { versionedUrl: string | null };
     };
     expect(body.productVersion).toMatch(/^\d+\.\d+\.\d+/);
     expect(body.stores.mainDb).toEqual({
-      policy: "numbered-migrations",
+      policy: "keyed-migrations",
       version: LATEST_SCHEMA_VERSION,
+      migrations: {
+        numberedHead: LEGACY_SCHEMA_HEAD,
+        head: KEYED_MIGRATIONS.at(-1)!.key,
+        count: KEYED_MIGRATIONS.length,
+      },
     });
     expect(body.protocols.ws).toBe(PROTOCOL_VERSION);
     expect(body.protocols.pairing).toBe(PAIRING_PROTOCOL_VERSION);
@@ -1189,6 +1220,119 @@ describe("auth middleware", () => {
       for (const suffix of ["", ".wal"]) {
         if (existsSync(analyticsPath + suffix)) unlinkSync(analyticsPath + suffix);
       }
+    }
+  });
+
+  test("two accounts of a phone source share its analytics tables once the schema names the account column", async () => {
+    const type = SourceType("apple-health");
+    const synthetic = mintToken([writeScope(type)], "ios");
+    const phone = mintToken([writeScope(type)], "ios");
+    const syntheticSource = createSource(db, {
+      type,
+      accountId: AccountId("ios-synth-example"),
+      deviceId: synthetic.deviceId,
+    });
+    const phoneSource = createSource(db, {
+      type,
+      accountId: AccountId("local"),
+      deviceId: phone.deviceId,
+    });
+    const tableName = "health_shared_rows";
+    // The shape an older app sends: an account column, but none declared.
+    const legacySchema = {
+      tableName,
+      displayName: "Shared health rows",
+      description: "Invented samples written by two accounts of one source type",
+      columns: [
+        { name: "id", type: "VARCHAR", description: "Sample id" },
+        { name: "account_id", type: "VARCHAR", description: "Source account" },
+        { name: "value", type: "DOUBLE", description: "Reading" },
+      ],
+      primaryKey: ["id"],
+    };
+    const currentSchema = { ...legacySchema, sharedDiscriminatorColumn: "account_id" };
+
+    const { AnalyticsDb } = await import("./analytics-db.js");
+    const analyticsPath = join(testDir, `omnesis-shared-health-${randomUUID()}.db`);
+    const analyticsDb = new AnalyticsDb(analyticsPath);
+    await analyticsDb.open();
+    const withAnalytics = createServer(db, undefined, { analyticsDb });
+    const ingest = (writer: { token: string }, body: Record<string, unknown>) =>
+      withAnalytics.request("/analytics/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${writer.token}` },
+        body: JSON.stringify({ tableName, ...body }),
+      });
+    const rows = async () =>
+      (
+        await analyticsDb.executeQuery(
+          `SELECT id, account_id FROM ${tableName} ORDER BY account_id, id`,
+        )
+      ).rows;
+    try {
+      const first = await ingest(synthetic, {
+        sourceId: syntheticSource.id,
+        schema: legacySchema,
+        records: [
+          { id: "s-1", account_id: "ios-synth-example", value: 70 },
+          { id: "s-2", account_id: "ios-synth-example", value: 71 },
+        ],
+      });
+      expect(first.status).toBe(200);
+
+      // A second account deleting from the table without a declared account
+      // column is refused deliberately, and the refusal is that source's error.
+      const refused = await ingest(phone, {
+        sourceId: phoneSource.id,
+        schema: legacySchema,
+        records: [{ id: "p-1", account_id: "local", value: 60 }],
+        deletedIds: ["s-1"],
+      });
+      expect(refused.status).toBe(409);
+      const envelope = (await refused.json()) as { error: string; code: string };
+      expect(envelope.code).toBe("ANALYTICS_TABLE_NOT_SHAREABLE");
+      expect(envelope.error).toContain("another apple-health account");
+      expect(envelope.error).toContain("remove the other apple-health account");
+      expect(getSyncState(db, phoneSource.id, "")?.last_error).toBe(envelope.error);
+      expect(getSyncState(db, syntheticSource.id, "")?.last_error ?? null).toBeNull();
+      expect(await rows()).toEqual([
+        ["s-1", "ios-synth-example"],
+        ["s-2", "ios-synth-example"],
+      ]);
+
+      // The current app declares the column: both accounts' rows land, and
+      // a tombstone naming another account's row deletes nothing.
+      const shared = await ingest(phone, {
+        sourceId: phoneSource.id,
+        schema: currentSchema,
+        records: [{ id: "p-1", account_id: "local", value: 60 }],
+        deletedIds: ["s-1"],
+      });
+      expect(shared.status).toBe(200);
+      expect(await shared.json()).toMatchObject({ ingested: 1, deleted: 0 });
+      expect(await rows()).toEqual([
+        ["s-1", "ios-synth-example"],
+        ["s-2", "ios-synth-example"],
+        ["p-1", "local"],
+      ]);
+
+      // An older app that sends the schema without the column is scoped by
+      // the declaration the table already keeps.
+      const legacyDelete = await ingest(synthetic, {
+        sourceId: syntheticSource.id,
+        schema: legacySchema,
+        records: [],
+        deletedIds: ["s-2", "p-1"],
+      });
+      expect(legacyDelete.status).toBe(200);
+      expect(await legacyDelete.json()).toMatchObject({ deleted: 1 });
+      expect(await rows()).toEqual([
+        ["s-1", "ios-synth-example"],
+        ["p-1", "local"],
+      ]);
+    } finally {
+      await analyticsDb.close();
+      cleanupDb(analyticsPath);
     }
   });
 
@@ -1906,7 +2050,7 @@ describe("device management endpoints", () => {
 
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: "DEVICE_REVOCATION_IMPACT_CHANGED" });
-    expect(revokeDevice).toHaveBeenCalledWith(device.id, undefined, "a".repeat(64));
+    expect(revokeDevice).toHaveBeenCalledWith(device.id, undefined, "a".repeat(64), "device");
     expect(db.prepare("SELECT revoked_at FROM devices WHERE id = ?").get(device.id)).toEqual({
       revoked_at: null,
     });
@@ -2253,6 +2397,23 @@ describe("device management endpoints", () => {
       body: JSON.stringify({ kind: "portal", repairDeviceId: target.id }),
     });
     expect(response.status).toBe(400);
+  });
+
+  test("a pairing code's ttlMs is bounded to between one minute and two hours", async () => {
+    for (const ttlMs of [59_999, 7_200_001, 1.5]) {
+      const refused = await req("/admin/devices/pair", {
+        method: "POST",
+        body: JSON.stringify({ kind: "collector", ttlMs }),
+      });
+      expect(refused.status).toBe(400);
+    }
+    for (const ttlMs of [60_000, 7_200_000]) {
+      const accepted = await req("/admin/devices/pair", {
+        method: "POST",
+        body: JSON.stringify({ kind: "collector", ttlMs }),
+      });
+      expect(accepted.status).toBe(200);
+    }
   });
 
   test("a repair pairing refuses a kind that is not the target's", async () => {
@@ -3214,37 +3375,59 @@ describe("device management endpoints", () => {
       expect(sourceRow("browser")).toBeDefined();
     });
 
-    test("re-pairing clears the tombstone so pushes flow again", async () => {
-      const { token } = mintToken([writeScope(SourceType("browser"))], "browser");
-      await pushBrowser(token, "r-1");
-      await req("/admin/sources/browser", { method: "DELETE" });
-
-      // Sanity: still removed.
-      const rejected = await pushBrowser(token, "r-2");
-      expect((await rejected.json()) as { rejected?: unknown }).toHaveProperty("rejected");
-
-      // Re-pair a browser device (the extension keeps its old token, but a
-      // fresh pair is the user's explicit "resume"). The granted write:browser
-      // scope is what clears the `browser` tombstone.
+    async function pairBrowser(name: string, installId: string): Promise<string> {
       const pair = await req("/admin/devices/pair", {
         method: "POST",
-        body: JSON.stringify({ name: "chrome-2", kind: "browser", scopes: ["write:browser"] }),
+        body: JSON.stringify({ name, kind: "browser", scopes: ["write:browser"] }),
       });
       const { pairingCode } = (await pair.json()) as { pairingCode: string };
       const exchange = await app.request("/devices/pair", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pairingCode, capabilities: { platform: "web" } }),
+        body: JSON.stringify({ pairingCode, capabilities: { platform: "web", installId } }),
       });
       expect(exchange.status).toBe(200);
-      const fresh = (await exchange.json()) as { token: string };
+      return ((await exchange.json()) as { token: string }).token;
+    }
+
+    test("re-pairing the browser that hosted it clears the tombstone so pushes flow again", async () => {
+      const token = await pairBrowser("chrome-resume", "fictional-install-resume");
+      await pushBrowser(token, "r-1");
+      await req("/admin/sources/browser", { method: "DELETE" });
+      await vi.waitFor(() => expect(listPendingSourceRemovals(db)).toEqual([]));
+
+      // Sanity: still removed.
+      const rejected = await pushBrowser(token, "r-2");
+      expect((await rejected.json()) as { rejected?: unknown }).toHaveProperty("rejected");
+
+      // Pairing the same browser again (it keeps its install, so it lands on
+      // its own device row) is the user's explicit "resume" of the source it
+      // hosted.
+      const fresh = await pairBrowser("chrome-resume", "fictional-install-resume");
 
       // The new token's push is accepted and re-registers the source.
-      const resumed = await pushBrowser(fresh.token, "r-3");
+      const resumed = await pushBrowser(fresh, "r-3");
       expect(resumed.status).toBe(200);
       expect((await resumed.json()) as { rejected?: unknown }).not.toHaveProperty("rejected");
       expect(sourceRow("browser")).toBeDefined();
       expect(docRow("r-3")).toBeDefined();
+    });
+
+    test("pairing a browser that never hosted the removed source leaves it removed", async () => {
+      const token = await pairBrowser("chrome-original", "fictional-install-original");
+      await pushBrowser(token, "o-1");
+      await req("/admin/sources/browser", { method: "DELETE" });
+      await vi.waitFor(() => expect(listPendingSourceRemovals(db)).toEqual([]));
+
+      const other = await pairBrowser("chrome-other", "fictional-install-other");
+
+      expect(isSourceRemoved(db, SourceId("browser"))).toBe(true);
+      const refused = await pushBrowser(other, "o-2");
+      expect(((await refused.json()) as { rejected?: unknown }).rejected).toEqual([
+        { sourceId: "browser", reason: "removed" },
+      ]);
+      expect(sourceRow("browser")).toBeUndefined();
+      expect(docRow("o-2")).toBeUndefined();
     });
 
     test("a write:* token (the collector) cannot bypass removal", async () => {
@@ -8254,6 +8437,17 @@ describe("GET /documents/:id", () => {
     const data = await res.json();
     expect(data.stream_id).toBe(device.id);
     expect(data.device_name).toBe("Studio-Mini");
+    db.prepare(
+      "INSERT INTO forgotten_devices (device_id, name, kind, forgotten_at) VALUES (?, ?, ?, 1)",
+    ).run(device.id, device.name, device.kind);
+    db.prepare("UPDATE devices SET name = ? WHERE id = ?").run(`forgotten:${device.id}`, device.id);
+    for (const id of [row.id, row.id.slice(0, 8)]) {
+      const archived = await req(`/documents/${id}`);
+      expect(archived.status).toBe(200);
+      const detail = await archived.json();
+      expect(detail.device_name).toBe("Studio-Mini");
+      expect(detail.stream_id).toBe(device.id);
+    }
   });
 
   test("returns 400 for ambiguous ID prefix", async () => {
@@ -9422,7 +9616,7 @@ describe("POST /sql", () => {
     expect(data.rowCap).toBeUndefined();
   });
 
-  test("runs on the read worker when the gateway has one, and answers its body as JSON", async () => {
+  test("runs on the SQL worker when the gateway has one, and answers its body as JSON", async () => {
     // The worker hands back the body already serialized; the route sends it
     // as it is, and a refusal as the 400 envelope.
     const body = JSON.stringify({
@@ -9432,12 +9626,10 @@ describe("POST /sql", () => {
       rowCount: 1,
       timing: 0,
     });
-    const sqliteQuery = vi.fn(async (request: { sql: string }) =>
+    const run = vi.fn(async (request: { sql: string }) =>
       request.sql === "SELECT 1 AS n" ? { json: body } : { error: "no such table: missing" },
     );
-    const gateApp = createServer(db, undefined, {
-      ioGate: { sqliteQuery } as unknown as IComputeScheduler,
-    });
+    const gateApp = createServer(db, undefined, { sqlQueryRunner: { run } });
     const prepare = vi.spyOn(db, "prepare");
     const post = (sql: string) =>
       gateApp.request("/sql", {
@@ -9456,8 +9648,8 @@ describe("POST /sql", () => {
         error: "no such table: missing",
         code: "BAD_REQUEST",
       });
-      expect(sqliteQuery).toHaveBeenCalledTimes(2);
-      expect(sqliteQuery).toHaveBeenNthCalledWith(1, { sql: "SELECT 1 AS n", limit: 5 });
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(run).toHaveBeenNthCalledWith(1, { sql: "SELECT 1 AS n", limit: 5 });
       // The user's SQL never reached the main thread's handle.
       expect(prepare.mock.calls.map(([sql]) => sql)).not.toContain("SELECT 1 AS n");
       expect(prepare.mock.calls.some(([sql]) => String(sql).includes("__q LIMIT"))).toBe(false);
@@ -9466,14 +9658,14 @@ describe("POST /sql", () => {
     }
   });
 
-  test("answers a sanitized 500 when the read worker fails, not a 400", async () => {
-    // A worker that died or shut down is the gateway's failure, not the query's.
+  test("answers a sanitized 500 when the SQL worker fails, not a 400", async () => {
+    // A worker that died is the gateway's failure, not the query's.
     const gateApp = createServer(db, undefined, {
-      ioGate: {
-        sqliteQuery: vi.fn(async () => {
-          throw new Error("io worker exited code=1");
+      sqlQueryRunner: {
+        run: vi.fn(async () => {
+          throw new Error("SQL worker exited while running a query");
         }),
-      } as unknown as IComputeScheduler,
+      },
     });
     const res = await gateApp.request("/sql", {
       method: "POST",
@@ -9483,16 +9675,16 @@ describe("POST /sql", () => {
     expect(res.status).toBe(500);
     const data = await res.json();
     expect(data.code).toBe("INTERNAL_ERROR");
-    expect(JSON.stringify(data)).not.toContain("io worker exited");
+    expect(JSON.stringify(data)).not.toContain("worker exited");
   });
 
-  test("answers 503 with Retry-After when the read worker's queue is full", async () => {
+  test("answers 503 with Retry-After when too many SQL queries are waiting", async () => {
     const gateApp = createServer(db, undefined, {
-      ioGate: {
-        sqliteQuery: vi.fn(async () => {
-          throw new SchedulerQueueFullError("io.sqliteQuery", "io", "user", 500, 500);
+      sqlQueryRunner: {
+        run: vi.fn(async () => {
+          throw new SqlQueryBusyError("Too many SQL queries are waiting; retry shortly");
         }),
-      } as unknown as IComputeScheduler,
+      },
     });
     const res = await gateApp.request("/sql", {
       method: "POST",
@@ -9501,7 +9693,35 @@ describe("POST /sql", () => {
     });
     expect(res.status).toBe(503);
     expect(res.headers.get("retry-after")).toBe("1");
-    expect((await res.json()).code).toBe("QUEUE_FULL");
+    expect(await res.json()).toEqual({
+      error: "Too many SQL queries are waiting; retry shortly",
+      code: "QUEUE_FULL",
+    });
+  });
+
+  test("answers 504 naming the limit when a query runs out of time, and 503 while shutting down", async () => {
+    const errors = [new SqlQueryTimeoutError(15_000, false), new SqlQueryRunnerClosedError()];
+    const gateApp = createServer(db, undefined, {
+      sqlQueryRunner: {
+        run: vi.fn(async () => {
+          throw errors.shift();
+        }),
+      },
+    });
+    const post = () =>
+      gateApp.request("/sql", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${TEST_TOKEN}` },
+        body: JSON.stringify({ sql: "SELECT 1" }),
+      });
+    const timedOut = await post();
+    expect(timedOut.status).toBe(504);
+    const body = await timedOut.json();
+    expect(body).toMatchObject({ code: "GATEWAY_TIMEOUT", detail: { timeoutMs: 15_000 } });
+    expect(body.error).toMatch(/^SQL query stopped at the 15000 ms limit\. Narrow the query/);
+    const closing = await post();
+    expect(closing.status).toBe(503);
+    expect((await closing.json()).code).toBe("SERVICE_UNAVAILABLE");
   });
 });
 
@@ -9526,11 +9746,14 @@ describe("GET /status", () => {
     expect(body.watchCapture).toMatchObject({ supported: true, enabled: true, active: false });
   });
 
-  test("advertises task conversations and task capture context to authenticated clients", async () => {
+  test("advertises task conversations, task capture context and device-key binding to authenticated clients", async () => {
     const body = await (await req("/status")).json();
     expect(body.capabilities).toEqual({
       taskConversations: { min: 1, max: 1 },
       taskNoteCapture: { min: 1, max: 1 },
+      phoneWebCapture: { min: 1, max: 1 },
+      deviceKeyBinding: { min: 1, max: 1 },
+      appStepUp: { min: 1, max: 1 },
     });
   });
 
@@ -10451,6 +10674,51 @@ describe("admin config endpoints", () => {
     await cfgApp.close();
     configStore.stop();
     rmSync(configDir, { recursive: true, force: true });
+  });
+
+  test("telemetry acknowledgement and opt-out persist at the gateway across config-store reloads", async () => {
+    const result = await cfgReq("/admin/config", {
+      method: "PATCH",
+      body: JSON.stringify({ telemetry: { enabled: false, acknowledged: true } }),
+    });
+    expect(result.status).toBe(200);
+    const status = await cfgReq("/admin/telemetry");
+    expect(status.status).toBe(200);
+    expect(await status.json()).toMatchObject({
+      enabled: false,
+      configuredEnabled: false,
+      acknowledged: true,
+    });
+    const reloaded = new ConfigStore({ filePath: configPath });
+    try {
+      await reloaded.load();
+      expect(reloaded.get().telemetry).toMatchObject({ enabled: false, acknowledged: true });
+    } finally {
+      reloaded.stop();
+    }
+    const agree = await cfgReq("/admin/config", {
+      method: "PATCH",
+      body: JSON.stringify({ telemetry: { acknowledged: true } }),
+    });
+    expect(agree.status).toBe(200);
+    expect(configStore.get().telemetry?.enabled).toBe(false);
+  });
+
+  test("telemetry preferences require admin scope and expose no local identifiers", async () => {
+    const token = mintToken([SCOPE_READ]).token;
+    const denied = await cfgApp.request("/admin/telemetry", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(denied.status).toBe(403);
+    const response = await cfgReq("/admin/telemetry");
+    expect(Object.keys(await response.json()).sort()).toEqual([
+      "acknowledged",
+      "configuredEnabled",
+      "enabled",
+      "forcedDisabled",
+      "noticeShown",
+      "runtimeAllowed",
+    ]);
   });
 
   // `/config` is the read-scope view. Its `resolvedSearch` is what a caller

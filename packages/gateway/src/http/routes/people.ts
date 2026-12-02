@@ -354,6 +354,17 @@ export function mountPeopleRoutes(app: RouteApp, deps: PeopleRoutesDeps): void {
     return c.json({ status, rows: await personService.explainCandidateVisibility({ status }) });
   });
 
+  /**
+   * `GET /people/merge-judge/decisions/:id` — the request and answer behind
+   * one merge-judge verdict, for its decision card on the merge views. Only
+   * merge-judge rows are served; 404 for any other id.
+   */
+  app.get("/people/merge-judge/decisions/:id", scope.admin(), (c) => {
+    const input = personService.mergeJudgeDecisionInput(c.req.param("id"));
+    if (!input) throw new NotFoundError("Decision not found");
+    return c.json(input);
+  });
+
   app.get("/people/:id", scope.read(), (c) => {
     const id = c.req.param("id");
     const person = personService.getById(id);

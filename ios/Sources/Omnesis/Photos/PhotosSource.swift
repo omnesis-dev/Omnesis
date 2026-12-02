@@ -38,6 +38,9 @@ public let photosHostedSourceContract = HostedSourceContract(sourceType: "photos
 ///     exposed through Limited access are eventually discovered; acknowledged
 ///     assets are skipped without being uploaded again.
 ///
+/// Both report progress (`ProgressPhase`): the library walk as the assets it
+/// has gone through — skipped ones included — of the library's size, and the
+/// new-photo analysis as the photos analysed this pass of those waiting.
 public struct PhotosSource: OmnesisSource {
     public let id: String
     public let displayName: String
@@ -52,15 +55,27 @@ public struct PhotosSource: OmnesisSource {
     private let accessEpoch: Int
     private let pageLimit: Int
     private let recentlyAddedLimit: Int
+    private let newPhotosPerPage: Int
     private let acknowledgments = PhotoPageAcknowledgments()
 
+    /// What a pass shows while it goes through each list.
+    public enum ProgressPhase {
+        public static let checkingLibrary = "Checking your library"
+        public static let analysingNewPhotos = "Analysing new photos"
+    }
+
+    /// `newPhotosPerPage` bounds the rich analyses one page runs. Each can
+    /// take seconds (an iCloud download, Vision, an on-device caption, a
+    /// reverse geocode); a page holding them all would deliver nothing until
+    /// the last one finished, and an interrupted wake would lose the lot.
     public init(
         library: any PhotoLibraryReading,
         assetIndex: AnalyzedAssetStore,
         gateway: GatewayClient,
         accessEpoch: Int = 0,
         pageLimit: Int = 50,
-        recentlyAddedLimit: Int = 200
+        recentlyAddedLimit: Int = 200,
+        newPhotosPerPage: Int = 4
     ) {
         id = "photos:\(Self.accountId)"
         providerId = id
@@ -71,9 +86,23 @@ public struct PhotosSource: OmnesisSource {
         self.accessEpoch = accessEpoch
         self.pageLimit = pageLimit
         self.recentlyAddedLimit = recentlyAddedLimit
+        self.newPhotosPerPage = max(1, newPhotosPerPage)
+    }
+
+    /// Start counting the new photos this pass analyses afresh. A missing
+    /// cursor stays missing: it is what tells `sync` to replay the stream.
+    public func beginPass(cursor: SyncCursor?) -> SyncCursor? {
+        guard cursor != nil else { return nil }
+        var typed = PhotosCursor.decode(from: cursor)
+        typed.passAnalysed = 0
+        return typed.encode()
     }
 
     public func sync(cursor: SyncCursor?) async throws -> SyncResult {
+        try await sync(cursor: cursor, progress: .ignored)
+    }
+
+    public func sync(cursor: SyncCursor?, progress: SourceProgressReporter) async throws -> SyncResult {
         let decoded = PhotosCursor.decode(from: cursor)
         // A non-full → Full restoration advances the local access epoch.
         // Treat any older gateway cursor as a fresh full-library walk instead
@@ -92,7 +121,7 @@ public struct PhotosSource: OmnesisSource {
                 documents: []
             )
         }
-        let photosCursor = decoded.accessEpoch == accessEpoch
+        var photosCursor = decoded.accessEpoch == accessEpoch
             ? decoded
             : PhotosCursor(accessEpoch: accessEpoch)
 
@@ -136,7 +165,9 @@ public struct PhotosSource: OmnesisSource {
             try await assetIndex.resetDeliveryAcknowledgments()
         }
         let acknowledgmentId = await acknowledgments.begin()
-        var documents = await syncNewArrivals(epoch: photosCursor.accessEpoch, acknowledgmentId: acknowledgmentId)
+        let arrivals = await syncNewArrivals(cursor: photosCursor, acknowledgmentId: acknowledgmentId, progress: progress)
+        var documents = arrivals.documents
+        photosCursor.passAnalysed += documents.count
         guard !Task.isCancelled else {
             // `hasMore: false` even mid-backfill — cancellation persists
             // for the rest of this task, so looping back into `sync(cursor:)`
@@ -159,14 +190,18 @@ public struct PhotosSource: OmnesisSource {
         let backfill = await syncBackfillPage(
             cursor: photosCursor,
             richThisPage: Set(documents.map(\.externalId)),
-            acknowledgmentId: acknowledgmentId
+            acknowledgmentId: acknowledgmentId,
+            progress: progress
         )
         documents.append(contentsOf: backfill.documents)
+        // New photos left for a later page keep the pass going, so they are
+        // analysed and delivered a few at a time rather than all at once.
+        let newPhotosRemain = arrivals.remaining > 0 && !Task.isCancelled
         return SyncResult(
             records: [],
             tableName: nil,
             cursor: backfill.cursor.encode(),
-            hasMore: backfill.cursor.phase != .steady,
+            hasMore: backfill.cursor.phase != .steady || newPhotosRemain,
             deletedIds: [],
             documents: documents,
             acknowledgmentId: acknowledgmentId
@@ -213,15 +248,36 @@ public struct PhotosSource: OmnesisSource {
     /// Runs on every call, regardless of backfill progress. Checks
     /// cooperative cancellation between assets so a `BGProcessingTask`
     /// that's about to expire stops launching further rich-analysis work
-    /// promptly (a single in-flight Vision/network call still runs to
-    /// completion — neither is itself interruptible — but no new one
-    /// starts once cancelled).
-    private func syncNewArrivals(epoch: Int, acknowledgmentId: UUID) async -> [DocumentInput] {
+    /// promptly (a pending image request is cancelled with the task; a
+    /// Vision or geocoding call already running still finishes, but no new
+    /// one starts once cancelled).
+    ///
+    /// Finds every recent arrival still waiting for rich analysis — a lookup
+    /// in the local index each — then analyses at most `newPhotosPerPage` of
+    /// them and reports how many remain for later pages.
+    private func syncNewArrivals(
+        cursor: PhotosCursor,
+        acknowledgmentId: UUID,
+        progress: SourceProgressReporter
+    ) async
+        -> (documents: [DocumentInput], remaining: Int) {
+        let epoch = cursor.accessEpoch
         let recents = await library.fetchRecentlyAdded(limit: recentlyAddedLimit)
-        var documents: [DocumentInput] = []
+        var waiting: [PhotoAssetRef] = []
         for asset in recents {
-            guard !Task.isCancelled else { break }
             guard await !assetIndex.isRichlyAnalyzed(asset.localIdentifier, inEpoch: epoch) else { continue }
+            waiting.append(asset)
+        }
+        guard !waiting.isEmpty else { return ([], 0) }
+        let total = cursor.passAnalysed + waiting.count
+        var documents: [DocumentInput] = []
+        for asset in waiting.prefix(newPhotosPerPage) {
+            guard !Task.isCancelled else { break }
+            await progress.report(
+                phase: ProgressPhase.analysingNewPhotos,
+                processed: cursor.passAnalysed + documents.count,
+                total: total
+            )
             let fragment = await library.analyze(asset, tier: .new)
             documents.append(PhotosDocumentBuilder.build(
                 asset: asset, providerId: providerId, sourceId: id, fragment: fragment
@@ -233,23 +289,39 @@ public struct PhotosSource: OmnesisSource {
                 richlyAnalyzed: true
             )
         }
-        return documents
+        await progress.report(
+            phase: ProgressPhase.analysingNewPhotos,
+            processed: cursor.passAnalysed + documents.count,
+            total: total
+        )
+        return (documents, waiting.count - documents.count)
     }
 
     private func syncBackfillPage(
         cursor: PhotosCursor,
         richThisPage: Set<String>,
-        acknowledgmentId: UUID
+        acknowledgmentId: UUID,
+        progress: SourceProgressReporter
     ) async
         -> (documents: [DocumentInput], cursor: PhotosCursor) {
         let after: (dateString: String, externalId: String)? = resumePoint(from: cursor)
         let page = await library.fetchPage(phase: cursor.phase, after: after, limit: pageLimit)
+        let libraryCount = await library.assetCount()
+        func reportWalked(_ count: Int) async {
+            await progress.report(
+                phase: ProgressPhase.checkingLibrary,
+                processed: cursor.walked + count,
+                total: libraryCount
+            )
+        }
+        await reportWalked(0)
 
         var documents: [DocumentInput] = []
         documents.reserveCapacity(page.count)
         var processed: [PhotoAssetRef] = []
         for asset in page {
             guard !Task.isCancelled else { break }
+            await reportWalked(processed.count)
             if richThisPage.contains(asset.externalId) {
                 processed.append(asset)
                 continue
@@ -287,6 +359,7 @@ public struct PhotosSource: OmnesisSource {
             )
             processed.append(asset)
         }
+        await reportWalked(processed.count)
         // A page cut short by cancellation resumes after the last asset
         // actually processed, and is never treated as "phase exhausted"
         // (that would incorrectly advance to the next phase / .steady
@@ -306,6 +379,7 @@ public struct PhotosSource: OmnesisSource {
 
     private func resumeAfter(cursor: PhotosCursor, processed: [PhotoAssetRef]) -> PhotosCursor {
         var next = cursor
+        next.walked += processed.count
         if let last = processed.last {
             next.lastAssetId = last.externalId
             next.lastAssetDate = PhotosCursor.dateFormatter.string(from: last.creationDate)
@@ -328,10 +402,14 @@ public struct PhotosSource: OmnesisSource {
         let backfillCompletedAt = nextPhase == .steady && cursor.phase != .steady
             ? PhotosCursor.dateFormatter.string(from: Date())
             : cursor.backfillCompletedAt
+        // The backfill's phases are one walk of the library; reaching
+        // `.steady`, and each wrap of the steady walk, starts another.
         return PhotosCursor(
             phase: nextPhase,
             backfillCompletedAt: backfillCompletedAt,
-            accessEpoch: cursor.accessEpoch
+            accessEpoch: cursor.accessEpoch,
+            walked: nextPhase == .steady ? 0 : cursor.walked + page.count,
+            passAnalysed: cursor.passAnalysed
         )
     }
 }

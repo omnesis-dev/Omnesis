@@ -328,21 +328,40 @@ describe("CollectorDoctor", () => {
         return pending.promise;
       }),
     };
+    // The read-access scan and probe deadlines are capped at the run's own
+    // deadline, so with a 20 ms budget all three timers name the same instant.
+    // On the wall clock, Node counts timer starts in whole milliseconds, so a
+    // read-access timer can fire just before performance.now() reaches that
+    // instant and the run then completes a report with the probe marked
+    // unavailable. Faked timers and clock keep the instant exact: the run's
+    // deadline, armed first, fires first.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    // A real macrotask turn drains every pending promise without moving the clock.
+    const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
     const { doctor, events } = makeDoctor({
       runTimeoutMs: 20,
       getReadAccessSources: () => [{ sourceId: "demo-files:local", instance }],
     });
     try {
       expect(doctor.start("run-probe-timeout")).toEqual({ accepted: true });
-      await vi.waitFor(() => expect(events).toHaveLength(1));
+      await settle();
+      expect(instance.probeReadAccess).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(19);
+      expect(events).toHaveLength(0);
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await settle();
+      expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({ runId: "run-probe-timeout", error: expect.any(String) });
       expect(signal?.aborted).toBe(true);
       expect(doctor.start("run-probe-retry")).toMatchObject({ accepted: false });
       expect(instance.probeReadAccess).toHaveBeenCalledTimes(1);
       pending.resolve({ status: "readable" });
-      await vi.waitFor(() => expect(doctor.cleanupFailure()).toBeUndefined());
+      await settle();
+      expect(doctor.cleanupFailure()).toBeUndefined();
       expect(doctor.start("run-probe-retry")).toEqual({ accepted: true });
-      await vi.waitFor(() => expect(events).toHaveLength(2));
+      await settle();
+      expect(events).toHaveLength(2);
       expect(instance.probeReadAccess).toHaveBeenCalledTimes(2);
       expect(events[1]).toMatchObject({
         report: {
@@ -354,6 +373,7 @@ describe("CollectorDoctor", () => {
     } finally {
       pending.resolve({ status: "readable" });
       await doctor.close();
+      vi.useRealTimers();
     }
   });
 

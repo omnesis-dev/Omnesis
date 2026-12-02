@@ -27,7 +27,7 @@ import {
 import { normalizeMessage as normalizeOutlookMessage } from "./outlook-normalizer.js";
 import { bodyBackfillSync as runBodyBackfillSync } from "./outlook-body-backfill.js";
 import type { AttachmentExtractionConfig, AttachmentExtractFn } from "@omnesis/core";
-import type { SyncResult } from "@omnesis/source-sdk";
+import type { SyncProgress, SyncResult } from "@omnesis/source-sdk";
 import type {
   SourceId as SourceIdType,
   ProviderId as ProviderIdType,
@@ -169,6 +169,24 @@ export class OutlookEmailSource {
     }
     const backfillIds = [...(state.backfillIds ?? []), ...newBackfillIds];
 
+    // Progress counts messages listed (in-window or not), the unit of
+    // `totalMessages`, rather than documents, which include attachment
+    // children. The running count rides in the cursor across pages.
+    const previouslyListed =
+      typeof state.bootstrapListed === "number" && Number.isFinite(state.bootstrapListed)
+        ? Math.max(0, state.bootstrapListed)
+        : 0;
+    const bootstrapListed = previouslyListed + res.value.filter((msg) => !msg["@removed"]).length;
+    state.bootstrapListed = bootstrapListed;
+    const progress: SyncProgress = {
+      phase: "bootstrap",
+      total: state.totalMessages,
+      processed:
+        typeof state.totalMessages === "number"
+          ? Math.min(bootstrapListed, state.totalMessages)
+          : bootstrapListed,
+    };
+
     // Determine next state
     // Delta pages have no chronological ordering guarantee. Drain the
     // continuation even when a page contains only out-of-window messages;
@@ -181,11 +199,7 @@ export class OutlookEmailSource {
         { ...state, backfillIds },
         {
           hasMore: true,
-          progress: {
-            phase: "bootstrap",
-            total: state.totalMessages,
-            processed: documents.length,
-          },
+          progress,
         },
       );
     }
@@ -217,19 +231,16 @@ export class OutlookEmailSource {
           },
           {
             hasMore: true,
-            progress: {
-              phase: "bootstrap",
-              total: state.totalMessages,
-              processed: documents.length,
-            },
+            progress,
           },
         );
       }
       log.info("Bootstrap complete");
-      return syncPage<OutlookEmailCursor>(documents, {
-        phase: "incremental",
-        folderDeltas: state.folderDeltas,
-      });
+      return syncPage<OutlookEmailCursor>(
+        documents,
+        { phase: "incremental", folderDeltas: state.folderDeltas },
+        { progress },
+      );
     }
 
     return syncPage<OutlookEmailCursor>(
@@ -237,11 +248,7 @@ export class OutlookEmailSource {
       { ...state, backfillIds },
       {
         hasMore: true,
-        progress: {
-          phase: "bootstrap",
-          total: state.totalMessages,
-          processed: documents.length,
-        },
+        progress,
       },
     );
   }

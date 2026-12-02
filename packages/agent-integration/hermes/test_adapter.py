@@ -1002,6 +1002,44 @@ class AdapterLifecycleTests(unittest.IsolatedAsyncioTestCase):
             await self.instance._delivery_connection()
         self.assertEqual(seen, ["ws://127.0.0.1:7600/omnesis/device/ws"])
 
+    async def test_the_hello_carries_an_update_result_no_socket_could_send(self):
+        commit = "d" * 40
+        result = {"commit": commit, "state": "failed", "detail": "Invented failure."}
+        self.instance._undelivered_result = result
+        socket = HandshakeSocket()
+        with patch.dict(sys.modules, {"websockets": scripted_websockets(socket)}):
+            await self.instance._delivery_connection()
+        hello = json.loads(socket.sent[0])
+        self.assertEqual(hello["payload"]["capabilities"]["selfUpdate"], {"result": result})
+        # The answered hello delivered it; it is not sent again, nor kept.
+        self.assertEqual(len(socket.sent), 1)
+        self.assertIsNone(self.instance._undelivered_result)
+
+    async def test_the_hello_names_an_update_still_running(self):
+        commit = "e" * 40
+        self.instance._self_update_target = {"commit": commit}
+        socket = HandshakeSocket()
+        with patch.dict(sys.modules, {"websockets": scripted_websockets(socket)}):
+            await self.instance._delivery_connection()
+        capabilities = json.loads(socket.sent[0])["payload"]["capabilities"]
+        self.assertEqual(capabilities["selfUpdate"], {"running": {"commit": commit}})
+
+    async def test_the_hello_reports_the_loaded_commit_not_a_plugin_refreshed_since(self):
+        loaded, on_disk = "1" * 40, "2" * 40
+        socket = HandshakeSocket()
+        # Something other than this adapter's own update refreshed the plugin
+        # directory: the manifest now names another commit, which this process
+        # does not run until Hermes restarts.
+        with (
+            patch.object(adapter_module, "ADAPTER_SOURCE_COMMIT", loaded),
+            patch.object(adapter_module, "_read_adapter_source_commit", lambda: on_disk),
+            patch.dict(sys.modules, {"websockets": scripted_websockets(socket)}),
+        ):
+            await self.instance._delivery_connection()
+        capabilities = json.loads(socket.sent[0])["payload"]["capabilities"]
+        self.assertEqual(capabilities["sourceCommit"], loaded)
+        self.assertEqual(capabilities["selfUpdate"], {})
+
     async def test_the_hello_reports_how_the_gateway_was_verified(self):
         socket = HandshakeSocket()
         with patch.dict(sys.modules, {"websockets": scripted_websockets(socket)}):
@@ -6264,6 +6302,8 @@ class CliUpdaterTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         self.assertEqual(kwargs["env"]["NO_COLOR"], "1")
+        # The CLI's exit status then covers this plugin's refresh.
+        self.assertEqual(kwargs["env"]["OMNESIS_UPDATE_HARNESS"], "hermes")
         self.assertEqual(kwargs["stderr"], asyncio.subprocess.STDOUT)
         self.assertEqual(kwargs["stdin"], asyncio.subprocess.DEVNULL)
         self.assertEqual(
@@ -6942,14 +6982,49 @@ class DeviceUpdateHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.instance._self_update_task)
         self.assertEqual(self.runs, [])
 
-    async def test_a_result_that_outlived_its_connection_is_not_sent(self):
+    async def test_a_result_that_outlived_its_connection_goes_out_on_the_one_that_replaced_it(self):
         await self.instance._handle_frame(self.websocket, update_frame("0.5.0"))
         task = self.instance._self_update_task
-        self.instance._socket = FakeWebSocket()
+        replacement = FakeWebSocket()
+        self.instance._socket = replacement
         self.release.set()
         await task
         self.assertEqual(len(self.websocket.sent), 1)
-        self.assertEqual(self.instance._socket.sent, [])
+        self.assertEqual(
+            [frame["payload"] for frame in replacement.sent],
+            [{"version": "0.5.0", **self.attempt}],
+        )
+        self.assertIsNone(self.instance._undelivered_result)
+        self.assertIsNone(self.instance._self_update_target)
+
+    async def test_a_result_the_socket_could_not_carry_is_kept_for_the_next_hello(self):
+        # The gateway restarted while the update ran: the socket the adapter
+        # still holds is dead, and sending on it raises.
+        class DeadSocket(FakeWebSocket):
+            async def send(self, value):
+                raise ConnectionError("no close frame received or sent")
+
+        commit = "c" * 40
+        await self.instance._handle_frame(self.websocket, commit_update_frame(commit))
+        task = self.instance._self_update_task
+        self.instance._socket = DeadSocket()
+        self.attempt = {"state": "failed", "detail": "Invented refresh failure."}
+        self.release.set()
+        await task
+        self.assertEqual(
+            self.instance._undelivered_result,
+            {"commit": commit, "state": "failed", "detail": "Invented refresh failure."},
+        )
+        self.assertIsNone(self.instance._self_update_target)
+
+    async def test_an_install_is_still_running_until_its_restart_is_reported_owed(self):
+        self.record_restart_signals()
+        self.instance._restart_wait_seconds = 0.01
+        await self.run_install()
+        # The restart never stopped the adapter, so it is owed, and the update
+        # is over: the next hello names nothing running.
+        self.assertEqual(len(self.owed_frames()), 1)
+        self.assertIsNone(self.instance._self_update_target)
 
 
 _TRUST_NAME = "gateway.example.test"

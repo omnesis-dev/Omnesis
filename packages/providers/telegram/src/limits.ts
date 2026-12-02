@@ -73,9 +73,10 @@ export const FLOOD_ISSUE_THRESHOLD_S = 600;
 // ── Media (`docs/telegram-source.md` §10) ──────────────────────────────
 
 /**
- * Media downloads one `sync()` page may start, voice notes and attachments
- * together. They run one at a time. A backlog is worked through page after
- * page, so text is never held behind it.
+ * Media downloads one `sync()` page may start for voice notes, and as many
+ * again for attachments: a photo backlog never holds back a voice note. They
+ * run one at a time. A backlog is worked through page after page, so text is
+ * never held behind it.
  */
 export const MEDIA_ATTEMPTS_PER_PAGE = 1;
 
@@ -86,9 +87,10 @@ export const MEDIA_ATTEMPTS_PER_PAGE = 1;
 export const MEDIA_RETRY_BACKOFF_SEC: readonly number[] = [20, 60, 300, 1800, 7200, 21_600, 43_200];
 
 /**
- * Failed downloads after which media is given up as unavailable. A failure
- * to process bytes already in hand (no transcriber or OCR model yet) never
- * counts toward giving up.
+ * Failed downloads after which an attachment is given up as unavailable. A
+ * voice note is never given up on a failed download, only when Telegram says
+ * the file is gone; nor is media whose bytes are in hand but could not be
+ * processed (no transcriber or OCR model yet).
  */
 export const MEDIA_MAX_ATTEMPTS = 12;
 

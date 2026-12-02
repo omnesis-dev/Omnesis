@@ -188,4 +188,19 @@ final class SchemasTests: XCTestCase {
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertNil(json["boundDocument"], "tall tables must omit the key entirely")
     }
+
+    /// Another account of a phone source — a second phone under a different
+    /// account, or a synthetic twin — shares these tables only when each
+    /// names the column its rows' account is in; without it the gateway
+    /// refuses that account's deletions.
+    func testEveryPhoneTableNamesItsAccountColumnOnTheWire() throws {
+        let tables = HealthSchemas.all + [ActivitySegmentSchema.table, VisitSchema.table]
+        for schema in tables {
+            XCTAssertEqual(schema.sharedDiscriminatorColumn, "account_id", schema.tableName)
+            XCTAssertTrue(schema.columns.contains { $0.name == "account_id" }, schema.tableName)
+            let data = try JSONEncoder().encode(schema)
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertEqual(json["sharedDiscriminatorColumn"] as? String, "account_id", schema.tableName)
+        }
+    }
 }

@@ -24,8 +24,10 @@ import { z } from "zod";
 import { assertNever, createLogger, experimentalEnabled } from "@omnesis/core";
 import {
   CURRENT_NOTIFY_KIND,
+  diffSurfaceEntries,
   isNotifyDeliveryKind,
   Ontology,
+  type SurfaceChange,
   type WatchDefinition,
   RecordingOntology,
   validateWatch,
@@ -52,7 +54,11 @@ import {
   holdUnarmed,
   isUnarmedNote,
   stoppedCause,
+  SURFACE_MOVED,
+  SURFACE_UNRECORDED,
   surfaceReasonOf,
+  type StoppedCause,
+  type WatchLayerHealth,
 } from "../../watch/health.js";
 import { watchVerdict, type WatchVerdict } from "../../watch/verdict.js";
 import {
@@ -83,7 +89,6 @@ import type {
   PreviewWatchRequest,
   PreviewWatchResult,
 } from "../../watch/authoring.js";
-import type { WatchLayerHealth } from "../../watch/health.js";
 import type { MiddlewareHandler } from "hono";
 import type { AppEnv, RouteApp } from "./types.js";
 import type { WatchDefinitionStore, StoredWatch } from "../../watch/definitions.js";
@@ -127,6 +132,220 @@ async function rearmAfterResume(
   );
   log.warn(`watch ${name} could not be armed on resume; it is held again`);
   return true;
+}
+
+export interface WatchDriftEntry {
+  readonly kind: SurfaceChange["kind"];
+  readonly target: string | null;
+  readonly field?: string;
+  readonly change: SurfaceChange["change"];
+  readonly label: string;
+}
+
+export interface WatchDriftInfo {
+  readonly reason: "surface-moved" | "surface-unrecorded" | "surface-changed" | "validation-failed";
+  readonly validates: boolean;
+  readonly diagnostics: readonly unknown[];
+  readonly changedEntries: readonly WatchDriftEntry[] | null;
+}
+
+type RestampOneResult =
+  | { readonly kind: "restamped"; readonly resumed: boolean }
+  | { readonly kind: "refused"; readonly diagnostics: readonly unknown[] }
+  | { readonly kind: "missing" }
+  | { readonly kind: "retired"; readonly watch: StoredWatch };
+
+function watchStoppedCause(deps: WatchV2RoutesDeps, watch: StoredWatch): StoppedCause | null {
+  return watch.status === "active" ? null : stoppedCause(watch, deps.failure(watch.id) !== null);
+}
+
+function describeSurfaceChange(
+  change: SurfaceChange,
+  people: ReadonlyMap<string, string>,
+): WatchDriftEntry {
+  let label: string;
+  switch (change.kind) {
+    case "source":
+      label = `Source profile ${change.target ?? "unknown"}`;
+      break;
+    case "metadata-field":
+      label = `Metadata field ${change.field ?? "unknown"} on ${change.target ?? "unknown"}`;
+      break;
+    case "table":
+      label = `Analytics table ${change.target ?? "unknown"}`;
+      break;
+    case "person": {
+      const name = change.target ? people.get(change.target) : undefined;
+      label = `Person ${name ?? change.target ?? "unknown"}`;
+      break;
+    }
+    case "source-list":
+      label = "Available sources";
+      break;
+    case "table-list":
+      label = "Available analytics tables";
+      break;
+    default:
+      return assertNever(change.kind);
+  }
+  return {
+    kind: change.kind,
+    target: change.target,
+    ...(change.field !== undefined ? { field: change.field } : {}),
+    change: change.change,
+    label,
+  };
+}
+
+async function watchDriftInfo(
+  deps: WatchV2RoutesDeps,
+  watch: StoredWatch,
+  cause: StoppedCause | null,
+): Promise<WatchDriftInfo | null> {
+  if (cause !== "drifted") return null;
+  const surface = surfaceReasonOf(watch.note);
+  const reason: WatchDriftInfo["reason"] =
+    surface === SURFACE_MOVED
+      ? "surface-moved"
+      : surface === SURFACE_UNRECORDED
+        ? "surface-unrecorded"
+        : surface !== null
+          ? "surface-changed"
+          : "validation-failed";
+  try {
+    const snapshot = await buildOntologySnapshot(deps.ontology);
+    const ontology = Ontology.parse(snapshot);
+    const candidate = withFingerprint(watch.dsl, snapshot.fingerprint);
+    const reading = new RecordingOntology(ontology);
+    const result = validateWatch(candidate, reading);
+    const errorDiagnostics = result.diagnostics.filter((d) => d.severity === "error");
+    let changedEntries: readonly WatchDriftEntry[] | null = null;
+    if (watch.referenceEntries != null) {
+      const diff = diffSurfaceEntries(watch.referenceEntries, reading.surfaceEntries());
+      const personIds = diff
+        .filter((entry): entry is SurfaceChange & { target: string } => {
+          return entry.kind === "person" && entry.target !== null;
+        })
+        .map((entry) => entry.target);
+      const people = personIds.length > 0 ? deps.people(personIds) : new Map<string, string>();
+      changedEntries = diff.map((change) => describeSurfaceChange(change, people));
+    }
+    return {
+      reason,
+      validates: result.valid,
+      diagnostics: errorDiagnostics,
+      changedEntries,
+    };
+  } catch (error) {
+    return {
+      reason,
+      validates: false,
+      diagnostics: [{ code: "UNREADABLE", message: (error as Error).message }],
+      changedEntries: null,
+    };
+  }
+}
+
+async function buildWatchDetail(deps: WatchV2RoutesDeps, watch: StoredWatch) {
+  const live = await deps.liveState();
+  const verdicts = verdictsFor(deps, [watch], live.held, await deps.firingSummary());
+  const cause = watchStoppedCause(deps, watch);
+  const drift = await watchDriftInfo(deps, watch, cause);
+  const { referenceEntries: _entries, ...wireWatch } = watch;
+  return {
+    ...wireWatch,
+    stoppedCause: cause,
+    disclosure: deps.disclosure(watch.id),
+    // The same derivation the listing runs, so the row and the page it
+    // opens cannot come to describe one watch two ways.
+    verdict: verdicts.get(watch.id) ?? null,
+    drift,
+  };
+}
+
+/**
+ * Validate, re-stamp, record the approved surface, and resume one watch.
+ *
+ * Shared by bulk `POST /admin/watch/restamp` and single-watch
+ * `POST /admin/watch/watches/:id/restamp` so the two paths can never disagree
+ * on validation, reference-digest recording, retired-watch protection, or
+ * re-arming an unarmed wake anchor.
+ */
+type RestampWriteResult =
+  | { readonly kind: "missing" }
+  | { readonly kind: "retired"; readonly watch: StoredWatch }
+  | { readonly kind: "written"; readonly wasHeld: boolean; readonly wasUnarmed: boolean };
+
+async function restampOneWatch(
+  deps: WatchV2RoutesDeps,
+  watch: StoredWatch,
+  fingerprint: string,
+  ontology: Ontology,
+): Promise<RestampOneResult> {
+  try {
+    // Validate the watch as it *would be* after re-stamping, not as it is.
+    // The fingerprint is itself one of the things `validateWatch` checks,
+    // so validating the stored document would fail every time on the very
+    // mismatch this exists to resolve — and every watch would come back
+    // refused, for the one reason that is not a reason to refuse.
+    const candidate = withFingerprint(watch.dsl, fingerprint);
+    // Through a recorder, so the approval sticks. Re-stamping is the
+    // operator saying "yes, I have looked at this surface"; without
+    // recording what they looked at, the runtime would still be holding
+    // the surface from before the change and would pause the watch again
+    // at the next unrelated drift, for a move the operator had approved.
+    const reading = new RecordingOntology(ontology);
+    const result = validateWatch(candidate, reading);
+    if (!result.valid) {
+      return { kind: "refused", diagnostics: result.diagnostics };
+    }
+    const writeResult = await deps.writes.run<RestampWriteResult>(() => {
+      // Re-read inside the lease turn. The caller read before acquiring the
+      // lease — long enough for the engine to retire a watch that fired, or
+      // for it to be removed. Acting on the stale row would resurrect a
+      // `once_ever` watch that had already said its piece.
+      const now = deps.definitions.get(watch.id);
+      if (!now) return Promise.resolve({ kind: "missing" });
+      if (now.status === "retired") return Promise.resolve({ kind: "retired", watch: now });
+      deps.definitions.restamp(watch.id, fingerprint);
+      deps.definitions.recordReferenceDigest(watch.id, reading.digest(), reading.surfaceEntries());
+      const wasHeld = now.status !== "active";
+      // Read before the note is cleared: it is the only record of why this
+      // watch was stopped, and resuming erases it.
+      const wasUnarmed = isUnarmedNote(now.note);
+      if (wasHeld) {
+        // Both halves, for the same reason the resume path does it: a
+        // definition marked active while the engine still holds its
+        // runtime flag down is a watch that looks like it is running and
+        // is not.
+        deps.reactivate(watch.id);
+        deps.definitions.setStatus(watch.id, "active", null);
+      }
+      return Promise.resolve({ kind: "written" as const, wasHeld, wasUnarmed });
+    });
+    if (writeResult.kind === "missing" || writeResult.kind === "retired") {
+      return writeResult;
+    }
+    // A watch held because its wake record could not be minted has just
+    // been resumed and its note cleared, and re-stamping did nothing about
+    // the arming — the fingerprint was never why it was stopped. Without
+    // this it goes back to active with no record, evaluating into nothing,
+    // and the only evidence of why has been erased. The single-watch
+    // resume closes exactly this; re-stamping must not be the way around it.
+    const stillUnarmed =
+      writeResult.wasUnarmed && (await rearmAfterResume(deps, watch.id, watch.name, watch.dsl));
+    return {
+      kind: "restamped",
+      // What it actually is now, not what this pass tried to do. A watch
+      // held again is not one the operator can treat as running.
+      resumed: writeResult.wasHeld && !stillUnarmed,
+    };
+  } catch (error) {
+    return {
+      kind: "refused",
+      diagnostics: [{ code: "UNREADABLE", message: (error as Error).message }],
+    };
+  }
 }
 
 /**
@@ -625,6 +844,7 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
       id: watch.id,
       name: watch.name,
       status: watch.status,
+      stoppedCause: watchStoppedCause(deps, watch),
       addedAt: watch.addedAt,
       fromSeq: watch.fromSeq,
       note: watch.note,
@@ -694,8 +914,6 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
   app.get("/admin/watch/watches/:id", scope.admin(), async (c) => {
     const watch = deps.definitions.get(c.req.param("id"));
     if (!watch) throw new NotFoundError("no such watch");
-    const live = await deps.liveState();
-    const verdicts = verdictsFor(deps, [watch], live.held, await deps.firingSummary());
     // What this watch is allowed to say and to whom, from the record that
     // authorised it. It hangs off the watch rather than living on a page of its
     // own: the runtime object and the privacy object are one thing, and giving
@@ -704,13 +922,7 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
     // this one are the same shape and every reader can ask a watch what it
     // discloses without knowing which read produced it.
     return c.json({
-      watch: {
-        ...watch,
-        disclosure: deps.disclosure(watch.id),
-        // The same derivation the listing runs, so the row and the page it
-        // opens cannot come to describe one watch two ways.
-        verdict: verdicts.get(watch.id) ?? null,
-      },
+      watch: await buildWatchDetail(deps, watch),
     });
   });
 
@@ -1021,80 +1233,25 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
       // failing the subsystem, and a bulk operation over those rows has to be
       // at least as tolerant: a throw here would abandon the loop with some
       // watches re-stamped, some not, and nothing said about which.
-      try {
-        // Validate the watch as it *would be* after re-stamping, not as it is.
-        // The fingerprint is itself one of the things `validateWatch` checks,
-        // so validating the stored document would fail every time on the very
-        // mismatch this exists to resolve — and every watch would come back
-        // refused, for the one reason that is not a reason to refuse.
-        const candidate = withFingerprint(watch.dsl, snapshot.fingerprint);
-        // Through a recorder, so the approval sticks. Re-stamping is the
-        // operator saying "yes, I have looked at this surface"; without
-        // recording what they looked at, the runtime would still be holding
-        // the surface from before the change and would pause the watch again
-        // at the next unrelated drift, for a move the operator had approved.
-        const reading = new RecordingOntology(ontology);
-        const result = validateWatch(candidate, reading);
-        if (!result.valid) {
+      const outcome = await restampOneWatch(deps, watch, snapshot.fingerprint, ontology);
+      switch (outcome.kind) {
+        case "restamped":
+          restamped.push({ id: watch.id, name: watch.name, resumed: outcome.resumed });
+          break;
+        case "refused":
           refused.push({
             id: watch.id,
             name: watch.name,
             wasActive: watch.status === "active",
-            diagnostics: result.diagnostics,
+            diagnostics: outcome.diagnostics,
           });
-          continue;
-        }
-        const resumed = await deps.writes.run(() => {
-          // Re-read inside the lease turn. The list was taken before the loop
-          // began and the loop yields the lease once per watch — long enough
-          // for the engine to retire one that fired, or for it to be removed.
-          // Acting on the stale row would resurrect a `once_ever` watch that
-          // had already said its piece, which is the one thing the
-          // single-watch resume refuses outright.
-          const now = deps.definitions.get(watch.id);
-          if (!now || now.status === "retired") return Promise.resolve(null);
-          deps.definitions.restamp(watch.id, snapshot.fingerprint);
-          deps.definitions.recordReferenceDigest(watch.id, reading.digest());
-          const wasHeld = now.status !== "active";
-          // Read before the note is cleared: it is the only record of why this
-          // watch was stopped, and resuming erases it.
-          const wasUnarmed = isUnarmedNote(now.note);
-          if (wasHeld) {
-            // Both halves, for the same reason the resume path does it: a
-            // definition marked active while the engine still holds its
-            // runtime flag down is a watch that looks like it is running and
-            // is not.
-            deps.reactivate(watch.id);
-            deps.definitions.setStatus(watch.id, "active", null);
-          }
-          return Promise.resolve({ wasHeld, wasUnarmed });
-        });
-        if (resumed === null) {
+          break;
+        case "missing":
+        case "retired":
           skipped.push({ id: watch.id, name: watch.name, reason: "changed while re-stamping" });
-          continue;
-        }
-        // A watch held because its wake record could not be minted has just
-        // been resumed and its note cleared, and re-stamping did nothing about
-        // the arming — the fingerprint was never why it was stopped. Without
-        // this it goes back to active with no record, evaluating into nothing,
-        // and the only evidence of why has been erased. The single-watch
-        // resume closes exactly this; a bulk one must not be the way around it.
-        const stillUnarmed =
-          resumed.wasUnarmed && (await rearmAfterResume(deps, watch.id, watch.name, watch.dsl));
-        restamped.push({
-          id: watch.id,
-          name: watch.name,
-          // What it actually is now, not what this pass tried to do. A watch
-          // held again is not one the operator can treat as running.
-          resumed: resumed.wasHeld && !stillUnarmed,
-        });
-      } catch (error) {
-        refused.push({
-          id: watch.id,
-          name: watch.name,
-          wasActive: watch.status === "active",
-          diagnostics: [{ code: "UNREADABLE", message: (error as Error).message }],
-        });
+          break;
+        default:
+          assertNever(outcome);
       }
     }
 
@@ -1104,6 +1261,60 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
         `${skipped.length} skipped`,
     );
     return c.json({ fingerprint: snapshot.fingerprint, restamped, refused, skipped });
+  });
+
+  /**
+   * Re-stamp one watch against the ontology as it is now.
+   *
+   * Mirrors bulk `POST /admin/watch/restamp` so an operator reviewing a single
+   * drifted watch can accept its moved surface without implicitly re-stamping
+   * every other watch on the install.
+   */
+  app.post("/admin/watch/watches/:id/restamp", scope.admin(), async (c) => {
+    const id = c.req.param("id");
+    const watch = deps.definitions.get(id);
+    if (!watch) throw new NotFoundError("no such watch");
+    if (watch.status === "retired") {
+      throw new BadRequestError(
+        `watch ${watch.name} is retired (${watch.note ?? "finished"}); add it again to ask the question afresh`,
+      );
+    }
+
+    const snapshot = await buildOntologySnapshot(deps.ontology);
+    const ontology = Ontology.parse(snapshot);
+    const outcome = await restampOneWatch(deps, watch, snapshot.fingerprint, ontology);
+    switch (outcome.kind) {
+      case "missing":
+        throw new NotFoundError("no such watch");
+      case "retired":
+        throw new BadRequestError(
+          `watch ${outcome.watch.name} is retired (${outcome.watch.note ?? "finished"}); add it again to ask the question afresh`,
+        );
+      case "refused":
+        return c.json(
+          {
+            error: "watch does not validate against this install's ontology",
+            fingerprint: snapshot.fingerprint,
+            diagnostics: outcome.diagnostics,
+          },
+          400,
+        );
+      case "restamped": {
+        log.info(
+          `watch ${watch.name} re-stamped to ${snapshot.fingerprint}` +
+            (outcome.resumed ? " (resumed)" : ""),
+        );
+        const after = deps.definitions.get(id);
+        if (!after) throw new NotFoundError("no such watch");
+        return c.json({
+          fingerprint: snapshot.fingerprint,
+          resumed: outcome.resumed,
+          watch: await buildWatchDetail(deps, after),
+        });
+      }
+      default:
+        return assertNever(outcome);
+    }
   });
 
   /**
@@ -1287,7 +1498,9 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
       // One turn for both, so no window exists in which the document is the
       // new one and the recorded surface is the old one's.
       const wrote = deps.definitions.setDelivery(id, delivery);
-      if (wrote) deps.definitions.recordReferenceDigest(id, reading.digest());
+      if (wrote) {
+        deps.definitions.recordReferenceDigest(id, reading.digest(), reading.surfaceEntries());
+      }
       return Promise.resolve(wrote);
     });
     if (!applied) throw new NotFoundError("no such watch");

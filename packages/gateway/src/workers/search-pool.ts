@@ -15,14 +15,24 @@
  * `inflightCount`/`maxInflightBeforeFallback` for the pipeline's delegate-or-
  * fallback gate, and the pipeline holds it directly.
  *
- * Calls beyond the workers' capacity queue on them: candidate generation holds
- * its thread for the whole query, and on the main thread that would stall every
- * request and WebSocket the gateway serves. On a worker problem (init failure,
- * crash, exit, rejected call) the pipeline degrades to running the IDENTICAL
- * `runCandidateGen` inline on the main thread — search is never failed by a
- * worker fault; it just loses the event-loop de-blocking for that query. An
- * operator can also opt into a saturation fallback with
- * `maxInflightBeforeFallback`.
+ * Calls beyond the workers' capacity queue here, on the main thread, and each
+ * goes to the first worker that is free: candidate generation holds its thread
+ * for the whole query, so a worker runs one call at a time, and running it on
+ * the main thread instead would stall every request and WebSocket the gateway
+ * serves.
+ *
+ * A call whose caller's `AbortSignal` fires while it waits is taken off the
+ * queue and rejected with the signal's reason, never sent. One already running
+ * cannot be stopped — neither a SQLite statement nor a usearch call can be
+ * interrupted, and a worker is never terminated to stop one — so the caller is
+ * rejected at once, the worker is told through a shared flag (it checks it
+ * between stages), and the answer, when it comes, is discarded.
+ *
+ * On a worker problem (init failure, crash, exit, rejected call) the pipeline
+ * degrades to running the IDENTICAL `runCandidateGen` inline on the main
+ * thread — search is never failed by a worker fault; it just loses the
+ * event-loop de-blocking for that query. An operator can also opt into a
+ * saturation fallback with `maxInflightBeforeFallback`.
  *
  * A slot whose worker has reported ready at least once is respawned whenever
  * that worker dies — by exit or by error, and whether or not `start()` has
@@ -60,6 +70,7 @@ import { ambientAnswerProfiler, type AnswerProfiler } from "../privacy/answer-pr
 import { DEFAULT_BACKGROUND_WORKER_NICE } from "./worker-priority.js";
 import { shutdownWorker } from "./shutdown-worker.js";
 import type { LexicalIndexData } from "../search/lexical-index-data.js";
+import type { LexicalIndexAlert } from "../search/lexical-index.js";
 import type { CandidateGenRequest, CandidateGenResult } from "../search/candidate-gen.js";
 import type { TemporalIntent, TemporalIntentOptions } from "../search/temporal-intent.js";
 import type { MainToSearch, SearchInit, SearchToMain } from "./search-protocol.js";
@@ -99,12 +110,28 @@ export interface SearchWorkerPoolOptions {
   warmTemporalIntent?: boolean;
   /** How long a temporal-intent reading waits for a starting pool's first worker. */
   startWaitMs?: number;
+  /**
+   * A worker's lexical ranker wants a rebuild (see `LexicalIndexAlert`);
+   * `worker` is its slot. Called only once a lexical index has been set.
+   */
+  onLexicalIndexAlert?: (alert: LexicalIndexAlert, worker: number) => void;
+  /** Each worker's lexical delta cap (see `SearchInit.lexicalDeltaMaxPostings`). */
+  lexicalDeltaMaxPostings?: number;
 }
 
 interface Pending {
-  slot: WorkerSlot;
+  readonly id: number;
+  /** The worker running the call; null while it waits in the queue. */
+  slot: WorkerSlot | null;
+  readonly message: MainToSearch;
   resolve: (value: CandidateGenResult | TemporalIntent | null) => void;
-  reject: (err: Error) => void;
+  reject: (err: unknown) => void;
+  /** The caller has been answered: by the worker, by a failure, or by its abort. */
+  settled: boolean;
+  /** Raised for the worker when the caller gives up; see `SearchCall.cancelled`. */
+  readonly cancelled: Int32Array;
+  readonly signal: AbortSignal | undefined;
+  readonly onAbort: () => void;
   /**
    * Profiler captured at enqueue time. The reply lands in a `message`
    * handler outside any request's async context, so the ambient lookup
@@ -129,6 +156,8 @@ interface WorkerSlot {
   everReady: boolean;
   /** When the current worker reported ready; null until it does. */
   readySince: number | null;
+  /** The call the current worker is running; a worker runs one at a time. */
+  call: Pending | null;
   /** Consecutive crashes not separated by `respawnStableMs` of service. */
   crashStreak: number;
   respawnTimer: ReturnType<typeof setTimeout> | null;
@@ -172,7 +201,10 @@ export class SearchWorkerPool {
   private resolveFirstReady!: () => void;
   private rejectFirstReady!: (err: Error) => void;
   private nextId = 1;
+  /** Calls a worker is running, by id. */
   private inflight = new Map<number, Pending>();
+  /** Calls waiting for a free worker, oldest first. */
+  private queue: Pending[] = [];
   /** The lexical index every worker ranks with; re-sent to respawned workers. */
   private lexicalIndex: LexicalIndexData | undefined;
   /** `warmDateRecognizers()` was called: every worker, respawned ones too, is to be warmed. */
@@ -180,10 +212,15 @@ export class SearchWorkerPool {
   /** Set to 1 by `dispose()`; every worker shares it (see `SearchInit.stopping`). */
   private readonly stopping = new Int32Array(new SharedArrayBuffer(4));
   private readonly opts: Required<
-    Omit<SearchWorkerPoolOptions, "indexDbKeyHex" | "cacheSizeBytes">
+    Omit<
+      SearchWorkerPoolOptions,
+      "indexDbKeyHex" | "cacheSizeBytes" | "onLexicalIndexAlert" | "lexicalDeltaMaxPostings"
+    >
   > & {
     indexDbKeyHex: string | undefined;
     cacheSizeBytes: number | undefined;
+    onLexicalIndexAlert: SearchWorkerPoolOptions["onLexicalIndexAlert"];
+    lexicalDeltaMaxPostings: number | undefined;
   };
 
   constructor(opts: SearchWorkerPoolOptions) {
@@ -210,6 +247,8 @@ export class SearchWorkerPool {
       maxRespawnStreak: opts.maxRespawnStreak ?? 5,
       warmTemporalIntent: opts.warmTemporalIntent ?? false,
       startWaitMs: opts.startWaitMs ?? 5_000,
+      onLexicalIndexAlert: opts.onLexicalIndexAlert,
+      lexicalDeltaMaxPostings: opts.lexicalDeltaMaxPostings,
     };
     this.readyPromise = new Promise<void>((resolve, reject) => {
       this.resolveReady = resolve;
@@ -238,9 +277,13 @@ export class SearchWorkerPool {
     return this.slots.length > 0 && !this.readySettled && !this.ready && !this.disposed;
   }
 
-  /** Current in-flight calls of either operation — the synchronous saturation signal. */
+  /**
+   * Calls of either operation not yet answered, queued or running — the
+   * synchronous saturation signal. A running call whose caller gave up counts
+   * until its worker is free again.
+   */
   get inflightCount(): number {
-    return this.inflight.size;
+    return this.inflight.size + this.queue.length;
   }
 
   async start(): Promise<void> {
@@ -254,6 +297,7 @@ export class SearchWorkerPool {
         ready: false,
         everReady: false,
         readySince: null,
+        call: null,
         crashStreak: 0,
         respawnTimer: null,
         lastHeartbeat: 0,
@@ -282,20 +326,22 @@ export class SearchWorkerPool {
   }
 
   /**
-   * Run candidate generation on a worker. Picks the ready worker with the
-   * fewest calls in flight (ties rotate), so a fast query never waits behind a
-   * slow one while another worker sits idle, and correlates the reply by id.
-   * Rejects if the pool is disposed, no worker is ready, or the worker fails —
-   * the caller (`SearchPipeline.candidateGen`) catches and falls back to the
-   * identical `runCandidateGen` on main.
+   * Run candidate generation on the first worker that is free, so a fast query
+   * never waits behind a slow one while another worker sits idle, and
+   * correlate the reply by id. Rejects if the pool is disposed, no worker is
+   * ready, or the worker fails — the caller (`SearchPipeline.candidateGen`)
+   * catches and falls back to the identical `runCandidateGen` on main — and
+   * with `signal`'s reason once it aborts.
    */
-  async candidateGen(request: CandidateGenRequest): Promise<CandidateGenResult> {
-    return (await this.dispatch("search-worker", (id, enqueueMs) => ({
-      type: "call",
-      id,
-      request,
-      enqueueMs,
-    }))) as CandidateGenResult;
+  async candidateGen(
+    request: CandidateGenRequest,
+    signal?: AbortSignal,
+  ): Promise<CandidateGenResult> {
+    return (await this.dispatch(
+      "search-worker",
+      (id, enqueueMs, cancelled) => ({ type: "call", id, request, enqueueMs, cancelled }),
+      signal,
+    )) as CandidateGenResult;
   }
 
   /**
@@ -308,15 +354,21 @@ export class SearchWorkerPool {
   async temporalIntent(
     text: string,
     options: TemporalIntentOptions,
+    signal?: AbortSignal,
   ): Promise<TemporalIntent | null> {
     if (this.isStarting) await this.firstReady();
-    return (await this.dispatch("search-worker:temporal-intent", (id, enqueueMs) => ({
-      type: "temporalIntent",
-      id,
-      text,
-      options,
-      enqueueMs,
-    }))) as TemporalIntent | null;
+    return (await this.dispatch(
+      "search-worker:temporal-intent",
+      (id, enqueueMs, cancelled) => ({
+        type: "temporalIntent",
+        id,
+        text,
+        options,
+        enqueueMs,
+        cancelled,
+      }),
+      signal,
+    )) as TemporalIntent | null;
   }
 
   /**
@@ -365,32 +417,76 @@ export class SearchWorkerPool {
   }
 
   /**
-   * Post one operation to the ready worker with the fewest calls in flight
-   * (ties rotate) and correlate its reply by id.
+   * Queue one operation for the first free worker and correlate its reply by
+   * id. `enqueueMs` is stamped now, so the worker's `queueMs` counts the wait
+   * here as well as on its own port.
    */
   private dispatch(
     span: string,
-    message: (id: number, enqueueMs: number) => MainToSearch,
+    message: (id: number, enqueueMs: number, cancelled: SharedArrayBuffer) => MainToSearch,
+    signal: AbortSignal | undefined,
   ): Promise<CandidateGenResult | TemporalIntent | null> {
     if (this.disposed) return Promise.reject(new Error("search worker pool disposed"));
     if (this.slots.length === 0) return Promise.reject(new Error("search worker pool not started"));
-    const live = this.slots.filter((s) => s.ready && s.worker !== null);
-    if (live.length === 0) return Promise.reject(new Error("no search worker is ready"));
+    if (!this.slots.some((s) => s.ready && s.worker !== null)) {
+      return Promise.reject(new Error("no search worker is ready"));
+    }
+    if (signal?.aborted) return Promise.reject(signal.reason);
     const id = this.nextId++;
-    const slot = leastLoaded(
-      live,
-      [...this.inflight.values()].map((p) => p.slot),
-      id,
-    );
-    const enqueueMs = Date.now();
+    const cancelled = new SharedArrayBuffer(4);
     // Captured here, in the caller's async chain: the reply handler cannot
     // see the ambient profiler (cross-thread event), so the reference
     // travels with the pending entry.
     const profiler = ambientAnswerProfiler();
     return new Promise((resolve, reject) => {
-      this.inflight.set(id, { slot, resolve, reject, profiler, span });
-      slot.worker!.postMessage(message(id, enqueueMs));
+      const call: Pending = {
+        id,
+        slot: null,
+        message: message(id, Date.now(), cancelled),
+        resolve,
+        reject,
+        settled: false,
+        cancelled: new Int32Array(cancelled),
+        signal,
+        onAbort: () => this.abandon(call),
+        profiler,
+        span,
+      };
+      signal?.addEventListener("abort", call.onAbort, { once: true });
+      this.queue.push(call);
+      this.pump();
     });
+  }
+
+  /** Hand queued calls to free workers, the oldest call first, rotating among free workers. */
+  private pump(): void {
+    while (!this.disposed && this.queue.length > 0) {
+      const free = this.slots.filter((s) => s.ready && s.worker !== null && s.call === null);
+      if (free.length === 0) return;
+      const call = this.queue.shift()!;
+      const slot = leastLoaded(free, [], call.id);
+      call.slot = slot;
+      slot.call = call;
+      this.inflight.set(call.id, call);
+      slot.worker!.postMessage(call.message);
+    }
+  }
+
+  /** The caller's signal fired: withdraw a queued call, or let a running one finish unheard. */
+  private abandon(call: Pending): void {
+    if (call.settled) return;
+    Atomics.store(call.cancelled, 0, 1);
+    const queued = this.queue.indexOf(call);
+    if (queued >= 0) this.queue.splice(queued, 1);
+    this.settle(call, () => call.reject(call.signal!.reason));
+  }
+
+  /** Answer the caller once, and stop listening to its signal. */
+  private settle(call: Pending, answer: () => void): void {
+    if (call.settled) return;
+    call.settled = true;
+    call.signal?.removeEventListener("abort", call.onAbort);
+    answer();
   }
 
   dispose(): Promise<void> {
@@ -398,6 +494,7 @@ export class SearchWorkerPool {
     this.disposed = true;
     Atomics.store(this.stopping, 0, 1);
     this.rejectFirstReady(new Error("search worker pool disposed"));
+    this.rejectQueued(new Error("search worker pool shut down"));
     this.disposePromise = this.shutdownWorkers();
     return this.disposePromise;
   }
@@ -493,6 +590,9 @@ export class SearchWorkerPool {
       stopping: this.stopping.buffer,
       ...(this.opts.indexDbKeyHex ? { indexDbKeyHex: this.opts.indexDbKeyHex } : {}),
       ...(this.opts.cacheSizeBytes != null ? { cacheSizeBytes: this.opts.cacheSizeBytes } : {}),
+      ...(this.opts.lexicalDeltaMaxPostings !== undefined
+        ? { lexicalDeltaMaxPostings: this.opts.lexicalDeltaMaxPostings }
+        : {}),
     };
     worker.postMessage(init);
     if (this.lexicalIndex) {
@@ -500,7 +600,11 @@ export class SearchWorkerPool {
     }
   }
 
-  /** Take a slot out of rotation and fail the calls it was serving. */
+  /**
+   * Take a slot out of rotation and fail the call it was serving. Queued calls
+   * wait for the workers still up; with none left they fail too, and the
+   * pipeline runs them on the main thread.
+   */
   private markDown(slot: WorkerSlot, err: Error): void {
     slot.ready = false;
     slot.lastHeartbeat = 0;
@@ -509,12 +613,13 @@ export class SearchWorkerPool {
     slot.temporal = "cold";
     this.warmNextWorker();
     this.ready = this.slots.some((s) => s.ready);
-    for (const [id, p] of this.inflight) {
-      if (p.slot === slot) {
-        p.reject(err);
-        this.inflight.delete(id);
-      }
+    const call = slot.call;
+    slot.call = null;
+    if (call) {
+      this.inflight.delete(call.id);
+      this.settle(call, () => call.reject(err));
     }
+    if (!this.ready) this.rejectQueued(err);
   }
 
   /**
@@ -572,6 +677,7 @@ export class SearchWorkerPool {
         if (slot.crashStreak > 0) log.info(`search worker ${slot.index} respawned and ready`);
         if (this.slots.every((s) => s.everReady)) this.resolveStart();
         this.warmNextWorker();
+        this.pump();
         break;
       case "temporalIntentWarm":
         slot.temporal = "warm";
@@ -597,6 +703,9 @@ export class SearchWorkerPool {
       case "log":
         log.child(msg.component)[msg.level](msg.message);
         break;
+      case "lexicalIndexAlert":
+        this.opts.onLexicalIndexAlert?.(msg.alert, slot.index);
+        break;
       case "result": {
         const pending = this.inflight.get(msg.id);
         if (!pending) {
@@ -604,11 +713,22 @@ export class SearchWorkerPool {
           return;
         }
         this.inflight.delete(msg.id);
-        // The profiler rode in on the pending entry (see dispatch): the
-        // ambient store is unreachable from this handler.
-        pending.profiler?.recordQueueSpan(pending.span, msg.queueMs, msg.execMs);
-        if (msg.ok) pending.resolve(msg.value);
-        else pending.reject(new Error(msg.error));
+        if (slot.call === pending) slot.call = null;
+        if (pending.settled) {
+          // Its caller gave up while it ran; the answer has nobody to go to.
+          log.info(
+            `search worker ${slot.index} finished a call its caller had given up on ` +
+              `(${msg.execMs}ms running, ${msg.queueMs}ms waiting); its answer is discarded`,
+          );
+        } else {
+          // The profiler rode in on the pending entry (see dispatch): the
+          // ambient store is unreachable from this handler.
+          pending.profiler?.recordQueueSpan(pending.span, msg.queueMs, msg.execMs);
+          this.settle(pending, () =>
+            msg.ok ? pending.resolve(msg.value) : pending.reject(new Error(msg.error)),
+          );
+        }
+        this.pump();
         break;
       }
       case "shutdownComplete":
@@ -618,8 +738,16 @@ export class SearchWorkerPool {
     }
   }
 
+  private rejectQueued(err: Error): void {
+    const queued = this.queue;
+    this.queue = [];
+    for (const call of queued) this.settle(call, () => call.reject(err));
+  }
+
   private rejectAllInflight(err: Error): void {
-    for (const [, p] of this.inflight) p.reject(err);
+    this.rejectQueued(err);
+    for (const [, p] of this.inflight) this.settle(p, () => p.reject(err));
     this.inflight.clear();
+    for (const slot of this.slots) slot.call = null;
   }
 }

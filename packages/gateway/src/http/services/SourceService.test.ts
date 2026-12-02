@@ -3,6 +3,8 @@
 
 import { randomUUID } from "node:crypto";
 import { existsSync, unlinkSync } from "node:fs";
+import { join as fixtureJoin } from "node:path";
+import { tmpdir as fixtureTmpdir } from "node:os";
 import { RowKeyError } from "@omnesis/source-sdk";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
@@ -15,7 +17,6 @@ import {
   type DocumentInput,
 } from "@omnesis/types";
 import {
-  createDatabase,
   upsertDocuments,
   upsertWithCursor,
   getDocumentCount,
@@ -24,6 +25,7 @@ import {
   setSourceMeta,
   setSyncState,
 } from "../../db.js";
+import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import {
   addSourceMember,
   createSource,
@@ -52,8 +54,6 @@ import type { AnalyticsDb } from "../../analytics-db.js";
 import type { IndexWriteGate } from "../../indexer/index-write-gate.js";
 import type { DeviceWsServer } from "../../ws.js";
 import type Database from "better-sqlite3";
-import { join as fixtureJoin } from "node:path";
-import { tmpdir as fixtureTmpdir } from "node:os";
 
 type Db = Database.Database;
 
@@ -62,7 +62,7 @@ let dbPath: string;
 
 beforeEach(() => {
   dbPath = fixtureJoin(fixtureTmpdir(), `omnesis-sourceservice-${randomUUID()}.db`);
-  db = createDatabase(dbPath);
+  db = createFreshTestDatabase(dbPath);
 });
 
 afterEach(() => {
@@ -1038,6 +1038,43 @@ describe("SourceService.resync", () => {
     }
     expect(hosted.sendCommand).not.toHaveBeenCalled();
     hosted.service.dispose();
+  });
+
+  test("a source the gateway hosts is refused whichever device its row names", async () => {
+    const phone = createDevice(db, { name: "Maya-iPhone", kind: "ios" });
+    const captured = createSource(db, {
+      type: SourceType("web"),
+      accountId: AccountId("local"),
+      deviceId: phone.id,
+    });
+    if (!captured) throw new Error("fixture source was not created");
+    upsertDocuments(db, [
+      {
+        providerId: "web",
+        sourceId: captured.id,
+        externalId: "page-1",
+        title: "Captured page",
+        content: "captured body",
+        contentHash: "page-hash-1",
+        metadata: {},
+        sourceCreatedAt: "2026-01-01T00:00:00Z",
+        sourceUpdatedAt: "2026-01-01T00:00:00Z",
+      },
+    ]);
+    const sendCommand = vi.fn(() => Promise.resolve({ ok: true, triggered: 1 }));
+    const service = makeService({
+      wsServer: { sendCommand, isConnected: () => true } as unknown as DeviceWsServer,
+    });
+
+    for (const deviceId of [undefined, phone.id]) {
+      await expect(service.resync(captured.id, deviceId)).rejects.toMatchObject({
+        status: 400,
+        code: "RESYNC_PUSH_ONLY",
+      });
+    }
+    expect(getDocumentCount(db, captured.id), "nothing was deleted").toBe(1);
+    expect(sendCommand).not.toHaveBeenCalled();
+    service.dispose();
   });
 
   test("a per-device resync names the member, so a member that only pushes is refused while the owner is not", async () => {

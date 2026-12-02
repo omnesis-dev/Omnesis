@@ -138,7 +138,7 @@ class PhoneSetupNavigationTest {
     }
 
     @Test
-    fun unpairingOffersSetupAgainOnTheNextPairing() {
+    fun unpairingThenPairingTheSameDeviceResumesWithoutSetup() {
         showRoot()
         waitFor { showing("Choose what to add") }
         compose.onNodeWithText("Choose what to add").performClick()
@@ -149,11 +149,15 @@ class PhoneSetupNavigationTest {
         graph.photosSettings().photosEnabled = true
         harness.session.unpair()
         waitFor { harness.session.state.value is SessionManager.AppState.Unpaired }
-        assertNull(graph.phoneSetupRecord().completedForDeviceId.value)
-        assertFalse("unpairing forgets what this phone contributed", graph.photosSettings().photosEnabled)
+        assertEquals(PAIRED_DEVICE_ID, graph.phoneSetupRecord().completedForDeviceId.value)
+        assertTrue("unpairing keeps what this device contributed", graph.photosSettings().photosEnabled)
 
         pairAgain()
-        waitFor { showing("You're connected") }
+        waitFor { harness.session.state.value is SessionManager.AppState.Paired }
+        assertTrue("the same device carries on with its sources", graph.photosSettings().photosEnabled)
+        assertEquals(PAIRED_DEVICE_ID, graph.phoneSetupRecord().completedForDeviceId.value)
+        compose.waitForIdle()
+        assertFalse("setup is not offered again", setupShowing())
     }
 
     @Test
@@ -167,7 +171,7 @@ class PhoneSetupNavigationTest {
 
     @Test
     fun pairingAnotherDeviceStartsFromCleanSourcesAndOffersSetup() {
-        // Left behind by a gateway this phone was paired with before, by an app that kept it on unpair.
+        // Left behind for a device on a gateway this phone was paired with before: unpairing keeps it for that device.
         graph.phoneSetupRecord().claimLocalState("device-from-another-gateway")
         graph.phoneSetupRecord().markCompleted("device-from-another-gateway")
         graph.photosSettings().photosEnabled = true

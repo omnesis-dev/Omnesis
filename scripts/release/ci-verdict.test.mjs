@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { expect, test } from "vitest";
-import { formatVerdict, fullCiVerdict } from "./ci-verdict.mjs";
+import { formatVerdict, fullCiVerdict, rerunCommand } from "./ci-verdict.mjs";
 
 const sha = "a".repeat(40);
 const run = (overrides = {}) => ({
@@ -32,6 +32,22 @@ test("accepts a green manual run for the exact commit", () => {
       sha,
     ).ok,
   ).toBe(true);
+});
+
+// The schedule runs on main alone: a release commit on another branch is
+// validated by a dispatch on that branch.
+test("accepts a green all-lanes dispatch on a branch other than main", () => {
+  const dispatched = run({
+    event: "workflow_dispatch",
+    head_branch: "release/0.8",
+    display_title: "full-validation (workflow_dispatch, lanes: all)",
+  });
+  expect(fullCiVerdict([dispatched], sha)).toMatchObject({ ok: true, runId: 42 });
+});
+
+test("the rerun command validates the branch it names", () => {
+  expect(rerunCommand()).toBe("gh workflow run full-validation.yml --ref main");
+  expect(rerunCommand("release/0.8")).toBe("gh workflow run full-validation.yml --ref release/0.8");
 });
 
 test.each(["push", "pull_request"])("a %s run cannot bless a release commit", (event) => {

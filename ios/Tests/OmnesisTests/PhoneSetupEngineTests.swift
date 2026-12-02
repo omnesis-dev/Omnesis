@@ -253,7 +253,7 @@ final class PhoneSetupEngineTests: XCTestCase {
             lastUpdated: nil
         )
         let live = PhoneSetupLiveStatus(syncing)
-        XCTAssertEqual(live.line, "100 photos processed", "a count wins over the headline")
+        XCTAssertEqual(live.line, "100 of 400", "a count wins over the headline")
         XCTAssertEqual(live.kind, .syncing)
         XCTAssertEqual(live.fraction, 0.25)
 

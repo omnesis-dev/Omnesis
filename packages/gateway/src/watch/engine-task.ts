@@ -72,7 +72,7 @@ import type { PeriodicTask, TaskOutcome } from "../scheduler/types.js";
 const log: Logger = createLogger("gateway").child("watch-v2:engine");
 
 /** How often the watches are evaluated while the journal has events for them. */
-const DEFAULT_EVALUATE_INTERVAL_MS = 5_000;
+const DEFAULT_EVALUATE_INTERVAL_MS = 1_000;
 /**
  * How long a connection to the journal waits out a peer holding the write lock.
  *

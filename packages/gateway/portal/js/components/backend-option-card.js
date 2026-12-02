@@ -12,6 +12,7 @@ import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { ProviderIcon, mayHaveServedLogo } from "./provider-icon.js";
 import { CapabilityIcon } from "./capability-icon.js";
+import { ConfidentialShield } from "./confidential-shield.js";
 
 // Whether the gateway serves a logo for a provider id, once known. The logos
 // come from the models.dev catalog, which does not cover every provider.
@@ -61,9 +62,11 @@ export function Monogram({ name }) {
 
 /**
  * `compact` lays the card out as one row (logo beside title and subtitle),
- * for grids with many providers.
+ * for grids with many providers. `confidential` marks a provider whose
+ * requests go only to a verified enclave.
  */
-export function BackendOptionCard({ providerId, fallbackGlyph, title, subtitle, muted, compact, onClick }) {
+export function BackendOptionCard({ providerId, fallbackGlyph, title, subtitle, muted, compact, confidential, onClick }) {
+  const shield = confidential ? html`<${ConfidentialShield} />` : null;
   const icon = html`<span class="backend-opt-icon">
     ${compact
       ? html`<${ProviderLogo} providerId=${providerId} fallback=${fallbackGlyph} size=${22} />`
@@ -74,7 +77,7 @@ export function BackendOptionCard({ providerId, fallbackGlyph, title, subtitle, 
       <button class="backend-opt backend-opt--row ${muted ? "backend-opt--muted" : ""}" onClick=${onClick}>
         ${icon}
         <span class="backend-opt-text">
-          <span class="backend-opt-title">${title}</span>
+          <span class="backend-opt-title">${title}${shield}</span>
           <span class="backend-opt-sub">${subtitle}</span>
         </span>
       </button>
@@ -83,7 +86,7 @@ export function BackendOptionCard({ providerId, fallbackGlyph, title, subtitle, 
   return html`
     <button class="backend-opt ${muted ? "backend-opt--muted" : ""}" onClick=${onClick}>
       ${icon}
-      <span class="backend-opt-title">${title}</span>
+      <span class="backend-opt-title">${title}${shield}</span>
       <span class="backend-opt-sub">${subtitle}</span>
     </button>
   `;

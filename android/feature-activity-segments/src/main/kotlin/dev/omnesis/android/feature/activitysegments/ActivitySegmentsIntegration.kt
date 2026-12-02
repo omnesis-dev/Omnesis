@@ -21,6 +21,7 @@ import dev.omnesis.android.transport.PermissionHealthReporter
 import dev.omnesis.android.transport.PermissionHealthSnapshot
 import dev.omnesis.android.transport.PermissionRepairAction
 import dev.omnesis.android.transport.PermissionRequirement
+import dev.omnesis.android.transport.LiveSyncPass
 import dev.omnesis.android.transport.SourceMembership
 import dev.omnesis.android.transport.client.AnalyticsClient
 import dev.omnesis.android.transport.client.DocumentsClient
@@ -52,6 +53,9 @@ class ActivitySegmentsIntegration @Inject constructor(
     private val buffer: ActivityTransitionBuffer,
 ) : PermissionHealthReporter, HostedSourceOptIn {
     override val sourceId = ActivitySegmentsSyncCoordinator.SOURCE_ID
+    /** This phone's running pass of the source, which every coordinator it builds reports to. */
+    val livePass = LiveSyncPass()
+
     override val hostedSourceContract = HostedSourceContract(
         sourceType = ActivitySegmentsSyncCoordinator.SOURCE_TYPE,
         multiDeviceMode = SourceMultiDeviceMode.PARTITIONED,
@@ -102,6 +106,7 @@ class ActivitySegmentsIntegration @Inject constructor(
         hasPermission = ::hasPermission,
         availability = ::availability,
         sendEvent = sendEvent,
+        livePass = livePass,
     )
 
     /**
@@ -177,8 +182,18 @@ class ActivitySegmentsIntegration @Inject constructor(
     override fun forget() {
         // Settings first: a failure to stop the background work must not leave the opt-in behind.
         settings.reset()
+        stopCollection()
+    }
+
+    override fun stopCollection() {
         cancelBackgroundSync()
         applyTransitionSubscription(subscribed = false)
+    }
+
+    override fun restartCollection() {
+        if (!settings.activitySegmentsEnabled) return
+        scheduleBackgroundSync()
+        applyTransitionSubscription(subscribed = true)
     }
 
     /**

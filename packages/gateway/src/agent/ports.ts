@@ -199,6 +199,7 @@ export function createGatewaySearchPort(
           : undefined,
         {
           agentContext: !authorization?.restricted,
+          ...(signal ? { signal } : {}),
           excludeExternalDocuments: currentConversationId
             ? [
                 {
@@ -210,10 +211,10 @@ export function createGatewaySearchPort(
             : undefined,
         },
       );
-      // SearchPipeline does not yet expose a cancellation seam for its worker
-      // and embedder phases. Never release a result after the HTTP/MCP caller
-      // has gone away, even though an already-running search may finish its
-      // bounded local computation in the background.
+      // The pipeline stops at its own checkpoints and withdraws a call still
+      // waiting for a search worker, but a stage already running (the query
+      // embedding, a worker's statement) finishes on its own. Never release a
+      // result after the HTTP/MCP caller has gone away.
       signal?.throwIfAborted();
       // Adjacency-aware retrieval: the agent sees the refCount connectedness
       // hint, and either graph context on the leading hits or, with graph

@@ -32,6 +32,9 @@ try {
   if (runtime) {
     log.info(`Listening on ${runtime.url}`);
     if ("dataPort" in runtime) log.info(`TLS passthrough port ${runtime.dataPort}`);
+    // A metrics port of 0 lets the system choose; this line is the only place it is named.
+    if ("metricsPort" in runtime && typeof runtime.metricsPort === "number")
+      log.info(`Metrics port ${runtime.metricsPort}`);
     let stopping = false;
     const stop = async (): Promise<void> => {
       if (stopping) return;

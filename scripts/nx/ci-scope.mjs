@@ -125,8 +125,10 @@ const deployment =
   /^(?:Dockerfile$|\.dockerignore$|patches\/|scripts\/release\/|scripts\/install\.sh$|website\/install\.sh$|scripts\/hardened-gateway[^/]*\.sh$|packages\/cli\/src\/(?:service|update|uninstall)\/|packages\/cli\/src\/commands\/uninstall\.ts$)/;
 const appleOnly =
   /^(?:ios\/|\.swiftlint|\.swiftformat|scripts\/run-ios-e2e\.sh$|scripts\/ios-|scripts\/synth-gateway\.sh$|evals\/universes\/e2e-minimal\/)/;
+// The macOS Node lane also covers the E2E reaper's process-group handling,
+// whose kernel answers differ between Linux and macOS.
 const nodeMacOS =
-  /^(?:scripts\/install\.sh$|website\/install\.sh$|packages\/cli\/src\/(?:service|update|uninstall)\/|packages\/cli\/src\/commands\/uninstall\.ts$|packages\/providers\/apple-[^/]+\/)/;
+  /^(?:scripts\/install\.sh$|website\/install\.sh$|packages\/cli\/src\/(?:service|update|uninstall)\/|packages\/cli\/src\/commands\/uninstall\.ts$|packages\/providers\/apple-[^/]+\/|packages\/collector\/src\/e2e\/(?:subprocess-reaper|process-group-members)\.)/;
 const securitySensitive =
   /^packages\/(?:cli|gateway|collector)\/src\/.*(?:keyring|secret|encrypt|backup|restore|recovery|passphrase)/i;
 const harnessPaths =
@@ -245,9 +247,14 @@ export async function planScope(event = process.env.EVENT, lanes = process.env.L
     return scope;
   }
   try {
-    const { buildPlan, workspaceProjects } = await import("./checks.mjs");
+    const { buildPlan, releasePlanning, workspaceProjects } = await import("./checks.mjs");
     const { bundleTestArgs } = await import("./bundles.mjs");
-    const plan = buildPlan({ base: "HEAD^1" });
+    let plan;
+    try {
+      plan = await buildPlan({ base: "HEAD^1" });
+    } finally {
+      releasePlanning();
+    }
     if (plan.files.length === 0) return fullScope("no changed files were found against the base");
     return pullRequestScope(
       plan.files,

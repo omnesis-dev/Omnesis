@@ -14,6 +14,12 @@ export interface ThingsSyncCursor extends Record<string, unknown> {
    * the cycle ends with `hasMore: false`).
    */
   cycleQueueTotal?: number;
+  /**
+   * Rows read so far in the current sync cycle, carried with
+   * `cycleQueueTotal` so each page's progress reports the cycle's running
+   * position. Cleared with it when the cycle ends.
+   */
+  cycleProcessed?: number;
 }
 
 /**

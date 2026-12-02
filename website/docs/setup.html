@@ -417,11 +417,10 @@
             <a href="#public-domain">your own domain or reverse proxy</a>. Each line shows its
             address once it is on, and whether that address is public on the Internet. When the
             gateway's own Tailscale device and the relay are both on,
-            <strong>When both can answer, try first</strong> chooses which of the two addresses a
-            device is given when it pairs with a code: Tailscale keeps its traffic on your tailnet;
-            the relay works on every device with nothing to install. A paired device keeps the
-            address it got, so the choice applies to devices that pair from then on; pair a device
-            again to switch it.
+            <strong>Network priority</strong> chooses which of the two addresses a device is given
+            when it pairs with a code: Tailscale keeps its traffic on your tailnet; the relay works
+            on every device with nothing to install. A paired device keeps the address it got, so
+            the choice applies to devices that pair from then on; pair a device again to switch it.
           </li>
           <li>
             <strong>MCP</strong>: where agents reach the gateway's MCP server, in three lines:
@@ -557,6 +556,15 @@
           address. The CLI equivalents are <code>omnesis cloud disable</code> and
           <code>enable</code>, with <code>reconnect</code> and <code>renew</code> to retry the
           connection or the certificate.
+        </p>
+        <p>
+          Routing credentials renew automatically without interrupting active portal requests or
+          live streams. If renewal is refused or the credential expires, the connection closes.
+        </p>
+        <p>
+          If a portal download is interrupted, the page offers <strong>Reload</strong> to try again.
+          Connectivity, Sources and Devices show an error if their initial reads take too long, so
+          an interrupted connection does not leave them waiting indefinitely.
         </p>
         <p>
           <strong>Unlink this gateway</strong>, on the account page or in the setup's first step, or
@@ -902,6 +910,98 @@ omnesis.example.com {
           to a public authority.
         </p>
 
+        <h3 id="cloudflare-access">Behind Cloudflare Access</h3>
+        <p>
+          A collector and the CLI can also reach a gateway you have put behind Cloudflare Access.
+          This route is for an operator who already runs the gateway behind a Cloudflare Tunnel; for
+          reaching your gateway from elsewhere, the <a href="#omnesis-account">relay</a> and
+          <a href="#tailscale-device">Tailscale</a> remain the usual ways, and need none of this.
+        </p>
+        <p>
+          A Cloudflare Tunnel is a reverse proxy run by Cloudflare: <code>cloudflared</code> on the
+          gateway host forwards a public hostname to the gateway on loopback, as the proxy above
+          does, and Cloudflare Access in front of the hostname turns away anything that does not
+          present a service token. Give each collector machine its own service token in a Service
+          Auth policy, so one machine can be revoked alone.
+        </p>
+        <p>
+          Cloudflare terminates TLS at its edge. Every request and response on this route, with the
+          documents a collector uploads, search results and device tokens, is decrypted on
+          Cloudflare's servers before the tunnel carries it on to the gateway, so Cloudflare can
+          read all of it. The relay and Tailscale pass the connection through still encrypted.
+        </p>
+        <p>
+          Only the collector and the CLI can present a service token. The iOS and Android apps and
+          the browser extension cannot, so they reach the gateway another way: on the local network,
+          through Tailscale, or through the relay.
+        </p>
+        <p>
+          A service token is saved together with the gateway URL it is for, and is sent to that
+          gateway alone: as the <code>CF-Access-Client-Id</code> and
+          <code>CF-Access-Client-Secret</code> headers on every request and on the WebSocket
+          upgrade, never to another URL the machine is later pointed at, never to a gateway found on
+          the local network, and never on a redirect to another address. It is sent only over
+          <code>https://</code>, and is refused while certificate verification is off (<code
+            >NODE_TLS_REJECT_UNAUTHORIZED=0</code
+          >
+          or <code>OMNESIS_INSECURE_TLS</code>). Cloudflare's certificate chains to a public
+          authority, so pairing and the collector verify it without a pin. Leave out
+          <code>--trust-fingerprint</code>: the fingerprint the gateway prints is of its own
+          certificate, which the edge does not serve.
+        </p>
+        <div class="term">
+          <div class="term-bar"><span></span><span></span><span></span></div>
+          <div class="term-body">
+            <p class="t-dim">
+              # on the new machine — the secret is read from a file, never an argument
+            </p>
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd"
+                >curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector --gateway-url
+                https://omnesis.example.com --access-client-id &lt;client id&gt;
+                --access-client-secret-file ~/access-secret</span
+              >
+            </p>
+          </div>
+        </div>
+        <p>
+          The role saves the token, bound to <code>--gateway-url</code>, before it pairs, sealed by
+          the host's root key like the device token, and the collector service reads it on every
+          start. To set it on a machine that is already installed, or to replace a rotated one, run
+          <code>omnesis gateway access-token set</code> and restart the collector;
+          <code>--secret-file -</code> reads the secret from stdin.
+          <code>omnesis gateway access-token show</code> names the client id and its gateway, never
+          the secret, and <code>clear</code> removes it. <code>OMNESIS_ACCESS_CLIENT_ID</code> and
+          <code>OMNESIS_ACCESS_GATEWAY_URL</code> with <code>OMNESIS_ACCESS_CLIENT_SECRET</code> or
+          <code>OMNESIS_ACCESS_CLIENT_SECRET_FILE</code> set the token for one process instead, and
+          take precedence over the saved one; an inline secret is removed from the environment once
+          read, so no process the collector starts inherits it.
+        </p>
+        <div class="term">
+          <div class="term-bar"><span></span><span></span><span></span></div>
+          <div class="term-body">
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd"
+                >omnesis gateway access-token set --gateway-url https://omnesis.example.com --id
+                &lt;client id&gt; --secret-file ~/access-secret</span
+              >
+            </p>
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd">omnesis service restart collector</span>
+            </p>
+          </div>
+        </div>
+        <p>
+          When Access refuses a request, by redirecting it to its login page or answering
+          <code>403</code> itself, the CLI and the collector say so: Cloudflare Access refused this
+          machine's service token, naming its client id, or no service token is configured. A
+          request a Cloudflare firewall rule blocks is named as that instead, with its ray ID. The
+          pairing code is not spent by a refused redeem, so retry it once the token is fixed.
+        </p>
+
         <h2 id="collector">Collector on another machine</h2>
         <p>
           The installer runs a collector on the gateway machine, and it sets itself up: on first
@@ -955,7 +1055,15 @@ omnesis.example.com {
           asks you to name the gateway. <code>omnesis devices discover</code> runs the same search
           (<code>--json</code> for a script). <code>--code &lt;code&gt;</code> supplies the pairing
           code for an unattended install; by default you are asked for it, which keeps the code out
-          of shell history.
+          of shell history. <code>--code-file &lt;path&gt;</code>, or
+          <code>OMNESIS_PAIRING_CODE_FILE</code>, reads it from a file only its owner can read and
+          keeps it off every command line: the role refuses a file other users can read, and hands
+          the code to <code>omnesis pair --code-file</code> through a private copy it removes
+          afterwards. <code>omnesis pair --code-file -</code> reads the code from standard input. On
+          the gateway host,
+          <code>omnesis devices pair --kind collector --ttl 30m --json</code> mints a code that
+          lasts from one minute to two hours (ten minutes by default) and prints the pairing record,
+          with its <code>pairingCode</code> and <code>expiresAt</code>, for a script to pass on.
         </p>
         <p>
           On macOS, run from a terminal, the install ends by opening the Full Disk Access settings
@@ -1107,7 +1215,12 @@ omnesis.example.com {
           the page focused. Sites that a dedicated source already covers (Gmail, Drive, Notion and
           others) are skipped, so a page is not captured twice. A collector announces those sites
           when it starts, so until one has connected, none are skipped, and duplicates are removed
-          at search time instead. The extension never captures:
+          at search time instead. Mail, messaging and password-manager apps (Gmail, Outlook, Proton
+          Mail, Slack workspaces, WhatsApp Web, Telegram, Discord channels, 1Password, Bitwarden and
+          others), and the message pages of Facebook, LinkedIn, X, Instagram and Reddit, are skipped
+          from the start, whether or not a collector has connected. Password-manager sites are
+          skipped whole; the public help, blog and developer pages of Slack, Discord, Proton and
+          Fastmail are captured like any other page. The extension never captures:
         </p>
         <ul>
           <li>pages in incognito or private windows, and any page that is not HTTPS;</li>
@@ -1117,16 +1230,42 @@ omnesis.example.com {
             good;
           </li>
           <li>
-            sign-in, registration, password, single-sign-on, checkout, payment and billing pages,
-            and any page with a password field.
+            sign-in, single-sign-on, multi-factor and API-key pages, wherever the address names
+            them; registration, password, checkout, payment and billing pages where the address puts
+            them at the top of a site or under its account settings; token, key, security, API,
+            access and webhook pages under an account's settings or on an application's own host
+            (such as <code>app.</code> or <code>console.</code>); Cloudflare Access pages; and links
+            that carry their own token, such as a password-reset or invitation link. None of these
+            words refuses a documentation, wiki or blog page or a file in a code repository unless
+            its address is under an account's settings;
+          </li>
+          <li>
+            any page with a password, one-time-code or payment-card field, including fields inside a
+            page component's shadow DOM.
           </li>
         </ul>
         <p>
           Automatic capture sends the readable text as Markdown, the title, the URL, the visit time
-          and how long the page was focused. Form values, drafts in editable fields, raw HTML,
-          scripts, images and screenshots never do. Credentials in the address (tokens, signatures,
-          one-time codes, passwords, session ids, an OAuth callback's code and state) are removed
-          before it is recorded.
+          and how long the page was focused. Form values, drafts in editable fields, raw HTML and
+          scripts never do, and images only as the optional page screenshot below. Credentials in
+          the address (tokens, signatures, one-time codes, passwords, session ids, an OAuth
+          callback's code and state) are removed before it is recorded. Credentials shown on the
+          page itself are replaced with
+          <code>[redacted]</code> in the title and text before the page leaves the browser: bearer
+          tokens, JSON Web Tokens, private keys, API keys with a known prefix (OpenAI and Anthropic
+          <code>sk-</code>, AWS, Azure, GitHub, GitLab, Google, Hugging Face, npm, PyPI, SendGrid,
+          Slack, Stripe, Discord and Telegram), the password in a URL or a
+          <code>curl -u</code> argument, the key in a connection string, the credential in an
+          <code>Authorization</code> header, and a value that looks like a credential assigned to a
+          credential's own name: <code>password</code>, <code>secret</code>, <code>token</code>,
+          <code>api_key</code>, <code>accessToken</code> and the like, an environment name such as
+          <code>DB_PASSWORD</code> or <code>NPM_TOKEN</code>, a
+          <code>&lt;password&gt;</code> element or <code>define('DB_PASSWORD', …)</code>. A name
+          that only contains one (<code>token_endpoint</code>, <code>secret_name</code>), and a
+          type, a reference, a path or a placeholder after a name, is left as it is. When a page
+          arrives, the gateway redacts it again, its address and metadata included, and turns away a
+          page the capture settings refuse or that has no web address, so a browser that missed
+          either cannot store the page.
         </p>
         <p>
           The capture token can add pages but cannot search or read. The extension loads no remote
@@ -1262,12 +1401,24 @@ omnesis.example.com {
                 <td>A dedicated source already syncs this site.</td>
               </tr>
               <tr>
-                <td>Sign-in or payment page</td>
-                <td>The address names a sign-in, password, checkout or payment step.</td>
+                <td>Mail, messaging or password site</td>
+                <td>
+                  The page is in a mail, messaging or password-manager app, which is never captured.
+                </td>
               </tr>
               <tr>
-                <td>Password field on this page</td>
-                <td>The page has a password field, so nothing on it is captured.</td>
+                <td>Sign-in, payment or credentials page</td>
+                <td>
+                  The address names a sign-in, password, multi-factor, checkout or payment step, a
+                  page that manages keys or tokens, or a link that carries its own token.
+                </td>
+              </tr>
+              <tr>
+                <td>Password, code or card field on this page</td>
+                <td>
+                  The page has a password, one-time-code or payment-card field, so nothing on it is
+                  captured.
+                </td>
               </tr>
               <tr>
                 <td>Capture paused</td>
@@ -1351,6 +1502,32 @@ omnesis.example.com {
           same way and stops watching that page at once. Its pause controls pause capture in every
           paired browser for one hour, one day, or until someone resumes it.
         </p>
+        <p id="browser-extension-screenshots">
+          <strong>Page screenshots.</strong> <em>Save a screenshot of each page</em>, on the Options
+          page, in the popup and in the portal under <strong>Settings…</strong> in the Web Pages
+          source's menu on the Sources page once a browser or
+          <a href="#safari-iphone">Safari on a paired phone</a> has captured a page, is off by
+          default. Turned on, it applies to every paired browser: when a page is captured, the
+          browser also saves a screenshot of the visible part of the page, the viewport only, as
+          that page's preview, shown in the portal's document view and the apps. The shot is taken
+          only while the captured tab is the active tab of a focused window and still shows exactly
+          the address the capture came from, only of a page the extension would capture anyway, and
+          only once the page confirms it has no password, one-time-code or card field and nothing
+          being typed; it is downscaled to at most 1280 pixels on its longest side and dropped if it
+          is still over 512 KB. A page that is not in view when it is captured, because another tab,
+          window or app is in front or the page is still being typed into, is shot the next time its
+          tab comes back into view, by the same checks, for up to half an hour and a few tries;
+          navigating the tab elsewhere or closing it drops the shot. A page is shot again only when
+          its text has changed. Screenshots are not redacted the way captured text is: whatever the
+          page shows on screen is in the image. Chrome lets an extension take screenshots only with
+          access to all sites, so turning this on in a browser asks Chrome for that permission
+          there; another paired browser shows <em>Allow screenshots in this browser</em> on its
+          Options page until it is granted, and takes none before. The gateway keeps one per page,
+          in its own encrypted store, includes it in backups and exports, and deletes it with the
+          page, for good or as a copy, and with an excluded domain's pages. Turning screenshots off
+          stops new ones; those already saved stay with their pages. A gateway whose preview store
+          cannot be opened reports screenshots as unavailable, and browsers take none.
+        </p>
         <p>
           A browser rereads the settings when its copy is older than fifteen minutes, whenever the
           popup opens, and after each change it makes; if they changed, open pages are judged again
@@ -1358,6 +1535,54 @@ omnesis.example.com {
           a phone, adds it to these settings so no browser captures it again; deleting
           <em>this copy</em> lets it be captured again. See
           <a href="search#beyond-search">Deleting documents</a>.
+        </p>
+
+        <h3 id="safari-iphone">Safari on iPhone and iPad</h3>
+        <p>
+          The Omnesis app for iPhone and iPad contains a Safari extension that captures the pages
+          you read in Safari into the same Web Pages source, by the same rules: the page is read
+          after a few seconds in view, the same sites and pages are skipped, and the capture
+          settings above apply to it as they do to every paired browser. It needs no pairing of its
+          own and no certificate Safari trusts. The extension holds no gateway address and no
+          credential; it hands each page to the app, which sends it over the phone's own gateway
+          connection with a credential that can only add web pages. Pages read while the gateway is
+          out of reach wait on the phone and are sent when it answers.
+        </p>
+        <ol>
+          <li>Pair the app with your gateway (see <a href="#ios-app">iOS app</a>).</li>
+          <li>
+            In the Settings app, open <strong>Apps → Safari → Extensions → Omnesis</strong> (<strong
+              >Safari → Extensions → Omnesis</strong
+            >
+            on iOS 17) and allow the extension.
+          </li>
+          <li>
+            Choose the websites it may read: <em>All Websites</em>, or allow sites one at a time
+            when Safari asks.
+          </li>
+        </ol>
+        <p>
+          The app's <strong>Settings → Safari</strong> shows whether capture is ready and lists what
+          is sent. The Omnesis button in Safari's page menu shows the state, pauses capture, and
+          excludes the open page's site; both are the gateway's shared capture settings, so they
+          apply to every browser. Pages in Private Browsing are never read. While
+          <a href="#browser-extension-screenshots">page screenshots</a> are switched on in the
+          shared settings, Safari saves one of each captured page by the same rules: only of the
+          front tab while it still shows the captured page, never in Private Browsing, and sent by
+          the app after the page itself. The switch is not in Safari or the app: turn it on from a
+          paired desktop browser, or in the portal under <strong>Settings…</strong> in the Web Pages
+          source's menu on the Sources page, which appears once Safari has captured its first page.
+          Unpairing the app stops capture and discards pages still waiting to be sent. Other
+          browsers on iPhone and iPad cannot load extensions, so only Safari is covered. Safari's
+          access is a token the app asks the gateway for. Once a passkey is confirmed on a linked
+          Omnesis account, the gateway asks for that passkey before issuing it to a phone that
+          joined by signing in, or to any phone reaching it through the relay.
+          <strong>Settings → Safari</strong> then shows <strong>Confirm with passkey</strong>, which
+          opens your gateway's own page in the system's sign-in sheet: it names the phone and the
+          change, and your passkey confirms that one request, after which the sheet returns to the
+          app and capture starts. Closing the sheet changes nothing, and the button stays until you
+          confirm. With a gateway older than the app, the section says it is waiting for a passkey
+          instead; a phone paired with a code or QR code then gets the token on the home network.
         </p>
 
         <h2 id="agent-harness">Agent harness</h2>
@@ -1383,10 +1608,17 @@ omnesis.example.com {
           <code>omnesis devices revoke &lt;device&gt;</code> invalidates the device's tokens but
           keeps its identity, so it can be <a href="#repairing-a-device">brought back</a>. Revoking
           an OpenClaw or Hermes device also signs its agent out of its connection.
-          <code>omnesis devices revoke &lt;device&gt; --forget</code> deletes the device for good,
-          and is refused while it still hosts sources. In the portal, use <em>Forget device</em>
-          on a revoked device. A refusal stays in the confirmation dialog so you can address it
-          before trying again; a successful removal takes the device out of the list.
+          <code>omnesis devices revoke &lt;device&gt; --forget</code> forgets the device
+          permanently. The portal and both mobile apps offer <em>Forget device</em> on a revoked
+          device. If it hosts sources, choose what happens to its indexed data:
+          <em>Keep historical data</em>
+          is the default. The history stays searchable, but the forgotten device no longer syncs or
+          produces source warnings. Sources with no remaining devices become historical; other
+          devices keep syncing their own parts.
+          <em>Remove this device's data</em> requires a separate confirmation. It queues deletion of
+          data held only by that device; shared data still used by another device and history
+          already kept from forgotten devices stay. The forgotten device disappears from the device
+          list and cannot reconnect with its old credentials. Pair a replacement as a new device.
         </p>
         <p>
           One device does not stay revoked: the collector on the gateway host. It registers itself
@@ -1500,6 +1732,13 @@ omnesis.example.com {
           including the addresses agents on other machines sign in through.
         </p>
 
+        <p>
+          In the CLI, <code>omnesis devices revoke &lt;device&gt; --forget</code> asks the same
+          history question. For unattended use, pass <code>--data keep --yes</code> to retain
+          history or <code>--data delete --yes</code> to confirm deleting data held only by that
+          device. <code>--forget --yes</code> keeps history by default. A source change during
+          confirmation requires a fresh review before the device can be forgotten.
+        </p>
         <h2 id="repairing-a-device">Bringing a revoked device back</h2>
         <p>
           A revoked device that still hosts sources shows as <code>needs-pairing</code> in
@@ -1526,6 +1765,13 @@ omnesis.example.com {
           <strong>…</strong> menu beside an offline device in the portal and both phone apps. A
           portal session is not repaired: pair the browser again with
           <code>omnesis devices pair --kind portal</code>.
+        </p>
+        <p>
+          On the portal's Sources page, a device that needs pairing again has
+          <em>Pair again</em> and <em>Forget device</em> actions on its warning card. Both open
+          Settings → Devices for that device: <em>Pair again</em> generates its repair code, and
+          <em>Forget device</em> opens the confirmation, offering to keep its indexed history or
+          remove data held only by that device.
         </p>
         <div class="term">
           <div class="term-bar"><span></span><span></span><span></span></div>

@@ -1,6 +1,6 @@
 {
   "name": "@omnesis/gateway-client",
-  "version": "0.7.8",
+  "version": "0.8.1",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "main": "src/index.ts",
@@ -13,6 +13,11 @@
     "@omnesis/core": "*",
     "@omnesis/source-sdk": "*",
     "@omnesis/types": "*"
+  },
+  "devDependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@hono/node-ws": "^1.3.2",
+    "hono": "^4.13.23"
   },
   "files": [
     "dist"

@@ -42,11 +42,27 @@ interface HostedSourceOptIn {
     /**
      * Forgets the source's local preferences on this phone — the opt-in,
      * remembered permission answers and choices — and stops its background
-     * work. Called when the phone unpairs: the next pairing is a new device
-     * on its gateway, whose source state lives there, so nothing the old
-     * pairing chose carries over.
+     * work. Called when a pairing lands on another device than the one this
+     * state was kept for: that device's source state lives on its gateway, so
+     * nothing chosen for the previous device carries over.
      */
     fun forget()
+
+    /**
+     * Stops everything scheduled or subscribed against the source and keeps
+     * its local preferences. Called when the phone unpairs, so nothing is
+     * collected while unpaired and a later pairing of the same device can
+     * carry on with the same choices. Must be idempotent and not block.
+     */
+    fun stopCollection()
+
+    /**
+     * Schedules or subscribes the source's background work again when its
+     * switch is on, and does nothing otherwise. Called when a pairing lands on
+     * the device this phone's local state was kept for. Must be idempotent
+     * and not block.
+     */
+    fun restartCollection()
 }
 
 /**

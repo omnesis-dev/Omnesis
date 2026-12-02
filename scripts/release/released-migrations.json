@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "releases": {
+    "v0.5.11": {
+      "numberedHead": 181,
+      "keyed": []
+    },
+    "v0.5.12": {
+      "numberedHead": 181,
+      "keyed": []
+    },
+    "v0.5.13": {
+      "numberedHead": 181,
+      "keyed": []
+    },
+    "v0.5.14": {
+      "numberedHead": 183,
+      "keyed": []
+    },
+    "v0.6.0": {
+      "numberedHead": 188,
+      "keyed": []
+    },
+    "v0.7.0": {
+      "numberedHead": 205,
+      "keyed": []
+    },
+    "v0.7.1": {
+      "numberedHead": 205,
+      "keyed": []
+    },
+    "v0.7.2": {
+      "numberedHead": 206,
+      "keyed": []
+    },
+    "v0.7.3": {
+      "numberedHead": 206,
+      "keyed": []
+    },
+    "v0.7.4": {
+      "numberedHead": 206,
+      "keyed": []
+    },
+    "v0.7.5": {
+      "numberedHead": 211,
+      "keyed": []
+    },
+    "v0.7.6": {
+      "numberedHead": 211,
+      "keyed": []
+    },
+    "v0.7.7": {
+      "numberedHead": 211,
+      "keyed": []
+    },
+    "v0.7.8": {
+      "numberedHead": 211,
+      "keyed": []
+    },
+    "v0.8.0": {
+      "numberedHead": 220,
+      "keyed": []
+    },
+    "v0.8.1": {
+      "numberedHead": 220,
+      "keyed": []
+    }
+  },
+  "forks": {}
+}

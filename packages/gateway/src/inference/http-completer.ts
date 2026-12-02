@@ -8,6 +8,7 @@ import {
   retryRateLimitedRequest,
   stripThinkTags,
   type CompleteCapability,
+  type ConfidentialInferenceConfig,
 } from "@omnesis/core";
 import {
   modelReasoningRequestFields,
@@ -75,6 +76,7 @@ export class HttpCompleter implements CompleteCapability {
   private timeoutMs: number;
   private apiKey?: string;
   private allowRemoteInference: boolean;
+  private readonly confidential?: ConfidentialInferenceConfig;
   private readonly modelControls?: ModelControls;
   private readonly modelBehavior?: ModelBehaviorValues;
   private readonly protocol: ReasoningWireProtocol;
@@ -86,6 +88,8 @@ export class HttpCompleter implements CompleteCapability {
     timeoutMs?: number;
     apiKey?: string;
     allowRemoteInference?: boolean;
+    /** Set when the backend is confidential: requests go only to its verified enclave, sealed. */
+    confidential?: ConfidentialInferenceConfig;
     protocol?: ReasoningWireProtocol;
     modelControls?: ModelControls;
     modelBehavior?: ModelBehaviorValues;
@@ -96,6 +100,7 @@ export class HttpCompleter implements CompleteCapability {
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.apiKey = opts.apiKey;
     this.allowRemoteInference = opts.allowRemoteInference === true;
+    this.confidential = opts.confidential;
     this.modelControls = opts.modelControls;
     this.modelBehavior = opts.modelBehavior;
     this.protocol =
@@ -309,7 +314,7 @@ export class HttpCompleter implements CompleteCapability {
             body: JSON.stringify(body),
             signal: deadline,
           },
-          { allowRemoteInference: this.allowRemoteInference },
+          { allowRemoteInference: this.allowRemoteInference, confidential: this.confidential },
         ),
       {
         signal: deadline,

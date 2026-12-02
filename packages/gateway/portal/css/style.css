@@ -1,4 +1,5 @@
 @import url("storage.css");
+@import url("telemetry.css");
 @import url("knowledge-connections.css");
 @import url("debug-operations.css");
 @import url("./debug-navigation.css");
@@ -452,6 +453,74 @@ a:hover { text-decoration: underline; }
   font-size: 11px;
   color: var(--text-muted);
   padding: 6px 2px;
+}
+.sidebar-convos-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0 10px;
+  height: 32px;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: text;
+  transition: border-color 0.15s;
+}
+.sidebar-convos-search:hover {
+  border-color: var(--border);
+}
+.sidebar-convos-search:focus-within {
+  border-color: var(--accent);
+}
+.sidebar-convos-search-icon {
+  display: flex;
+  flex: none;
+}
+.sidebar-convos-search-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.sidebar-convos-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+}
+.sidebar-convos-search input::placeholder {
+  color: var(--text-muted);
+}
+.sidebar-convos-search input:focus {
+  outline: none;
+}
+/* A search result shows the passage that matched under its title. */
+.sidebar-convo-row.has-snippet .sidebar-convo-item {
+  flex-wrap: wrap;
+  white-space: normal;
+}
+.sidebar-convo-row.has-snippet .sidebar-convo-title {
+  white-space: nowrap;
+}
+/* Beside the title, not the middle of the two lines. */
+.sidebar-convo-row.has-snippet .sidebar-convo-unread {
+  top: 12px;
+}
+.sidebar-convo-snippet {
+  flex: 1 0 100%;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 /* Each conversation row contains a link (the title) and an absolutely
    positioned "…" trigger that fades in on hover. Keeping them as siblings
@@ -1258,6 +1327,96 @@ a:hover { text-decoration: underline; }
 .access-device-heading .access-device-link { font-size: 13px; font-weight: 600; }
 .access-device-meta { color: var(--text-muted); font-size: 11.5px; }
 .access-device-item + .access-device-item { border-top: 1px solid var(--border-light); }
+.access-host-agents-panel { display: grid; gap: 12px; margin-top: 20px; }
+.access-host-header h3 { margin: 0 0 4px; font-size: 15px; }
+.access-host-header p { margin: 0; color: var(--text-secondary); font-size: 12.5px; }
+.access-host-issuer { color: var(--text-muted); font-size: 11.5px; overflow-wrap: anywhere; }
+.access-host-expired-note { color: var(--text-secondary); font-size: 12px; }
+.access-host-agents {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  list-style: none;
+}
+.access-host-agent {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 8px 14px;
+  font-size: 12.5px;
+  align-items: center;
+}
+.access-host-agent code { overflow-wrap: anywhere; min-width: 0; }
+.access-host-agent-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.access-host-remove { padding: 5px 10px; font-size: 12px; }
+.access-host-agent + .access-host-agent { border-top: 1px solid var(--border-light); }
+.access-host-default,
+.access-host-new,
+.access-host-new-agent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 12.5px;
+}
+.access-host-default label,
+.access-host-new label { color: var(--text-secondary); font-weight: 600; }
+.access-host-new input,
+.access-host-new-agent input,
+.access-host-select {
+  padding: 6px 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+}
+.access-host-new input { flex: 1 1 200px; min-width: 0; max-width: 340px; }
+.access-host-select { max-width: 100%; min-width: 160px; }
+.access-host-new input:focus,
+.access-host-new-agent input:focus,
+.access-host-select:focus { outline: none; border-color: var(--accent); }
+.access-host-new input:focus-visible,
+.access-host-new-agent input:focus-visible,
+.access-host-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.access-host-ceiling { color: var(--text-secondary); font-size: 12px; }
+.access-host-edit { flex: none; padding: 5px 10px; font-size: 12px; }
+.access-host-agent-name { display: grid; gap: 2px; min-width: 0; }
+.access-host-reach { color: var(--warning); font-size: 11.5px; }
+.access-host-default-note { flex-basis: 100%; color: var(--text-muted); font-size: 11.5px; }
+.access-host-default .access-host-reach { flex-basis: 100%; }
+.access-host-new-label { color: var(--text-secondary); font-weight: 600; }
+.access-host-new-agent input { flex: 1 1 180px; min-width: 0; max-width: 340px; }
+.access-host-new-agent .access-field-error { flex-basis: 100%; }
+.access-host-binding .access-host-field { display: grid; gap: 4px; font-size: 13px; }
+.access-host-binding .access-host-field > span { font-weight: 600; }
+.access-host-binding .access-host-field small { color: var(--text-muted); font-size: 11.5px; }
+.access-host-binding input,
+.access-host-binding select {
+  padding: 7px 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  min-width: 0;
+}
+.access-host-binding input:focus,
+.access-host-binding select:focus { outline: none; border-color: var(--accent); }
+.access-host-binding input:focus-visible,
+.access-host-binding select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.access-host-check { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 12.5px; }
+.access-host-check-ok { color: var(--success); }
+.access-host-check-failed { color: var(--danger); }
+.access-host-warning { margin: 0; color: var(--warning); font-size: 12.5px; }
+.access-host-unbind { margin-right: auto; color: var(--danger); }
+.access-host-unbind-confirm { display: grid; gap: 8px; font-size: 13px; }
+.access-host-unbind-confirm p { margin: 0; }
 .access-device-link,
 .access-impact-device {
   display: inline-flex;
@@ -2066,6 +2225,56 @@ a:hover { text-decoration: underline; }
   flex-wrap: wrap;
 }
 
+/* Source chips under the search box: one row that scrolls sideways rather
+   than wrapping, so a long list of sources never pushes the results down. */
+.search-source-chips {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+  /* The end padding lets the last chip scroll clear of the fade that hints
+     at chips beyond the edge. */
+  padding: 0 24px 4px 0;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.search-source-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s, color 0.15s;
+}
+.search-source-chip:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+.search-source-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.search-source-chip.selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg-secondary));
+  color: var(--text-primary);
+}
+.search-source-chip .source-icon {
+  flex-shrink: 0;
+}
+
 /* Segmented control — a connected row of mutually exclusive options. */
 /* A `Segmented` control with a label beside it — the shape every mode toggle
    in the portal takes when the choice needs naming (which store, which
@@ -2181,6 +2390,23 @@ a:hover { text-decoration: underline; }
 .result-card:hover {
   background: var(--bg-tertiary);
   text-decoration: none;
+}
+.result-card-with-thumb {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.result-body {
+  flex: 1;
+  min-width: 0;
+}
+.result-thumb {
+  flex-shrink: 0;
+  width: 72px;
+  height: 54px;
+  margin-top: 2px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
 }
 .result-title {
   font-size: 13px;
@@ -2404,6 +2630,123 @@ a:hover { text-decoration: underline; }
   border-radius: 999px;
   font-size: 11px;
   color: var(--text-secondary);
+}
+
+.doc-main {
+  min-width: 0;
+}
+
+/* A document's preview image (a page screenshot, say), above its text. */
+.doc-preview {
+  margin: 0 0 20px;
+}
+.doc-preview-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  max-height: 480px;
+  object-fit: contain;
+  object-position: left top;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  background: var(--bg-secondary, transparent);
+}
+.doc-preview-caption {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* Thumbnails of a document's preview in lists and strips: cropped to fill
+   whatever box the surface gives them. */
+.preview-thumb {
+  display: block;
+  object-fit: cover;
+  object-position: center top;
+  background: var(--bg-tertiary);
+}
+
+/* The files a document carries, as a row of tiles above its text. */
+.att-strip {
+  margin: 0 0 20px;
+}
+.att-strip-list {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 2px 2px 6px;
+  list-style: none;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.att-tile {
+  position: relative;
+  flex: 0 0 120px;
+  width: 120px;
+}
+.att-tile-open {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--radius-lg);
+}
+.att-tile-open:hover { text-decoration: none; }
+.att-tile-open:focus-visible,
+.att-tile-page:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.att-tile-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 120px;
+  height: 90px;
+  overflow: hidden;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-lg);
+  background: var(--bg-secondary);
+  transition: border-color 0.12s;
+}
+.att-tile-open:hover .att-tile-thumb { border-color: var(--accent); }
+.att-tile-image {
+  width: 100%;
+  height: 100%;
+}
+.att-tile-placeholder {
+  display: inline-flex;
+  opacity: 0.9;
+}
+.att-tile-name {
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.att-tile-open:hover .att-tile-name { color: var(--text-primary); }
+.att-tile-page {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  opacity: 0.85;
+}
+.att-tile-page:hover,
+.att-tile-page:focus-visible {
+  opacity: 1;
+  color: var(--text-primary);
+  text-decoration: none;
 }
 
 .doc-content {
@@ -2871,6 +3214,14 @@ a:hover { text-decoration: underline; }
   align-items: center;
   flex-shrink: 0;
 }
+/* An attachment's thumbnail in place of its file-type icon; its size line is
+   indented to stay under the title (.graph-row-sub-thumb). */
+.graph-row-thumb {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+}
 .graph-row-title {
   flex: 1;
   min-width: 0;
@@ -2901,6 +3252,7 @@ a:hover { text-decoration: underline; }
   padding-left: 22px;
   flex-wrap: wrap;
 }
+.graph-row-sub-thumb { padding-left: 34px; }
 .graph-row-edge-type {
   font-family: var(--font-mono);
   font-size: 9px;
@@ -6780,6 +7132,70 @@ p.devices-pair-expiry {
   margin-bottom: 14px;
 }
 
+/*
+ * Drift review banner on the watch detail and list views: stacks what moved
+ * and any inline validation diagnostics on the left, with the re-stamp action
+ * aligned beside it and wrapping cleanly on narrow screens.
+ */
+.watch-drift-banner {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.watch-drift-banner-body {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.watch-drift-banner-text {
+  margin: 0;
+}
+
+.watch-drift-context {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.watch-drift-changes,
+.watch-drift-diagnostics {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.watch-drift-refusal {
+  margin: 2px 0 0;
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.watch-drift-diagnostics {
+  color: var(--danger);
+}
+
+.watch-drift-diagnostics code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.watch-drift-banner-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.watch-drift-banner-actions .btn-primary,
+.watch-drift-banner-actions .btn-secondary {
+  padding: 5px 12px;
+  white-space: nowrap;
+}
+
 .privacy-subscription-approval-list .privacy-approval-row {
   grid-template-columns: minmax(180px, 1fr) auto auto;
 }
@@ -6807,6 +7223,303 @@ p.devices-pair-expiry {
 .watch-list .privacy-approval-row:hover,
 .watch-list .privacy-approval-row:focus-visible {
   background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+/* Recordings (experimental): recorded conversations, their speakers and chunks. */
+.recordings-list .privacy-item-status.warning,
+.recording-detail .privacy-item-status.warning {
+  color: var(--warning);
+}
+
+.recording-detail .privacy-detail-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.recording-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 20px;
+}
+
+.recording-actions .btn-secondary.danger {
+  color: var(--danger);
+}
+
+.recording-speakers,
+.recording-chunks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.recording-speaker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.recording-speaker-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.recording-speaker-who.is-unnamed,
+.recording-speaker-talk,
+.recording-speaker-hint,
+.recording-chunk-until,
+.recording-conversation-span {
+  color: var(--text-muted);
+}
+.recording-conversation-span {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.recording-speaker-samples {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--text-secondary);
+}
+
+.recording-speaker-samples li {
+  overflow-wrap: anywhere;
+}
+
+.recording-speaker-actions,
+.recording-speaker-picker,
+.recording-speaker-matches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.recording-speaker-matches {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Also present: people who were there without a speaker of their own. */
+.recording-present {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.recording-participants {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.recording-participant {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 10px;
+  border: 1px solid var(--border-light);
+  border-radius: 999px;
+}
+
+.recording-participant-from {
+  color: var(--text-muted);
+}
+
+.recording-participant-remove {
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.recording-participant-remove:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+
+.recording-speaker-input {
+  min-width: 0;
+  flex: 1 1 200px;
+  max-width: 320px;
+}
+
+.recording-self-voice-enrol {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recording-self-voice-state {
+  margin: 0 0 12px;
+}
+
+.recording-known-voice-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.recording-known-voice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.recording-self-voice-enrol {
+  margin-bottom: 4px;
+}
+
+.recording-self-voice-enrol p {
+  margin: 0;
+}
+
+.recording-self-voice-devices {
+  margin: 16px 0 0;
+}
+
+.recording-self-voice-devices p {
+  margin: 0 0 6px;
+}
+
+.recording-self-voice-devices ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recording-self-voice-devices li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.recording-self-voice-devices li:last-child {
+  border-bottom: none;
+}
+
+.recording-self-voice-device {
+  font-weight: 600;
+}
+
+.recording-self-voice-passage {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--border-light);
+  color: var(--text-secondary);
+  line-height: 1.6;
+  max-width: 68ch;
+}
+
+.recording-chunk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-light);
+  font-variant-numeric: tabular-nums;
+}
+
+.recording-chunk-at {
+  min-width: 80px;
+}
+
+.recording-chunk.is-failed .recording-chunk-status {
+  color: var(--danger);
+}
+
+.recording-chunk.is-silent,
+.recording-chunk.is-pending {
+  color: var(--text-muted);
+}
+
+.recording-chunk-kept,
+.recording-chunk-play {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.recording-chunk-audio {
+  max-width: 100%;
+  height: 32px;
+}
+
+.recording-chunk-error {
+  color: var(--danger);
+}
+
+/* Suggestions: offered beside what they would change, never applied alone. */
+.recording-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+}
+
+.recording-suggestions-label {
+  color: var(--text-muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.recording-suggestion-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.recording-suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.recording-suggestion-accept {
+  border: 1px dashed var(--accent);
+}
+
+.recording-suggestion-why {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.recording-title-suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-left: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  border-radius: var(--radius-sm);
 }
 
 .privacy-subscription-exact {
@@ -8575,14 +9288,23 @@ p.privacy-diff-note {
 }
 /*
  * A failure the operator has to act on, on the collector's host. Same amber
- * as needs-auth — a terminal state with a known fix — but no button: the fix
- * is a system setting on another machine, so the card is the procedure.
+ * as needs-auth — a terminal state with a known fix. Pairing failures also
+ * offer the device actions available from Settings.
  */
 .sources-banner-v2.needs-access {
   background: rgba(210, 153, 34, 0.08);
   border: 1px solid rgba(210, 153, 34, 0.55);
   color: var(--text-primary);
 }
+.remediation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.remediation-actions a.btn-primary { color: var(--on-accent); }
+.remediation-actions a.btn-secondary { color: var(--text-primary); }
+.remediation-actions a:hover { text-decoration: none; }
 .remediation-steps {
   margin: 6px 0 0;
   padding-left: 20px;
@@ -9003,8 +9725,35 @@ a.ext-promo-open { text-decoration: none; }
 }
 .source-progress-text {
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
   color: var(--text-secondary);
 }
+/* A sync pass draws the indexer's bar, slimmed: it fills when the pass knows
+   its total, and its segment slides instead when it does not (starting, or
+   counting with no total). */
+.source-progress .index-pctbar { height: 6px; flex: none; }
+.source-progress .index-pctbar.indeterminate .index-pctbar-fill {
+  width: 35%;
+  background: var(--accent, #0a84ff);
+  opacity: 0.75;
+  animation: source-progress-slide 1.6s ease-in-out infinite;
+}
+@keyframes source-progress-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(286%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .source-progress .index-pctbar.indeterminate .index-pctbar-fill {
+    animation: none;
+    width: 100%;
+    opacity: 0.35;
+  }
+}
+/* A member device's own pass, under its line in the Device cell. */
+.source-progress-slim { margin-top: 0; margin-left: 2px; }
+.source-progress-slim .index-pctbar { width: 48px; }
 
 .source-num {
   font-variant-numeric: tabular-nums;
@@ -9887,9 +10636,9 @@ div.source-activity-popover-link:hover {
   white-space: nowrap;
 }
 
-/* ---- Add Source modal ---- */
+/* ---- Re-authenticate dialog ---- */
 
-.add-source-backdrop {
+.reauth-backdrop {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.15);
@@ -9900,7 +10649,7 @@ div.source-activity-popover-link:hover {
   padding: 64px 16px 16px;
   overflow-y: auto;
 }
-.add-source-modal {
+.reauth-modal {
   background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -9912,7 +10661,7 @@ div.source-activity-popover-link:hover {
   max-height: calc(100vh - 80px);
   overflow: hidden;
 }
-.add-source-header {
+.reauth-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -9923,22 +10672,64 @@ div.source-activity-popover-link:hover {
   background: var(--bg-secondary);
   z-index: 1;
 }
-.add-source-modal:has(.add-source-picker) { max-width: 780px; }
-.add-source-header h3 {
+.reauth-header h3 {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
   color: var(--text-primary);
 }
-.add-source-breadcrumb {
+.reauth-breadcrumb {
   font-size: 12px;
   color: var(--text-muted);
   margin-top: 2px;
 }
-.add-source-body {
+.reauth-body {
   padding: 16px 20px 20px;
   overflow-y: auto;
 }
+
+/* ---- Add a source page (/portal/sources/add[/<type>]) ----
+   The catalogue spans the content width; a type's flow is a readable column
+   that starts at the same left edge as the header above it. */
+
+.add-source-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-bottom: 32px;
+}
+.add-source-page-header h1 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 22px;
+  font-weight: 600;
+}
+.add-source-page-header h1:focus { outline: none; }
+.add-source-page-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.add-source-page-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  font-size: 22px;
+}
+.add-source-page-icon img.source-icon { width: 26px; height: 26px; }
+.add-source-page-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.add-source-page:not(.is-catalogue) .add-source-body { max-width: 720px; }
+
 .add-source-loading {
   color: var(--text-secondary);
   font-size: 13px;
@@ -10024,70 +10815,6 @@ div.source-activity-popover-link:hover {
   outline: none;
 }
 .add-source-filter:focus { border-color: var(--accent); }
-.add-source-provider-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.add-source-provider-name {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-muted);
-  font-weight: 600;
-}
-.add-source-descriptor-list { display: flex; flex-direction: column; gap: 4px; }
-.add-source-descriptor {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 10px 12px;
-  text-align: left;
-  cursor: pointer;
-  color: var(--text-primary);
-  font-family: inherit;
-  transition: border-color 120ms ease, background 120ms ease;
-}
-.add-source-descriptor:hover { border-color: var(--accent); background: var(--bg-hover); }
-.add-source-descriptor-icon {
-  display: inline-flex;
-  width: 24px;
-  height: 24px;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.add-source-descriptor-icon img.source-icon { width: 20px; height: 20px; }
-.add-source-descriptor-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.add-source-descriptor-name {
-  font-size: 13px;
-  font-weight: 500;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.add-source-descriptor-desc {
-  font-size: 12px;
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.add-source-descriptor-caret { color: var(--text-muted); font-size: 16px; }
-.add-source-existing-tag {
-  background: var(--bg-hover);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  padding: 1px 6px;
-  color: var(--text-muted);
-  font-weight: 500;
-}
 .add-source-footer-hint {
   font-size: 12px;
   color: var(--text-muted);
@@ -10418,10 +11145,10 @@ div.source-activity-popover-link:hover {
   font-variant-numeric: tabular-nums;
   text-shadow: 0 0 3px var(--bg-secondary);
 }
-/* Add Source compact grid — replaces the per-provider vertical list. */
+/* The catalogue: one grid across the page's width. */
 .add-source-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: 8px;
 }
 .add-source-tile {
@@ -11010,8 +11737,8 @@ div.source-activity-popover-link:hover {
 }
 
 @media (max-width: 600px) {
-  .add-source-backdrop { padding: 16px; }
-  .add-source-modal { max-height: calc(100vh - 32px); }
+  .reauth-backdrop { padding: 16px; }
+  .reauth-modal { max-height: calc(100vh - 32px); }
 }
 
 /* --- Source-recent view (/portal/sources/:id/recent) --- */
@@ -11110,6 +11837,14 @@ div.source-activity-popover-link:hover {
   transition: background 80ms ease;
 }
 .source-recent-item:last-child { border-bottom: none; }
+.source-recent-item-thumb {
+  flex-shrink: 0;
+  width: 48px;
+  height: 36px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+}
+.source-recent-item-thumb-empty { border-color: transparent; }
 .source-recent-item:hover { background: var(--bg-secondary); }
 .source-recent-item-main {
   display: flex;
@@ -13978,6 +14713,69 @@ div.source-activity-popover-link:hover {
   padding: 1px 7px;
   border-radius: 999px;
 }
+/* The shield after a name served by a confidential backend, and its explanation. */
+.confidential-shield {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: -0.125em;
+  margin-left: 0.3em;
+  font-size: 0.95em;
+  color: var(--success);
+  cursor: help;
+  flex: none;
+}
+.confidential-shield:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.confidential-shield::after {
+  content: attr(data-tip);
+  display: none;
+  position: absolute;
+  z-index: 20;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(280px, 80vw);
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: normal;
+  text-align: left;
+  text-transform: none;
+  white-space: normal;
+  pointer-events: none;
+}
+.confidential-shield:hover::after,
+.confidential-shield:focus-visible::after { display: block; }
+
+/* A confidential backend's enclave verification and its proof. */
+.confidential-evidence { margin-top: 8px; }
+.confidential-evidence-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.confidential-pill {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  background: var(--bg-tertiary);
+}
+.confidential-pill[data-state="verified"] { color: var(--success); background: rgba(63, 185, 80, 0.12); }
+.confidential-pill[data-state="failed"] { color: var(--danger); background: rgba(248, 81, 73, 0.12); }
+.confidential-evidence-body { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.confidential-evidence-body .detail-sub { margin: 0 0 8px; }
+.confidential-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0 0 8px; font-size: 12px; }
+.confidential-facts dt { color: var(--text-secondary); }
+.confidential-facts dd { margin: 0; overflow-wrap: anywhere; }
+.confidential-steps { list-style: none; margin: 0 0 8px; padding: 0; font-size: 12px; }
+.confidential-steps li { display: flex; gap: 6px; align-items: baseline; }
+.confidential-steps li[data-status="success"] .confidential-step-mark { color: var(--success); }
+.confidential-steps li[data-status="failed"] .confidential-step-mark { color: var(--danger); }
+.confidential-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 /* A backend row's inline key change. */
 .backend-key-form { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .backend-key-form .field-input { flex: 1 1 240px; max-width: 360px; padding: 5px 8px; font-size: 12.5px; }
@@ -19686,8 +20484,13 @@ summary.decision-card-head {
 .remote-access-option-text small { font-size: 12.5px; line-height: 1.5; color: var(--text-secondary); }
 .remote-access-option-text .remote-access-step-up { color: var(--accent); }
 .remote-access-option-body { display: grid; gap: 12px; min-width: 0; margin: 0 14px 14px 42px; }
-.remote-access-first { margin-top: 12px; }
-.remote-access-first legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+/* Network priority is a configurable row alongside the connectivity status rows. */
+.remote-access-first { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; gap: 8px 10px; margin-top: 12px; }
+.remote-access-first > .remote-access-mark { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.remote-access-first-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; min-width: 0; }
+.remote-access-first-choice { display: inline-flex; align-items: center; gap: 7px; min-height: 24px; color: var(--text-primary); font-size: 13px; cursor: pointer; white-space: nowrap; }
+.remote-access-first-choice input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
+.remote-access-first > .remote-access-problem { grid-column: 2; }
 .remote-access-check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-primary); cursor: pointer; }
 .remote-access-check input { accent-color: var(--accent); }
 
@@ -19927,6 +20730,9 @@ summary.decision-card-head {
 .cloud-pairing-revoked { margin: 12px 0 0; padding: 10px 14px; border-radius: 8px; font-size: 13px; color: var(--text-primary); border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--border)); background: color-mix(in srgb, var(--warning) 8%, transparent); }
 .cloud-pairing-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 .cloud-pairing-request p.cloud-pairing-question { margin: 16px 0 0; font-size: 14px; font-weight: 600; color: var(--text-primary); }
+/* The change an app asks the owner to confirm on /portal/step-up, in the gateway's words. */
+.step-up-action { margin: 12px 0 0; font-size: 1.15rem; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
+a.login-button { display: block; box-sizing: border-box; text-align: center; text-decoration: none; }
 /* A six-digit code reads as two groups of three. */
 .cloud-pairing-code > span + span { margin-left: 0.35em; }
 .cloud-pairing-email { display: block; margin: 2px 0; font-size: 15px; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
@@ -20101,3 +20907,59 @@ summary.decision-card-head {
 .relay-invite-field input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-primary); color: var(--text-primary); font: inherit; font-size: 14px; }
 .relay-invite-field input[aria-invalid="true"] { border-color: var(--danger, var(--accent)); }
 .relay-invite-problem { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--danger, var(--accent)); }
+
+.device-forget-options {
+  display: grid;
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  margin-top: 16px;
+}
+.device-forget-options legend { margin-bottom: 12px; }
+.device-forget-options label { display: flex; gap: 8px; align-items: center; }
+.device-forget-options p { margin: 0 0 8px 24px; color: var(--text-secondary); }
+.device-forget-sources {
+  display: grid;
+  gap: 8px;
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 0;
+  list-style: none;
+}
+.device-forget-sources li { display: flex; align-items: center; gap: 8px; }
+.device-forget-source-name { min-width: 0; }
+
+.source-history-label { color: var(--text-secondary); font-size: 12px; margin-top: 4px; }
+/* Sources → a source's settings dialog: one card per setting. */
+.source-settings { display: flex; flex-direction: column; gap: 12px; }
+.source-setting {
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  padding: 14px 16px;
+  background: var(--bg-secondary);
+}
+.source-setting-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.source-setting-hint {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.source-setting-banner {
+  margin: 10px 0 0;
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+}
+.source-setting-banner.error {
+  background: rgba(248, 81, 73, 0.08);
+  border: 1px solid var(--danger);
+  color: var(--text-primary);
+}
