@@ -140,7 +140,7 @@ async function createApproved(
   for (const approval of h.subscriptions.listApprovals()) {
     if (approval.status !== "pending") continue;
     await h.subscriptions.resolveApproval(
-      { kind: "device", deviceId: "device-owner", tokenId: null },
+      { deviceId: "device-owner", tokenId: null },
       approval.id,
       "approve",
     );

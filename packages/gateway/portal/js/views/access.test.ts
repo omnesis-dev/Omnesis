@@ -2332,9 +2332,9 @@ describe("AccessView", () => {
         ),
         principals: levelOverview.principals.map((principal) => ({
           ...principal,
-          grants: principal.grants.map((grant: { rules: Array<{ capability: string }> }) => ({
+          grants: principal.grants.map((grant) => ({
             ...grant,
-            rules: watching(grant.rules),
+            rules: watching(grant.rules as Array<{ capability: string }>),
           })),
         })),
       });
