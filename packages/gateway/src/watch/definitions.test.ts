@@ -71,7 +71,27 @@ describe("opening the store over a table an older build wrote", () => {
 
     // The watch that was already there survives, with the new column reading
     // as the absence it is.
-    expect(store.get("w-old")).toMatchObject({ name: "kept", requestKey: null });
+    expect(store.get("w-old")).toMatchObject({
+      name: "kept",
+      requestKey: null,
+      referenceDigest: null,
+      referenceEntries: null,
+    });
+  });
+
+  it("persists per-entry surface digests and clears them when the definition is rewritten", () => {
+    const store = new WatchDefinitionStore(db);
+    store.put(watch({ id: "w-surface" }));
+    const entries = [
+      { key: "source:mail", kind: "source" as const, target: "mail", digest: "abc" },
+    ];
+    store.recordReferenceDigest("w-surface", "digest-1", entries);
+    expect(store.get("w-surface")?.referenceDigest).toBe("digest-1");
+    expect(store.get("w-surface")?.referenceEntries).toEqual(entries);
+
+    store.put(watch({ id: "w-surface", name: "rewritten" }));
+    expect(store.get("w-surface")?.referenceDigest).toBeNull();
+    expect(store.get("w-surface")?.referenceEntries).toBeNull();
   });
 
   it("indexes the asker's key on that path too, not only on a fresh one", () => {

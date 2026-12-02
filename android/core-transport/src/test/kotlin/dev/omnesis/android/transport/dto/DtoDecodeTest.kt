@@ -356,6 +356,24 @@ class DtoDecodeTest {
     }
 
     @Test
+    fun device_key_binding_is_offered_only_for_a_range_this_build_speaks() {
+        fun status(capabilities: String?) = OmnesisJson.decodeFromString<StatusSnapshot>(
+            if (capabilities == null) """{"documents":{"total":0}}""" else """{"documents":{"total":0},"capabilities":$capabilities}""",
+        )
+        // The shape the gateway sends, beside its other capabilities.
+        assertTrue(
+            status("""{"taskConversations":{"min":1,"max":1},"taskNoteCapture":{"min":1,"max":1},"deviceKeyBinding":{"min":1,"max":1}}""")
+                .supportsDeviceKeyBinding,
+        )
+        assertTrue(status("""{"deviceKeyBinding":{"min":1,"max":2}}""").supportsDeviceKeyBinding)
+        assertFalse(status(null).supportsDeviceKeyBinding)
+        assertFalse(status("""{"taskConversations":{"min":1,"max":1}}""").supportsDeviceKeyBinding)
+        assertFalse(status("""{"deviceKeyBinding":{"min":2,"max":2}}""").supportsDeviceKeyBinding)
+        assertFalse(status("""{"deviceKeyBinding":true}""").supportsDeviceKeyBinding)
+        assertFalse(status("""{"deviceKeyBinding":{"min":"1","max":"1"}}""").supportsDeviceKeyBinding)
+    }
+
+    @Test
     fun status_offers_task_conversations_only_for_a_range_this_build_speaks() {
         fun status(capabilities: String?) = OmnesisJson.decodeFromString<StatusSnapshot>(
             if (capabilities == null) """{"documents":{"total":3}}""" else """{"documents":{"total":3},"capabilities":$capabilities}""",

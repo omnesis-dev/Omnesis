@@ -30,13 +30,13 @@
 
     <meta
       name="description"
-      content="The iOS and Android apps: getting the iOS app through TestFlight and the Android app through Google Play closed testing, or building either app yourself, pairing, Tasks, phone-only sources such as Apple Health and Health Connect, voice and quick capture, and fixing phone data that does not arrive."
+      content="The iOS and Android apps: getting the stable iOS app from the App Store or the beta through TestFlight and the Android app through Google Play closed testing, or building either app yourself, pairing, Tasks, phone-only sources such as Apple Health and Health Connect, voice and quick capture, and fixing phone data that does not arrive."
     />
     <link rel="canonical" href="https://omnesis.dev/docs/apps" />
     <meta property="og:title" content="Mobile apps — Omnesis Docs" />
     <meta
       property="og:description"
-      content="The iOS and Android apps: getting the iOS app through TestFlight and the Android app through Google Play closed testing, or building either app yourself, pairing, Tasks, phone-only sources such as Apple Health and Health Connect, voice and quick capture, and fixing phone data that does not arrive."
+      content="The iOS and Android apps: getting the stable iOS app from the App Store or the beta through TestFlight and the Android app through Google Play closed testing, or building either app yourself, pairing, Tasks, phone-only sources such as Apple Health and Health Connect, voice and quick capture, and fixing phone data that does not arrive."
     />
     <meta property="og:image" content="https://omnesis.dev/og-image.png" />
     <meta property="og:type" content="website" />
@@ -176,11 +176,16 @@
           and sign yourself; it needs your own push credentials for background notifications.
         </p>
         <p>
-          The official iOS app is distributed through one external
+          Choose the stable iOS app from the
+          <a href="https://apps.apple.com/app/id6766870157" target="_blank" rel="noopener"
+            >App Store</a
+          >
+          or the beta through
           <a href="https://testflight.apple.com/join/KpMV6HTy" target="_blank" rel="noopener"
-            >TestFlight group</a
-          >, which Apple limits to 10,000 testers. The official Android app is in closed testing on
-          Google Play: join the
+            >TestFlight</a
+          >
+          (limited to 10,000 testers). The official Android app is in closed testing on Google Play:
+          join the
           <a href="https://groups.google.com/g/omnesis-alpha-testers" target="_blank" rel="noopener"
             >tester group</a
           >, then
@@ -193,8 +198,8 @@
           with the same Google account and install the app from the Play listing that page links to.
           When you choose iPhone or Android to pair in the portal's
           <strong>Settings → Devices</strong>, the pairing screen shows a short line with the app's
-          install link (TestFlight for iOS; for Android, the tester group and then the Google Play
-          opt-in) and a link to this section.
+          install links (App Store or TestFlight beta for iOS; for Android, the tester group and
+          then the Google Play opt-in) and a link to this section.
         </p>
         <div class="table-wrap">
           <table>
@@ -209,12 +214,15 @@
               <tr>
                 <td>iPhone</td>
                 <td>
-                  Install through
+                  <a href="https://apps.apple.com/app/id6766870157" target="_blank" rel="noopener"
+                    >App Store (stable)</a
+                  >
+                  or
                   <a
                     href="https://testflight.apple.com/join/KpMV6HTy"
                     target="_blank"
                     rel="noopener"
-                    >TestFlight</a
+                    >TestFlight (beta)</a
                   >
                 </td>
                 <td><a href="#build-ios">Build with Xcode</a></td>
@@ -400,6 +408,19 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           <strong>Settings → Devices</strong> works either way.
         </p>
         <p>
+          A phone stays the same device when you pair it again, whichever way: after
+          <strong>Unpair</strong> in its Settings, with a fresh code, or with
+          <strong>Sign in with cloud account</strong>. Its sources keep their data and their sync
+          position. Unpairing stops all collection on the phone, but the app remembers which phone
+          sources were on and their choices, such as the Apple Health or Health Connect categories,
+          for that device: when it comes back as the same device, they carry on where they stopped,
+          without setup asking again and without sending photos the gateway already has. Paired with
+          another gateway, or added as a new device, the app starts from its defaults. Sign-in
+          recognises a phone first paired with a code once the app has been opened while paired;
+          until then, signing in adds it as a new device. A phone you revoke from another device
+          waits for your approval when it signs in again.
+        </p>
+        <p>
           The gateway chooses the address to put in the QR code, and the portal and the CLI show its
           choice. It offers only addresses the phone being paired can use, puts the one that reaches
           furthest first, and says where each works. Under the QR code, the portal lists the other
@@ -477,11 +498,23 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
 
         <h2 id="one-design-two-platforms">Finding your way around</h2>
         <p>
+          On iPhone, the chips under the search box limit a search to one or more sources: each adds
+          or removes a <code>source:</code> filter in the query, as described in
+          <a href="search#query-syntax">Query syntax</a>.
+        </p>
+        <p>
           Search results can show other documents with matching text, storage locations and
           connections to related documents. Tap a linked title to open that document. These facts
           are available when the gateway supports graph context and has it enabled; search still
           works with older gateways or when graph context is disabled. Matching text does not
-          establish that files have identical bytes, and a bounded trail can be incomplete.
+          establish that files have identical bytes, and a bounded trail can be incomplete. On
+          iPhone, a document with a preview shows it: a thumbnail in search results and recent
+          lists, and at the top of the document, where a tap shows it full size. Previews are the
+          screenshots browsers save of captured pages and the thumbnails a Mac makes of iMessage
+          photos, videos and PDFs. A document with attachments, such as a day of iMessage
+          conversation, lists them in a row of tiles under its details, each showing the file's
+          thumbnail when it has one and an icon for its type otherwise; a tap opens the file where
+          it lives, or its document in the app.
         </p>
         <p>
           Both apps open on <a href="agent">the agent</a> chat. The menu reaches Search, Tasks,
@@ -489,6 +522,20 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           and a new conversation at its foot. Swipe right (on the iPhone Tasks screen, from the left
           edge), or use the menu button, and the screen you are on slides aside to uncover it; tap
           the strip still showing to come back. There is no tab bar.
+        </p>
+        <p>
+          On a wide screen (an iPad, or a foldable iPhone opened out) the app shows the menu as a
+          sidebar beside the screen you are on; the sidebar button, or Control-Command-S on a
+          keyboard, hides or shows it. On those screens the app also turns to landscape, the agent
+          shows its Timeline beside the conversation when there is room, and Tell Omnesis keeps the
+          microphone and its buttons away from the middle of the screen, where a foldable bends. At
+          the largest text sizes the sidebar is wider, and where it would leave the screen too
+          narrow the menu stays a drawer. Folded, or on a phone, the menu slides out as above and
+          the app stays upright.
+        </p>
+        <p>
+          Text in the iPhone and iPad app follows the text size set in the system's Display &amp;
+          Brightness or Accessibility settings, up to the largest accessibility sizes.
         </p>
         <p>
           In a completed agent answer, tap the copy icon beside a value or after the last line of a
@@ -596,6 +643,11 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           </table>
         </div>
         <p>
+          The iPhone and iPad app also contains a Safari extension that saves the pages you read in
+          Safari to the Web Pages source. It is off until you allow it in Safari's settings; see
+          <a href="setup#safari-iphone">Safari on iPhone and iPad</a>.
+        </p>
+        <p>
           On iOS, Limited Photos access indexes only the items selected in the system picker. A
           Limited or Denied library view is never treated as proof that previously indexed photos
           were deleted. After Full access returns, Omnesis performs a complete library pass and
@@ -616,6 +668,14 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           what it read before the wake ends. On a newly paired iPhone, recent data appears within
           the first few wakes, while years of history follow over the next days, mostly in the
           longer background sessions iOS grants overnight.
+        </p>
+        <p>
+          While an iPhone source syncs, Settings, the Sources page and phone setup show what it is
+          doing and how far it got, for example “Checking your library · 2,340 of 5,787”. Every item
+          the sync goes through counts, including ones it skips because they were already sent, so a
+          pass over a library that is mostly delivered still moves. A bar appears when the source
+          knows how long its list is; otherwise the line shows a running count. Photos analyses new
+          photos a few at a time and sends each batch as it finishes.
         </p>
         <p>On Android:</p>
         <div class="table-wrap">
@@ -1188,13 +1248,16 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           source's safety cutoff, and backlog age starts at that point.
         </p>
         <p>
-          Set-aside batches stay on the phone, but only the most recent are kept, and discarding
-          them is final. Whether the data comes back on a re-sync depends on the source. One that
-          re-reads a window of history each time, like Apple Health, can resend retained data. An
-          ordinary Photos sync does not replay its whole library; resyncing that phone's
-          contribution, or turning Photos off and on again, re-reads the photos it can still access.
-          Deleted or no-longer-accessible originals cannot be recovered that way. Treat a set-aside
-          batch as data that did not make it.
+          Set-aside batches stay on the phone, and discarding them is final. On Android only the
+          most recent are kept. On iPhone a batch is kept for 30 days after it is set aside, and
+          none is deleted to make room for another: once the space for them is full, a batch that
+          still cannot be delivered waits in the upload queue instead, the warning says how many
+          wait that way, and Discard makes room. Whether the data comes back on a re-sync depends on
+          the source. One that re-reads a window of history each time, like Apple Health, can resend
+          retained data. An ordinary Photos sync does not replay its whole library; resyncing that
+          phone's contribution, or turning Photos off and on again, re-reads the photos it can still
+          access. Deleted or no-longer-accessible originals cannot be recovered that way. Treat a
+          set-aside batch as data that did not make it.
         </p>
 
         <h2 id="support">Mobile app support</h2>

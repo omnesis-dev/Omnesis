@@ -176,7 +176,7 @@ describe("AuthService sign-in portal codes", () => {
       db,
       writeGate,
       statusCache: { bump: vi.fn() },
-      sourceService: { clearRemovedForDeviceTypes: vi.fn().mockResolvedValue(undefined) },
+      sourceService: { clearRemovedForPairedDevice: vi.fn().mockResolvedValue(undefined) },
       onDeviceJoined: joined,
     });
     const service = new AuthService({

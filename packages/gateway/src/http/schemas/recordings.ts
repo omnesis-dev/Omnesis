@@ -106,6 +106,20 @@ export const addRecordingParticipantBody = z.union([
   z.object({ name: z.string().trim().min(1).max(120) }).strict(),
 ]);
 
+// POST /recordings/voices — the text fields beside the `audio` part: who the
+// voice belongs to, and the voice to enrol again, if any.
+export const enrollKnownVoiceFields = z.union([
+  z
+    .object({ personId: z.string().min(1).max(128), voiceId: z.string().uuid().optional() })
+    .strict(),
+  z
+    .object({ name: z.string().trim().min(1).max(120), voiceId: z.string().uuid().optional() })
+    .strict(),
+]);
+
+/** An enrolled voice's id, as `GET /recordings/voices` lists it. */
+export const knownVoiceId = z.string().uuid();
+
 /** A participant's key, as `GET /recordings/:id/speakers` lists it. */
 export const recordingParticipantKey = z.string().regex(/^(person|name):.{1,128}$/s);
 

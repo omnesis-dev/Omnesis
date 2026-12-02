@@ -423,9 +423,61 @@ describe("updateNpmGlobal", () => {
     expect(runner.calls[1].spec).toEqual({
       command: "npm",
       args: ["install", "-g", "omnesis@0.3.0"],
+      retriesNpmPublishLag: true,
+      env: { npm_config_logs_dir: expect.any(String) },
     });
     expect(runner.calls[1].mode).toBe("inherit");
     expect(output()).toContain("Updated to 0.3.0.");
+  });
+
+  test("installs again while npm catches up with a publish, then reports success", async () => {
+    const calls: RecordedCall[] = [];
+    let installs = 0;
+    const run: CommandRunner = async (spec, mode) => {
+      calls.push({ spec, mode });
+      if (spec.args[0] === "view") return { code: 0, stdout: "0.3.0\n" };
+      installs += 1;
+      if (installs > 1) return { code: 0, stdout: "" };
+      const logsDir = spec.env?.npm_config_logs_dir;
+      if (!logsDir) throw new Error("the install names no npm logs directory");
+      mkdirSync(logsDir, { recursive: true });
+      writeFileSync(
+        join(logsDir, "debug-0.log"),
+        "25 error code E404\n26 error 404 Not Found - GET https://registry.example.org/fake-dep/-/fake-dep-7.66.0.tgz - Not found\n",
+      );
+      return { code: 1, stdout: "" };
+    };
+    const sleep = vi.fn(async (_ms: number) => {});
+    await updateNpmGlobal(
+      { channel: "stable", dryRun: false },
+      makeDeps({ run, calls }, { sleep }),
+    );
+    expect(executed({ calls })).toEqual([
+      "npm install -g omnesis@0.3.0",
+      "npm install -g omnesis@0.3.0",
+    ]);
+    expect(sleep).toHaveBeenCalledOnce();
+    expect(sleep.mock.calls[0]![0]).toBe(30_000);
+    expect(output()).toContain("npm lists a version it does not serve yet");
+    expect(output()).toContain("Updated to 0.3.0.");
+  });
+
+  test("a failed install npm does not blame on a publish fails without waiting", async () => {
+    const runner = fakeRunner([
+      { code: 0, stdout: "0.3.0\n" },
+      { code: 1, stdout: "" },
+      { code: 0, stdout: "" },
+    ]);
+    const sleep = vi.fn(async (_ms: number) => {});
+    await expect(
+      updateNpmGlobal({ channel: "stable", dryRun: false }, makeDeps(runner, { sleep })),
+    ).rejects.toThrow();
+    // The failed install goes straight to the rollback, with no pause.
+    expect(executed(runner)).toEqual([
+      "npm install -g omnesis@0.3.0",
+      "npm install -g omnesis@0.2.0",
+    ]);
+    expect(sleep).not.toHaveBeenCalled();
   });
 
   describe("when the update's install lost ffmpeg-static", () => {
@@ -1658,6 +1710,78 @@ describe("executing a host's plan", () => {
       state: "failed",
       detail: expect.stringContaining("exited 1"),
     });
+  });
+
+  // A harness plugin runs `omnesis update` for itself on a fleet update's
+  // command and reports a clean exit as its plugin installed, then restarts
+  // its harness onto whatever is on disk. The exit status has to cover that
+  // plugin, or a refresh that failed reads as an installed update.
+  test("a plugin's own update fails when its refresh fails, after finishing the rest", async () => {
+    const runner = fakeRunner([...successfulUpdate, { code: 1, stdout: "" }]);
+    const update = source(
+      makeDeps(runner, {
+        roles: hostRoles({
+          harnesses: [{ harness: "hermes", home: "/h", needsAuthorization: false }],
+        }),
+        commandedHarness: "hermes",
+      }),
+    );
+    await expect(update).rejects.toMatchObject({
+      exitCode: 1,
+      message: expect.stringContaining(
+        "The hermes plugin is still the previous one: the hermes plugin refresh failed.",
+      ),
+    });
+    expect(output()).not.toContain("Updated to");
+  });
+
+  test("a plugin's own update fails when the host has no such integration to refresh", async () => {
+    const runner = fakeRunner([...successfulUpdate, clean]);
+    await expect(
+      source(
+        makeDeps(runner, {
+          roles: hostRoles({
+            harnesses: [{ harness: "openclaw", home: "/h", needsAuthorization: false }],
+          }),
+          commandedHarness: "hermes",
+        }),
+      ),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining("found no hermes integration to refresh"),
+    });
+  });
+
+  test("a plugin's own update fails when its connection needs re-authorizing", async () => {
+    const runner = fakeRunner(successfulUpdate);
+    await expect(
+      source(
+        makeDeps(runner, {
+          roles: hostRoles({
+            harnesses: [{ harness: "openclaw", home: "/h", needsAuthorization: true }],
+          }),
+          commandedHarness: "openclaw",
+        }),
+      ),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining("needs a browser to re-authorize"),
+    });
+  });
+
+  test("a sibling harness's failed refresh does not fail a plugin's own update", async () => {
+    const runner = fakeRunner([...successfulUpdate, clean, clean, { code: 1, stdout: "" }]);
+    await source(
+      makeDeps(runner, {
+        roles: hostRoles({
+          harnesses: [
+            { harness: "hermes", home: "/h", needsAuthorization: false },
+            { harness: "openclaw", home: "/o", needsAuthorization: false },
+          ],
+        }),
+        commandedHarness: "hermes",
+      }),
+    );
+    expect(output()).toContain("Refreshed the hermes plugin");
+    expect(output()).toContain("The openclaw plugin was not refreshed");
   });
 
   test("a restart that fails keeps the restart owed on the device's row", async () => {
@@ -5088,6 +5212,32 @@ describe("a package install another update already moved to the target", () => {
     expect(executed(runner).join("\n")).not.toContain("npm install");
     expect(backup).not.toHaveBeenCalled();
     expect(output()).not.toContain("still runs the previous build");
+  });
+});
+
+describe("a package install already on the target, updated by a harness plugin", () => {
+  test("refreshes that plugin rather than stopping at up to date", async () => {
+    const runner = fakeRunner([
+      { code: 0, stdout: "0.2.0\n" },
+      { code: 0, stdout: "" },
+    ]);
+    await updateNpmGlobal(
+      { channel: "stable", dryRun: false },
+      makeDeps(runner, {
+        restart: false,
+        roles: hostRoles({
+          harnesses: [
+            { harness: "openclaw", home: "/home/dev/.openclaw", needsAuthorization: false },
+          ],
+        }),
+        commandedHarness: "openclaw",
+      }),
+    );
+    expect(output()).toContain(
+      "Already on 0.2.0 — nothing to install; refreshing the openclaw plugin.",
+    );
+    expect(output()).toContain("Refreshed the openclaw plugin");
+    expect(executed(runner).join("\n")).not.toContain("npm install");
   });
 });
 

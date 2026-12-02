@@ -3,8 +3,8 @@
 
 import { lookup } from "node:dns/promises";
 import { request } from "node:https";
-import { BlockList, isIP, type LookupFunction } from "node:net";
-import type { LookupAddress } from "node:dns";
+import { BlockList, isIP } from "node:net";
+import { pinnedLookup } from "../pinned-lookup.js";
 
 /**
  * Fetching a small JSON document named by an untrusted party — a client's
@@ -171,28 +171,6 @@ export const defaultPublicFetchDependencies: PublicFetchDependencies = {
   },
   fetch: fetchPinned,
 };
-
-/**
- * A DNS lookup that always answers with the address the caller already vetted,
- * which is what closes the rebinding window between validation and connection.
- *
- * Node calls a custom lookup in two shapes. The `autoSelectFamily` connect path
- * (`lookupAndConnectMultiple`, default-on since Node 20) passes `all: true` and
- * reads an array of answers back; the single-address path reads the positional
- * arguments. Answering only positionally makes the former read `undefined` as
- * the address and throw `ERR_INVALID_IP_ADDRESS`, so serve both shapes.
- */
-export function pinnedLookup(resolved: ResolvedAddress): LookupFunction {
-  return (_hostname, options, callback) => {
-    if (typeof options === "object" && options.all === true) {
-      (callback as unknown as (error: null, addresses: LookupAddress[]) => void)(null, [
-        { address: resolved.address, family: resolved.family },
-      ]);
-      return;
-    }
-    callback(null, resolved.address, resolved.family);
-  };
-}
 
 function fetchPinned(
   url: URL,

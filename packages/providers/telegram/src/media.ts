@@ -7,7 +7,8 @@
  * It runs on the days the page drains, never across the archive: voice notes
  * are transcribed into the day's text, photos and documents become attachment
  * documents. Every download is lazy and budgeted — at most
- * `MEDIA_ATTEMPTS_PER_PAGE` per page, one at a time — so a bootstrap enrols
+ * `MEDIA_ATTEMPTS_PER_PAGE` per page for voice notes and as many for
+ * attachments, one at a time — so a bootstrap enrols
  * its media as `pending` and the retry sweep works through it page after
  * page while text keeps publishing. A failure is recorded in the media
  * lifecycle (`media-retry.ts`) and never fails the page.
@@ -76,9 +77,16 @@ export function mediaScopeOf(deps: MediaPassDeps, minTs?: number): MediaScope {
   };
 }
 
-/** What one page may still spend, and what it already tried. */
+/** The two queues a page's downloads come from. */
+export type MediaLane = "voice" | "attachment";
+
+/**
+ * What one page may still spend, and what it already tried. Voice notes and
+ * attachments each have their own allowance, so a backlog of photos never
+ * holds back a voice note waiting for its transcript.
+ */
 export interface MediaBudget {
-  remaining: number;
+  remaining: Record<MediaLane, number>;
   /** `chatId:msgId` of every attempt this page made. */
   attempted: Set<string>;
   /** A cancellation, revocation or flood wait stopped every further download. */
@@ -86,7 +94,16 @@ export interface MediaBudget {
 }
 
 export function newMediaBudget(attempts: number): MediaBudget {
-  return { remaining: attempts, attempted: new Set(), halted: false };
+  return {
+    remaining: { voice: attempts, attachment: attempts },
+    attempted: new Set(),
+    halted: false,
+  };
+}
+
+/** Whether a lane spent its allowance this page. */
+export function spentLane(budget: MediaBudget): boolean {
+  return budget.remaining.voice <= 0 || budget.remaining.attachment <= 0;
 }
 
 interface DayContext {
@@ -114,8 +131,8 @@ export class MediaPass {
     for (const m of day.messages) {
       if (m.media?.kind !== "voice") continue;
       m.transcription = placeholderState(m);
-      if (!this.due(m, day.budget)) continue;
-      const result = await this.download(m, VOICE_NOTE_MAX_BYTES, day);
+      if (!this.due(m, day.budget, "voice")) continue;
+      const result = await this.download(m, VOICE_NOTE_MAX_BYTES, day, "voice");
       if (!result) continue;
       if (!result.ok) {
         m.transcription = result.reason === "terminal" ? "audio-unavailable" : "awaiting";
@@ -234,11 +251,11 @@ export class MediaPass {
         continue;
       }
       // Pending, or skipped under settings that now admit it.
-      if (!this.due(m, day.budget, m.mediaState === "skipped")) {
+      if (!this.due(m, day.budget, "attachment", m.mediaState === "skipped")) {
         fallback("extraction-failed");
         continue;
       }
-      const result = await this.download(m, config.maxSizeBytes, day);
+      const result = await this.download(m, config.maxSizeBytes, day, "attachment");
       if (!result || !result.ok) {
         fallback(result?.reason === "terminal" ? "unavailable" : "download-failed");
         continue;
@@ -283,18 +300,18 @@ export class MediaPass {
   }
 
   /**
-   * Whether `m` may be attempted now, taking one unit of the budget if so.
+   * Whether `m` may be attempted now, taking one unit of its lane's budget if so.
    * `force` attempts media whose state is not `pending` (a skipped
    * attachment the settings now admit).
    */
-  private due(m: StoredMessage, budget: MediaBudget, force = false): boolean {
-    if (budget.halted || budget.remaining <= 0) return false;
+  private due(m: StoredMessage, budget: MediaBudget, lane: MediaLane, force = false): boolean {
+    if (budget.halted || budget.remaining[lane] <= 0) return false;
     if (m.mediaState !== "pending" && !force) return false;
     if (!m.media?.fileId) return false;
     const now = Math.floor(Date.now() / 1000);
     if (!force && (m.mediaNextAttempt ?? 0) > now) return false;
     if (this.deps.archive.mediaFloodUntil() !== undefined) return false;
-    budget.remaining -= 1;
+    budget.remaining[lane] -= 1;
     budget.attempted.add(`${m.chatId}:${m.msgId}`);
     return true;
   }
@@ -302,13 +319,17 @@ export class MediaPass {
   /**
    * Download `m`'s media, recording a failure in its lifecycle. `null` means
    * nothing was recorded: the sync was cancelled or the session is gone, and
-   * no further download is started this page.
+   * no further download is started this page. A voice note's failed download
+   * is retried until Telegram says the file is gone: its conversation shows a
+   * gap until it is transcribed.
    */
   private async download(
     m: StoredMessage,
     maxBytes: number,
     day: DayContext,
+    lane: MediaLane,
   ): Promise<Download | null> {
+    const keepTrying = lane === "voice" ? { keepTrying: true } : {};
     let downloaded: TgDownloaded;
     try {
       downloaded = await this.deps.adapter.downloadMedia(
@@ -330,6 +351,7 @@ export class MediaPass {
             kind: "transient",
             error: failure.error,
             retryAfterSec: failure.seconds,
+            ...keepTrying,
           });
           log.info(`Telegram asked to wait ${failure.seconds}s before the next media download`);
           return { ok: false, reason: "retry" };
@@ -337,7 +359,7 @@ export class MediaPass {
           this.record(m, { kind: "terminal", error: failure.error });
           return { ok: false, reason: "terminal" };
         case "transient":
-          this.record(m, { kind: "transient", error: failure.error });
+          this.record(m, { kind: "transient", error: failure.error, ...keepTrying });
           return { ok: false, reason: "retry" };
       }
     }

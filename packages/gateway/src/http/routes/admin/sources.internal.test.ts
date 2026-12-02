@@ -91,6 +91,7 @@ describe("admin mutations on the internal source", () => {
     ["DELETE", `/admin/sources/${OMNESIS_NOTES_SOURCE_ID}`, undefined],
     ["POST", `/admin/sources/${OMNESIS_NOTES_SOURCE_ID}/sync`, undefined],
     ["POST", `/admin/sources/${OMNESIS_NOTES_SOURCE_ID}/resync`, {}],
+    ["POST", "/admin/sync-now", { sourceIds: [OMNESIS_NOTES_SOURCE_ID] }],
     ["POST", `/admin/sources/${OMNESIS_NOTES_SOURCE_ID}/members`, { deviceId: "fictional-device" }],
     ["DELETE", `/admin/sources/${OMNESIS_NOTES_SOURCE_ID}/members/fictional-device`, undefined],
     ["PATCH", `/admin/sources/${OMNESIS_NOTES_SOURCE_ID}`, { enabled: false }],

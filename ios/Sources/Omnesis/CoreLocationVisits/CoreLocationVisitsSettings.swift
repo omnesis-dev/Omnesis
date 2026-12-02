@@ -26,8 +26,8 @@ public struct CoreLocationVisitsSettings: Sendable {
         nonmutating set { defaults.set(newValue, forKey: Keys.enabled) }
     }
 
-    /// Wipe the setting — called on unpair so a fresh pairing starts from
-    /// defaults.
+    /// Wipe the setting — called when a pairing names another device, so it
+    /// starts from defaults.
     public func reset() {
         defaults.removeObject(forKey: Keys.enabled)
     }

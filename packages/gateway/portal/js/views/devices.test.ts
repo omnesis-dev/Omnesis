@@ -17,6 +17,7 @@ const apiMocks = vi.hoisted(() => ({
   getDoctorReport: vi.fn(),
   listDevices: vi.fn(async () => ({ items: [] })),
   getAccessOverview: vi.fn(async () => ({ levels: [] })),
+  getWebCapturePolicy: vi.fn(async () => ({ screenshots: { enabled: false } })),
   listTokens: vi.fn(async () => ({ items: [] })),
   setDeviceAccessLevel: vi.fn(),
   pairDevice: vi.fn(),
@@ -37,7 +38,7 @@ vi.mock("../lib/router.js", async (importOriginal) => ({
 }));
 
 // @ts-expect-error — portal is plain JS without sibling declarations.
-import { TESTFLIGHT_URL } from "../lib/ios-links.js";
+import { APP_STORE_URL, TESTFLIGHT_URL } from "../lib/ios-links.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { ANDROID_OPT_IN_URL, ANDROID_TESTER_GROUP_URL } from "../lib/android-links.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
@@ -951,7 +952,8 @@ describe("browser extension pairing", () => {
     });
     expect(install()?.textContent).toContain("Don't have the Omnesis app yet?");
     expect(links()).toEqual([
-      ["Install it with TestFlight", TESTFLIGHT_URL],
+      ["App Store (stable)", APP_STORE_URL],
+      ["TestFlight (beta)", TESTFLIGHT_URL],
       ["Getting the apps in the docs", "https://omnesis.dev/docs/apps#getting-the-apps"],
     ]);
     // Said before the code is made, above the button that makes it.

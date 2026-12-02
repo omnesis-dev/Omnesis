@@ -106,6 +106,14 @@ describe("a gateway that never linked an Omnesis account", () => {
         "/admin/step-up/options",
         { method: "POST", path: "/admin/tokens", bodySha256: "0".repeat(64) },
       ],
+      [
+        "POST",
+        "/admin/step-up/page",
+        { method: "POST", path: "/admin/tokens", bodySha256: "0".repeat(64) },
+      ],
+      ["POST", "/admin/step-up/page/result", { ceremony: "a".repeat(43) }],
+      ["GET", `/devices/step-up/${"a".repeat(43)}`],
+      ["POST", "/devices/step-up/options", { ceremony: "a".repeat(43) }],
     ];
     for (const [method, path, body] of routes) {
       const response = await harness.gatewayFetch(path, {

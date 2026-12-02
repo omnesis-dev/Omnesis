@@ -129,7 +129,8 @@ export function pruneActivityRetentionBatch(
  * reuses are deleted instead: an unavailable verdict, which carries no answer,
  * and every record-check, task-check, mention-worth and find-route verdict,
  * which nothing reads back (a mention's reusable answer lives in the shared
- * worth answers).
+ * worth answers). A merge-judge verdict keeps its row: the merge views show
+ * it on the candidate or rule it settled.
  * Returns the rows changed, so a full batch reports more work.
  */
 function pruneCognitionDecisions(db: Db, cutoff: number, limit: number): number {

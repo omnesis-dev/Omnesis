@@ -629,10 +629,9 @@ omnesis storage cancel JOB_ID --yes</pre>
           The installer displays an informational notice before startup, without adding a prompt.
           The portal's first-visit notice offers <strong>Agree</strong> and
           <strong>Disable telemetry</strong>; both acknowledgement and preference are saved on the
-          gateway. After acknowledgement, the explanatory card disappears; the preference control
-          and documentation link remain in Settings. Previously disabled gateways are not prompted.
-          Change the setting at any time in
-          <strong>Settings → Config → Installation telemetry</strong>, or run
+          gateway, and the notice does not return. Previously disabled gateways are not prompted.
+          Change the preference at any time with the <code>telemetry.enabled</code> setting in
+          <strong>Settings → Config</strong>, or run
           <code>omnesis config set /telemetry/enabled false</code>. This cancels scheduled and
           in-flight reports without a restart. To resume, use
           <code>omnesis config set /telemetry/enabled true</code>.
@@ -783,6 +782,15 @@ omnesis storage cancel JOB_ID --yes</pre>
           take longer to show.
         </p>
         <p>
+          <code>gateway.sql.timeout</code> limits how long one query of the document database (<code
+            >omnesis sql --db sqlite</code
+          >, or the portal's SQL tab in SQLite mode) may run; analytics queries have no limit. It
+          defaults to <code>15s</code> and is held between <code>1s</code> and <code>60s</code>; a
+          query past it is stopped and answers 504 with advice on narrowing it. The
+          <code>OMNESIS_SQL_TIMEOUT_MS</code> environment variable, in milliseconds, takes
+          precedence over the setting. A change applies to the next query.
+        </p>
+        <p>
           <code>gateway.backfill.plannerStatistics.interval</code> keeps SQLite's query-planner
           statistics (the <code>sqlite_stat1</code> table) current. It is <code>off</code> by
           default. Set it to a cadence such as <code>1h</code> and restart the gateway to turn it
@@ -825,6 +833,16 @@ omnesis storage cancel JOB_ID --yes</pre>
           resident beside the rest of a small machine. <code>gateway.ioConcurrency</code>,
           <code>gateway.searchWorker.concurrency</code> and <code>gateway.cpuConcurrency</code> set
           the counts explicitly.
+        </p>
+        <p>
+          <code>search.lexicalIndex.deltaMaxPostings</code> (default <code>2000000</code>, from
+          <code>100000</code> to <code>50000000</code>) caps how much changed text the in-memory
+          keyword index keeps between rebuilds, counted in postings, about 111 per changed passage.
+          Past half of it a rebuild starts; past all of it keyword search ranks from disk, more
+          slowly, until the rebuild lands. The main thread and every search worker each hold their
+          own copy, at about 20 MB per million postings and up to twice that before old entries are
+          compacted. Raise it if the gateway log says the in-memory lexical index gave up because
+          its delta was full; the change takes effect when the gateway restarts.
         </p>
 
         <h2 id="models">Models</h2>
@@ -1014,6 +1032,16 @@ omnesis storage cancel JOB_ID --yes</pre>
                 </td>
               </tr>
               <tr>
+                <td>Tinfoil</td>
+                <td><code>https://inference.tinfoil.sh/v1/decisions</code></td>
+                <td>
+                  <code>decision-large</code>, <code>decision-medium</code> and
+                  <code>decision-small</code>, with the same backend and key as Tinfoil's chat
+                  models. Decisions are verified and encrypted like every other Tinfoil request; see
+                  <a href="#confidential-backends">Confidential inference</a>.
+                </td>
+              </tr>
+              <tr>
                 <td>Ollama Cloud, Perplexity, Baseten, DeepInfra, Vercel AI Gateway, AI/ML API</td>
                 <td>Each provider's own decision endpoint</td>
                 <td>Hosted decision models with an API key; the backend serves only them.</td>
@@ -1125,9 +1153,14 @@ omnesis storage cancel JOB_ID --yes</pre>
           <li>
             <strong>Any OpenAI-compatible HTTP server</strong>, with presets for OpenAI, Google,
             Mistral, Groq, Cerebras, Together, Fireworks, DeepSeek, NVIDIA, xAI, Meta, Moonshot AI,
-            Regolo AI and OpenRouter. The same backend can also serve decision models through the
-            provider's decision API, and some backends serve only those; see
+            Regolo AI, OpenRouter and Tinfoil. The same backend can also serve decision models
+            through the provider's decision API, and some backends serve only those; see
             <a href="#decision-model-providers">Where the decision model runs</a>.
+          </li>
+          <li>
+            <strong>Confidential backends</strong>, which run models in attested hardware enclaves
+            so the provider cannot read what is sent to them; see
+            <a href="#confidential-backends">Confidential inference</a>.
           </li>
           <li>
             <strong>Anthropic</strong>, assigned as <code>anthropic/&lt;model&gt;</code>. Add the
@@ -1271,17 +1304,21 @@ omnesis storage cancel JOB_ID --yes</pre>
         </p>
         <p>
           The local engine depends on the role. The <code>embedder</code> runs a GGUF model in the
-          gateway through node-llama-cpp, on the GPU through Metal on Apple Silicon. The
-          <code>transcriber</code> runs whisper.cpp in a separate process, so a crash in the native
-          code cannot take the gateway down; it uses the GPU through Metal on Apple Silicon and the
-          CPU elsewhere. Its engine is compiled from source when Omnesis is installed, and an
-          install where that build fails goes ahead without it: on a machine without a C/C++
-          compiler, and on Linux with GCC 14 or later, which rejects the whisper.cpp source. There,
-          local Whisper models cannot run, the gateway reports why, and the
-          <code>transcriber</code> role needs a transcription server, described below. The
-          <code>ocr</code> role has three local runtimes: <code>apple-vision</code> (macOS, with the
-          Swift toolchain installed), <code>tesseract</code> (with the <code>tesseract</code> binary
-          installed), and <code>gguf</code>, a llama.cpp vision model you supply, run through
+          gateway through node-llama-cpp, on the GPU through Metal on Apple Silicon. On Windows with
+          an Intel CPU that has AMX, llama.cpp cannot free a model without crashing the process, so
+          a local GGUF model stays in memory from its first load until the gateway restarts, and
+          loading it again reuses that copy. There, a gateway that stops after closing its stores
+          can still exit with status 0xC0000374. The <code>transcriber</code> runs whisper.cpp in a
+          separate process, so a crash in the native code cannot take the gateway down; it uses the
+          GPU through Metal on Apple Silicon and the CPU elsewhere. Its engine is compiled from
+          source when Omnesis is installed, and an install where that build fails goes ahead without
+          it: on a machine without a C/C++ compiler, and on Linux with GCC 14 or later, which
+          rejects the whisper.cpp source. There, local Whisper models cannot run, the gateway
+          reports why, and the <code>transcriber</code> role needs a transcription server, described
+          below. The <code>ocr</code> role has three local runtimes:
+          <code>apple-vision</code> (macOS, with the Swift toolchain installed),
+          <code>tesseract</code> (with the <code>tesseract</code> binary installed), and
+          <code>gguf</code>, a llama.cpp vision model you supply, run through
           <code>llama-mtmd-cli</code> with its model and projector paths set under
           <code>inference.ocr.gguf</code>. Each image gets 120 seconds of OCR by default; for a
           backend that needs longer on dense pages, set
@@ -1378,6 +1415,62 @@ omnesis storage cancel JOB_ID --yes</pre>
           drops them at once and searches by keyword until it finishes).
         </p>
 
+        <h3 id="confidential-backends">Confidential inference</h3>
+        <p>
+          A Tinfoil backend runs each model inside a hardware enclave whose code is published and
+          signed. Before sending anything, the gateway verifies the enclave: it checks the
+          processor's attestation report against the chip vendor's certificates, matches the
+          measured code to the signed release of its public source repository, and checks that the
+          enclave's keys are the attested ones. Every request body is then encrypted to that
+          enclave, so prompts, documents, images and audio are readable only inside it; neither the
+          provider's network nor its operators see them. If the verification fails, nothing is sent
+          and the backend shows as unreachable.
+        </p>
+        <p>
+          Add it with <strong>Add backend → Tinfoil</strong> and an API key from your Tinfoil
+          account, or <code>omnesis backend add tinfoil --key … --allow-remote</code>. A backend
+          made from the Tinfoil preset, or whose address is on <code>tinfoil.sh</code>, is always
+          confidential, however it was added. Tinfoil serves chat models with tools, vision models,
+          an embedding model, speech-to-text and decision models, so it can take the agent,
+          embedder, OCR, transcriber and decision roles; decisions run in the same verified
+          enclaves. It is still remote inference and needs <strong>Allow cloud inference</strong>.
+        </p>
+        <p>
+          A small shield after a provider or model name, in the portal and the apps, marks a
+          confidential backend. The backend's row under
+          <strong>Settings → Models → Backends</strong> shows <strong>Verified enclave</strong>;
+          <strong>Show proof</strong> lists what was verified (the enclave, the signed code release,
+          the measurements and each check) and <strong>Download evidence</strong> saves the
+          provider's full verification document.
+          <code>omnesis backend attestation tinfoil</code> prints the same,
+          <code>--verify</code> checks again first, and <code>--json</code> prints the full
+          evidence.
+        </p>
+        <div class="term">
+          <div class="term-bar"><span></span><span></span><span></span></div>
+          <div class="term-body">
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd">omnesis backend attestation tinfoil --verify</span>
+            </p>
+            <p class="tight t-ok">✔ tinfoil: enclave verified — requests are sealed to it</p>
+            <pre>
+  Enclave         inference.tinfoil.sh
+  Code release    tinfoilsh/confidential-model-router v0.0.179
+  ✔ signed release of the enclave's code found
+  ✔ release signature and provenance checked
+  ✔ hardware attestation report checked
+  ✔ running code matches the release
+  ✔ enclave keys are the attested ones</pre>
+          </div>
+        </div>
+        <p>
+          To use a dedicated enclave instead of Tinfoil's shared router, set
+          <code>inference.backends.&lt;name&gt;.confidential</code> to
+          <code>{"provider": "tinfoil", "enclaveUrl": "https://…", "configRepo": "owner/repo"}</code
+          >, naming the repository whose signed releases its code must match. Personal transcription
+          vocabulary is never sent to a remote backend, confidential or not.
+        </p>
         <h3 id="model-settings">Reasoning settings</h3>
         <p>
           Reasoning models accept settings that trade answer quality against latency and cost, and
@@ -1938,6 +2031,11 @@ omnesis storage cancel JOB_ID --yes</pre>
                 </td>
                 <td>Pair, list, revoke and repair devices; manage tokens</td>
                 <td><a href="setup#tokens">Setup</a></td>
+              </tr>
+              <tr>
+                <td><code>gateway access-token</code></td>
+                <td>Set the service token for a gateway behind Cloudflare Access</td>
+                <td><a href="setup#cloudflare-access">Setup → Cloudflare Access</a></td>
               </tr>
               <tr>
                 <td>

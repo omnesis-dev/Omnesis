@@ -168,7 +168,7 @@
         <p>
           <code>omnesis backup</code> takes a snapshot while the gateway keeps running, into
           <code>~/.config/omnesis/backups/&lt;timestamp&gt;/</code> on the gateway machine. It holds
-          the databases (documents, index, analytics), <code>omnesis.json</code>,
+          the databases (documents, index, analytics, document previews), <code>omnesis.json</code>,
           <code>OMNESIS.md</code>, tokens, config secrets, TLS certificates and a manifest.
           <code>--note</code> labels a backup, <code>omnesis backup list</code> shows the ones you
           have, and <code>--no-index</code> leaves out <code>index.db</code>, the largest file,
@@ -340,11 +340,12 @@
         <p>
           <code>omnesis export</code> writes your documents to
           <code>~/.config/omnesis/exports/&lt;timestamp&gt;/</code>, as JSON lines by default or as
-          CSV, which leaves out the full text and adds one file per analytics table. It is for
-          taking your data elsewhere, not for restoring. On an encrypted install the export is
-          encrypted too; decrypt it with
-          <code>omnesis keyring decrypt-artifact &lt;export-dir&gt;</code> on a machine with the
-          same root key before using it outside Omnesis.
+          CSV, which leaves out the full text and adds one file per analytics table. A document's
+          preview image, such as a page screenshot, is written under <code>previews/</code>, named
+          by the document id and listed in <code>previews.jsonl</code>. It is for taking your data
+          elsewhere, not for restoring. On an encrypted install the export is encrypted too; decrypt
+          it with <code>omnesis keyring decrypt-artifact &lt;export-dir&gt;</code> on a machine with
+          the same root key before using it outside Omnesis.
         </p>
         <p>
           Decryption refuses to replace an output file unless <code>--force</code> is given,
@@ -781,6 +782,14 @@
           it; the restart is what loads it. Hermes lets running work finish for up to its drain
           timeout (three minutes by default) first. When the harness cannot be restarted from there,
           its device row records the restart still owed and the command to run.
+        </p>
+        <p>
+          A harness plugin reports its update as failed, and does not restart the harness, when the
+          update left its plugin as it was, for example because the plugin refresh could not reach
+          the gateway. If the gateway restarts while a harness is updating, the plugin keeps its
+          result and reports it when it reconnects. On that reconnection the device's row is
+          settled: installed if the harness runs the requested build, failed if it has no update
+          running and no result to report. Another fleet update can then be sent to it at once.
         </p>
         <p>
           <code>--dry-run</code> cannot be combined with <code>--fleet</code>, because the fleet

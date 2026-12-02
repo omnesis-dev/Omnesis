@@ -11,6 +11,9 @@ import definition from "./index.js";
 vi.mock("./provider.js", () => ({
   WhatsAppProvider: class {
     async initialize() {}
+    async persistedRefusal() {
+      return null;
+    }
     async isAuthenticated() {
       return true;
     }

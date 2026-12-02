@@ -456,7 +456,7 @@ struct PairingConfirmationSheet: View {
                     .tracking(0.6)
                     .foregroundStyle(Theme.textMuted)
                 Text(hostAndPort)
-                    .font(Theme.monospace(size: 15, weight: .semibold))
+                    .scaledFont(size: 15, weight: .semibold, design: .monospaced)
                     .foregroundStyle(Theme.textPrimary)
                     .textSelection(.enabled)
                 Text(versionLabel)

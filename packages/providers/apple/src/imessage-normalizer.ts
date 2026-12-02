@@ -88,15 +88,28 @@ export function isTapbackRemoval(type: number): boolean {
 }
 
 /**
+ * A handle as a conversation shows it: `+14155550123 (Maya Reeves)` when the
+ * Mac's Contacts name it, the bare handle otherwise.
+ */
+export function formatHandle(handle: string, name: string | undefined): string {
+  return name ? `${handle} (${name})` : handle;
+}
+
+/** A message's speaker: "You", or its handle with any contact name. */
+function speakerLabel(msg: ParsedIMessage): string {
+  return msg.isFromMe ? msg.sender : formatHandle(msg.sender, msg.senderName);
+}
+
+/**
  * Build a display name for a chat.
- * For 1-to-1: uses the contact identifier.
+ * For 1-to-1: uses the contact identifier, with its contact name when known.
  * For groups: uses the display name or "Group Chat".
  */
 export function buildChatTitle(chat: IMessageChatInfo): string {
   if (chat.isGroup) {
     return chat.displayName || "Group Chat";
   }
-  return chat.chatIdentifier;
+  return formatHandle(chat.chatIdentifier, chat.handleNames?.[chat.chatIdentifier]);
 }
 
 /**
@@ -111,6 +124,108 @@ export function buildChatTitle(chat: IMessageChatInfo): string {
 export function buildIMessageSourceUrl(messageGuid: string | undefined): string | undefined {
   if (!messageGuid) return undefined;
   return `messages://open?message-guid=${encodeURIComponent(messageGuid)}`;
+}
+
+/** The newest messages whose identifiers and state a day document lists. */
+const MESSAGE_METADATA_LIMIT = 25;
+
+const toIso = (d: Date): string => d.toISOString();
+
+/**
+ * Who spoke last, what the owner has and hasn't read, and the identifiers a
+ * write-only connector needs to reply, for one day of a chat. Counts cover
+ * every message of the day; the per-message list holds the newest
+ * {@link MESSAGE_METADATA_LIMIT} so a busy day cannot grow the metadata
+ * without bound. `handleId` is the other party's handle string, not chat.db's
+ * local row number, so two Macs holding the same conversation emit the same
+ * document. Read, delivery, edit and unsend keys appear only when the
+ * database reported them.
+ */
+function conversationStateExtra(
+  chat: IMessageChatInfo,
+  messages: ParsedIMessage[],
+): Record<string, unknown> {
+  const spoken = messages.filter((m) => !m.isSystemMessage);
+  const selfMessages = spoken.filter((m) => m.isFromMe);
+  const incoming = spoken.filter((m) => !m.isFromMe);
+  const last = spoken[spoken.length - 1];
+  const lastSelf = selfMessages[selfMessages.length - 1];
+  const lastIncoming = incoming[incoming.length - 1];
+  const readKnown = incoming.some((m) => m.isRead !== undefined);
+  const lastRead = incoming.reduce<Date | undefined>(
+    (acc, m) => (m.dateRead && (!acc || m.dateRead > acc) ? m.dateRead : acc),
+    undefined,
+  );
+  const edited = spoken.filter((m) => m.dateEdited);
+  const retracted = spoken.filter((m) => m.dateRetracted);
+  const recent = spoken.slice(-MESSAGE_METADATA_LIMIT);
+  return {
+    ...(chat.chatGuid ? { chatGuid: chat.chatGuid } : {}),
+    direction: selfMessages.length === 0 ? "received" : "sent",
+    selfMessageCount: selfMessages.length,
+    ...(last ? { lastMessageFromSelf: last.isFromMe } : {}),
+    ...(lastSelf ? { lastSelfMessageAt: toIso(lastSelf.date) } : {}),
+    ...(lastSelf?.isDelivered !== undefined
+      ? { lastSelfMessageDelivered: lastSelf.isDelivered }
+      : {}),
+    ...(lastSelf?.isRead !== undefined ? { lastSelfMessageRead: lastSelf.isRead } : {}),
+    ...(readKnown ? { unreadCount: incoming.filter((m) => m.isRead === false).length } : {}),
+    ...(lastRead ? { lastReadAt: toIso(lastRead) } : {}),
+    editedMessageCount: edited.length,
+    retractedMessageCount: retracted.length,
+    ...(last ? { lastMessageGuid: last.guid } : {}),
+    ...(lastIncoming ? { lastIncomingMessageGuid: lastIncoming.guid } : {}),
+    messageGuids: recent.map((m) => m.guid),
+    messages: recent.map((m) => ({
+      guid: m.guid,
+      fromSelf: m.isFromMe,
+      direction: m.isFromMe ? "sent" : "received",
+      ...(!m.isFromMe && m.contactId ? { handleId: m.contactId } : {}),
+      ...(m.replyToGuid ? { replyToGuid: m.replyToGuid } : {}),
+      ...(m.threadOriginatorGuid ? { threadOriginatorGuid: m.threadOriginatorGuid } : {}),
+      ...(m.isRead !== undefined ? { isRead: m.isRead } : {}),
+      ...(m.isDelivered !== undefined ? { isDelivered: m.isDelivered } : {}),
+      ...(m.dateRead ? { dateRead: toIso(m.dateRead) } : {}),
+      ...(m.dateEdited ? { dateEdited: toIso(m.dateEdited) } : {}),
+      ...(m.dateRetracted ? { dateRetracted: toIso(m.dateRetracted) } : {}),
+    })),
+  };
+}
+
+/**
+ * What a photo, video or PDF is called in its attachment document's
+ * description; `undefined` for the files that do not become one without text.
+ */
+export function mediaAttachmentNoun(mimeType: string): string | undefined {
+  const base = mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (base.startsWith("image/")) return "Photo";
+  if (base.startsWith("video/")) return "Video";
+  if (base === "application/pdf") return "PDF";
+  return undefined;
+}
+
+/**
+ * The content of an attachment document with no extracted text: one line
+ * saying what the file is, who sent it, where and when — "Photo sent by
+ * +14155550123 (Maya Reeves) on 2026-03-04 at 08:12". A file the user sent
+ * names the conversation it went to, and a file sent to a group names the
+ * group, so the line still places the file once it is found on its own.
+ *
+ * The link to the message is the document's `sourceUrl`, never part of this
+ * text: a URL in content becomes a link edge of its own.
+ */
+export function describeMediaAttachment(
+  msg: ParsedIMessage,
+  mimeType: string,
+  chat: IMessageChatInfo,
+): string {
+  const noun = mediaAttachmentNoun(mimeType) ?? "Attachment";
+  const when = `on ${formatDateKey(msg.date)} at ${formatTime(msg.date)}`;
+  if (msg.isFromMe) return `${noun} sent by you to ${buildChatTitle(chat)} ${when}`;
+  const sender = formatHandle(msg.sender, msg.senderName);
+  return chat.isGroup
+    ? `${noun} sent by ${sender} in ${buildChatTitle(chat)} ${when}`
+    : `${noun} sent by ${sender} ${when}`;
 }
 
 /**
@@ -177,7 +292,7 @@ export function normalizeDayChat(
     if (tb.tapback.action === "remove") {
       active.delete(reactionKey);
     } else {
-      active.set(reactionKey, `${tb.sender} ${label}`);
+      active.set(reactionKey, `${speakerLabel(tb)} ${label}`);
     }
   }
   for (const [targetGuid, active] of activeTapbacks) {
@@ -203,7 +318,7 @@ export function normalizeDayChat(
       }
 
       const content = parts.join("\n");
-      line = `**${time}** ${msg.sender}: ${content}`;
+      line = `**${time}** ${speakerLabel(msg)}: ${content}`;
     }
 
     lines.push(line);
@@ -277,14 +392,17 @@ export function normalizeDayChat(
 
   // For 1:1 chats, always add the other party from the chat identifier
   if (!chat.isGroup && chat.chatIdentifier) {
-    addHandleParticipant(chat.chatIdentifier, chat.displayName ?? undefined);
+    addHandleParticipant(
+      chat.chatIdentifier,
+      chat.handleNames?.[chat.chatIdentifier] ?? chat.displayName ?? undefined,
+    );
   }
 
   // For groups, add the full roster from chat_handle_join, including people
   // who were silent on this particular day.
   if (chat.isGroup) {
     for (const id of chat.participantHandles ?? []) {
-      addHandleParticipant(id);
+      addHandleParticipant(id, chat.handleNames?.[id]);
     }
   }
 
@@ -301,7 +419,9 @@ export function normalizeDayChat(
     // into `person_aliases` typed as `name`, which breaks cross-source
     // phone matching (closes apple-imessage-phone-stored-as-name-alias).
     let name: string | undefined;
-    if (msg.sender !== id) {
+    if (msg.senderName) {
+      name = msg.senderName;
+    } else if (msg.sender !== id) {
       name = msg.sender;
     } else if (
       msg.sender &&
@@ -382,6 +502,7 @@ export function normalizeDayChat(
         participants: Array.from(participants),
         participantHandles: chat.participantHandles ?? undefined,
         date,
+        ...conversationStateExtra(chat, regularMessages),
       },
     },
     sourceCreatedAt: new Date(`${date}T00:00:00.000Z`).toISOString(),

@@ -9,6 +9,7 @@
       "!{projectRoot}/**/*.e2e.test.ts",
       "!{projectRoot}/**/test/**"
     ],
+    "unitReach": [],
     "sharedGlobals": [
       "{workspaceRoot}/package-lock.json",
       "{workspaceRoot}/nx.json",
@@ -24,6 +25,7 @@
       "cache": true,
       "inputs": [
         "default",
+        "unitReach",
         "^production",
         {
           "runtime": "node --version"

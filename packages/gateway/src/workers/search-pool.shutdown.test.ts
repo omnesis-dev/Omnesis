@@ -28,8 +28,9 @@ import { closeSync, constants, mkdtempSync, openSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { Worker } from "node:worker_threads";
 import { resolveWorkerEntry } from "@omnesis/core";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { EMBEDDING_DIM, createIndexDatabase } from "../indexer/db.js";
 import {
@@ -238,11 +239,88 @@ describe.skipIf(process.platform === "win32")("SearchWorkerPool shutdown", () =>
     while (!stopped) await releaseFifo(fifo, () => stopped);
     await disposed;
 
+    // A worker runs one call at a time, so the calls behind the running one
+    // wait in the pool's queue, which disposal empties without sending them.
     const [, ...behindIt] = await settled;
     expect(
       behindIt.map((outcome) =>
         outcome.status === "rejected" ? (outcome.reason as Error).message : "ran",
       ),
-    ).toEqual(["search-worker shutting down", "search-worker shutting down"]);
+    ).toEqual(["search worker pool shut down", "search worker pool shut down"]);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("SearchWorkerPool and a caller that gives up", () => {
+  let dir: string | undefined;
+
+  afterEach(() => {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+    dir = undefined;
+  });
+
+  test("a real worker inside a native call finishes that stage, stops at the next, and keeps serving", async () => {
+    dir = mkdtempSync(join(tmpdir(), "omnesis-search-pool-abort-"));
+    const indexDbPath = join(dir, "index.db");
+    createIndexDatabase(indexDbPath).close();
+    const answers: Array<{ id: number; ok: boolean; error?: string }> = [];
+    const emit = Worker.prototype.emit;
+    const terminate = vi.spyOn(Worker.prototype, "terminate");
+    const observe = vi.spyOn(Worker.prototype, "emit").mockImplementation(function (
+      this: Worker,
+      event,
+      message,
+      ...rest
+    ) {
+      const msg = message as { type?: string; id: number; ok: boolean; error?: string };
+      if (event === "message" && msg?.type === "result") answers.push(msg);
+      return emit.call(this, event, message, ...rest);
+    });
+    const pool = new SearchWorkerPool({
+      indexDbPath,
+      configDir: dir,
+      concurrency: 1,
+      heartbeatIntervalMs: 20,
+      heartbeatWarnGapMs: 200,
+      workerUrl: SEARCH_WORKER.url,
+      workerExecArgv: SEARCH_WORKER.execArgv,
+    });
+    try {
+      await pool.start();
+      const worker = (pool as unknown as { slots: Array<{ worker: Worker | null }> }).slots[0]!
+        .worker;
+      // The next query's vector lane blocks inside usearch's `view` on this FIFO.
+      const fifo = join(dir, "index.usearch");
+      execFileSync("mkfifo", [fifo]);
+
+      const controller = new AbortController();
+      const running = pool.candidateGen(vectorRequest(), controller.signal);
+      const slot = (pool as unknown as { slots: Array<{ unresponsiveSince: number | null }> })
+        .slots[0]!;
+      while (slot.unresponsiveSince === null) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      const reason = new Error("caller gone");
+      controller.abort(reason);
+      // Answered at once, while the worker is still inside the native call.
+      await expect(running).rejects.toBe(reason);
+      expect(answers).toEqual([]);
+
+      await releaseFifo(fifo, () => false);
+      rmSync(fifo);
+      while (answers.length === 0) await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(answers[0]).toMatchObject({ ok: false, error: expect.stringMatching(/cancelled/) });
+
+      const after = await pool.candidateGen(vectorRequest());
+      expect(after.results).toEqual([]);
+      expect(pool.inflightCount).toBe(0);
+      expect(
+        (pool as unknown as { slots: Array<{ worker: Worker | null }> }).slots[0]!.worker,
+      ).toBe(worker);
+      expect(terminate).not.toHaveBeenCalled();
+    } finally {
+      observe.mockRestore();
+      terminate.mockRestore();
+      await pool.dispose();
+    }
   });
 });

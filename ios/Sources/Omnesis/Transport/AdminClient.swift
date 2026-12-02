@@ -36,7 +36,7 @@ public final class AdminClient: Sendable {
         baseURL: URL,
         token: String,
         pairingGeneration: String? = nil,
-        session: URLSessionLike = OmnesisURLSession.shared
+        session: URLSessionLike = OmnesisURLSession.client
     ) {
         self.baseURL = baseURL
         self.token = token

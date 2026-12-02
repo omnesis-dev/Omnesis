@@ -40,7 +40,7 @@ function resetSessionExpired() {
 /**
  * Single fetch wrapper for every portal API call. Adds
  * `credentials: same-origin` by default, sets the JSON content-type
- * unless overridden, and detects 401 to dispatch the session-expired
+ * unless overridden or the body labels itself (a form, a file), and detects 401 to dispatch the session-expired
  * event. Callers continue to inspect `res.ok` and parse the body
  * themselves — this is the layer underneath `request()` below, used
  * directly by the few view-local fetches (e.g. `search` with its
@@ -52,7 +52,10 @@ export async function apiFetch(input, options = {}) {
   const { stepUpAnnounced = false, ...init } = options;
   const method = String(init.method || "GET").toUpperCase();
   const unsafe = !["GET", "HEAD", "OPTIONS"].includes(method);
-  const headers = { "Content-Type": "application/json", ...(init.headers || {}) };
+  const headers = {
+    ...(sendsOwnContentType(init.body) ? {} : { "Content-Type": "application/json" }),
+    ...(init.headers || {}),
+  };
   if (_csrfToken && unsafe && isSameOriginInput(input)) {
     headers["X-Omnesis-CSRF"] = _csrfToken;
   }
@@ -66,6 +69,14 @@ export async function apiFetch(input, options = {}) {
   if ((res.status === 428 || res.status === 403) && unsafe && isSameOriginInput(input))
     return stepUpAndRetry(input, init, res, headers, stepUpAnnounced);
   return res;
+}
+
+/**
+ * A body the browser labels itself: a form carries its multipart boundary in the Content-Type
+ * fetch derives from it, which a default JSON type would replace.
+ */
+function sendsOwnContentType(body) {
+  return body instanceof FormData || body instanceof Blob || body instanceof URLSearchParams;
 }
 
 // What a person reads when a step-up can't go ahead. Never the gateway's own wording.
@@ -297,6 +308,8 @@ async function request(method, path, opts = {}) {
       // The gateway's own sentence about what went wrong, for surfaces that
       // show the operator a message rather than the request line.
       if (typeof envelope?.error === "string") err.serverMessage = envelope.error;
+      // Structured validation diagnostics when a route refuses a definition.
+      if (Array.isArray(envelope?.diagnostics)) err.diagnostics = envelope.diagnostics;
     } catch {
       // Non-JSON error bodies still use the status/message contract above.
     }
@@ -367,6 +380,13 @@ export const setLabFeature = (id, enabled) => request("PUT", `/admin/lab/${encod
 export const getStatus = () => request("GET", "/status");
 
 export const getDocument = (id) => request("GET", `/documents/${encodeURIComponent(id)}`);
+
+// The browser capture policy every paired browser enforces. The portal reads
+// it and flips the shared page-screenshot switch; the rest is edited from the
+// extension.
+export const getWebCapturePolicy = () => request("GET", "/web-capture-policy", { cache: "no-store" });
+export const setWebCaptureScreenshots = (enabled) =>
+  request("PUT", "/web-capture-policy/screenshots", { body: { enabled } });
 
 // Delete a single document from the corpus for privacy. The gateway
 // also removes its attachment children. By default it writes a durable
@@ -710,6 +730,10 @@ export const listMergeCandidates = ({
       ...(q ? { q } : {}),
     },
   });
+
+/** The request and answer behind one merge-judge verdict (its decision card's inspection). */
+export const getMergeJudgeDecision = (id) =>
+  request("GET", `/people/merge-judge/decisions/${encodeURIComponent(id)}`);
 
 /** Deny a candidate. Idempotent. */
 export const denyMergeCandidate = (id) =>
@@ -1111,6 +1135,58 @@ export const deleteAccessLevel = (levelId) =>
 export const moveConnectionLevel = (connectionId, target, expectedGrantRevision) =>
   request("PUT", `/admin/access/connections/${encodeURIComponent(connectionId)}/level`, {
     body: { ...target, expectedGrantRevision },
+  });
+
+/** Every connection bound to an agent host, with its agents' levels and each person's default. */
+export const getHostIdentity = () =>
+  request("GET", "/admin/access/host-identity", { cache: "no-store" });
+
+/**
+ * Bind a connection to the agent host that calls through it: `issuer` is the
+ * host's address, whose published keys check each call, and `audience` the
+ * gateway address the host saved. Changing either removes the agents' levels.
+ */
+export const bindHostIdentity = (connectionId, issuer, audience) =>
+  request("PUT", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-identity`, {
+    body: { issuer, audience },
+  });
+
+/** Unbind a connection from its agent host, removing every agent level and default on it. */
+export const unbindHostIdentity = (connectionId) =>
+  request("DELETE", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-identity`);
+
+/** Ask the gateway to fetch the keys an agent host publishes and count the usable ones. */
+export const checkHostKeys = (issuer) =>
+  request("POST", "/admin/access/host-identity/check", { body: { issuer } });
+
+/** Give every agent of a bound host that no grant names, acting for `person`, an access level. */
+export const setHostAgentDefault = (connectionId, person, levelId) =>
+  request("PUT", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-agent-default`, {
+    body: { person, levelId },
+  });
+
+/**
+ * Give one agent of a bound host, acting for `person`, an access level, or
+ * deny it any access with `levelId: null`, replacing the grant it has.
+ */
+export const setHostAgentLevel = (connectionId, person, agent, levelId) =>
+  request("PUT", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-agents`, {
+    body: { person, agent, levelId },
+  });
+
+/**
+ * Remove one agent's grant or denial. While its person has a default this is
+ * refused as `default-would-apply` unless `fallback: "default"` is passed.
+ */
+export const revokeHostAgent = (grantId, { fallback } = {}) =>
+  request("DELETE", `/admin/access/host-agents/${encodeURIComponent(grantId)}`, {
+    query: fallback ? { fallback } : undefined,
+  });
+
+/** Clear a person's default, so a host agent no grant names gets nothing again. */
+export const clearHostAgentDefault = (connectionId, person) =>
+  request("DELETE", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-agent-default`, {
+    query: { person },
   });
 
 /**
@@ -1536,6 +1612,12 @@ export const getWatchV2JudgeExchanges = (watchId, { limit = 20 } = {}) =>
 export const deleteWatchV2Watch = (watchId) =>
   watchV2Request("DELETE", `/admin/watch/watches/${encodeURIComponent(watchId)}`);
 
+export const restampWatchV2Watch = (watchId) =>
+  watchV2Request("POST", `/admin/watch/watches/${encodeURIComponent(watchId)}/restamp`);
+
+export const restampWatchV2Watches = () =>
+  watchV2Request("POST", "/admin/watch/restamp");
+
 // The Privacy landing feed: every exchange, newest first, across conversations.
 export const listPrivacyExchangeFeed = ({ limit = 50, cursor } = {}) =>
   privacyRequest("GET", "/admin/privacy/exchanges", { query: { limit, cursor } });
@@ -1760,6 +1842,14 @@ export const removeHttpBackend = (key) =>
 export const probeBackend = (key) =>
   request("POST", `/admin/inference/backends/${encodeURIComponent(key)}/probe`);
 
+/**
+ * A confidential backend's enclave evidence: what the gateway verified and
+ * the provider's own verification document. `fresh` verifies the enclave
+ * again first.
+ */
+export const getBackendAttestation = (key, { fresh = false } = {}) =>
+  request(fresh ? "POST" : "GET", `/admin/inference/backends/${encodeURIComponent(key)}/attestation`);
+
 // Behavioral check that `model` on backend `key` can serve `role` — the
 // gateway issues one minimal call for the role (a transcription of a
 // one-second clip for the transcriber) and caches the verdict.
@@ -1921,8 +2011,9 @@ export const setRecordingTitle = (id, title) =>
   request("PUT", `${recordingPath(id)}/title`, { body: { title } });
 
 /**
- * The owner's enrolled voice: `{ setting, ready, minSpeechMs, profile }`,
- * `profile` null until one is enrolled.
+ * The owner's enrolled voices: `{ setting, ready, minSpeechMs, profile, profiles }`. `profile` is
+ * the one enrolled here (null until one is); `profiles` every one, by the device that recorded it
+ * (`deviceId` null for the one enrolled here).
  */
 export const getSelfVoice = () => request("GET", "/recordings/self-voice", { cache: "no-store" });
 
@@ -1933,8 +2024,34 @@ export function enrollSelfVoice(audio, filename = "voice") {
   return request("PUT", "/recordings/self-voice", { form });
 }
 
-/** Delete the owner's enrolled voice. */
-export const deleteSelfVoice = () => request("DELETE", "/recordings/self-voice");
+/** Delete the owner's voice enrolled here, or the one enrolled on `deviceId`. */
+export const deleteSelfVoice = (deviceId) =>
+  request("DELETE", "/recordings/self-voice", deviceId ? { query: { device: deviceId } } : {});
+
+/**
+ * The voices of other people the owner enrolled:
+ * `{ setting, ready, minSpeechMs, voices }`, each voice
+ * `{ id, personId, name, enrolledAt, speechMs, current }`.
+ */
+export const getKnownVoices = () => request("GET", "/recordings/voices", { cache: "no-store" });
+
+/**
+ * Enrol someone's voice from a clip of them reading aloud, as `who` —
+ * `{ personId }` or `{ name }`; with `voiceId`, enrol that voice again.
+ * Answers the voice.
+ */
+export function enrollKnownVoice(audio, filename, who, voiceId) {
+  const form = new FormData();
+  form.set("audio", audio, filename || "voice");
+  if (who.personId) form.set("personId", who.personId);
+  else form.set("name", who.name);
+  if (voiceId) form.set("voiceId", voiceId);
+  return request("POST", "/recordings/voices", { form });
+}
+
+/** Delete one enrolled voice of someone else. */
+export const deleteKnownVoice = (id) =>
+  request("DELETE", `/recordings/voices/${encodeURIComponent(id)}`);
 
 /**
  * Give conversation `n` of a split all-day recording the owner's title; null

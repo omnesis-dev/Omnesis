@@ -17,6 +17,8 @@ vi.mock("../api.js", () => ({
   listWatchV2Firings: vi.fn(),
   listWatchV2Watches: vi.fn(),
   purgePrivacySubscription: vi.fn(),
+  restampWatchV2Watch: vi.fn(),
+  restampWatchV2Watches: vi.fn(),
   revokePrivacySubscription: vi.fn(),
 }));
 
@@ -30,7 +32,7 @@ import {
   revokePrivacySubscription,
 } from "../api.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
-import { resolveWatchDetail } from "./watches.js";
+import { DriftedWatchesBanner, resolveWatchDetail } from "./watches.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import {
   SubscriptionApprovalDetail,
@@ -55,9 +57,13 @@ import {
   installedWatchDelivery,
   installedWatchDocument,
   installedWatchSummary,
+  isDriftedWatch,
+  isSurfaceReviewWatch,
   privacySubscriptionDocument,
   subscriptionApprovalDocument,
   subscriptionGroundingCopy,
+  watchDiagnosticsList,
+  watchDriftEntries,
   watchVerdictMark,
   watchVerdictSentence,
 } from "./watches/vocabulary.js";
@@ -1350,5 +1356,127 @@ describe("whether a watch is any good", () => {
         withVerdict("silent-risk", { because: "has fired 12 times", label: "Reaching nobody" }),
       ),
     ).toBe("Reaching nobody — has fired 12 times");
+  });
+});
+
+describe("drifted watches and re-stamp banners", () => {
+  test("recognises drifted watches from stoppedCause and falls back to drift note prefixes", () => {
+    expect(
+      isDriftedWatch({ status: "paused", stoppedCause: "drifted", note: "anything" }),
+    ).toBe(true);
+    expect(
+      isDriftedWatch({
+        status: "paused",
+        stoppedCause: "held",
+        note: "the ontology it reads has changed: stale",
+      }),
+    ).toBe(false);
+    expect(
+      isDriftedWatch({
+        status: "paused",
+        note: "the ontology it reads has changed: re-stamp it to accept the surface it now reads",
+      }),
+    ).toBe(true);
+    expect(
+      isDriftedWatch({ status: "paused", note: "no longer validates: UNKNOWN_SOURCE" }),
+    ).toBe(true);
+    expect(
+      isDriftedWatch({ status: "paused", note: "held by an operator" }),
+    ).toBe(false);
+    expect(
+      isDriftedWatch({ status: "active", stoppedCause: "drifted" }),
+    ).toBe(false);
+  });
+
+  test("distinguishes surface review watches from outright validation failures", () => {
+    expect(
+      isSurfaceReviewWatch({
+        status: "paused",
+        stoppedCause: "drifted",
+        drift: { reason: "surface-moved" },
+      }),
+    ).toBe(true);
+    expect(
+      isSurfaceReviewWatch({
+        status: "paused",
+        stoppedCause: "drifted",
+        drift: { reason: "validation-failed" },
+      }),
+    ).toBe(false);
+    expect(
+      watchDriftEntries({
+        drift: {
+          changedEntries: [
+            { kind: "table", target: "sleep_daily", change: "changed", label: "Analytics table sleep_daily" },
+          ],
+        },
+      }),
+    ).toEqual([
+      { kind: "table", target: "sleep_daily", change: "changed", label: "Analytics table sleep_daily" },
+    ]);
+    expect(watchDriftEntries({ drift: { changedEntries: null } })).toBeNull();
+    expect(
+      watchDiagnosticsList([{ code: "UNKNOWN_TABLE", message: "table missing" }, null]),
+    ).toEqual([{ code: "UNKNOWN_TABLE", message: "table missing", path: "" }]);
+  });
+
+  test("renders detail validation diagnostics inline when drift check already fails", () => {
+    const nodes = expandToHostNodes(
+      InstalledWatchDetail({
+        watch: {
+          ...INSTALLED_WATCH_ENTRY,
+          status: "paused",
+          stoppedCause: "drifted",
+          note: "no longer validates: UNKNOWN_SOURCE",
+          drift: {
+            reason: "validation-failed",
+            validates: false,
+            diagnostics: [{ code: "UNKNOWN_SOURCE", message: "source is no longer declared" }],
+            changedEntries: null,
+          },
+        },
+        firings: [],
+        onRemove: () => {},
+        onRestamp: () => {},
+      }),
+    );
+    const allText = nodes.map((n) => n.text).join(" ");
+    expect(allText).toContain("UNKNOWN_SOURCE");
+    expect(allText).toContain("source is no longer declared");
+    const button = nodes.find((n) => n.tag === "button" && n.text.includes("Re-stamp"));
+    expect(button).toBeDefined();
+  });
+
+  test("renders bulk summary banner and refusal diagnostics in DriftedWatchesBanner", () => {
+    const empty = expandToHostNodes(DriftedWatchesBanner({ driftedCount: 0 }));
+    expect(empty).toHaveLength(0);
+
+    const pending = expandToHostNodes(
+      DriftedWatchesBanner({ driftedCount: 2, onRestampAll: () => {} }),
+    );
+    const pendingText = pending.map((n) => n.text).join(" ");
+    expect(pendingText).toContain("2 watches are paused because the ontology they read changed.");
+    expect(pending.find((n) => n.tag === "button" && n.text.includes("Re-stamp all"))).toBeDefined();
+
+    const partial = expandToHostNodes(
+      DriftedWatchesBanner({
+        driftedCount: 1,
+        outcome: {
+          restamped: [{ id: "w1", name: "alpha-watch", resumed: true }],
+          refused: [
+            {
+              id: "w2",
+              name: "beta-watch",
+              diagnostics: [{ code: "UNKNOWN_FIELD", message: "field removed" }],
+            },
+          ],
+          skipped: [],
+        },
+      }),
+    );
+    const partialText = partial.map((n) => n.text).join(" ");
+    expect(partialText).toContain("Re-stamped 1 watch (1 resumed); 1 refused and left paused.");
+    expect(partialText).toContain("beta-watch");
+    expect(partialText).toContain("UNKNOWN_FIELD");
   });
 });

@@ -146,7 +146,7 @@ export function packageInstallSpec(
 ): CommandSpec {
   const args = ["install", "-g", `${CLI_PACKAGE}@${version}`, "--prefix", prefix];
   if (registry) args.push("--registry", registry);
-  return { command: "npm", args };
+  return { command: "npm", args, retriesNpmPublishLag: true };
 }
 
 export function packageUninstallSpec(prefix: string): CommandSpec {

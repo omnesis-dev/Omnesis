@@ -33,6 +33,21 @@ public enum PushHealth {
         case reported(DrainOutcome)
     }
 
+    /// Batches that never reached the gateway and no longer wait their turn
+    /// like the rest of the queue.
+    public struct Undelivered: Equatable, Sendable {
+        /// Batches set aside as undeliverable (see `OfflineBuffer`'s quarantine).
+        public var setAside = 0
+        /// Batches that ran out of retries but stay queued, because there is
+        /// no room left to set them aside.
+        public var held = 0
+
+        public init(setAside: Int = 0, held: Int = 0) {
+            self.setAside = setAside
+            self.held = held
+        }
+    }
+
     /// True when there is nothing worth telling the user about. Call sites
     /// use this to skip rendering the enclosing section entirely.
     public static func isHealthy(

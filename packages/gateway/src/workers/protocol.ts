@@ -22,6 +22,7 @@ import type { EmbedderEncoding } from "../indexer/embedder-prefixes.js";
 import type { WalCheckpointRun } from "./wal-checkpoint.js";
 import type { SemanticSearchStatus } from "@omnesis/source-sdk";
 import type { MemoryBudget } from "../memory-budget.js";
+import type { ConfidentialInferenceConfig } from "@omnesis/core";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -172,6 +173,8 @@ export type IndexerInit = {
   httpEmbedderApiPathPrefix?: string;
   /** Permit non-loopback HTTP inference for the HTTP embedder. */
   httpEmbedderAllowRemoteInference?: boolean;
+  /** Set when the embedder's backend is confidential; the worker verifies the enclave itself. */
+  httpEmbedderConfidential?: ConfidentialInferenceConfig;
 };
 
 export type MainToIndexer =
@@ -326,7 +329,11 @@ export type IndexerToMain =
   // Whether the HNSW graph is being built, serving, or released for lack of
   // memory (semantic search degraded, keyword search only).
   | ({ type: "vectorIndex" } & SemanticSearchStatus)
-  | { type: "shutdownComplete" }
+  | {
+      type: "shutdownComplete";
+      /** The thread still holds a local model it cannot free; keep it alive (see `llama-models.ts`). */
+      keepThread?: boolean;
+    }
   | {
       /**
        * Boot-phase progress. Covers model weight loading (from
@@ -525,4 +532,8 @@ export type BuildEmbedderToMain =
   | { type: "embedError"; id: number; error: string }
   | { type: "embedQueryResult"; id: number; vector: number[] }
   | { type: "embedQueryError"; id: number; error: string }
-  | { type: "shutdownComplete" };
+  | {
+      type: "shutdownComplete";
+      /** The thread still holds a local model it cannot free; keep it alive (see `llama-models.ts`). */
+      keepThread?: boolean;
+    };

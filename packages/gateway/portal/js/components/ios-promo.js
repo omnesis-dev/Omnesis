@@ -8,7 +8,7 @@
 import { html } from "htm/preact";
 import { navigate } from "../lib/router.js";
 import { PromoCard } from "./promo-card.js";
-import { TESTFLIGHT_URL, IOS_PAIR_PATH, APPLE_LOGO_URL } from "../lib/ios-links.js";
+import { APP_STORE_URL, TESTFLIGHT_URL, IOS_PAIR_PATH, APPLE_LOGO_URL } from "../lib/ios-links.js";
 
 export function IosPromoCard() {
   return html`
@@ -22,16 +22,22 @@ export function IosPromoCard() {
     >
       <p>
         The Omnesis iOS app syncs Apple Health, location visits, and more.
-        It is currently in external testing on TestFlight (limited
-        to 10,000 testers) while we work on publishing it in the App Store.
+        Choose the stable app from the App Store or the beta through
+        TestFlight (limited to 10,000 testers).
       </p>
       <div class="promo-modal-actions">
         <a
           class="btn-primary ios-promo-install"
+          href=${APP_STORE_URL}
+          target="_blank"
+          rel="noreferrer noopener"
+        >App Store (stable)</a>
+        <a
+          class="ios-promo-beta"
           href=${TESTFLIGHT_URL}
           target="_blank"
           rel="noreferrer noopener"
-        >Install via TestFlight</a>
+        >TestFlight (beta)</a>
         <a
           class="ext-promo-pair ios-promo-pair"
           href=${IOS_PAIR_PATH}

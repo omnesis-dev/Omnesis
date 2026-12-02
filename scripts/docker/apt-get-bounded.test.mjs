@@ -48,6 +48,7 @@ esac
       ...process.env,
       PATH: `${dir}:${process.env.PATH}`,
       APT_BOUNDED_SECONDS: "1",
+      APT_BOUNDED_RETRY_PAUSE: "0",
       ...env,
     },
   });
@@ -61,14 +62,16 @@ describe.skipIf(process.platform !== "linux")("apt-get with bounded downloads", 
   test("a download that finishes runs once", () => {
     const { status, calls } = run(["update"], ["ok"]);
     expect(status).toBe(0);
-    expect(calls).toEqual(["update"]);
+    expect(calls).toEqual(["update --error-on=any"]);
   });
 
   test("a download that stops making progress is stopped and tried again", () => {
     const { status, calls, stderr } = run(["update"], ["hang", "ok"]);
     expect(status).toBe(0);
-    expect(calls).toEqual(["update", "update"]);
-    expect(stderr).toContain("apt-get update did not finish within 1s (attempt 1 of 3)");
+    expect(calls).toEqual(["update --error-on=any", "update --error-on=any"]);
+    expect(stderr).toContain(
+      "apt-get update --error-on=any did not finish within 1s (attempt 1 of 3)",
+    );
   });
 
   test("a mirror that never finishes fails after the last attempt, naming the cause", () => {
@@ -76,16 +79,32 @@ describe.skipIf(process.platform !== "linux")("apt-get with bounded downloads", 
       APT_BOUNDED_ATTEMPTS: "2",
     });
     expect(status).toBe(124);
-    expect(calls).toEqual(["update", "update"]);
+    expect(calls).toEqual(["update --error-on=any", "update --error-on=any"]);
     expect(stderr).toContain(
       "did not finish within 1s, 2 times; the package mirror is not answering",
     );
   });
 
   test("apt-get's own failure is reported as is, without another attempt", () => {
-    const { status, calls } = run(["update"], [100]);
+    const { status, calls } = run(["install", "-y", "curl"], [100]);
     expect(status).toBe(100);
-    expect(calls).toEqual(["update"]);
+    expect(calls).toEqual(["install -y curl --download-only"]);
+  });
+
+  test("an update that cannot fetch every index is tried again, not ignored", () => {
+    const { status, calls, stderr } = run(["update"], [100, "ok"]);
+    expect(status).toBe(0);
+    expect(calls).toEqual(["update --error-on=any", "update --error-on=any"]);
+    expect(stderr).toContain("apt-get update could not fetch every package index (attempt 1 of 3)");
+  });
+
+  test("an update whose mirror stays unreachable fails after the last attempt, naming the cause", () => {
+    const { status, calls, stderr } = run(["update"], [100, 100, 100]);
+    expect(status).toBe(100);
+    expect(calls).toHaveLength(3);
+    expect(stderr).toContain(
+      "could not fetch every package index, 3 times; the package mirror is not reachable",
+    );
   });
 
   test.each(["install", "upgrade"])(

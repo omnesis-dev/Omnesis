@@ -12,10 +12,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   addRecordingParticipant: vi.fn(),
+  deleteKnownVoice: vi.fn(),
   deleteRecording: vi.fn(),
   deleteSelfVoice: vi.fn(),
   dismissRecordingSuggestion: vi.fn(),
+  enrollKnownVoice: vi.fn(),
   enrollSelfVoice: vi.fn(),
+  getKnownVoices: vi.fn(),
   getPeople: vi.fn(),
   getRecordingChunkAudio: vi.fn(),
   getRecordingChunks: vi.fn(),
@@ -118,6 +121,7 @@ describe("Recordings page", () => {
     api.getRecordingSpeakers.mockResolvedValue({ speakers: [speaker(1), speaker(2)] });
     api.getRecordingSuggestions.mockResolvedValue({ suggestions: [] });
     api.getSelfVoice.mockResolvedValue({ setting: "off", ready: true, minSpeechMs: 20_000, profile: null });
+    api.getKnownVoices.mockResolvedValue({ setting: "off", ready: true, minSpeechMs: 20_000, voices: [] });
   });
 
   afterEach(() => {
@@ -309,8 +313,43 @@ describe("Recordings page", () => {
       await mount();
       await click(within(panel()!, "Delete my voice"));
       await click(button("Delete"));
-      expect(api.deleteSelfVoice).toHaveBeenCalled();
+      expect(api.deleteSelfVoice).toHaveBeenCalledWith(undefined);
       expect(panel()!.textContent).toContain("Enrol your voice");
+    });
+
+    test("lists the voices enrolled on devices, each deleted on its own after asking", async () => {
+      const onDevice = (deviceId: string, deviceName: string | null, current = true) => ({
+        deviceId,
+        deviceName,
+        enrolledAt: "2026-03-01T10:00:00.000Z",
+        speechMs: 28_000,
+        current,
+      });
+      api.getSelfVoice.mockResolvedValue({
+        ...enrolled,
+        profiles: [
+          { ...enrolled.profile, deviceId: null, deviceName: null },
+          onDevice("phone-1", "Pixel"),
+          onDevice("gone-2", null, false),
+        ],
+      });
+      api.deleteSelfVoice.mockResolvedValue(null);
+      await mount();
+      const list = () => panel()!.querySelector(".recording-self-voice-devices") as HTMLElement;
+      const rows = () => [...list().querySelectorAll("li")].map((li) => li.textContent);
+      expect(rows()).toHaveLength(2);
+      expect(rows()[0]).toContain("Pixel");
+      expect(rows()[0]).toContain("28 s of speech");
+      expect(rows()[1]).toContain("A removed device");
+      expect(rows()[1]).toContain("Enrolled with another voice model");
+      expect(rows()[1]).not.toContain("on that device");
+
+      await click(list().querySelector("button[aria-label*='Pixel']") as HTMLElement);
+      await click(within(host.querySelector("[role=dialog]") as HTMLElement, "Delete"));
+      expect(api.deleteSelfVoice).toHaveBeenCalledWith("phone-1");
+      expect(rows()).toHaveLength(1);
+      // The voice enrolled here is untouched.
+      expect(panel()!.textContent).toContain("34 s of speech");
     });
 
     test("a voice from another model asks to be enrolled again", async () => {
@@ -320,6 +359,132 @@ describe("Recordings page", () => {
       await click(within(panel()!, "Enrol again"));
       expect(panel()!.querySelector(".recording-self-voice-passage")).not.toBeNull();
     });
+  });
+
+  describe("other voices", () => {
+    const status = (voices: unknown[] = []) => ({
+      setting: "match",
+      ready: true,
+      minSpeechMs: 20_000,
+      voices,
+    });
+    const aunt = {
+      id: "6f1c2a8e-0b1d-4f5e-9a37-2c4d6e8f0a1b",
+      personId: null,
+      name: "aunt",
+      enrolledAt: "2026-03-01T10:00:00.000Z",
+      speechMs: 24_000,
+      current: true,
+    };
+    const panel = () => host.querySelector(".recording-known-voices") as HTMLElement | null;
+    async function sendClip(name = "aunt.m4a") {
+      const input = panel()!.querySelector("input[type=file]") as HTMLInputElement;
+      const clip = Object.assign(new Blob(["clip"], { type: "audio/mp4" }), { name });
+      Object.defineProperty(input, "files", { value: [clip] });
+      await act(async () => {
+        input.dispatchEvent(new window.Event("change", { bubbles: true }));
+      });
+      await settle();
+      return clip;
+    }
+
+    beforeEach(() => {
+      api.listRecordings.mockResolvedValue({ recordings: [recording()] });
+    });
+
+    test("is not offered while the operator has not turned it on", async () => {
+      await mount();
+      expect(panel()).toBeNull();
+      api.getKnownVoices.mockRejectedValue(Object.assign(new Error("404"), { status: 404 }));
+      await mount();
+      expect(panel()).toBeNull();
+    });
+
+    test("enrols a voice by name from a clip that person reads", async () => {
+      api.getKnownVoices.mockResolvedValue(status());
+      api.enrollKnownVoice.mockResolvedValue(aunt);
+      await mount();
+      await click(within(panel()!, "Add a voice…"));
+      await click(within(panel()!, "Type a name…"));
+      await type(panel()!.querySelector("input") as HTMLInputElement, "aunt");
+      await act(async () => {
+        panel()!.querySelector("form")!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+      });
+      await settle();
+      expect(panel()!.textContent).toContain("Ask aunt to read this aloud");
+      expect(panel()!.querySelector(".recording-self-voice-passage")?.textContent).toContain("market");
+      const clip = await sendClip();
+      expect(api.enrollKnownVoice).toHaveBeenCalledWith(clip, "aunt.m4a", { name: "aunt" }, undefined);
+      const rows = [...panel()!.querySelectorAll(".recording-known-voice")];
+      expect(rows.map((r) => r.textContent)).toEqual([expect.stringContaining("aunt")]);
+    });
+
+    test("enrols a voice linked to a person from People", async () => {
+      api.getKnownVoices.mockResolvedValue(status());
+      api.getPeople.mockResolvedValue({ people: [{ id: "person-7", canonicalName: "Maya" }] });
+      api.enrollKnownVoice.mockResolvedValue({ ...aunt, personId: "person-7", name: "Maya" });
+      await mount();
+      await click(within(panel()!, "Add a voice…"));
+      await click(within(panel()!, "Choose a person…"));
+      await type(panel()!.querySelector("input") as HTMLInputElement, "Ma");
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      });
+      await settle();
+      await click(within(panel()!, "Maya"));
+      const clip = await sendClip();
+      expect(api.enrollKnownVoice).toHaveBeenCalledWith(
+        clip,
+        "aunt.m4a",
+        { personId: "person-7", name: "Maya" },
+        undefined,
+      );
+      expect(panel()!.querySelector(".recording-known-voice")?.textContent).toContain("Maya, from People");
+    });
+
+    test("a refused clip says why", async () => {
+      api.getKnownVoices.mockResolvedValue(status([aunt]));
+      api.enrollKnownVoice.mockRejectedValue(
+        Object.assign(new Error("422"), {
+          status: 422,
+          code: "VOICE_TOO_SHORT",
+          serverMessage: "The recording holds 9 seconds of speech; read aloud for at least 20.",
+        }),
+      );
+      await mount();
+      await click(within(panel()!, "Enrol again"));
+      await sendClip();
+      expect(api.enrollKnownVoice).toHaveBeenCalledWith(
+        expect.anything(),
+        "aunt.m4a",
+        { name: "aunt" },
+        aunt.id,
+      );
+      expect(panel()!.querySelector("[role=alert]")?.textContent).toContain("holds 9 seconds");
+    });
+
+    test("a voice can be deleted, after asking, and one from another model asks to be enrolled again", async () => {
+      api.getKnownVoices.mockResolvedValue(status([{ ...aunt, current: false }]));
+      api.deleteKnownVoice.mockResolvedValue(null);
+      await mount();
+      expect(panel()!.textContent).toContain("enrol again: enrolled with another voice model");
+      await click(within(panel()!, "Delete"));
+      // The row's own button comes first; the confirmation's is the last one.
+      const deletes = [...host.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Delete");
+      await click(deletes.at(-1) as HTMLElement);
+      expect(api.deleteKnownVoice).toHaveBeenCalledWith(aunt.id);
+      expect(panel()!.querySelector(".recording-known-voice")).toBeNull();
+    });
+  });
+
+  test("a speaker recognised by someone else's voice says so", async () => {
+    api.getRecordingSpeakers.mockResolvedValue({
+      speakers: [speaker(1, { name: "aunt", voiceMatched: true }), speaker(2)],
+    });
+    await mount({ recordingId: ID });
+    expect(speakerRow(1).querySelector(".recording-speaker-who")?.textContent).toBe(
+      "aunt · recognised by voice",
+    );
   });
 
   test("the owner gives a speaker a plain name", async () => {

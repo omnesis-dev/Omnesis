@@ -159,6 +159,12 @@ import {
   registerOAuthClient,
   reissueExecutionDeviceTokens,
   renameAccessPrincipal,
+  createHostAgentGrant,
+  removeHostIdentityBinding,
+  revokeHostAgentGrant,
+  setHostAgentDefault,
+  setHostAgentGrant,
+  setHostIdentityBinding,
   upsertOAuthMetadataClient,
   revokeAccessEntity,
   setConnectionLevel,
@@ -185,6 +191,15 @@ import type {
   AccessPrincipalRenameInput,
   AccessRevocationInput,
   AccessGrantUpdateInput,
+  HostAgentDefault,
+  HostAgentDefaultInput,
+  HostAgentGrant,
+  HostAgentGrantCreateInput,
+  HostAgentGrantRevokeInput,
+  HostAgentRevocation,
+  HostIdentityBinding,
+  HostIdentityBindingInput,
+  HostIdentityUnbindInput,
   AccessGrantUpdateResult,
   AccessAuthorizationNotificationEnqueueResult,
   AuthorizationRequestCreateInput,
@@ -489,6 +504,8 @@ import {
   type PendingPairing,
   type DevicePairingRedemption,
   type DeviceTokenRotation,
+  type DeviceKeyBinding,
+  type DeviceRevocationInitiator,
   bootstrapSelfFromDevices,
   clearApnsToken,
   clearFcmToken,
@@ -510,6 +527,7 @@ import {
   consumePairing,
   redeemDevicePairing,
   rotateDeviceToken,
+  bindDeviceKey,
   revokePairing,
   redeemAgentIntegrationPairing,
   cleanupExpiredPairings,
@@ -581,8 +599,13 @@ import {
   setRecordingSpeaker,
   setRecordingVoiceProfile,
   deleteRecordingVoiceProfile,
+  setRecordingKnownVoice,
+  deleteRecordingKnownVoices,
+  type RecordingKnownVoice,
   type RecordingSpeakerMapping,
+  type RecordingVoiceMatch,
   type RecordingVoiceProfile,
+  type RecordingVoiceProfileScope,
   addRecordingParticipant,
   removeRecordingParticipant,
   type NewRecordingParticipant,
@@ -727,7 +750,7 @@ import {
   markSourceRemoved,
   markSourceCleanupDone,
   clearSourceRemoved,
-  clearSourceRemovedIfCleanupDone,
+  clearRemovedSourcesHostedBy,
 } from "./data/repositories/SourceRepository.js";
 import type {
   RemoveSourceMemberResult,
@@ -1404,6 +1427,22 @@ export interface WriteGate extends KnowledgeWriteGate {
   renameAccessPrincipal(
     input: AccessPrincipalRenameInput,
   ): Promise<AccessMutationResult<AccessPrincipal>>;
+  setHostIdentityBinding(
+    input: HostIdentityBindingInput,
+  ): Promise<AccessMutationResult<HostIdentityBinding>>;
+  removeHostIdentityBinding(input: HostIdentityUnbindInput): Promise<AccessMutationResult<null>>;
+  createHostAgentGrant(
+    input: HostAgentGrantCreateInput,
+  ): Promise<AccessMutationResult<HostAgentGrant>>;
+  revokeHostAgentGrant(
+    input: HostAgentGrantRevokeInput,
+  ): Promise<AccessMutationResult<HostAgentRevocation>>;
+  setHostAgentDefault(
+    input: HostAgentDefaultInput,
+  ): Promise<AccessMutationResult<HostAgentDefault | null>>;
+  setHostAgentGrant(
+    input: HostAgentGrantCreateInput,
+  ): Promise<AccessMutationResult<HostAgentGrant>>;
   revokeAccessEntity(input: AccessRevocationInput): Promise<boolean>;
   recordMcpToolInvocationAudit(input: McpToolInvocationAuditInput): Promise<boolean>;
   touchPrincipalCredentialUsageBatch(
@@ -1449,6 +1488,7 @@ export interface WriteGate extends KnowledgeWriteGate {
     id: DeviceId,
     pairingFence?: PairingGenerationFence,
     expectedImpactFingerprint?: string,
+    revokedBy?: DeviceRevocationInitiator,
   ): Promise<boolean>;
   /** Display rename; refused when the name is taken. See renameDevice. */
   renameDevice(id: DeviceId, name: string): Promise<RenameDeviceResult>;
@@ -1565,6 +1605,8 @@ export interface WriteGate extends KnowledgeWriteGate {
   }): Promise<DevicePairingRedemption>;
   revokePairing(pairingCode: string): Promise<boolean>;
   rotateDeviceToken(input: Parameters<typeof rotateDeviceToken>[1]): Promise<DeviceTokenRotation>;
+  /** Put a paired device's proven key on its own row. See bindDeviceKey. */
+  bindDeviceKey(id: DeviceId, devicePublicKey: string): Promise<DeviceKeyBinding>;
   redeemAgentIntegrationPairing(
     input: Parameters<typeof redeemAgentIntegrationPairing>[1],
   ): Promise<AgentIntegrationPairingResult>;
@@ -1746,8 +1788,14 @@ export interface WriteGate extends KnowledgeWriteGate {
   markSourceCleanupDone(id: SourceId): Promise<void>;
   /** Clear the removal tombstone for `id` (explicit re-enable). */
   clearSourceRemoved(id: SourceId): Promise<void>;
-  /** Clear only a completed tombstone; a concurrent pending removal wins. */
-  clearSourceRemovedIfCleanupDone(id: SourceId): Promise<boolean>;
+  /**
+   * Lift the completed tombstones of sources `deviceId` hosted when they were
+   * removed, limited to `sourceTypes`; returns the ids cleared.
+   */
+  clearRemovedSourcesHostedBy(
+    deviceId: DeviceId,
+    sourceTypes: readonly string[],
+  ): Promise<SourceId[]>;
   /**
    * Replace the stored per-source-type document-event profiles with the
    * publishing collector's full declaration. See
@@ -2370,17 +2418,22 @@ export interface WriteGate extends KnowledgeWriteGate {
   markRecordingSessionProjected(id: string, revision: number): Promise<void>;
   /**
    * Record a session's grouped speakers and delete its voice vectors; the
-   * new speakers in `selfSpeakers` are mapped as the owner, recognised by voice.
+   * new speakers in `matches` are mapped as the enrolled voice they were
+   * recognised as: the owner's, or someone else's.
    */
   assignRecordingVoices(
     sessionId: string,
     chunks: Array<{ seq: number; windows: VoiceWindow[] }>,
-    selfSpeakers?: number[],
+    matches?: RecordingVoiceMatch[],
   ): Promise<void>;
-  /** Keep the owner's enrolled voice, replacing any before. */
+  /** Keep the owner's voice enrolled on a device, replacing the one before there. */
   setRecordingVoiceProfile(profile: RecordingVoiceProfile): Promise<void>;
-  /** Delete the owner's enrolled voice; false when there was none. */
-  deleteRecordingVoiceProfile(): Promise<boolean>;
+  /** Delete the owner's enrolled voices in `scope`; false when there was none. */
+  deleteRecordingVoiceProfile(scope: RecordingVoiceProfileScope): Promise<boolean>;
+  /** Keep someone else's enrolled voice, replacing the one with its id. */
+  setRecordingKnownVoice(voice: RecordingKnownVoice): Promise<void>;
+  /** Delete one enrolled voice of someone else, or all without `id`; how many went. */
+  deleteRecordingKnownVoices(id?: string): Promise<number>;
   /** Record conversations closed in a session; how many were recorded or extended. */
   closeRecordingConversations(
     sessionId: string,
@@ -2476,8 +2529,9 @@ export interface WriteGate extends KnowledgeWriteGate {
    */
   nearDupAlgoSweepStep(config: ResolvedNearDupConfig): Promise<{ cleared: number; done: boolean }>;
   /**
-   * Reclaim one chunk of a superseded DF generation. Cheap where
-   * `nearDupAlgoSweepStep` is not, so the periodic task repeats this one.
+   * Reclaim one chunk of a superseded DF generation. Owed after every
+   * rebuild rather than only after a bump, so the periodic task repeats
+   * this one.
    */
   nearDupGenerationSweepStep(
     config: ResolvedNearDupConfig,
@@ -2789,6 +2843,12 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     setAccessConnectionLevel: (input) => call("access.connectionLevelSet", [input]),
     setAccessDeviceLevel: (input) => call("access.deviceLevelSet", [input]),
     renameAccessPrincipal: (input) => call("access.principalRename", [input]),
+    setHostIdentityBinding: (input) => call("access.hostIdentityBind", [input]),
+    removeHostIdentityBinding: (input) => call("access.hostIdentityUnbind", [input]),
+    createHostAgentGrant: (input) => call("access.hostAgentGrantCreate", [input]),
+    revokeHostAgentGrant: (input) => call("access.hostAgentGrantRevoke", [input]),
+    setHostAgentDefault: (input) => call("access.hostAgentDefaultSet", [input]),
+    setHostAgentGrant: (input) => call("access.hostAgentGrantSet", [input]),
     revokeAccessEntity: (input) => call("access.revoke", [input]),
     recordMcpToolInvocationAudit: (input) => call("access.mcpInvocationAudit", [input]),
     touchPrincipalCredentialUsageBatch: (rows) => call("access.credentialUsageTouchBatch", [rows]),
@@ -2798,8 +2858,8 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     createDevice: (opts) => call("devices.createDevice", [opts]),
     createOrAdoptDevice: (input) => call("devices.createOrAdoptDevice", [input]),
     deleteDevice: (id, options) => call("devices.deleteDevice", [id, options]),
-    revokeDevice: (id, pairingFence, expectedImpactFingerprint) =>
-      call("devices.revokeDevice", [id, pairingFence, expectedImpactFingerprint]),
+    revokeDevice: (id, pairingFence, expectedImpactFingerprint, revokedBy) =>
+      call("devices.revokeDevice", [id, pairingFence, expectedImpactFingerprint, revokedBy]),
     renameDevice: (id, name) => call("devices.renameDevice", [id, name]),
     replaceDeviceForRepair: (oldId, opts) => call("devices.replaceDeviceForRepair", [oldId, opts]),
     updateDeviceCapabilities: (id, caps, protocolVersion) =>
@@ -2836,6 +2896,7 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
       call("devices.consumePairing", [pairingCode, expectedKind]),
     redeemDevicePairing: (input) => call("devices.redeemDevicePairing", [input]),
     rotateDeviceToken: (input) => call("devices.rotateDeviceToken", [input]),
+    bindDeviceKey: (id, devicePublicKey) => call("devices.bindDeviceKey", [id, devicePublicKey]),
     revokePairing: (pairingCode) => call("devices.revokePairing", [pairingCode]),
     redeemAgentIntegrationPairing: (input) =>
       call("devices.redeemAgentIntegrationPairing", [input]),
@@ -2949,7 +3010,8 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     markSourceRemoved: (id, opts) => call("sources.markSourceRemoved", [id, opts]),
     markSourceCleanupDone: (id) => call("sources.markSourceCleanupDone", [id]),
     clearSourceRemoved: (id) => call("sources.clearSourceRemoved", [id]),
-    clearSourceRemovedIfCleanupDone: (id) => call("sources.clearSourceRemovedIfCleanupDone", [id]),
+    clearRemovedSourcesHostedBy: (deviceId, sourceTypes) =>
+      call("sources.clearRemovedSourcesHostedBy", [deviceId, [...sourceTypes]]),
     upsertSourceDocumentProfiles: (entries, publishedAt) =>
       call("sources.upsertDocumentProfiles", [entries, publishedAt]),
 
@@ -3159,10 +3221,13 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
       call("recordings.dismissSuggestion", [sessionId, key, dismissedAt]),
     markRecordingSessionProjected: (id, revision) =>
       call("recordings.markProjected", [id, revision]),
-    assignRecordingVoices: (sessionId, chunks, selfSpeakers) =>
-      call("recordings.assignVoices", [sessionId, chunks, selfSpeakers ?? []]),
+    assignRecordingVoices: (sessionId, chunks, matches) =>
+      call("recordings.assignVoices", [sessionId, chunks, matches ?? []]),
     setRecordingVoiceProfile: (profile) => call("recordings.setVoiceProfile", [profile]),
-    deleteRecordingVoiceProfile: () => call("recordings.deleteVoiceProfile", []),
+    deleteRecordingVoiceProfile: (scope) => call("recordings.deleteVoiceProfile", [scope]),
+    setRecordingKnownVoice: (voice) => call("recordings.setKnownVoice", [voice]),
+    deleteRecordingKnownVoices: (id) =>
+      call("recordings.deleteKnownVoices", id === undefined ? [] : [id]),
     closeRecordingConversations: (sessionId, spans, closedAt) =>
       call("recordings.closeConversations", [sessionId, spans, closedAt]),
     setRecordingConversationTitle: (sessionId, n, title) =>
@@ -3463,6 +3528,12 @@ export function directWriteGate(db: Db): WriteGate {
     setAccessConnectionLevel: async (input) => setConnectionLevel(db, input),
     setAccessDeviceLevel: async (input) => setDeviceLevel(db, input),
     renameAccessPrincipal: async (input) => renameAccessPrincipal(db, input),
+    setHostIdentityBinding: async (input) => setHostIdentityBinding(db, input),
+    removeHostIdentityBinding: async (input) => removeHostIdentityBinding(db, input),
+    createHostAgentGrant: async (input) => createHostAgentGrant(db, input),
+    revokeHostAgentGrant: async (input) => revokeHostAgentGrant(db, input),
+    setHostAgentDefault: async (input) => setHostAgentDefault(db, input),
+    setHostAgentGrant: async (input) => setHostAgentGrant(db, input),
     revokeAccessEntity: async (input) => revokeAccessEntity(db, input),
     recordMcpToolInvocationAudit: async (input) => recordMcpToolInvocationAudit(db, input),
     touchPrincipalCredentialUsageBatch: async (rows) => {
@@ -3474,9 +3545,15 @@ export function directWriteGate(db: Db): WriteGate {
     createDevice: async (opts) => createDevice(db, opts),
     createOrAdoptDevice: async (input) => createOrAdoptDevice(db, input),
     deleteDevice: async (id, options) => forgetDeviceWithPermissionInvalidation(db, id, options),
-    revokeDevice: async (id, pairingFence, expectedImpactFingerprint) =>
+    revokeDevice: async (id, pairingFence, expectedImpactFingerprint, revokedBy) =>
       withPairingGenerationFence(db, pairingFence, () =>
-        revokeDeviceWithPermissionInvalidation(db, id, Date.now(), expectedImpactFingerprint),
+        revokeDeviceWithPermissionInvalidation(
+          db,
+          id,
+          Date.now(),
+          expectedImpactFingerprint,
+          revokedBy,
+        ),
       ),
     renameDevice: async (id, name) => renameDevice(db, id, name),
     replaceDeviceForRepair: async (oldId, opts) => replaceDeviceForRepair(db, oldId, opts),
@@ -3529,6 +3606,7 @@ export function directWriteGate(db: Db): WriteGate {
       consumePairing(db, pairingCode, expectedKind),
     redeemDevicePairing: async (input) => redeemDevicePairing(db, input),
     rotateDeviceToken: async (input) => rotateDeviceToken(db, input),
+    bindDeviceKey: async (id, devicePublicKey) => bindDeviceKey(db, id, devicePublicKey),
     revokePairing: async (pairingCode) => revokePairing(db, pairingCode),
     redeemAgentIntegrationPairing: async (input) => redeemAgentIntegrationPairing(db, input),
     cleanupExpiredPairings: async () => cleanupExpiredPairings(db),
@@ -3668,7 +3746,8 @@ export function directWriteGate(db: Db): WriteGate {
     markSourceRemoved: async (id, opts) => markSourceRemoved(db, id, opts),
     markSourceCleanupDone: async (id) => markSourceCleanupDone(db, id),
     clearSourceRemoved: async (id) => clearSourceRemoved(db, id),
-    clearSourceRemovedIfCleanupDone: async (id) => clearSourceRemovedIfCleanupDone(db, id),
+    clearRemovedSourcesHostedBy: async (deviceId, sourceTypes) =>
+      clearRemovedSourcesHostedBy(db, deviceId, sourceTypes),
     upsertSourceDocumentProfiles: async (entries, publishedAt) =>
       upsertSourceDocumentProfiles(db, entries, publishedAt),
 
@@ -3933,10 +4012,12 @@ export function directWriteGate(db: Db): WriteGate {
       dismissRecordingSuggestion(db, sessionId, key, dismissedAt),
     markRecordingSessionProjected: async (id, revision) =>
       markRecordingSessionProjected(db, id, revision),
-    assignRecordingVoices: async (sessionId, chunks, selfSpeakers) =>
-      assignRecordingVoices(db, sessionId, chunks, selfSpeakers),
+    assignRecordingVoices: async (sessionId, chunks, matches) =>
+      assignRecordingVoices(db, sessionId, chunks, matches),
     setRecordingVoiceProfile: async (profile) => setRecordingVoiceProfile(db, profile),
-    deleteRecordingVoiceProfile: async () => deleteRecordingVoiceProfile(db),
+    deleteRecordingVoiceProfile: async (scope) => deleteRecordingVoiceProfile(db, scope),
+    setRecordingKnownVoice: async (voice) => setRecordingKnownVoice(db, voice),
+    deleteRecordingKnownVoices: async (id) => deleteRecordingKnownVoices(db, id),
     closeRecordingConversations: async (sessionId, spans, closedAt) =>
       closeRecordingConversations(db, sessionId, spans, closedAt),
     setRecordingConversationTitle: async (sessionId, n, title) =>

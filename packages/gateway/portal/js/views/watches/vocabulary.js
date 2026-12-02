@@ -502,3 +502,65 @@ export function watchVerdictSentence(watch) {
   const label = watchVerdictLabel(verdict);
   return verdict.because ? `${label} — ${verdict.because}` : label;
 }
+
+const SURFACE_NOTE_PREFIX = "the ontology it reads has changed:";
+const DRIFT_NOTE_PREFIX = "no longer validates:";
+
+/**
+ * Whether this watch is paused due to ontology drift.
+ *
+ * Reads the gateway's structured `stoppedCause` when present, falling back to
+ * the runtime's drift note prefixes only when speaking to an older payload that
+ * omits the field.
+ */
+export function isDriftedWatch(watch) {
+  if (!watch || watch.status !== "paused") return false;
+  if (Object.hasOwn(watch, "stoppedCause")) return watch.stoppedCause === "drifted";
+  return (
+    typeof watch.note === "string"
+    && (watch.note.startsWith(SURFACE_NOTE_PREFIX) || watch.note.startsWith(DRIFT_NOTE_PREFIX))
+  );
+}
+
+/**
+ * Whether this drifted watch was held for operator surface review rather than
+ * failing validation outright.
+ */
+export function isSurfaceReviewWatch(watch) {
+  if (!isDriftedWatch(watch)) return false;
+  const reason = watch?.drift?.reason;
+  if (typeof reason === "string") {
+    return (
+      reason === "surface-moved"
+      || reason === "surface-unrecorded"
+      || reason === "surface-changed"
+    );
+  }
+  return typeof watch?.note === "string" && watch.note.startsWith(SURFACE_NOTE_PREFIX);
+}
+
+/**
+ * Structured ontology entries that moved on a drifted watch's read surface, or
+ * null when the gateway had no prior per-entry snapshot to diff against.
+ */
+export function watchDriftEntries(watch) {
+  const entries = watch?.drift?.changedEntries;
+  if (!Array.isArray(entries)) return null;
+  return entries.filter((entry) => entry && typeof entry.label === "string" && entry.label.length > 0);
+}
+
+/**
+ * Normalise validator diagnostics from either a detail drift check or a 400
+ * refusal envelope so callers render both with one shape.
+ */
+export function watchDiagnosticsList(diagnostics) {
+  if (!Array.isArray(diagnostics)) return [];
+  return diagnostics
+    .filter((entry) => entry && typeof entry === "object")
+    .map((entry) => ({
+      code: typeof entry.code === "string" ? entry.code : "",
+      message: typeof entry.message === "string" ? entry.message : "",
+      path: typeof entry.path === "string" ? entry.path : "",
+    }))
+    .filter((entry) => entry.code.length > 0 || entry.message.length > 0);
+}

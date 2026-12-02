@@ -7,6 +7,7 @@ import { SourceId, ProviderId, parseSourceId } from "@omnesis/types";
 import { validateAppleNotesSyncCursor } from "./types.js";
 import { parseNoteBody, coreDataToISO, isoToCoreData } from "./note-parser.js";
 import { throwOnOpenFailure } from "./db-helpers/internal.js";
+import { cycleProcessedAfter, cycleProcessedBefore } from "./cycle-progress.js";
 import type { AppleProvider } from "./provider.js";
 import type { AppleNotesSyncCursor, RawNote } from "./types.js";
 import type { SyncCursor, SyncResult } from "@omnesis/source-sdk";
@@ -87,6 +88,7 @@ export class AppleNotesSource {
     // Bootstrap (cursor=0) ⇒ queue = all non-deleted notes; incremental ⇒
     // queue = just the rows changed since the last cycle. A sync is a sync.
     let totalNotes: number | undefined = state?.cycleQueueTotal;
+    const processedBefore = cycleProcessedBefore(totalNotes !== undefined, state?.cycleProcessed);
     if (totalNotes === undefined) {
       const countParams: number[] = [lastModified, lastModified, lastPk];
       let countCutoffClause = "";
@@ -398,6 +400,8 @@ export class AppleNotesSource {
       }
     }
 
+    const processed = cycleProcessedAfter(processedBefore, pageRows.length, totalNotes);
+
     log.info(
       `Sync produced ${documents.length} docs, -${deletedExternalIds.length} (${isBootstrap ? "bootstrap" : "incremental"}, hasMore: ${hasMore}, snapshot: ${presentExternalIds?.length ?? "unchanged"})`,
     );
@@ -411,6 +415,7 @@ export class AppleNotesSource {
         lastModifiedTimestamp: maxModified,
         lastModifiedPk: maxPk,
         cycleQueueTotal: hasMore ? totalNotes : undefined,
+        cycleProcessed: hasMore ? processed : undefined,
         lastSnapshotSignature: snapshotSignature,
       } satisfies AppleNotesSyncCursor,
       hasMore,
@@ -418,7 +423,7 @@ export class AppleNotesSource {
         totalNotes > 0
           ? {
               phase: isBootstrap ? "bootstrap" : "incremental",
-              processed: documents.length,
+              processed,
               total: totalNotes,
             }
           : undefined,

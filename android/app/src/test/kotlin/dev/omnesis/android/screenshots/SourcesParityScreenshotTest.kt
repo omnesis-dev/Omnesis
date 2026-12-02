@@ -147,9 +147,17 @@ class SourcesParityScreenshotTest {
             sourceId = "gmail:user@example.com", label = "Gmail", accountId = "user@example.com",
             icon = SourceIconModel(fallbackInitial = "G"), countLabel = "509 emails",
             syncState = "syncing", percentIndexed = 100.0, hostDevice = "studio-desktop",
-            lastActivity = "Welcome to your weekly summary", progressPercent = 50.0,
-            progressMessage = "Page 6 of 12", paused = false, count = 509, unit = "emails",
-            activityAgo = "1m ago",
+            lastActivity = "Welcome to your weekly summary", progressPercent = 49.9,
+            progressMessage = "Fetching messages", paused = false, count = 509, unit = "emails",
+            activityAgo = "1m ago", progressDone = 254, progressTotal = 509,
+        ),
+        // A step with no known total: an indeterminate bar beside its running count.
+        SourceRowUi(
+            sourceId = "android-app-usage:local", label = "App Usage", accountId = "local",
+            icon = SourceIconModel(fallbackInitial = "A"), countLabel = "38 days",
+            syncState = "syncing", percentIndexed = 100.0, hostDevice = "Pixel",
+            lastActivity = null, progressPercent = null, progressMessage = "Reading app usage",
+            paused = false, count = 38, unit = "days", activityAgo = null, progressDone = 1_204,
         ),
         SourceRowUi(
             sourceId = "strava:1234567", label = "Strava", accountId = "1234567",

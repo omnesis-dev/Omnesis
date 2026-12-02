@@ -541,6 +541,10 @@ export const CONTAINER_OWN_ENV: ReadonlySet<string> = new Set([
   "OMNESIS_HOST_HOME",
   "OMNESIS_HOST_CWD",
   "OMNESIS_DOCKER_SHARE_REQUEST",
+  // The collector container's Cloudflare Access secret is set in its compose
+  // environment; a host copy would put it on the docker command line.
+  "OMNESIS_ACCESS_CLIENT_SECRET",
+  "OMNESIS_ACCESS_CLIENT_SECRET_FILE",
   UPDATE_LOCK_ENV,
 ]);
 

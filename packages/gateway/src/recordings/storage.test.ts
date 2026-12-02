@@ -15,8 +15,14 @@ import {
   assignRecordingVoices,
   closeRecordingConversations,
   createRecordingTables,
+  deleteRecordingKnownVoices,
   deleteRecordingVoiceProfile,
+  getRecordingKnownVoice,
   getRecordingVoiceProfile,
+  listRecordingKnownVoices,
+  listRecordingVoiceProfiles,
+  rejectedRecordingVoices,
+  setRecordingKnownVoice,
   listOpenAmbientRecordingSessions,
   listRecordingConversations,
   listRecordingSpeakers,
@@ -271,36 +277,81 @@ describe("the owner's voice in recording storage", () => {
   const windows = (speakers: number[]) =>
     speakers.map((speaker, i) => ({ startMs: i * 1_000, endMs: i * 1_000 + 900, speaker }));
 
-  test("keeps one profile, replaced by the next and deleted on request", () => {
-    expect(getRecordingVoiceProfile(db)).toBeNull();
-    setRecordingVoiceProfile(db, {
-      model: "m1",
+  test("keeps one profile per device, replaced by the next there and deleted on request", () => {
+    expect(getRecordingVoiceProfile(db, "phone-1")).toBeNull();
+    const voice = (
+      deviceId: string | null,
+      model: string,
+      speechMs: number,
+      enrolledAt: string,
+    ) => ({
+      deviceId,
+      model,
       vector: Float32Array.from([0.6, 0.8]),
-      speechMs: 25_000,
-      enrolledAt: NOW,
+      speechMs,
+      enrolledAt,
     });
-    setRecordingVoiceProfile(db, {
-      model: "m2",
-      vector: Float32Array.from([1, 0]),
-      speechMs: 30_000,
-      enrolledAt: LATER,
-    });
-    expect(getRecordingVoiceProfile(db)).toEqual({
-      model: "m2",
-      vector: Float32Array.from([1, 0]),
-      speechMs: 30_000,
-      enrolledAt: LATER,
-    });
-    expect(db.prepare("SELECT COUNT(*) AS n FROM recording_voice_profile").get()).toEqual({ n: 1 });
-    expect(deleteRecordingVoiceProfile(db)).toBe(true);
-    expect(deleteRecordingVoiceProfile(db)).toBe(false);
-    expect(getRecordingVoiceProfile(db)).toBeNull();
+    setRecordingVoiceProfile(db, voice("phone-1", "m1", 25_000, NOW));
+    setRecordingVoiceProfile(db, voice(null, "m1", 22_000, NOW));
+    setRecordingVoiceProfile(db, voice("phone-1", "m2", 30_000, LATER));
+    expect(getRecordingVoiceProfile(db, "phone-1")).toEqual(voice("phone-1", "m2", 30_000, LATER));
+    expect(getRecordingVoiceProfile(db, null)).toEqual(voice(null, "m1", 22_000, NOW));
+    expect(listRecordingVoiceProfiles(db).map((p) => p.deviceId)).toEqual([null, "phone-1"]);
+
+    expect(deleteRecordingVoiceProfile(db, { deviceId: "phone-1" })).toBe(true);
+    expect(deleteRecordingVoiceProfile(db, { deviceId: "phone-1" })).toBe(false);
+    expect(getRecordingVoiceProfile(db, null)).not.toBeNull();
+    setRecordingVoiceProfile(db, voice("phone-1", "m2", 30_000, LATER));
+    expect(deleteRecordingVoiceProfile(db, "all")).toBe(true);
+    expect(deleteRecordingVoiceProfile(db, "all")).toBe(false);
+    expect(listRecordingVoiceProfiles(db)).toEqual([]);
+  });
+
+  test("the single voice an older gateway kept becomes the one with no device", () => {
+    const old = new Sqlite(":memory:");
+    createRecordingTables(old);
+    old.exec(`
+      DROP TABLE recording_voice_profiles;
+      CREATE TABLE recording_voice_profile (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        model TEXT NOT NULL,
+        vector BLOB NOT NULL,
+        speech_ms INTEGER NOT NULL,
+        enrolled_at TEXT NOT NULL
+      );
+    `);
+    old
+      .prepare(`INSERT INTO recording_voice_profile VALUES (1, 'm1', ?, 25000, '${NOW}')`)
+      .run(Buffer.from(Float32Array.from([0.6, 0.8]).buffer));
+    try {
+      createRecordingTables(old);
+      createRecordingTables(old);
+      expect(listRecordingVoiceProfiles(old)).toEqual([
+        {
+          deviceId: null,
+          model: "m1",
+          vector: Float32Array.from([0.6, 0.8]),
+          speechMs: 25_000,
+          enrolledAt: NOW,
+        },
+      ]);
+      expect(
+        old.prepare("SELECT name FROM sqlite_master WHERE name = 'recording_voice_profile'").get(),
+      ).toBeUndefined();
+    } finally {
+      old.close();
+    }
   });
 
   test("a recognised speaker is the owner until the owner says otherwise, then never again", () => {
     const id = randomUUID();
     session(id);
-    assignRecordingVoices(db, id, [{ seq: 0, windows: windows([1, 2]) }], [2]);
+    assignRecordingVoices(
+      db,
+      id,
+      [{ seq: 0, windows: windows([1, 2]) }],
+      [{ speaker: 2, self: true }],
+    );
     expect(listRecordingSpeakers(db, id).map((s) => [s.speaker, s.isSelf, s.selfMatch])).toEqual([
       [1, false, null],
       [2, true, "matched"],
@@ -311,7 +362,12 @@ describe("the owner's voice in recording storage", () => {
     expect(listRecordingSpeakers(db, id)[1]).toMatchObject({ isSelf: true, selfMatch: null });
 
     // A later grouping recognises a new speaker; the owner clears it.
-    assignRecordingVoices(db, id, [{ seq: 1, windows: windows([3]) }], [3]);
+    assignRecordingVoices(
+      db,
+      id,
+      [{ seq: 1, windows: windows([3]) }],
+      [{ speaker: 3, self: true }],
+    );
     expect(listRecordingSpeakers(db, id)[2]).toMatchObject({ isSelf: true, selfMatch: "matched" });
     expect(setRecordingSpeaker(db, id, 3, { kind: "clear" })).toBe(true);
     expect(listRecordingSpeakers(db, id)[2]).toMatchObject({
@@ -320,7 +376,15 @@ describe("the owner's voice in recording storage", () => {
     });
 
     // Nothing in this session is recognised again, nor is an existing speaker remapped.
-    assignRecordingVoices(db, id, [{ seq: 2, windows: windows([1, 4]) }], [1, 4]);
+    assignRecordingVoices(
+      db,
+      id,
+      [{ seq: 2, windows: windows([1, 4]) }],
+      [
+        { speaker: 1, self: true },
+        { speaker: 4, self: true },
+      ],
+    );
     expect(listRecordingSpeakers(db, id).map((s) => [s.speaker, s.isSelf, s.selfMatch])).toEqual([
       [1, false, null],
       [2, true, null],
@@ -329,13 +393,16 @@ describe("the owner's voice in recording storage", () => {
     ]);
   });
 
-  test("an existing speaker table gains the recognition column on upgrade", () => {
-    // The tables as a gateway from before the column left them.
+  test("an existing speaker table gains the recognition columns on upgrade", () => {
+    // The tables as a gateway from before the columns left them.
     const old = new Sqlite(":memory:");
     createRecordingTables(old);
     old.exec(`
       ALTER TABLE recording_speakers DROP COLUMN self_match;
-      DROP TABLE recording_voice_profile;
+      ALTER TABLE recording_speakers DROP COLUMN voice_id;
+      ALTER TABLE recording_speakers DROP COLUMN voice_match;
+      DROP TABLE recording_voice_profiles;
+      DROP TABLE recording_known_voices;
       INSERT INTO recording_sessions (id, started_at, last_activity_at, created_at)
         VALUES ('s', '${NOW}', '${NOW}', '${NOW}');
       INSERT INTO recording_speakers (session_id, speaker, is_self) VALUES ('s', 1, 1);
@@ -344,12 +411,143 @@ describe("the owner's voice in recording storage", () => {
       createRecordingTables(old);
       createRecordingTables(old);
       expect(listRecordingSpeakers(old, "s")).toEqual([
-        { sessionId: "s", speaker: 1, personId: null, isSelf: true, name: null, selfMatch: null },
+        {
+          sessionId: "s",
+          speaker: 1,
+          personId: null,
+          isSelf: true,
+          name: null,
+          selfMatch: null,
+          voiceId: null,
+          voiceMatch: null,
+        },
       ]);
-      expect(getRecordingVoiceProfile(old)).toBeNull();
+      expect(listRecordingVoiceProfiles(old)).toEqual([]);
+      expect(listRecordingKnownVoices(old)).toEqual([]);
     } finally {
       old.close();
     }
+  });
+});
+
+describe("other people's voices in recording storage", () => {
+  const windows = (speakers: number[]) =>
+    speakers.map((speaker, i) => ({ startMs: i * 1_000, endMs: i * 1_000 + 900, speaker }));
+  const voice = (id: string, who: { personId: string } | { name: string }) => ({
+    id,
+    personId: "personId" in who ? who.personId : null,
+    name: "name" in who ? who.name : null,
+    model: "m1",
+    vector: Float32Array.from([0.6, 0.8]),
+    speechMs: 25_000,
+    enrolledAt: NOW,
+  });
+
+  test("keeps each voice under its id, replaced on enrolling again and deleted on request", () => {
+    const a = randomUUID();
+    const b = randomUUID();
+    setRecordingKnownVoice(db, voice(a, { personId: "person-maya" }));
+    setRecordingKnownVoice(db, { ...voice(b, { name: "grandma" }), enrolledAt: LATER });
+    setRecordingKnownVoice(db, { ...voice(a, { name: "maya" }), speechMs: 31_000 });
+    expect(listRecordingKnownVoices(db).map((v) => [v.id, v.personId, v.name, v.speechMs])).toEqual(
+      [
+        [a, null, "maya", 31_000],
+        [b, null, "grandma", 25_000],
+      ],
+    );
+    expect(getRecordingKnownVoice(db, b)?.vector).toEqual(Float32Array.from([0.6, 0.8]));
+    expect(deleteRecordingKnownVoices(db, a)).toBe(1);
+    expect(deleteRecordingKnownVoices(db, a)).toBe(0);
+    expect(getRecordingKnownVoice(db, a)).toBeNull();
+    expect(deleteRecordingKnownVoices(db)).toBe(1);
+    expect(listRecordingKnownVoices(db)).toEqual([]);
+  });
+
+  test("a voice names exactly one of a person and a name", () => {
+    expect(() =>
+      setRecordingKnownVoice(db, { ...voice(randomUUID(), { name: "x" }), personId: "p" }),
+    ).toThrow();
+    expect(() =>
+      setRecordingKnownVoice(db, { ...voice(randomUUID(), { name: "x" }), name: null }),
+    ).toThrow();
+  });
+
+  test("a recognised speaker takes the voice's person or name until the owner says otherwise", () => {
+    const person = randomUUID();
+    const named = randomUUID();
+    setRecordingKnownVoice(db, voice(person, { personId: "person-maya" }));
+    setRecordingKnownVoice(db, voice(named, { name: "grandma" }));
+    const id = randomUUID();
+    session(id);
+    assignRecordingVoices(
+      db,
+      id,
+      [{ seq: 0, windows: windows([1, 2, 3]) }],
+      [
+        { speaker: 1, self: true },
+        { speaker: 2, voiceId: person },
+        { speaker: 3, voiceId: named },
+      ],
+    );
+    const row = (s: {
+      speaker: number;
+      isSelf: boolean;
+      personId: string | null;
+      name: string | null;
+      voiceId: string | null;
+      voiceMatch: string | null;
+    }) => [s.speaker, s.isSelf, s.personId, s.name, s.voiceId, s.voiceMatch];
+    expect(listRecordingSpeakers(db, id).map(row)).toEqual([
+      [1, true, null, null, null, null],
+      [2, false, "person-maya", null, person, "matched"],
+      [3, false, null, "grandma", named, "matched"],
+    ]);
+
+    // Naming the speaker as the same person confirms it; as anyone else rejects it.
+    expect(setRecordingSpeaker(db, id, 2, { kind: "person", personId: "person-maya" })).toBe(true);
+    expect(setRecordingSpeaker(db, id, 3, { kind: "name", name: "aunt" })).toBe(true);
+    expect(listRecordingSpeakers(db, id).map(row).slice(1)).toEqual([
+      [2, false, "person-maya", null, person, null],
+      [3, false, null, "aunt", named, "rejected"],
+    ]);
+    expect(rejectedRecordingVoices(db, id)).toEqual(new Set([named]));
+
+    // The rejected voice names nobody new in this session; the others still do.
+    assignRecordingVoices(
+      db,
+      id,
+      [{ seq: 1, windows: windows([4, 5]) }],
+      [
+        { speaker: 4, voiceId: named },
+        { speaker: 5, voiceId: person },
+      ],
+    );
+    expect(listRecordingSpeakers(db, id).map(row).slice(3)).toEqual([
+      [4, false, null, null, null, null],
+      [5, false, "person-maya", null, person, "matched"],
+    ]);
+  });
+
+  test("an existing speaker is never remapped, and a deleted voice names nobody", () => {
+    const gone = randomUUID();
+    const kept = randomUUID();
+    setRecordingKnownVoice(db, voice(kept, { name: "grandma" }));
+    const id = randomUUID();
+    session(id);
+    assignRecordingVoices(db, id, [{ seq: 0, windows: windows([1]) }]);
+    assignRecordingVoices(
+      db,
+      id,
+      [{ seq: 1, windows: windows([1, 2]) }],
+      [
+        { speaker: 1, voiceId: kept },
+        { speaker: 2, voiceId: gone },
+      ],
+    );
+    expect(listRecordingSpeakers(db, id).map((s) => [s.speaker, s.name, s.voiceMatch])).toEqual([
+      [1, null, null],
+      [2, null, null],
+    ]);
   });
 });
 

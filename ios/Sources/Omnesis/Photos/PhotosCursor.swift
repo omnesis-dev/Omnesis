@@ -52,19 +52,32 @@ public struct PhotosCursor: Sendable, Equatable {
     /// Monotonic local authorization generation. A Full-access restoration
     /// increments it, making an older steady cursor restart the full walk.
     public var accessEpoch: Int
+    /// Assets the current walk of the library has gone through, whether it
+    /// sent them or skipped them as already sent. Starts again at zero with
+    /// each walk: a fresh backfill, the steady walk, and each wrap of it.
+    /// Drives the "N of M" a sync shows; it decides nothing.
+    public var walked: Int
+    /// New photos the current collector pass has analysed so far, across its
+    /// pages; reset by `PhotosSource.beginPass`. Drives the "N of M" shown
+    /// while new photos are analysed.
+    public var passAnalysed: Int
 
     public init(
         phase: Phase = .screenshots,
         lastAssetId: String? = nil,
         lastAssetDate: String? = nil,
         backfillCompletedAt: String? = nil,
-        accessEpoch: Int = 0
+        accessEpoch: Int = 0,
+        walked: Int = 0,
+        passAnalysed: Int = 0
     ) {
         self.phase = phase
         self.lastAssetId = lastAssetId
         self.lastAssetDate = lastAssetDate
         self.backfillCompletedAt = backfillCompletedAt
         self.accessEpoch = accessEpoch
+        self.walked = walked
+        self.passAnalysed = passAnalysed
     }
 
     /// The single formatter every `Date ↔ String` conversion for this
@@ -132,12 +145,24 @@ public struct PhotosCursor: Sendable, Equatable {
             accessEpoch = Int(value)
         }
 
+        var walked = 0
+        if case .int(let value) = cursor["walked"] {
+            walked = max(0, Int(value))
+        }
+
+        var passAnalysed = 0
+        if case .int(let value) = cursor["passAnalysed"] {
+            passAnalysed = max(0, Int(value))
+        }
+
         return PhotosCursor(
             phase: phase,
             lastAssetId: lastAssetId,
             lastAssetDate: lastAssetDate,
             backfillCompletedAt: backfillCompletedAt,
-            accessEpoch: accessEpoch
+            accessEpoch: accessEpoch,
+            walked: walked,
+            passAnalysed: passAnalysed
         )
     }
 
@@ -155,6 +180,12 @@ public struct PhotosCursor: Sendable, Equatable {
             dict["backfillCompletedAt"] = .string(backfillCompletedAt)
         }
         dict["accessEpoch"] = .int(Int64(accessEpoch))
+        if walked > 0 {
+            dict["walked"] = .int(Int64(walked))
+        }
+        if passAnalysed > 0 {
+            dict["passAnalysed"] = .int(Int64(passAnalysed))
+        }
         return dict
     }
 }

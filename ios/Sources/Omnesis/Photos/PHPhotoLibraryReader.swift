@@ -37,6 +37,9 @@ public final class PHPhotoLibraryReader: PhotoLibraryReading, @unchecked Sendabl
     /// remainder), per the issue's screenshots → recent → oldest
     /// priority order.
     private let recentWindow: TimeInterval
+    /// How long one image may take to arrive, iCloud download included,
+    /// before its photo is analysed without pixels.
+    private let imageRequestTimeout: TimeInterval
 
     public init(
         backfillAnalyzers: [any PhotoAnalyzer] = [OCRAnalyzer(), PlaceAnalyzer()],
@@ -45,8 +48,10 @@ public final class PHPhotoLibraryReader: PhotoLibraryReading, @unchecked Sendabl
         ],
         imageManager: PHImageManager = .default(),
         targetSize: CGSize = CGSize(width: 1024, height: 1024),
-        recentWindow: TimeInterval = 30 * 24 * 60 * 60
+        recentWindow: TimeInterval = 30 * 24 * 60 * 60,
+        imageRequestTimeout: TimeInterval = 60
     ) {
+        self.imageRequestTimeout = imageRequestTimeout
         self.backfillAnalyzers = backfillAnalyzers
         self.newTierAnalyzers = newTierAnalyzers
         self.imageManager = imageManager
@@ -144,6 +149,10 @@ public final class PHPhotoLibraryReader: PhotoLibraryReading, @unchecked Sendabl
         return toRefs(assets, screenshotAlbum: Self.fetchScreenshotAlbum())
     }
 
+    public func assetCount() async -> Int {
+        PHAsset.fetchAssets(with: .image, options: nil).count
+    }
+
     public func fetchCompleteSnapshot() async -> PhotoLibrarySnapshot {
         let before = PhotosAuthorization.current
         guard before.isComplete else { return .incomplete(access: before) }
@@ -202,6 +211,9 @@ public final class PHPhotoLibraryReader: PhotoLibraryReading, @unchecked Sendabl
         recentWindow: TimeInterval
     )
         -> Bool {
+        // The steady walk takes every asset, so it never pays for the
+        // screenshot-album lookup.
+        guard phase != .steady else { return true }
         let isScreenshot = isScreenshot(asset, screenshotAlbum: screenshotAlbum)
         switch phase {
         case .screenshots:
@@ -240,21 +252,25 @@ public final class PHPhotoLibraryReader: PhotoLibraryReading, @unchecked Sendabl
 
     private func loadImage(for asset: PHAsset) async -> CGImage? {
         #if canImport(UIKit)
-        return await withCheckedContinuation { continuation in
+        let imageManager = imageManager
+        let targetSize = targetSize
+        let image = await BoundedCallback.value(timeout: imageRequestTimeout, fallback: SendableImage(nil)) { answer in
             let options = PHImageRequestOptions()
             options.isSynchronous = false
             options.deliveryMode = .highQualityFormat
             options.isNetworkAccessAllowed = true
             options.resizeMode = .fast
-            imageManager.requestImage(
+            let request = imageManager.requestImage(
                 for: asset,
                 targetSize: targetSize,
                 contentMode: .aspectFit,
                 options: options
             ) { image, _ in
-                continuation.resume(returning: image?.cgImage)
+                answer(SendableImage(image?.cgImage))
             }
+            return { imageManager.cancelImageRequest(request) }
         }
+        return image.cgImage
         #else
         // `PHImageManager.requestImage` returns `UIImage` and is
         // unavailable on native macOS — this file only needs to
@@ -266,4 +282,16 @@ public final class PHPhotoLibraryReader: PhotoLibraryReading, @unchecked Sendabl
         #endif
     }
 }
+
+#if canImport(UIKit)
+/// A decoded image crossing from PhotoKit's callback to the awaiting task.
+/// `CGImage` is immutable once made.
+private struct SendableImage: @unchecked Sendable {
+    let cgImage: CGImage?
+
+    init(_ cgImage: CGImage?) {
+        self.cgImage = cgImage
+    }
+}
+#endif
 #endif

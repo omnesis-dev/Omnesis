@@ -63,6 +63,9 @@ describe("Claude Code session source", () => {
       "agent-name",
       "agent-color",
       "agent-setting",
+      "api-request",
+      "api-request-blob",
+      "api-request-shape",
       "artifact-autoreact-ledger",
       "artifact-comment-monitor",
       "atis-latch",
@@ -70,12 +73,16 @@ describe("Claude Code session source", () => {
       "bridge-session",
       "content-replacement",
       "cost-state",
+      "data-flow-incomplete",
+      "data-flow-records",
+      "derived-from",
       "ended-by-model",
       "file-history-delta",
       "fork-context-ref",
       "frame-link",
       "history-suppression",
       "isolation-latch",
+      "launched",
       "marble-origami-commit",
       "marble-origami-reset",
       "marble-origami-snapshot",
@@ -84,6 +91,8 @@ describe("Claude Code session source", () => {
       "permission-mode",
       "pr-link",
       "relocated",
+      "session-owner",
+      "tools-used",
       "failed",
       "result",
       "started",
@@ -163,6 +172,96 @@ describe("Claude Code session source", () => {
     expect(result.documents[0]!.content).toContain("Check the current transcript");
     expect(result.documents[0]!.content).toContain("The current transcript is readable.");
     expect(result.presentExternalIds).toEqual(["cli:claude-session-1:2026-01-07"]);
+  });
+
+  test("API request copies leave a session complete and are reused on the next pass", async () => {
+    root = mkdtempSync(join(tmpdir(), "claude-code-sessions-"));
+    const rows: Array<Record<string, unknown>> = [
+      {
+        ...base("user", "u1", null),
+        message: { role: "user", content: "Rename the config loader" },
+      },
+      {
+        type: "api-request-shape",
+        sessionId: "claude-session-1",
+        shapeHash: "shape-1",
+        timestamp: iso(1),
+        version: "9.9.9",
+        shape: { system: [{ type: "text", text: "You are a fictional build helper." }] },
+      },
+      {
+        type: "api-request-blob",
+        sessionId: "claude-session-1",
+        hash: "blob-system",
+        message: {
+          role: "system",
+          content: [{ type: "text", text: "You are a fictional build helper." }],
+        },
+      },
+      {
+        type: "api-request-blob",
+        sessionId: "claude-session-1",
+        hash: "blob-user",
+        message: {
+          role: "user",
+          content: [
+            { type: "text", text: "<system-reminder>Workspace notes</system-reminder>" },
+            { type: "text", text: "Rename the config loader" },
+          ],
+        },
+      },
+      {
+        type: "api-request",
+        sessionId: "claude-session-1",
+        id: "request-1",
+        timestamp: iso(1),
+        version: "9.9.9",
+        querySource: "repl_main_thread",
+        shapeHash: "shape-1",
+        params: { model: "claude-fictional" },
+        keep: ["blob-system"],
+        tail: ["blob-user"],
+        cacheControl: {},
+        requestDigest: "digest-1",
+      },
+      {
+        ...base("assistant", "a1", "u1"),
+        message: {
+          role: "assistant",
+          model: "claude-fictional",
+          stop_reason: "end_turn",
+          content: [{ type: "text", text: "Renamed it to loadSettings." }],
+        },
+      },
+    ];
+    writeFileSync(
+      join(root, "claude-session-1.jsonl"),
+      `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`,
+    );
+
+    const instance = await source.create!({
+      accountId: "local",
+      sourceId: SOURCE_ID,
+      providerId: PROVIDER_ID,
+      config: { sessionsPath: root },
+    });
+    const first = await instance.sync(null);
+
+    // Complete: the pass names everything present, which it withholds for a
+    // file it could not fully read.
+    expect(first.presentExternalIds).toEqual(["cli:claude-session-1:2026-01-07"]);
+    expect(first.documents).toHaveLength(1);
+    const content = first.documents[0]!.content;
+    expect(content.match(/Rename the config loader/g)).toHaveLength(1);
+    expect(content).toContain("Renamed it to loadSettings.");
+    expect(content).not.toContain("fictional build helper");
+    expect(content).not.toContain("Workspace notes");
+
+    // An unchanged complete file is not read again.
+    const second = await instance.sync(first.cursor);
+    expect(second.documents).toEqual([]);
+    expect(second.progress?.total).toBeUndefined();
+    expect(second.presentExternalIds).toEqual(["cli:claude-session-1:2026-01-07"]);
   });
 
   test.each([false, true])(

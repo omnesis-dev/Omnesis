@@ -24,6 +24,7 @@ import { DEFAULT_MAX_TOOL_ITERATIONS } from "@omnesis/agent";
 import { DEFAULT_NOTE_AGENT_ENABLED } from "./brain/note-agent/runner.js";
 import { resolveStoragePolicy } from "./storage/pressure.js";
 import { resolveRuntimeSettings } from "./runtime-settings.js";
+import { resolveSqlTimeoutMs } from "./sql-query-runner.js";
 import { IO_POOL_MAX, SEARCH_POOL_MAX } from "./worker-pool-sizing.js";
 import { resolveNearDupConfig } from "./near-dupes/config.js";
 import { DATE_ENRICHMENT_DEFAULTS } from "./enrichment/dates/config.js";
@@ -63,6 +64,7 @@ import {
 } from "./http/middleware/audit.js";
 import { DEFAULT_MDNS_ENABLED, DEFAULT_MDNS_HOSTNAME } from "./mdns-advertiser.js";
 import { DEFAULT_AUTO_ISF_STRENGTH } from "./search/source-isf-prior.js";
+import { DEFAULT_DELTA_MAX_POSTINGS } from "./search/lexical-index.js";
 import { DEFAULT_PRE_UPDATE_BACKUP_COUNT } from "./http/services/BackupService.js";
 import { DEFAULT_RELEASE_CHECK_ENABLED } from "./release-check/service.js";
 import { resolveStallSettings } from "./observability/stall-settings.js";
@@ -149,6 +151,9 @@ describe("CONFIG_DEFAULTS cross-check against live resolvers", () => {
       rt.snapshotAbsenceMaxMarksPerSnapshot,
     );
     expect(defMs("/gateway/snapshotAbsence/deletionGrace")).toBe(rt.snapshotAbsenceDeletionGraceMs);
+    // The SQL time limit is hand-copied between CONFIG_DEFAULTS and the
+    // gateway's resolver (config can't import from gateway); pin the two together.
+    expect(defMs("/gateway/sql/timeout")).toBe(resolveSqlTimeoutMs(undefined, {}));
     // readHandle caches are hand-copied between CONFIG_DEFAULTS and the runtime
     // DEFAULTS (config can't import from gateway); pin the two together.
     expect(defAt("/gateway/readHandle/cacheSizeBytes")).toBe(rt.readCacheSizeBytes);
@@ -303,6 +308,7 @@ describe("CONFIG_DEFAULTS cross-check against live resolvers", () => {
       DEFAULT_SOURCE_PRIORS_BM25_BYPASS_RANK,
     );
     expect(defAt("/search/readHandle/mmapBytes")).toBe(DEFAULT_SEARCH_READ_MMAP_BYTES);
+    expect(defAt("/search/lexicalIndex/deltaMaxPostings")).toBe(DEFAULT_DELTA_MAX_POSTINGS);
     expect(defAt("/search/readHandle/cacheSizeBytes")).toBe(DEFAULT_SEARCH_READ_CACHE_BYTES);
     expect(defAt("/search/sourcePriors/autoInverseFrequency/strength")).toBe(
       DEFAULT_AUTO_ISF_STRENGTH,

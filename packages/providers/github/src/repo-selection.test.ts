@@ -64,6 +64,24 @@ describe("resolveRepoList", () => {
     const repos = await resolveRepoList(clientFor(fake), { excludeRepos: "acme/scratch" });
     expect(repos).toEqual(["acme/widgets"]);
   });
+
+  it("skips forks when asked, except a fork the repository list names", async () => {
+    const fake = new FakeGithub();
+    fake.addRepo("acme/widgets");
+    fake.addRepo("acme/upstream-tool", { fork: true });
+    fake.addRepo("acme/other-fork", { fork: true });
+    expect(await resolveRepoList(clientFor(fake), { params: { forks: "exclude" } })).toEqual([
+      "acme/widgets",
+    ]);
+    expect(await resolveRepoList(clientFor(fake), { params: { forks: "include" } })).toHaveLength(
+      3,
+    );
+    expect(
+      await resolveRepoList(clientFor(fake), {
+        params: { forks: "exclude", repos: "acme/upstream-tool, acme/widgets" },
+      }),
+    ).toEqual(["acme/upstream-tool", "acme/widgets"]);
+  });
 });
 
 describe("reconcileMissingRepos", () => {

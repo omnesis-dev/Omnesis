@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { parseHTML } from "linkedom";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+// @ts-expect-error — portal is plain JS without sibling declarations.
+import { DocumentPreview, PreviewThumbnail, previewSrc } from "./document-preview.js";
+
+const PREVIEW = {
+  url: "/documents/1b2c3d4e-0000-4000-8000-000000000001/preview",
+  contentType: "image/webp",
+  width: 1280,
+  height: 800,
+  capturedAt: "2026-02-01T08:00:00.000Z",
+};
+
+describe("previewSrc", () => {
+  test("uses only a same-origin document preview path", () => {
+    expect(previewSrc(PREVIEW)).toBe(PREVIEW.url);
+    expect(previewSrc(undefined)).toBeNull();
+    expect(previewSrc({ url: "https://elsewhere.example.com/x.png" })).toBeNull();
+    expect(previewSrc({ url: "//elsewhere.example.com/documents/a/preview" })).toBeNull();
+    expect(previewSrc({ url: "/documents/a/preview?x=1" })).toBeNull();
+    expect(previewSrc({ url: "javascript:alert(1)" })).toBeNull();
+  });
+});
+
+describe("rendered", () => {
+  let host: HTMLElement;
+  let originalDocument: Document | undefined;
+  let originalWindow: (Window & typeof globalThis) | undefined;
+
+  beforeEach(() => {
+    originalDocument = globalThis.document;
+    originalWindow = globalThis.window;
+    const parsed = parseHTML("<html><body><main id='root'></main></body></html>");
+    Object.assign(globalThis, { document: parsed.document, window: parsed.window });
+    host = parsed.document.querySelector("#root") as unknown as HTMLElement;
+  });
+
+  afterEach(() => {
+    render(null, host);
+    if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
+    else globalThis.document = originalDocument;
+    if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
+    else globalThis.window = originalWindow;
+    vi.clearAllMocks();
+  });
+
+  test("a document preview renders its image with its size and a caption", () => {
+    act(() => render(h(DocumentPreview, { preview: PREVIEW, title: "Invented page" }), host));
+    const img = host.querySelector("img.doc-preview-image");
+    expect(img?.getAttribute("src")).toBe(PREVIEW.url);
+    expect(img?.getAttribute("width")).toBe("1280");
+    expect(img?.getAttribute("alt")).toBe("Preview of Invented page");
+    expect(host.querySelector(".doc-preview-caption")?.textContent).toMatch(/^Preview captured /);
+  });
+
+  test("no preview renders nothing", () => {
+    act(() => render(h(DocumentPreview, { preview: undefined, title: "x" }), host));
+    expect(host.innerHTML).toBe("");
+  });
+});
+
+describe("PreviewThumbnail", () => {
+  test("renders the gateway preview, and its fallback when there is none", () => {
+    const dom = parseHTML("<html><body><main></main></body></html>");
+    const saved = { document: globalThis.document, window: globalThis.window };
+    Object.assign(globalThis, { document: dom.document, window: dom.window });
+    const host = dom.document.querySelector("main") as unknown as HTMLElement;
+    try {
+      act(() => render(h(PreviewThumbnail, { preview: PREVIEW, alt: "a.jpg", className: "x" }), host));
+      const img = host.querySelector("img");
+      expect(img?.getAttribute("src")).toBe(PREVIEW.url);
+      expect(img?.getAttribute("class")).toBe("preview-thumb x");
+      expect(img?.getAttribute("alt")).toBe("a.jpg");
+      act(() =>
+        render(h(PreviewThumbnail, { preview: undefined, fallback: h("span", { class: "fb" }) }), host),
+      );
+      expect(host.querySelector("img")).toBeNull();
+      expect(host.querySelector(".fb")).not.toBeNull();
+    } finally {
+      render(null, host);
+      Object.assign(globalThis, saved);
+    }
+  });
+});

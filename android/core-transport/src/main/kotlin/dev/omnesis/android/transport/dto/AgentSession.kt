@@ -292,4 +292,6 @@ data class ModelDisplay(
     val modelName: String = "",
     val available: Boolean = false,
     val configured: Boolean = false,
+    /** Whether the model runs on a confidential backend; false on a gateway that predates them. */
+    val confidential: Boolean = false,
 )

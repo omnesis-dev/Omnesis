@@ -7,9 +7,12 @@ import android.util.Log
 import dev.omnesis.android.transport.DeliveryEvidence
 import dev.omnesis.android.transport.DeliveryReporter
 import dev.omnesis.android.transport.GatewayFailureKind
+import dev.omnesis.android.transport.LiveSyncPass
 import dev.omnesis.android.transport.RetryOutcome
+import dev.omnesis.android.transport.SyncPassReporter
 import dev.omnesis.android.transport.classifyGatewayFailure
 import dev.omnesis.android.transport.countOf
+import dev.omnesis.android.transport.gatewayRefusalMessage
 import dev.omnesis.android.transport.readableMoment
 import dev.omnesis.android.transport.client.AnalyticsClient
 import dev.omnesis.android.transport.client.DocumentsClient
@@ -20,10 +23,6 @@ import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonObjectBuilder
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 
 private const val TAG = "Omnesis:photos"
 private val RECONCILE_INTERVAL: Duration = Duration.ofDays(1)
@@ -67,6 +66,7 @@ class PhotosSyncCoordinator(
     private val accessGeneration: () -> Long = { 0L },
     private val sendEvent: (String, JsonObject) -> Unit,
     private val clock: () -> Instant = Instant::now,
+    private val livePass: LiveSyncPass = LiveSyncPass(),
     private val prepareSync: suspend () -> Unit = {},
 ) : DeliveryReporter {
     /** Terminal state of one [syncNow] call. */
@@ -107,8 +107,7 @@ class PhotosSyncCoordinator(
 
     private val inFlightLock = Any()
     private var inFlight: CompletableDeferred<SyncResult>? = null
-
-
+    private val reporter = SyncPassReporter(SOURCE_ID, sendEvent, livePass, clock)
 
     /**
      * Runs one full sync pass, serialized: the first caller owns the drain and
@@ -192,10 +191,7 @@ class PhotosSyncCoordinator(
             return SyncResult.Skipped("Photos permission not granted")
         }
 
-        emitStatus {
-            put("state", "syncing")
-            put("startedAt", clock().toEpochMilli())
-        }
+        reporter.begin()
 
         // The page this pass is pushing, held while the push is in flight so
         // the catch below can count a refusal against it.
@@ -218,11 +214,12 @@ class PhotosSyncCoordinator(
                 )
             }
 
-            val outcome = sourceFactory().sync(loaded)
+            val outcome = sourceFactory().sync(loaded, progress = reporter)
 
             var processed = 0
             if (outcome.documents.isNotEmpty()) {
                 pushed = PagePush(from = loaded, to = outcome.cursor, documents = outcome.documents.size)
+                reporter.phase("sending", "Sending", outcome.documents.size)
                 val resp = documents.ingest(outcome.documents)
                 resp.rejected.firstOrNull { it.sourceId == SOURCE_ID }?.let {
                     return handleRejection(it.reason)
@@ -233,6 +230,7 @@ class PhotosSyncCoordinator(
                 pushed = null
                 settings.pushRefusals.blocked = false
                 processed += outcome.documents.size
+                reporter.advance(outcome.documents.size)
             }
             // Nothing was refused, so any run this page had accumulated is retired.
             settings.pushRefusals.clearRun(pageKey(loaded))
@@ -243,11 +241,7 @@ class PhotosSyncCoordinator(
             // no-change pass must refresh it too, or the UI reports an old sync.
             persistCursor(outcome.cursor)
 
-            emitStatus {
-                put("state", "completed")
-                put("completedAt", clock().toEpochMilli())
-                putJsonObject("progress") { put("processed", processed) }
-            }
+            reporter.completed(processed)
             return SyncResult.Success(processed)
         } catch (e: CancellationException) {
             throw e
@@ -260,6 +254,8 @@ class PhotosSyncCoordinator(
                     .onFailure { Log.w(TAG, "Could not give up on the refused page: $it") }
             }
             return classify(e)
+        } finally {
+            reporter.end()
         }
     }
 
@@ -326,7 +322,7 @@ class PhotosSyncCoordinator(
         // the case where the permission is still granted and the provider is
         // simply unavailable. Sending an empty list here would claim the whole
         // library was deleted.
-        val presentIds = sourceFactory().fetchAllExternalIds() ?: return
+        val presentIds = sourceFactory().fetchAllExternalIds(reporter) ?: return
         if (!hasFullAccess()) return
         documents.reconcile(
             providerId = PhotosSource.PROVIDER_ID,
@@ -367,21 +363,8 @@ class PhotosSyncCoordinator(
         )
     }
 
-    private fun emitStatus(build: JsonObjectBuilder.() -> Unit) {
-        sendEvent(
-            "sync.status",
-            buildJsonObject {
-                put("sourceId", SOURCE_ID)
-                build()
-            },
-        )
-    }
-
     private fun emitError(e: Exception) {
-        emitStatus {
-            put("state", "error")
-            put("errorMessage", e.message ?: "Photos sync failed")
-        }
+        reporter.failed(gatewayRefusalMessage(e) ?: e.message ?: "Photos sync failed")
     }
 
     /**

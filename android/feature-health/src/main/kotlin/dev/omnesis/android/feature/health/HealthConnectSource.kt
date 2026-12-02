@@ -13,6 +13,7 @@ import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.request.ChangesTokenRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
+import dev.omnesis.android.transport.SyncProgressSink
 import dev.omnesis.android.transport.dto.AnalyticsTableSchema
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
@@ -146,7 +147,17 @@ class HealthConnectSource(
         private const val RATE_LIMIT_MAX_RETRIES = 8
     }
 
-    suspend fun sync(cursor: HealthCursor, onPage: suspend (HealthPage) -> Unit): SyncOutcome {
+    /**
+     * One pass over the catalog. [progress] hears one step covering every
+     * record type in the catalog — reading history when any type it will read
+     * has none yet, checking for changes otherwise — and one item per type,
+     * skipped types included, so the count always ends at the catalog's size.
+     */
+    suspend fun sync(
+        cursor: HealthCursor,
+        progress: SyncProgressSink = SyncProgressSink.None,
+        onPage: suspend (HealthPage) -> Unit,
+    ): SyncOutcome {
         var current = cursor
         var upserted = 0
         var deleted = 0
@@ -155,68 +166,79 @@ class HealthConnectSource(
 
         val enabledCategories = settings.enabledCategories
         val granted = withRateLimitRetry { client.permissionController.getGrantedPermissions() }
+        fun readable(entry: CatalogEntry): Boolean {
+            val category = HealthCategory.fromTableName(entry.tableName)
+            return (category == null || category in enabledCategories) &&
+                HealthTypeCatalog.readPermissionFor(entry) in granted
+        }
+
+        val readsHistory = HealthTypeCatalog.entries.any { readable(it) && cursor.tokenFor(it.name) == null }
+        if (readsHistory) {
+            progress.phase("reading-history", "Reading Health Connect history", HealthTypeCatalog.entries.size)
+        } else {
+            progress.phase("checking-changes", "Checking Health Connect for changes", HealthTypeCatalog.entries.size)
+        }
 
         for (entry in HealthTypeCatalog.entries) {
-            val category = HealthCategory.fromTableName(entry.tableName)
-            if (category != null && category !in enabledCategories) {
-                skipped += entry.name
-                continue
-            }
-            // A permission missing here keeps the token: a later re-grant
-            // resumes via changes replay (or re-baselines on token expiry).
-            // Only the mid-flight SecurityException below, once confirmed as a
-            // real revocation, drops the token.
-            if (HealthTypeCatalog.readPermissionFor(entry) !in granted) {
-                skipped += entry.name
-                continue
-            }
-
             try {
-                val result = syncEntry(entry, current, onPage)
-                current = result.cursor
-                upserted += result.upserted
-                deleted += result.deleted
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: SecurityException) {
-                // Health Connect throws SecurityException both for a real
-                // revocation and for a background read without the
-                // background-read grant. Re-check the grant to tell them
-                // apart: only a confirmed revocation drops the token (so a
-                // future re-grant starts from a fresh baseline); otherwise
-                // the type keeps its token for the next foreground pass.
-                skipped += entry.name
-                val stillGranted = withRateLimitRetry { client.permissionController.getGrantedPermissions() }
-                if (HealthTypeCatalog.readPermissionFor(entry) !in stillGranted) {
-                    current = current.withToken(entry.name, null)
+                // A disabled category or a missing permission keeps the token: a
+                // later re-grant resumes via changes replay (or re-baselines on
+                // token expiry). Only the mid-flight SecurityException below, once
+                // confirmed as a real revocation, drops the token.
+                if (!readable(entry)) {
+                    skipped += entry.name
+                    continue
                 }
-            } catch (e: UnsupportedOperationException) {
-                // The device's Health Connect module can't serve this record
-                // type at all (a record class newer than the installed module).
-                // Skip the type and keep its token; a provider update may start
-                // serving it.
-                skipped += entry.name
-            } catch (e: LinkageError) {
-                // Same failure surfaced at class-link time: the platform-backed
-                // client references hidden/absent framework methods for record
-                // types newer than the device's module (seen with
-                // MindfulnessSessionRecord on the API 35 image). Per-type, not
-                // fatal — skip and continue with the remaining types.
-                skipped += entry.name
-            } catch (e: RemoteException) {
-                // The Health Connect provider hit an INTERNAL error serving this
-                // type's read — e.g. its "while parsing a protocol message, the
-                // input ended unexpectedly" protobuf failure (observed for
-                // WeightRecord on some devices, likely from data another app wrote
-                // into Health Connect). It's specific to this record type, so skip
-                // it and keep going so a failing type does not starve the healthy
-                // types on every retry. The type is reported
-                // in the returned `failed` list; the token is left untouched, so a
-                // later provider/data change re-attempts it.
-                Log.w("Omnesis:health", "Health Connect provider failed to read ${entry.name}; skipping this type: ${e.message}")
-                failed += entry.name
-            } catch (e: Exception) {
-                throw HealthSyncException(current, upserted, deleted, e)
+
+                try {
+                    val result = syncEntry(entry, current, onPage)
+                    current = result.cursor
+                    upserted += result.upserted
+                    deleted += result.deleted
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: SecurityException) {
+                    // Health Connect throws SecurityException both for a real
+                    // revocation and for a background read without the
+                    // background-read grant. Re-check the grant to tell them
+                    // apart: only a confirmed revocation drops the token (so a
+                    // future re-grant starts from a fresh baseline); otherwise
+                    // the type keeps its token for the next foreground pass.
+                    skipped += entry.name
+                    val stillGranted = withRateLimitRetry { client.permissionController.getGrantedPermissions() }
+                    if (HealthTypeCatalog.readPermissionFor(entry) !in stillGranted) {
+                        current = current.withToken(entry.name, null)
+                    }
+                } catch (e: UnsupportedOperationException) {
+                    // The device's Health Connect module can't serve this record
+                    // type at all (a record class newer than the installed module).
+                    // Skip the type and keep its token; a provider update may start
+                    // serving it.
+                    skipped += entry.name
+                } catch (e: LinkageError) {
+                    // Same failure surfaced at class-link time: the platform-backed
+                    // client references hidden/absent framework methods for record
+                    // types newer than the device's module (seen with
+                    // MindfulnessSessionRecord on the API 35 image). Per-type, not
+                    // fatal — skip and continue with the remaining types.
+                    skipped += entry.name
+                } catch (e: RemoteException) {
+                    // The Health Connect provider hit an INTERNAL error serving this
+                    // type's read — e.g. its "while parsing a protocol message, the
+                    // input ended unexpectedly" protobuf failure (observed for
+                    // WeightRecord on some devices, likely from data another app wrote
+                    // into Health Connect). It's specific to this record type, so skip
+                    // it and keep going so a failing type does not starve the healthy
+                    // types on every retry. The type is reported
+                    // in the returned `failed` list; the token is left untouched, so a
+                    // later provider/data change re-attempts it.
+                    Log.w("Omnesis:health", "Health Connect provider failed to read ${entry.name}; skipping this type: ${e.message}")
+                    failed += entry.name
+                } catch (e: Exception) {
+                    throw HealthSyncException(current, upserted, deleted, e)
+                }
+            } finally {
+                progress.advance()
             }
         }
 

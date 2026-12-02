@@ -11,10 +11,11 @@
  * each window gets a voice vector (an embedding of how it sounds). When the
  * session's document is written, the windows of every chunk are grouped by
  * similarity into the session's speakers, and the vectors are deleted: they
- * never outlive the session's processing. The one voice recognised across
- * sessions is the owner's, and only once they enrol it: a short read-aloud
- * clip becomes one mean vector (`meanVoice`), and each session's new speakers
- * are compared with it while their vectors still exist (`matchSelf`).
+ * never outlive the session's processing. The only voices recognised across
+ * sessions are enrolled ones — the owner's, and those of people who read a
+ * clip aloud for the owner to enrol: each clip becomes one mean vector
+ * (`meanVoice`), and each session's new speakers are compared with them while
+ * their vectors still exist (`matchVoices`).
  *
  * Pure: window cutting and grouping, shared by the worker subprocess and the
  * in-process replay separator.
@@ -256,32 +257,63 @@ export function meanVoice(vectors: readonly Float32Array[]): Float32Array {
   return normalize(sum);
 }
 
+/** An enrolled voice to look for among a grouping's speakers. */
+export interface EnrolledVoice<K> {
+  key: K;
+  vector: Float32Array;
+  /**
+   * Profiles sharing an identity belong to the same person (the owner enrolled
+   * on several devices, say): at most one of them names a speaker. Defaults to
+   * this profile alone.
+   */
+  identity?: string;
+}
+
 /**
- * Which of a grouping's speakers is the owner: the label whose mean vector is
- * most similar to `profile`, when that similarity reaches `threshold`; null
- * when none does, or when the profile has another dimension.
+ * Which of a grouping's speakers are which enrolled voices. Each speaker's
+ * mean vector is compared with every profile and pairs are taken most similar
+ * first, so a voice (and every profile sharing its `identity`) names at most
+ * one speaker and a speaker gets at most one voice: two enrolled people who
+ * sound alike compete for a speaker rather than both naming it. A pair below
+ * `threshold`, or a profile of another dimension, names nobody. Everyone is
+ * held to the owner's threshold: a missed match leaves the speaker to be named
+ * by hand, while a false one names the wrong person.
  */
-export function matchSelf(
+export function matchVoices<K>(
   vectors: readonly Float32Array[],
   labels: readonly number[],
-  profile: Float32Array,
+  profiles: readonly EnrolledVoice<K>[],
   threshold: number = SELF_VOICE_SIMILARITY,
-): { label: number; similarity: number } | null {
+): Array<{ key: K; label: number; similarity: number }> {
+  if (profiles.length === 0) return [];
   const byLabel = new Map<number, Float32Array[]>();
   labels.forEach((label, i) => {
     const v = vectors[i];
-    if (!v || v.length !== profile.length) return;
-    byLabel.set(label, [...(byLabel.get(label) ?? []), v]);
+    if (v) byLabel.set(label, [...(byLabel.get(label) ?? []), v]);
   });
-  const unit = normalize(profile);
-  let best: { label: number; similarity: number } | null = null;
+  const pairs: Array<{ profile: number; label: number; similarity: number }> = [];
   for (const [label, group] of byLabel) {
-    const similarity = dot(meanVoice(group), unit);
-    if (similarity >= threshold && (!best || similarity > best.similarity)) {
-      best = { label, similarity };
-    }
+    const dim = group[0]!.length;
+    const mean = meanVoice(group.filter((v) => v.length === dim));
+    profiles.forEach((p, profile) => {
+      if (p.vector.length !== dim) return;
+      const similarity = dot(mean, normalize(p.vector));
+      if (similarity >= threshold) pairs.push({ profile, label, similarity });
+    });
   }
-  return best;
+  pairs.sort((a, b) => b.similarity - a.similarity);
+  const usedLabels = new Set<number>();
+  const usedIdentities = new Set<number | string>();
+  const out: Array<{ key: K; label: number; similarity: number }> = [];
+  for (const { profile, label, similarity } of pairs) {
+    const entry = profiles[profile]!;
+    const identity = entry.identity ?? profile;
+    if (usedLabels.has(label) || usedIdentities.has(identity)) continue;
+    usedLabels.add(label);
+    usedIdentities.add(identity);
+    out.push({ key: entry.key, label, similarity });
+  }
+  return out;
 }
 
 function normalize(v: Float32Array): Float32Array {

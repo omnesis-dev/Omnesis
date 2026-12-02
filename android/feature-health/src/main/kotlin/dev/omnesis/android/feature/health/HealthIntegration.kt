@@ -22,6 +22,7 @@ import dev.omnesis.android.transport.PermissionHealthReporter
 import dev.omnesis.android.transport.PermissionHealthSnapshot
 import dev.omnesis.android.transport.PermissionRepairAction
 import dev.omnesis.android.transport.PermissionRequirement
+import dev.omnesis.android.transport.LiveSyncPass
 import dev.omnesis.android.transport.SourceMembership
 import dev.omnesis.android.transport.client.AnalyticsClient
 import javax.inject.Inject
@@ -47,6 +48,9 @@ class HealthIntegration @Inject constructor(
     private val statusReader: HealthConnectStatusReader,
 ) : PermissionHealthReporter, HostedSourceOptIn {
     override val sourceId = HealthSyncCoordinator.SOURCE_ID
+    /** This phone's running pass of the source, which every coordinator it builds reports to. */
+    val livePass = LiveSyncPass()
+
     override val hostedSourceContract = HostedSourceContract(
         sourceType = HealthConnectSource.SOURCE_TYPE,
         multiDeviceMode = SourceMultiDeviceMode.PARTITIONED,
@@ -105,6 +109,7 @@ class HealthIntegration @Inject constructor(
         settings = settings,
         availability = { HealthConnectAvailability.detect(context) },
         sendEvent = sendEvent,
+        livePass = livePass,
     )
 
     /**
@@ -148,7 +153,15 @@ class HealthIntegration @Inject constructor(
     override fun forget() {
         // Settings first: a failure to cancel the background work must not leave the opt-in behind.
         settings.reset()
+        stopCollection()
+    }
+
+    override fun stopCollection() {
         cancelBackgroundSync()
+    }
+
+    override fun restartCollection() {
+        if (settings.healthConnectEnabled) scheduleBackgroundSync()
     }
 
     fun scheduleBackgroundSync() = HealthSyncScheduler.schedule(context)

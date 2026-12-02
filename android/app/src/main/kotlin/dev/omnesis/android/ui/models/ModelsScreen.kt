@@ -430,10 +430,11 @@ private fun CapabilityCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     ProviderIcon(providerId = display.providerId, size = 14.dp)
-                    MiddleEllipsisText(
+                    NameWithConfidentialShield(
                         text = listOf(display.providerLabel, display.modelName).filter { it.isNotBlank() }.joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                         color = c.textSecondary,
+                        confidential = display.confidential,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -732,10 +733,11 @@ private fun AssignedModelBehaviorCard(
             BackendBrandIcon(key = brand, size = 24.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Assigned model", style = MaterialTheme.typography.labelSmall, color = c.textMuted)
-                MiddleEllipsisText(
+                NameWithConfidentialShield(
                     text = display?.modelName?.takeIf { it.isNotBlank() } ?: assignment,
                     style = MaterialTheme.typography.titleSmall,
                     color = c.textPrimary,
+                    confidential = display?.confidential == true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
@@ -806,10 +808,11 @@ private fun RecentlyUsedSection(
             ) {
                 BackendBrandIcon(key = entry.providerId, size = 18.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    MiddleEllipsisText(
+                    NameWithConfidentialShield(
                         text = entry.modelName.ifBlank { entry.assignment },
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.textPrimary,
+                        confidential = option.confidential,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (entry.providerLabel.isNotBlank()) {
@@ -921,10 +924,11 @@ private fun BackendTile(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         BackendBrandIcon(key = backend.providerId, size = 24.dp)
-        MiddleEllipsisText(
+        NameWithConfidentialShield(
             text = backend.title,
             style = MaterialTheme.typography.bodyMedium,
             color = c.textPrimary,
+            confidential = backend.confidential,
             modifier = Modifier.fillMaxWidth(),
         )
         MiddleEllipsisText(
@@ -1210,10 +1214,11 @@ private fun OptionRow(option: ModelManagement.PickerOption, onPick: (ModelManage
     ) {
         BackendBrandIcon(key = option.providerId, size = 18.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            MiddleEllipsisText(
+            NameWithConfidentialShield(
                 text = option.label,
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.textPrimary,
+                confidential = option.confidential,
                 modifier = Modifier.fillMaxWidth(),
             )
             MiddleEllipsisText(

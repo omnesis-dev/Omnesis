@@ -205,7 +205,7 @@ class SourceDetailViewModel @Inject constructor(
             syncState = if (snap.record.archived) "historical" else st?.state ?: "idle",
             lastSyncAt = st?.lastSyncAt,
             percentIndexed = snap.index?.bySource?.get(sourceId)?.percentIndexed,
-            progressPercent = st?.progress?.percentComplete,
+            progressPercent = st?.progress?.let { progressPercent(it) },
             progressMessage = st?.progress?.message?.takeIf { it.isNotBlank() },
             paused = !snap.record.enabled && !snap.record.archived,
             archived = snap.record.archived,

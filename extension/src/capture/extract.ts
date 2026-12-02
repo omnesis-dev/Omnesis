@@ -4,6 +4,12 @@
 import Defuddle from "defuddle";
 import TurndownService from "turndown";
 import { tables } from "turndown-plugin-gfm";
+import {
+  capCapturedText,
+  MAX_CAPTURED_TEXT_CHARS,
+  MAX_CAPTURED_TITLE_CHARS,
+  redactSecrets,
+} from "@omnesis/provider-web/redact-secrets";
 
 /**
  * Client-side readable-content extraction from a rendered DOM, as **Markdown**.
@@ -25,6 +31,10 @@ import { tables } from "turndown-plugin-gfm";
  *   2. If Defuddle returns nothing usable (an app shell, a dashboard, a very
  *      short page), fall back to the de-noised `<body>` converted to Markdown,
  *      so the page still yields structured readable content.
+ *
+ * Credentials in the title and text — tokens, keys, a private key, a value
+ * assigned to a password — are replaced by `redactSecrets` before anything is
+ * returned (see `@omnesis/provider-web/redact-secrets`).
  *
  * Pure w.r.t. the live page: takes a `Document`, returns strings, mutates
  * nothing the caller holds (Defuddle runs on a clone). Environment-agnostic —
@@ -87,12 +97,12 @@ export interface ExtractedContent {
 const MIN_EXTRACTED_CHARS = 25;
 
 /**
- * Hard ceiling on extracted Markdown length. An infinite-scroll feed can render
- * an unbounded amount of content; without a cap a single page could push
- * hundreds of KB into the durable queue and starve every other pending item.
- * We truncate at a line boundary near the cap.
+ * Hard ceiling on extracted Markdown length, shared with the gateway: an
+ * infinite-scroll feed can render an unbounded amount of content, and without
+ * a cap a single page could push hundreds of KB into the durable queue and
+ * starve every other pending item. Text is truncated at a line boundary near it.
  */
-export const MAX_EXTRACTED_CHARS = 200_000;
+export const MAX_EXTRACTED_CHARS = MAX_CAPTURED_TEXT_CHARS;
 
 /**
  * Extract the page's readable content as Markdown. `url` is the page's address;
@@ -134,16 +144,12 @@ export function extractReadableText(doc: Document, url: string): ExtractedConten
   if (text.length < MIN_EXTRACTED_CHARS) {
     text = toMarkdown(bodyHtml(doc));
   }
-  return { title: parsedTitle || fallbackTitle, text: capLength(text) };
-}
-
-/** Truncate to {@link MAX_EXTRACTED_CHARS} at the nearest line boundary below the cap. */
-function capLength(text: string): string {
-  if (text.length <= MAX_EXTRACTED_CHARS) return text;
-  const slice = text.slice(0, MAX_EXTRACTED_CHARS);
-  const lastBreak = slice.lastIndexOf("\n");
-  // Prefer a clean line break, but only if it doesn't discard too much content.
-  return (lastBreak > MAX_EXTRACTED_CHARS * 0.8 ? slice.slice(0, lastBreak) : slice).trimEnd();
+  // Credentials shown on the page never leave the browser. Redaction runs on
+  // the capped text, so its cost is bounded by the cap however large the page.
+  return {
+    title: redactSecrets((parsedTitle || fallbackTitle).slice(0, MAX_CAPTURED_TITLE_CHARS)),
+    text: redactSecrets(capCapturedText(text)),
+  };
 }
 
 /** De-noised `<body>` HTML (script/style/noscript/template removed), from a clone. */

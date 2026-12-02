@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { randomUUID } from "node:crypto";
+import { rmSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AccountId, ProviderId, SourceId, SourceType } from "@omnesis/types";
 import { createSource } from "../data/repositories/SourceRepository.js";
@@ -8,6 +10,9 @@ import { createDevice } from "../data/repositories/DeviceRepository.js";
 import { createDatabase, upsertDocuments } from "../db.js";
 import { SourceWriteEpochFence } from "../source-write-epoch-fence.js";
 import { acknowledgeAbsenceCascade } from "../data/repositories/AbsenceRepository.js";
+import { finishDocumentCascade } from "../absence/document-cascade.js";
+import { cascadeDeletedDocuments } from "../document-deletion-cascade.js";
+import { DocumentPreviewStore } from "../previews/store.js";
 import { startStorageTrimJob, applyStorageTrimPage, failStorageTrimJob } from "./trim-job-store.js";
 import {
   bindStorageRetentionPolicy,
@@ -71,6 +76,12 @@ describe("storage retention command facade", () => {
       },
     ]);
   }
+  function idOf(externalId: string): string {
+    return db
+      .prepare<[string], string>("SELECT id FROM documents WHERE external_id = ?")
+      .pluck()
+      .get(externalId)!;
+  }
   function keys(): string[] {
     return db
       .prepare<[], string>("SELECT external_id FROM documents ORDER BY external_id")
@@ -109,6 +120,49 @@ describe("storage retention command facade", () => {
     expect(await service.sweep([])).toEqual({ deleted: 1, hasMore: false });
     expect(keys()).toEqual(["boundary", "contact", "parent/att/kept", "sibling"]);
     expect(finishCascade).toHaveBeenCalledOnce();
+  });
+
+  test("a trim removes the trimmed documents' previews through the deleted-documents cascade", async () => {
+    const previewPath = `/tmp/omnesis-retention-previews-${randomUUID()}.db`;
+    const previews = DocumentPreviewStore.open(previewPath, null);
+    try {
+      const cognition = {
+        reviewBrainArtifactsForDeletedDocs: vi.fn(),
+        retractOrphanCognitionCoverage: vi.fn(async () => 0),
+      };
+      service = new StorageRetentionService({
+        db,
+        writeGate: gate(),
+        sourceWriteEpochFence: new SourceWriteEpochFence(),
+        finishCascade: (cascade) =>
+          finishDocumentCascade(cascade, {
+            cascadeCognition: (ids) => cascadeDeletedDocuments(db, cognition, previews, ids),
+            acknowledge: async (id, part) => acknowledgeAbsenceCascade(db, id, part),
+          }).then(() => undefined),
+        clock: () => now,
+      });
+      add("trimmed");
+      add("boundary", cutoff);
+      for (const externalId of ["trimmed", "boundary"])
+        previews.put({
+          documentId: idOf(externalId),
+          sourceId,
+          contentType: "image/webp",
+          width: 320,
+          height: 200,
+          capturedAt: old,
+          bytes: new Uint8Array(32).fill(3),
+        });
+      const kept = idOf("boundary");
+      await service.startTrim(sourceId, cutoff);
+      expect((await service.sweep([])).deleted).toBe(1);
+      expect(keys()).toEqual(["boundary"]);
+      expect(previews.count()).toBe(1);
+      expect(previews.describe(kept)).not.toBeNull();
+    } finally {
+      previews.close();
+      for (const suffix of ["", "-wal", "-shm"]) rmSync(`${previewPath}${suffix}`, { force: true });
+    }
   });
 
   test("unknown, partial, offset and invalid calendar dates fail closed", async () => {

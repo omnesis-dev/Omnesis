@@ -21,6 +21,7 @@
 import { createHash } from "node:crypto";
 import {
   assertNever,
+  confidentialSignature,
   createLogger,
   type DecisionCapability,
   type ResolvedAssignment,
@@ -149,6 +150,7 @@ export class DecisionService {
         ...(resolved.apiPathPrefix !== undefined ? { apiPathPrefix: resolved.apiPathPrefix } : {}),
         ...(apiKey ? { apiKey } : {}),
         allowRemoteInference: resolved.allowRemoteInference,
+        confidential: resolved.confidential,
         limiter: this.clients.limiter(
           `http:${resolved.backendKey}`,
           HTTP_CHAT_DECISION_CONCURRENCY,
@@ -228,6 +230,7 @@ function signatureOf(
         resolved.allowRemoteInference,
         JSON.stringify(resolved.modelBehavior ?? null),
         keyPrintOf(apiKey),
+        confidentialSignature(resolved.confidential),
       ].join(":");
     case "local":
       return `local:${resolved.modelPath}:${resolved.available}`;

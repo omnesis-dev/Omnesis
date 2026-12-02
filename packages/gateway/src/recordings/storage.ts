@@ -15,10 +15,15 @@
  * the main database so it shares the corpus's encryption at rest, as voice
  * notes do.
  *
- * `recording_voice_profile` holds at most one row: the owner's enrolled voice
- * as one mean vector and the embedding model it came from, used to recognise
- * the owner among a session's speakers (`inference.recordings.selfVoice`).
- * Nobody else's voice is ever kept.
+ * `recording_voice_profiles` holds the owner's enrolled voice, one row per
+ * device whose microphone recorded the clip: one mean vector and the
+ * embedding model it came from, used to recognise the owner among a session's
+ * speakers (`inference.recordings.selfVoice`).
+ * `recording_known_voices` holds the voices of other people the owner
+ * enrolled, each from a clip that person read aloud, one mean vector apiece
+ * and linked to a person or a name (`inference.recordings.knownVoices`). No
+ * other voice is kept: everyone else's vectors are deleted once their
+ * session's speakers are grouped.
  *
  * Pure SQL over a better-sqlite3 handle. Writes go through the WriteGate
  * (`recordings.*` writer ops); reads run on the gateway's read handle.
@@ -227,14 +232,30 @@ export function createRecordingTables(db: Db): void {
       PRIMARY KEY (session_id, speaker)
     );
 
-    CREATE TABLE IF NOT EXISTS recording_voice_profile (
-      id INTEGER PRIMARY KEY CHECK (id = 1),
+    -- One enrolled voice per device that recorded the clip, since a
+    -- microphone colours a voice; '' keys the one enrolled with no device
+    -- (the portal, an uploaded file).
+    CREATE TABLE IF NOT EXISTS recording_voice_profiles (
+      device_key TEXT PRIMARY KEY,
       model TEXT NOT NULL,
       vector BLOB NOT NULL,
       speech_ms INTEGER NOT NULL,
       enrolled_at TEXT NOT NULL
     );
   `);
+  // The single voice a gateway from before kept becomes the one with no device.
+  const singleProfile = db
+    .prepare(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'recording_voice_profile'",
+    )
+    .get();
+  if (singleProfile) {
+    db.exec(`
+      INSERT OR IGNORE INTO recording_voice_profiles (device_key, model, vector, speech_ms, enrolled_at)
+        SELECT '', model, vector, speech_ms, enrolled_at FROM recording_voice_profile;
+      DROP TABLE recording_voice_profile;
+    `);
+  }
   // Columns added after the table first shipped: a gateway that already has
   // the table gets them here, since CREATE TABLE IF NOT EXISTS leaves it as is.
   const chunkColumns = new Set(
@@ -255,9 +276,32 @@ export function createRecordingTables(db: Db): void {
   const speakerColumns = db
     .prepare("SELECT name FROM pragma_table_info('recording_speakers')")
     .all() as Array<{ name: string }>;
-  if (!speakerColumns.some((column) => column.name === "self_match")) {
-    db.exec("ALTER TABLE recording_speakers ADD COLUMN self_match TEXT");
+  // `voice_id` is the enrolled voice (recording_known_voices) a speaker was
+  // recognised as; `voice_match` is 'matched' then, 'rejected' once the owner
+  // changed that mapping, and null once they confirmed it.
+  for (const [name, type] of [
+    ["self_match", "TEXT"],
+    ["voice_id", "TEXT"],
+    ["voice_match", "TEXT"],
+  ] as const) {
+    if (!speakerColumns.some((column) => column.name === name)) {
+      db.exec(`ALTER TABLE recording_speakers ADD COLUMN ${name} ${type}`);
+    }
   }
+  // Voices of people other than the owner, enrolled from a clip each read
+  // aloud; one mean vector apiece, named by a person or by a name alone.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS recording_known_voices (
+      id TEXT PRIMARY KEY,
+      person_id TEXT,
+      name TEXT,
+      model TEXT NOT NULL,
+      vector BLOB NOT NULL,
+      speech_ms INTEGER NOT NULL,
+      enrolled_at TEXT NOT NULL,
+      CHECK ((person_id IS NULL) <> (name IS NULL))
+    );
+  `);
   // Suggestions the owner dismissed for a session (calendar attendees, names
   // heard in the transcript, a calendar title), so they are not offered again.
   db.exec(`
@@ -949,9 +993,17 @@ export interface RecordingSpeaker {
   name: string | null;
   /** Whether the gateway mapped the owner by voice, or the owner undid such a mapping. */
   selfMatch: RecordingSelfMatch | null;
+  /** The enrolled voice (`recording_known_voices`) this speaker was recognised as. */
+  voiceId: string | null;
+  /** Whether that recognition stands, or the owner undid it; null once confirmed. */
+  voiceMatch: RecordingSelfMatch | null;
 }
 
 export type RecordingSelfMatch = "matched" | "rejected";
+
+/** A new speaker the gateway recognised by an enrolled voice. */
+export type RecordingVoiceMatch =
+  { speaker: number; self: true } | { speaker: number; voiceId: string };
 
 /** How the owner maps one speaker. */
 export type RecordingSpeakerMapping =
@@ -985,16 +1037,18 @@ export function listUngroupedRecordingVoices(
 
 /**
  * Record each chunk's windows with their session speakers, add the speakers
- * not seen before, and delete those chunks' voice vectors. A speaker in
- * `selfSpeakers` is mapped as the owner, recognised by voice, when it is new
- * and the owner has not undone such a mapping in this session. Does not mark
- * the session changed: the caller writes its document next.
+ * not seen before, and delete those chunks' voice vectors. Each of `matches`
+ * maps a speaker recognised by voice, when that speaker is new: as the owner
+ * unless the owner undid such a mapping in this session, or as the person or
+ * name of an enrolled voice that still exists and that the owner has not
+ * undone in this session. Does not mark the session changed: the caller
+ * writes its document next.
  */
 export function assignRecordingVoices(
   db: Db,
   sessionId: string,
   chunks: ReadonlyArray<{ seq: number; windows: VoiceWindow[] }>,
-  selfSpeakers: readonly number[] = [],
+  matches: readonly RecordingVoiceMatch[] = [],
 ): void {
   const update = db.prepare(
     `UPDATE recording_chunks SET voices = ?, voice_vectors = NULL WHERE session_id = ? AND seq = ?`,
@@ -1011,14 +1065,40 @@ export function assignRecordingVoices(
   for (const speaker of speakers) {
     if (insert.run(sessionId, speaker).changes > 0) added.add(speaker);
   }
-  const fresh = selfSpeakers.filter((s) => added.has(s));
-  if (fresh.length > 0 && !hasRejectedSelfMatch(db, sessionId)) {
-    const mark = db.prepare(
-      `UPDATE recording_speakers SET is_self = 1, self_match = 'matched'
-        WHERE session_id = ? AND speaker = ?`,
-    );
-    for (const speaker of fresh) mark.run(sessionId, speaker);
+  const fresh = matches.filter((m) => added.has(m.speaker));
+  if (fresh.length === 0) return;
+  const selfRejected = hasRejectedSelfMatch(db, sessionId);
+  const voicesRejected = rejectedRecordingVoices(db, sessionId);
+  const markSelf = db.prepare(
+    `UPDATE recording_speakers SET is_self = 1, self_match = 'matched'
+      WHERE session_id = ? AND speaker = ?`,
+  );
+  const markVoice = db.prepare(
+    `UPDATE recording_speakers
+        SET person_id = v.person_id, name = v.name, voice_id = v.id, voice_match = 'matched'
+       FROM (SELECT id, person_id, name FROM recording_known_voices WHERE id = ?) AS v
+      WHERE session_id = ? AND speaker = ?`,
+  );
+  for (const match of fresh) {
+    if ("self" in match) {
+      if (!selfRejected) markSelf.run(sessionId, match.speaker);
+    } else if (!voicesRejected.has(match.voiceId)) {
+      markVoice.run(match.voiceId, sessionId, match.speaker);
+    }
   }
+}
+
+/** The enrolled voices the owner undid a recognition of in this session. */
+export function rejectedRecordingVoices(db: Db, sessionId: string): Set<string> {
+  return new Set(
+    db
+      .prepare<[string], { voice_id: string }>(
+        `SELECT DISTINCT voice_id FROM recording_speakers
+          WHERE session_id = ? AND voice_match = 'rejected' AND voice_id IS NOT NULL`,
+      )
+      .all(sessionId)
+      .map((row) => row.voice_id),
+  );
 }
 
 /** Whether the owner undid a voice-recognised mapping in this session. */
@@ -1040,6 +1120,12 @@ interface SpeakerRow {
   is_self: number;
   name: string | null;
   self_match: string | null;
+  voice_id: string | null;
+  voice_match: string | null;
+}
+
+function matchState(value: string | null): RecordingSelfMatch | null {
+  return value === "matched" || value === "rejected" ? value : null;
 }
 
 export function listRecordingSpeakers(db: Db, sessionId: string): RecordingSpeaker[] {
@@ -1054,17 +1140,21 @@ export function listRecordingSpeakers(db: Db, sessionId: string): RecordingSpeak
       personId: row.person_id,
       isSelf: row.is_self === 1,
       name: row.name,
-      selfMatch:
-        row.self_match === "matched" || row.self_match === "rejected" ? row.self_match : null,
+      selfMatch: matchState(row.self_match),
+      voiceId: row.voice_id,
+      voiceMatch: matchState(row.voice_match),
     }));
 }
 
 /**
  * Map one speaker of a session and mark the session changed so its document
  * is written again. False when the session has no such speaker. The owner
- * mapping a speaker the gateway recognised by voice settles it: as the owner,
- * it becomes the owner's own mapping; as anything else, the recognition is
- * rejected and no speaker of this session is recognised again.
+ * mapping a speaker the gateway recognised by voice settles it. Recognised as
+ * the owner: mapped as the owner, it becomes the owner's own mapping; as
+ * anything else, the recognition is rejected and no speaker of this session
+ * is recognised as the owner again. Recognised by another enrolled voice:
+ * mapped to that same person or name, it is confirmed; to anything else, it
+ * is rejected and that voice names no speaker of this session again.
  */
 export function setRecordingSpeaker(
   db: Db,
@@ -1080,12 +1170,19 @@ export function setRecordingSpeaker(
           SET person_id = ?, is_self = ?, name = ?,
               self_match = CASE WHEN self_match = 'matched'
                                 THEN CASE WHEN ? = 1 THEN NULL ELSE 'rejected' END
-                                ELSE self_match END
+                                ELSE self_match END,
+              voice_match = CASE WHEN voice_match = 'matched'
+                                 THEN CASE WHEN person_id IS ? AND name IS ? AND ? = 0
+                                           THEN NULL ELSE 'rejected' END
+                                 ELSE voice_match END
         WHERE session_id = ? AND speaker = ?`,
     )
     .run(
       personId,
       mapping.kind === "self" ? 1 : 0,
+      name,
+      mapping.kind === "self" ? 1 : 0,
+      personId,
       name,
       mapping.kind === "self" ? 1 : 0,
       sessionId,
@@ -1235,8 +1332,10 @@ export function listRecentRecordingSessions(db: Db, limit: number): RecordingSes
 
 // ── the owner's voice ─────────────────────────────────────────────────
 
-/** The owner's enrolled voice: one mean vector of the model it came from. */
+/** The owner's voice as enrolled on one device: one mean vector of the model it came from. */
 export interface RecordingVoiceProfile {
+  /** The device whose microphone recorded the clip; null when enrolled with none. */
+  deviceId: string | null;
   model: string;
   vector: Float32Array;
   /** How much speech the enrolment clip held, ms. */
@@ -1244,14 +1343,22 @@ export interface RecordingVoiceProfile {
   enrolledAt: string;
 }
 
-export function getRecordingVoiceProfile(db: Db): RecordingVoiceProfile | null {
-  const row = db
-    .prepare<[], { model: string; vector: Buffer; speech_ms: number; enrolled_at: string }>(
-      `SELECT model, vector, speech_ms, enrolled_at FROM recording_voice_profile WHERE id = 1`,
-    )
-    .get();
-  if (!row) return null;
+/** Which enrolled voices a deletion takes: every one, or the one of a device. */
+export type RecordingVoiceProfileScope = "all" | { deviceId: string | null };
+
+type VoiceProfileRow = {
+  device_key: string;
+  model: string;
+  vector: Buffer;
+  speech_ms: number;
+  enrolled_at: string;
+};
+
+const deviceKey = (deviceId: string | null): string => deviceId ?? "";
+
+function toVoiceProfile(row: VoiceProfileRow): RecordingVoiceProfile {
   return {
+    deviceId: row.device_key === "" ? null : row.device_key,
     model: row.model,
     vector: unpackVectors(row.vector, 1)[0]!,
     speechMs: row.speech_ms,
@@ -1259,17 +1366,138 @@ export function getRecordingVoiceProfile(db: Db): RecordingVoiceProfile | null {
   };
 }
 
-/** Keep the owner's voice, replacing any enrolled before. */
-export function setRecordingVoiceProfile(db: Db, profile: RecordingVoiceProfile): void {
-  db.prepare(
-    `INSERT INTO recording_voice_profile (id, model, vector, speech_ms, enrolled_at)
-     VALUES (1, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET model = excluded.model, vector = excluded.vector,
-       speech_ms = excluded.speech_ms, enrolled_at = excluded.enrolled_at`,
-  ).run(profile.model, packVectors([profile.vector]), profile.speechMs, profile.enrolledAt);
+/** The voice enrolled on `deviceId` (null: the one enrolled with no device). */
+export function getRecordingVoiceProfile(
+  db: Db,
+  deviceId: string | null,
+): RecordingVoiceProfile | null {
+  const row = db
+    .prepare<[string], VoiceProfileRow>(
+      `SELECT device_key, model, vector, speech_ms, enrolled_at
+         FROM recording_voice_profiles WHERE device_key = ?`,
+    )
+    .get(deviceKey(deviceId));
+  return row ? toVoiceProfile(row) : null;
 }
 
-/** Delete the owner's voice. False when none was enrolled. */
-export function deleteRecordingVoiceProfile(db: Db): boolean {
-  return db.prepare(`DELETE FROM recording_voice_profile`).run().changes > 0;
+/** Every enrolled voice, oldest enrolment first. */
+export function listRecordingVoiceProfiles(db: Db): RecordingVoiceProfile[] {
+  return db
+    .prepare<[], VoiceProfileRow>(
+      `SELECT device_key, model, vector, speech_ms, enrolled_at
+         FROM recording_voice_profiles ORDER BY enrolled_at, device_key`,
+    )
+    .all()
+    .map(toVoiceProfile);
+}
+
+/** Keep the owner's voice for its device, replacing the one enrolled there before. */
+export function setRecordingVoiceProfile(db: Db, profile: RecordingVoiceProfile): void {
+  db.prepare(
+    `INSERT INTO recording_voice_profiles (device_key, model, vector, speech_ms, enrolled_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(device_key) DO UPDATE SET model = excluded.model, vector = excluded.vector,
+       speech_ms = excluded.speech_ms, enrolled_at = excluded.enrolled_at`,
+  ).run(
+    deviceKey(profile.deviceId),
+    profile.model,
+    packVectors([profile.vector]),
+    profile.speechMs,
+    profile.enrolledAt,
+  );
+}
+
+/** Delete the owner's enrolled voices in `scope`. False when there was none. */
+export function deleteRecordingVoiceProfile(db: Db, scope: RecordingVoiceProfileScope): boolean {
+  if (scope === "all") return db.prepare(`DELETE FROM recording_voice_profiles`).run().changes > 0;
+  return (
+    db
+      .prepare(`DELETE FROM recording_voice_profiles WHERE device_key = ?`)
+      .run(deviceKey(scope.deviceId)).changes > 0
+  );
+}
+
+// ── other people's enrolled voices ────────────────────────────────────
+
+/**
+ * Someone other than the owner whose voice the owner enrolled from a clip they
+ * read aloud: one mean vector of the model it came from, named by a person
+ * in Omnesis or by a name alone (exactly one of the two).
+ */
+export interface RecordingKnownVoice {
+  id: string;
+  personId: string | null;
+  name: string | null;
+  model: string;
+  vector: Float32Array;
+  /** How much speech the enrolment clip held, ms. */
+  speechMs: number;
+  enrolledAt: string;
+}
+
+interface KnownVoiceRow {
+  id: string;
+  person_id: string | null;
+  name: string | null;
+  model: string;
+  vector: Buffer;
+  speech_ms: number;
+  enrolled_at: string;
+}
+
+function toKnownVoice(row: KnownVoiceRow): RecordingKnownVoice {
+  return {
+    id: row.id,
+    personId: row.person_id,
+    name: row.name,
+    model: row.model,
+    vector: unpackVectors(row.vector, 1)[0]!,
+    speechMs: row.speech_ms,
+    enrolledAt: row.enrolled_at,
+  };
+}
+
+/** Every enrolled voice, oldest first. */
+export function listRecordingKnownVoices(db: Db): RecordingKnownVoice[] {
+  return db
+    .prepare<[], KnownVoiceRow>(`SELECT * FROM recording_known_voices ORDER BY enrolled_at, id`)
+    .all()
+    .map(toKnownVoice);
+}
+
+export function getRecordingKnownVoice(db: Db, id: string): RecordingKnownVoice | null {
+  const row = db
+    .prepare<[string], KnownVoiceRow>(`SELECT * FROM recording_known_voices WHERE id = ?`)
+    .get(id);
+  return row ? toKnownVoice(row) : null;
+}
+
+/** Keep an enrolled voice, replacing the one with the same id, if any. */
+export function setRecordingKnownVoice(db: Db, voice: RecordingKnownVoice): void {
+  db.prepare(
+    `INSERT INTO recording_known_voices
+       (id, person_id, name, model, vector, speech_ms, enrolled_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET person_id = excluded.person_id, name = excluded.name,
+       model = excluded.model, vector = excluded.vector, speech_ms = excluded.speech_ms,
+       enrolled_at = excluded.enrolled_at`,
+  ).run(
+    voice.id,
+    voice.personId,
+    voice.name,
+    voice.model,
+    packVectors([voice.vector]),
+    voice.speechMs,
+    voice.enrolledAt,
+  );
+}
+
+/**
+ * Delete one enrolled voice, or every one without `id`. Speakers it already
+ * named keep their names. Returns how many were deleted.
+ */
+export function deleteRecordingKnownVoices(db: Db, id?: string): number {
+  return id === undefined
+    ? db.prepare(`DELETE FROM recording_known_voices`).run().changes
+    : db.prepare(`DELETE FROM recording_known_voices WHERE id = ?`).run(id).changes;
 }

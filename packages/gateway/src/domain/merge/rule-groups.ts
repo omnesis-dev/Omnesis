@@ -18,6 +18,10 @@
  */
 
 import { PERSON_NAME_ALIAS_INDEX } from "../../data/migration-218-person-name-alias-index.js";
+import {
+  latestDecisionsForRecords,
+  type DecisionCardMetadata,
+} from "../../brain/storage/decisions.js";
 import { listMergeRules, resolveAliasSide } from "./rule-crud.js";
 import type { MergeRuleKind } from "./types.js";
 import type Database from "better-sqlite3";
@@ -50,6 +54,8 @@ export interface MergeRuleGroupItem {
     sourceIds: string[];
     when: string | null;
     reason: string | null;
+    /** The merge judge's verdict that created this rule; null for any other rule. */
+    judgement: DecisionCardMetadata | null;
   }>;
 }
 
@@ -143,6 +149,45 @@ export function mergeRuleGroupsPageSql(opts: {
  * page of identities; only those identities' rules receive the alias and
  * source enrichment.
  */
+/** `created_by` prefix of the rules the merge judge creates (`merge-judge:<model>`). */
+const MERGE_JUDGE_RULE_CREATOR = "merge-judge:";
+
+/**
+ * The ledger row behind each judge-created rule, found through the candidate
+ * the rule accepted. Only accepted candidates carry a rule, so the lookup
+ * stays on the status index.
+ */
+function mergeJudgeDecisionsForRules(
+  db: Db,
+  rules: ReadonlyArray<{ id: string }>,
+): Map<string, DecisionCardMetadata> {
+  const out = new Map<string, DecisionCardMetadata>();
+  if (rules.length === 0) return out;
+  const ruleIds = rules.map((rule) => rule.id);
+  const candidates: Array<{ id: string; rule_id: string }> = [];
+  for (let i = 0; i < ruleIds.length; i += 500) {
+    const chunk = ruleIds.slice(i, i + 500);
+    candidates.push(
+      ...db
+        .prepare<string[], { id: string; rule_id: string }>(
+          `SELECT id, rule_id FROM merge_candidates
+            WHERE status = 'accepted' AND rule_id IN (${chunk.map(() => "?").join(",")})`,
+        )
+        .all(...chunk),
+    );
+  }
+  const decisions = latestDecisionsForRecords(
+    db,
+    "merge-judge",
+    candidates.map((c) => c.id),
+  );
+  for (const c of candidates) {
+    const decision = decisions.get(c.id);
+    if (decision) out.set(c.rule_id, decision);
+  }
+  return out;
+}
+
 export function listMergeRuleGroups(db: Db, opts: MergeRuleGroupsOptions): MergeRuleGroupsPage {
   const params: Array<string | number> = [];
   if (opts.kind) params.push(opts.kind);
@@ -193,6 +238,10 @@ export function listMergeRuleGroups(db: Db, opts: MergeRuleGroupsOptions): Merge
     bucket.push(rule);
     rulesByKey.set(key, bucket);
   }
+  const judgements = mergeJudgeDecisionsForRules(
+    db,
+    rules.filter((rule) => rule.createdBy?.startsWith(MERGE_JUDGE_RULE_CREATOR) === true),
+  );
   const canonicalCache = new Map<string, ReturnType<typeof resolveAliasSide>>();
   const items = pageRows.map((group): MergeRuleGroupItem => {
     const groupRules = rulesByKey.get(group.display_key) ?? [];
@@ -223,6 +272,7 @@ export function listMergeRuleGroups(db: Db, opts: MergeRuleGroupsOptions): Merge
         sourceIds: loser?.sourceIds ?? [],
         when: rule.createdAt ?? null,
         reason: rule.reason ?? null,
+        judgement: judgements.get(rule.id) ?? null,
       };
     });
     return {

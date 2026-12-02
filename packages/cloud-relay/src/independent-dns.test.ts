@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as core from "@omnesis/core";
-import { tlsFiles, listen } from "../test/support.js";
+import { tlsFiles, listen, oneLoginWindow } from "../test/support.js";
 import { AcmeDnsChallenges } from "./acme-dns.js";
 import { prepareGatewayOwner, prepareGatewayRecoveryRequest } from "./gateway-key-client.js";
 import { gatewayKeyAccount } from "./gateway-key-auth.js";
@@ -395,11 +395,10 @@ test("real broker HTTP and gateway presenter use direct signed requests without 
 
 test("broker HTTP refuses unbounded bodies, malformed messages and unsupported method/path, and bounds unauthenticated admission", async () => {
   const f = await fixture();
-  // Keep the admission window fixed while real HTTP requests cross the transport boundary.
-  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
   try {
     const { url } = await f.http({
       loginLimits: { maxConcurrent: 1, maxPerMinute: 12, maxPerMinutePerClient: 12 },
+      loginClock: oneLoginWindow,
     });
     expect((await fetch(url, { method: "GET" })).status).toBe(405);
     expect((await fetch(url + "/unknown", { method: "POST" })).status).toBe(404);
@@ -420,7 +419,6 @@ test("broker HTTP refuses unbounded bodies, malformed messages and unsupported m
     expect((await post("{}")).status).toBe(429);
   } finally {
     await f.close();
-    clock.mockRestore();
   }
 });
 

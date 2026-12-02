@@ -113,7 +113,7 @@ function loadCompletionProvider(
         return null;
       }
       log.info(`Completion provider configured (anthropic): ${resolved.catalogId}`);
-      return new AnthropicCompleter(resolved.apiModelId, apiKey);
+      return new AnthropicCompleter(resolved.apiModelId, apiKey, resolved.catalogEntry);
     }
 
     case "http": {
@@ -130,6 +130,7 @@ function loadCompletionProvider(
         model: resolved.model,
         apiKey: deps.getBackendApiKey?.(resolved.backendKey),
         allowRemoteInference: resolved.allowRemoteInference,
+        confidential: resolved.confidential,
         protocol: resolved.protocol,
         modelControls: resolved.modelControls,
         modelBehavior: resolved.modelBehavior,

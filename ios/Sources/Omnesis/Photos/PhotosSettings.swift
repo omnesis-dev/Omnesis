@@ -120,10 +120,13 @@ public struct PhotosSettings: Sendable {
         enabled = false
     }
 
-    /// Wipe pairing-scoped settings. The access epoch is intentionally
-    /// monotonic across unpair/re-pair because the on-device analyzed-asset
-    /// index also survives unpair; resetting only one side would make records
-    /// from a higher epoch impossible to mark current after re-pairing.
+    /// Wipe pairing-scoped settings, for a pairing that names another
+    /// device. The access epoch is intentionally monotonic across pairings
+    /// because the on-device analyzed-asset index survives them; resetting
+    /// only one side would make records from a higher epoch impossible to
+    /// mark current after pairing again. An unpair keeps these settings, so
+    /// pairing the same device again resumes in the same epoch and skips the
+    /// assets it already delivered instead of replaying the library.
     public func reset() {
         defaults.removeObject(forKey: Keys.enabled)
         defaults.removeObject(forKey: Keys.enabledAt)

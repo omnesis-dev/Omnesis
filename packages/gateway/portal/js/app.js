@@ -59,6 +59,7 @@ import { useAttention } from "./lib/use-attention.js";
 const DocumentView = lazy(() => import("./views/document.js").then((m) => m.DocumentView));
 const PeopleView = lazy(() => import("./views/people.js").then((m) => m.PeopleView));
 const SourcesView = lazy(() => import("./views/sources.js").then((m) => m.SourcesView));
+const AddSourcePage = lazy(() => import("./views/add-source.js").then((m) => m.AddSourcePage));
 const SourceRecentView = lazy(() => import("./views/source-recent.js").then((m) => m.SourceRecentView));
 const SettingsView = lazy(() => import("./views/settings.js").then((m) => m.SettingsView));
 // Reached only by the OAuth consent redirect, which renders the grant decision
@@ -712,8 +713,9 @@ function App() {
         ${demo === false && html`<${FleetHostUpdate} releaseUpdate=${releaseUpdate} />`}
 
         <div class="sidebar-convos" ref=${menuRootRef}>
-          <input
-            class="sidebar-convos-search"
+          <label class="sidebar-convos-search">
+            <span class="sidebar-convos-search-icon">${ICONS.search}</span>
+            <input
             type="search"
             placeholder="Search conversations"
             aria-label="Search conversations"
@@ -726,7 +728,8 @@ function App() {
                 setConversationSearchInput("");
               }
             }}
-          />
+            />
+          </label>
           <div class="sidebar-convos-list">
             ${conversations.length === 0 && !conversationPage.error
               ? html`<div class="sidebar-convos-empty">
@@ -842,6 +845,8 @@ function App() {
           ? html`<${DocumentView} id=${route.id} />`
           : route.view === "people"
           ? html`<${PeopleView} personId=${route.personId} tab=${route.tab} initialQuery=${route.query} experimental=${experimental} />`
+          : route.view === "sources" && route.addSource
+          ? html`<${AddSourcePage} sourceType=${route.sourceType} />`
           : route.view === "sources"
           ? html`<${SourcesView} demo=${demo} />`
           : route.view === "source-recent"
@@ -952,6 +957,12 @@ async function init() {
   if (window.location.pathname === "/portal/approve") {
     const { ApproveView } = await import("./views/approve.js");
     render(html`<${ErrorBoundary}><${ApproveView} /></${ErrorBoundary}>`, document.getElementById("app"));
+    return;
+  }
+  // Nor does confirming an app's change: the app opened this page and collects the result itself.
+  if (window.location.pathname === "/portal/step-up") {
+    const { StepUpView } = await import("./views/step-up.js");
+    render(html`<${ErrorBoundary}><${StepUpView} /></${ErrorBoundary}>`, document.getElementById("app"));
     return;
   }
   if (session.authenticated) {

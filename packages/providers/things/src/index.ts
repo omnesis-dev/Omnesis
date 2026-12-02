@@ -468,18 +468,18 @@ export default defineSource({
           // Compute cutoff as Unix timestamp (seconds) for SQL filtering
           const cutoffUnix = dataCutoff ? Math.floor(new Date(dataCutoff).getTime() / 1000) : null;
 
-          // Count delta queue (rows we'll process this cycle) on first
-          // page; pin in cursor for subsequent pages so the progress
-          // bar's `total` stays stable. Bootstrap counts everything (the
-          // delta from 0 = source-total); incremental counts just rows
-          // changed since last cursor.
+          // Count the cycle's queue on its first page with the walk's own
+          // filter — trashed rows included, since each becomes a deletion —
+          // and pin it in the cursor so the progress bar's `total` stays
+          // stable. Bootstrap counts everything (the delta from 0);
+          // incremental counts just rows changed since the last cursor.
           let totalTasks: number | undefined = cursor?.cycleQueueTotal;
           if (totalTasks === undefined) {
             try {
               const cutoffPart = cutoffUnix ? " AND creationDate >= ?" : "";
               const countQuery =
                 "SELECT COUNT(*) as count FROM TMTask " +
-                "WHERE type IN (0, 1) AND trashed = 0 " +
+                "WHERE type IN (0, 1) " +
                 "AND userModificationDate > ?" +
                 cutoffPart;
               const params: number[] = cutoffUnix ? [lastModified, cutoffUnix] : [lastModified];
@@ -622,14 +622,21 @@ export default defineSource({
           );
 
           // Emit progress on every cycle that has work — bootstrap is
-          // just an incremental with a bigger queue. Pin `cycleQueueTotal`
-          // in the cursor while paging so `total` stays stable; clear it
-          // when the cycle ends so the next cycle re-counts.
+          // just an incremental with a bigger queue. `processed` is the
+          // cycle's running count of rows read (trashed rows included),
+          // clamped to the pinned total. Both values ride in the cursor
+          // while paging and are cleared when the cycle ends, so the next
+          // cycle re-counts from zero.
+          const previouslyProcessed =
+            typeof cursor?.cycleProcessed === "number" && Number.isFinite(cursor.cycleProcessed)
+              ? Math.max(0, cursor.cycleProcessed)
+              : 0;
+          const cycleProcessed = previouslyProcessed + pageRows.length;
           const progress: SyncProgress | undefined =
             totalTasks !== undefined && totalTasks > 0
               ? {
                   phase: isBootstrap ? "bootstrap" : "incremental",
-                  processed: documents.length,
+                  processed: Math.min(cycleProcessed, totalTasks),
                   total: totalTasks,
                 }
               : undefined;
@@ -639,6 +646,7 @@ export default defineSource({
             {
               lastModifiedTimestamp: maxModified,
               cycleQueueTotal: hasMore ? totalTasks : undefined,
+              cycleProcessed: hasMore ? cycleProcessed : undefined,
             },
             {
               hasMore,

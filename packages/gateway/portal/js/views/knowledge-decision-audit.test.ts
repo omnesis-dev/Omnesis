@@ -6,7 +6,7 @@ import { decisionAuditPurposes, decisionAuditQuery } from "./knowledge-decision-
 it("offers every judgement purpose the gateway records, after an unfiltered choice", () => {
   expect(decisionAuditPurposes.map(([value]: [string, string]) => value)).toEqual([
     "", "discovery", "impact", "review", "urgency", "worth-gate", "record-check", "task-check", "task-propose",
-    "observation-salience", "mention-worth", "find-route",
+    "observation-salience", "mention-worth", "find-route", "merge-judge",
   ]);
 });
 it("passes purpose and page cursor to the server without a client-only page filter", () => {

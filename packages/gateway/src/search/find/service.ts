@@ -46,10 +46,11 @@ export class FindSearchService {
         throw new Error(decision.reason);
       if (decision.mode === "direct") {
         if (!this.deps.searchPipeline) throw new Error("The search index is unavailable.");
-        const response = await this.deps.searchPipeline.search({
-          text: input.text,
-          limit: input.limit ?? 25,
-        });
+        const response = await this.deps.searchPipeline.search(
+          { text: input.text, limit: input.limit ?? 25 },
+          undefined,
+          { signal },
+        );
         signal.throwIfAborted();
         const results = directFindResults(response.results);
         emit({

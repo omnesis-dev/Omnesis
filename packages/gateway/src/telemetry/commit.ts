@@ -3,7 +3,7 @@
 
 import { execFile } from "node:child_process";
 import { readFile, mkdtemp, rm } from "node:fs/promises";
-import { devNull, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,11 @@ import { fileURLToPath } from "node:url";
 const run = promisify(execFile);
 const shaPattern = /^[a-f0-9]{40}$/;
 const UPSTREAM = "https://github.com/omnesis-dev/Omnesis.git";
+// The empty config and graft file Git accepts on every platform. Git for Windows
+// maps `/dev/null` to its null device but refuses Node's `os.devNull` (`\\.\nul`)
+// with "Invalid argument", so every command would fail and a public checkout
+// would report custom.
+const GIT_EMPTY_FILE = "/dev/null";
 
 /** Never query a server with an unknown local SHA: that alone could leak fork history. */
 export async function publicGatewayCommit(signal: AbortSignal): Promise<string> {
@@ -39,11 +44,11 @@ export async function publicGatewayCommit(signal: AbortSignal): Promise<string> 
         Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith("GIT_")),
       ),
       GIT_CONFIG_NOSYSTEM: "1",
-      GIT_CONFIG_GLOBAL: devNull,
-      GIT_CONFIG_SYSTEM: devNull,
+      GIT_CONFIG_GLOBAL: GIT_EMPTY_FILE,
+      GIT_CONFIG_SYSTEM: GIT_EMPTY_FILE,
       GIT_TERMINAL_PROMPT: "0",
       GIT_NO_REPLACE_OBJECTS: "1",
-      GIT_GRAFT_FILE: devNull,
+      GIT_GRAFT_FILE: GIT_EMPTY_FILE,
     },
   };
   let remoteDirectory: string | undefined;

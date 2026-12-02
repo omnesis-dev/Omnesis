@@ -60,7 +60,7 @@ import { homedir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { defineCommand, parseArgs } from "citty";
-import { resolveHarnessBinary } from "@omnesis/agent-integration";
+import { resolveHarnessBinary, UPDATE_HARNESS_ENV } from "@omnesis/agent-integration";
 import {
   acquireUpdateLock,
   beginUpdateLockChildJoin,
@@ -226,6 +226,7 @@ import {
 } from "../update/interruption.js";
 import { nativeLauncherPath, prepareSourceRecoveryLauncher } from "../update/source-launcher.js";
 import { prepareNodeGypHeaders } from "../update/node-gyp-headers.js";
+import { abortableSleep, runThroughNpmPublishLag } from "../update/npm-publish-lag.js";
 import { buildHeapEnv, buildMemoryTight } from "../update/build-heap.js";
 import {
   buildToolsInstallCommand,
@@ -521,6 +522,11 @@ export interface UpdateFlowDeps {
    */
   prepareNodeGypHeaders?(rootDir: string): Promise<void>;
   /**
+   * The pause before a global install runs again while npm catches up with a
+   * publish (npm-publish-lag.ts); omitted = a real timer that `signal` ends.
+   */
+  sleep?(ms: number, signal?: AbortSignal): Promise<void>;
+  /**
    * Whether the tree just installed lacks ffmpeg-static, which npm drops without
    * an error when its binary download fails. Absent where the install is not
    * npm's: an image is built with it or not at all.
@@ -659,6 +665,13 @@ export interface UpdateFlowDeps {
    * SSH command or a service.
    */
   cliCommand(): CommandSpec;
+  /**
+   * The harness whose plugin ran this update on a fleet update's command,
+   * named by {@link UPDATE_HARNESS_ENV}. The run then fails unless it
+   * refreshed that harness's plugin: the plugin reports the exit status to
+   * the gateway as its own outcome, and restarts its harness only on success.
+   */
+  commandedHarness?: Harness;
   /** Host-wide update transaction, when this is an apply rather than a preview. */
   updateLock?: Pick<UpdateLock, "setProcessGroup" | "setStep" | "reclaim">;
   beginChildJoin?(): { joined(): void };
@@ -698,7 +711,9 @@ async function runStep(deps: UpdateFlowDeps, spec: CommandSpec): Promise<RunOutc
  * Run one command, turning a spawn failure into a non-zero outcome. A command
  * that names a `retry` gets its reset and one more run when it fails on its
  * own — not when it was killed, since a second run meets the same memory
- * shortage, and not once the update was interrupted. When the reset itself
+ * shortage, and not once the update was interrupted. A global npm install
+ * also runs again, after a pause, while npm reports a version it lists but
+ * does not serve yet (runThroughNpmPublishLag). When the reset itself
  * fails, the command's own failure is what the caller reports. Each run of
  * `npm ci` is preceded by the node-gyp header check, so a retry never builds
  * against the broken header cache that may have failed the first run.
@@ -739,7 +754,11 @@ async function attempt(
     }
   };
   await prepareHeaders();
-  const first = await once(spec);
+  const first = await runThroughNpmPublishLag(spec, once, {
+    ...(control?.signal ? { signal: control.signal } : {}),
+    ...(deps.sleep ? { sleep: deps.sleep } : {}),
+    notice: (message) => console.log(`${c.yellow}! ${message}${c.reset}`),
+  });
   const { retry } = spec;
   if (
     first.code === 0 ||
@@ -1769,6 +1788,9 @@ async function executeHostPlan(
           assertNever(step);
       }
     }
+    if (deps.commandedHarness) {
+      assertCommandedHarnessRefreshed(deps.commandedHarness, steps, unrefreshed, targetLabel);
+    }
     // The one line that says the update is done, after every step that could
     // still have undone it or left something on the previous build.
     const owed =
@@ -1793,6 +1815,34 @@ async function executeHostPlan(
     release?.();
     await daemons.startAll();
   }
+}
+
+/**
+ * Fail an update a harness plugin ran for itself when it left that plugin as
+ * it was. Everything else the run did stands; only its exit status changes,
+ * because the plugin reports a clean exit as its plugin installed and
+ * restarts its harness onto whatever is on disk. Run in whichever process
+ * executed the harness steps, so a continuation's exit status carries it.
+ */
+function assertCommandedHarnessRefreshed(
+  harness: Harness,
+  steps: readonly UpdateStep[],
+  unrefreshed: ReadonlySet<Harness>,
+  targetLabel: string,
+): void {
+  const planned = steps.some((step) => step.kind === "harness-refresh" && step.harness === harness);
+  if (planned && !unrefreshed.has(harness)) return;
+  const why = !planned
+    ? steps.some((step) => step.kind === "harness-authorize" && step.harness === harness)
+      ? `its connection needs a browser to re-authorize, so its plugin was not reinstalled`
+      : `this host's update found no ${harness} integration to refresh`
+    : `the ${harness} plugin refresh failed`;
+  throw new CliError(
+    `${c.red}The ${harness} plugin is still the previous one: ${why}. ` +
+      `The rest of this host is on ${targetLabel}. Run ` +
+      `${manualAuthorizeCommand(harness)} on this machine, then restart ${harness}.${c.reset}`,
+    EXIT_FAILURE,
+  );
 }
 
 /**
@@ -2023,7 +2073,8 @@ export async function updateNpmGlobal(
      * This run waited for another update on the host. An install that is
      * already on the target then still gets the rest of its host plan — the
      * harness plugin refreshed, the daemons reported — because that other
-     * update was not necessarily run for this host's roles.
+     * update was not necessarily run for this host's roles. A run a harness
+     * plugin commanded gets it too, for the plugin it was run for.
      */
     afterConcurrentUpdate?: boolean;
   },
@@ -2078,7 +2129,9 @@ export async function updateNpmGlobal(
     );
   }
   if (isUpToDate(deps.currentVersion, target)) {
-    if (!opts.afterConcurrentUpdate) {
+    // A harness plugin updating itself still needs its plugin refreshed: the
+    // package being current says nothing about the plugin packed from it.
+    if (!opts.afterConcurrentUpdate && !deps.commandedHarness) {
       console.log(`Already up to date (${normalizeVersion(deps.currentVersion)}).`);
       return target;
     }
@@ -2089,8 +2142,10 @@ export async function updateNpmGlobal(
       serviceDefinitions: deps.serviceDefinitions !== undefined,
     });
     console.log(
-      `Another update on this host already installed ${target} — nothing to install, ` +
-        `and no backup taken since nothing irreversible follows.`,
+      opts.afterConcurrentUpdate
+        ? `Another update on this host already installed ${target} — nothing to install, ` +
+            `and no backup taken since nothing irreversible follows.`
+        : `Already on ${target} — nothing to install; refreshing the ${deps.commandedHarness} plugin.`,
     );
     printPlan(steps, target);
     await executeHostPlan(
@@ -3412,7 +3467,7 @@ export const migrateToPackageCommand = defineCommand({
             ),
           canWrite: canWritePrefix,
           now: () => Date.now(),
-          sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+          sleep: abortableSleep,
           log: (message) => console.log(message),
           interruptions: updateInterruptionRouter,
           updateLock: lock,
@@ -3456,8 +3511,12 @@ function hostUpdateDeps(ctx: HostUpdateContext): {
     trusted = true;
   };
 
+  const commandedHarness = process.env[UPDATE_HARNESS_ENV]?.trim();
   const deps: UpdateFlowDeps = {
     run: spawnRunner,
+    ...((HARNESSES as readonly string[]).includes(commandedHarness ?? "")
+      ? { commandedHarness: commandedHarness as Harness }
+      : {}),
     checkSourceNode: (rootDir, commit) => assertSourceTargetNode(spawnRunner, rootDir, commit),
     applyState: updateApplyStateStore(configDir),
     interruptions: updateInterruptionRouter,

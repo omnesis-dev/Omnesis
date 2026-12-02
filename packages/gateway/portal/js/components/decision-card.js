@@ -14,7 +14,7 @@
  *
  * Two ledgers feed it. The run ledger (`cognition_decisions`: worth gate,
  * record check, task check, observation salience, date mention worth, search
- * routing) carries a verdict on the model's own ordinal scale; the knowledge
+ * routing, merge judge) carries a verdict on the model's own ordinal scale; the knowledge
  * ledger (discovery, impact, review, urgency) carries a score normalized to
  * 0–1 and a recommendation the engine may override. `decisionView` reads
  * either into one shape; each purpose's wording is data in the tables below,
@@ -45,6 +45,7 @@ export const DECISION_PURPOSES = [
   ["observation-salience", "Observation salience"],
   ["mention-worth", "Date mention worth"],
   ["find-route", "Search routing"],
+  ["merge-judge", "Merge judge"],
 ];
 const PURPOSE_LABELS = Object.fromEntries(DECISION_PURPOSES);
 export const decisionPurposeLabel = (purpose) => PURPOSE_LABELS[purpose] ?? purpose;
@@ -103,7 +104,32 @@ const LEDGER_OUTCOMES = {
   "find-route:agentic": { pass: ["agent research", "Routed to agent research."] },
   "find-route:direct": { pass: ["index search", "Routed to index search."] },
   "find-route:unavailable": { unavailable: ["unavailable", "Not judged; the search used the index."] },
+  // The merge judge's lane is what it decided (or, held, what the writer did
+  // not apply); `shadow` is the same verdict while the judge only observes.
+  "merge-judge:merge": {
+    pass: ["same person", "Merged as an undoable rule.", "pass"],
+    shadow: ["would merge", "Shadow judge: not acted on; the suggestion stays for you.", "neutral"],
+  },
+  "merge-judge:distinct": {
+    pass: ["different", "Dismissed; this pair is not suggested again.", "skip"],
+    shadow: ["would dismiss", "Shadow judge: not acted on; the suggestion stays for you.", "neutral"],
+  },
+  "merge-judge:unsure": {
+    pass: ["unsure", "Left for you to decide.", "warn"],
+    shadow: ["unsure", "Shadow judge: not acted on; the suggestion stays for you.", "neutral"],
+  },
+  "merge-judge:merge-held": {
+    pass: ["same person, held", "Not merged: a safeguard held it back (it involves you, a side is a shared mailbox or now resolves to someone else) or the suggestion was already settled.", "warn"],
+  },
+  "merge-judge:distinct-held": {
+    pass: ["different, not applied", "Not dismissed: the suggestion was already settled or gone.", "warn"],
+  },
+  "merge-judge:unavailable": {
+    unavailable: ["unavailable", "Not judged; the suggestion stays pending and is asked again.", "warn"],
+  },
 };
+/** Purposes whose lane is the outcome itself, already said by the verdict label. */
+const LANE_IN_LABEL = new Set(["find-route", "merge-judge"]);
 const RECOMMENDATIONS = { inspect: "inspect", skip: "skip", unavailable: "unavailable" };
 const TONES = { pass: "pass", inspect: "pass", skip: "skip", unavailable: "warn" };
 
@@ -114,10 +140,11 @@ function ledgerOutcome(d) {
   const adopted = d.verdict === "pass" && table?.adopted && d.score >= adoptionCut(d);
   const key = adopted
     ? d.enforced === false ? "wouldAdopt" : "adopted"
-    : d.verdict === "skip" && d.enforced === false ? "shadowSkip" : d.verdict;
+    : d.verdict === "skip" && d.enforced === false ? "shadowSkip"
+      : d.enforced === false && table?.shadow ? "shadow" : d.verdict;
   const entry = table?.[key] ?? table?.[d.verdict];
   if (!entry) return { label: d.verdict, tone: "neutral", sentence: null };
-  const tone = d.purpose === "find-route" && d.verdict === "pass" ? "neutral" : TONES[d.verdict] ?? "neutral";
+  const tone = entry[2] ?? (d.purpose === "find-route" && d.verdict === "pass" ? "neutral" : TONES[d.verdict] ?? "neutral");
   return { label: entry[0], tone, sentence: entry[1] };
 }
 
@@ -206,7 +233,7 @@ function Header({ view, as: Tag = "div", when = false }) {
     <strong class="decision-card-title">${view.title}</strong>
     <${Verdict} view=${view} />
     <${ScoreLine} view=${view} />
-    ${view.lane && !view.knowledge && view.purpose !== "find-route" && html`<span class="cognition-dim">${view.lane}</span>`}
+    ${view.lane && !view.knowledge && !LANE_IN_LABEL.has(view.purpose) && html`<span class="cognition-dim">${view.lane}</span>`}
     ${when && html`<span class="cognition-dim decision-card-when">${timestamp(view.createdAt)}</span>`}
   </${Tag}>`;
 }
@@ -225,6 +252,7 @@ function RecordRef({ view }) {
   if (!view.recordId) return null;
   if (view.purpose === "task-check" || view.purpose === "task-propose")
     return html`<a href=${internalKnowledgeHref(`loop:${view.recordId}`)}>Task <code>${view.recordId}</code></a>`;
+  if (view.purpose === "merge-judge") return html`Merge candidate <code>${view.recordId}</code>`;
   if (view.purpose === "observation-salience")
     return html`<a href=${`/portal/debug/brain/observations/${encodeURIComponent(view.recordId)}`}>Observation <code>${view.recordId}</code></a>`;
   return html`${view.recordText && html`<span class="cognition-decision-record">${view.recordText}</span> `}<code>${view.recordId}</code>`;
@@ -366,19 +394,19 @@ export function DecisionInspection({ data }) {
 }
 
 /** Loads the exact request and answer only while the disclosure is open. */
-export function DecisionPayloadLoader({ id, knowledge }) {
+export function DecisionPayloadLoader({ id, knowledge, load }) {
   const [open, setOpen] = useState(false);
   const [state, setState] = useState({ loading: true });
   useEffect(() => {
     if (!open) return undefined;
     let alive = true;
     setState({ loading: true });
-    (knowledge ? getKnowledgeDecision(id) : getCognitionDecisionInput(id)).then(
+    (load ? load(id) : knowledge ? getKnowledgeDecision(id) : getCognitionDecisionInput(id)).then(
       (data) => { if (alive) setState({ data }); },
       () => { if (alive) setState({ error: true }); },
     );
     return () => { alive = false; };
-  }, [open, id, knowledge]);
+  }, [open, id, knowledge, load]);
   return html`<details class="cognition-decision-details" onToggle=${(event) => setOpen(event.currentTarget.open)}>
     <summary>Request and answer</summary>
     ${open && (state.loading ? html`<p role="status">Loading decision…</p>`
@@ -392,9 +420,9 @@ export function DecisionPayloadLoader({ id, knowledge }) {
  * them on demand (the exact capture where one exists, else the ledger row's
  * retained copy); a decision served with its retained copy inline shows that.
  */
-function PayloadSection({ view }) {
+function PayloadSection({ view, loadPayload }) {
   if (view.reusedFrom) return null;
-  if (view.inspectable) return html`<${DecisionPayloadLoader} id=${view.id} knowledge=${view.knowledge} />`;
+  if (view.inspectable) return html`<${DecisionPayloadLoader} id=${view.id} knowledge=${view.knowledge} load=${loadPayload} />`;
   if (view.request || view.response)
     return html`<details class="cognition-decision-details"><summary>Request and answer</summary>
       <${DecisionPayload} request=${view.request} response=${view.response} fidelity="retained" redacted=${view.redacted} />
@@ -402,7 +430,7 @@ function PayloadSection({ view }) {
   return html`<p class="cognition-dim">No model request or answer is retained for this judgement.</p>`;
 }
 
-function Body({ view, showSubject }) {
+function Body({ view, showSubject, loadPayload }) {
   const about = showSubject ? html`<${Subject} view=${view} />` : null;
   const record = html`<${RecordRef} view=${view} />`;
   const run = html`<${RunRef} view=${view} />`;
@@ -430,27 +458,29 @@ function Body({ view, showSubject }) {
       ${view.workId && html`<dt>Work</dt><dd><code>${view.workId}</code></dd>`}
       <dt>Decision ID</dt><dd><code>${view.id}</code></dd>
     </dl></details>
-    <${PayloadSection} view=${view} />`;
+    <${PayloadSection} view=${view} loadPayload=${loadPayload} />`;
 }
 
 /**
  * One decision-model judgement. `layout="full"` renders the card in place;
  * `layout="compact"` folds it into a disclosure whose summary is the header.
  * `showSubject={false}` leaves out what the decision was about, for a surface
- * that is already about it.
+ * that is already about it. `loadPayload(id)` fetches the request and answer
+ * for a surface outside the Brain's debug routes; by default they come from
+ * the decision ledger's inspection route.
  */
-export function DecisionCard({ decision, layout = "full", showSubject = true }) {
+export function DecisionCard({ decision, layout = "full", showSubject = true, loadPayload }) {
   const view = decisionView(decision);
   if (layout === "compact")
     return html`<details class="decision-card decision-card--compact" data-decision-id=${view.id}>
       <${Header} view=${view} as="summary" when=${true} />
       <div class="decision-card-body">
-        <${Body} view=${view} showSubject=${showSubject} />
+        <${Body} view=${view} showSubject=${showSubject} loadPayload=${loadPayload} />
       </div>
     </details>`;
   return html`<article class="decision-card" data-decision-id=${view.id}>
     <${Header} view=${view} />
-    <${Body} view=${view} showSubject=${showSubject} />
+    <${Body} view=${view} showSubject=${showSubject} loadPayload=${loadPayload} />
   </article>`;
 }
 

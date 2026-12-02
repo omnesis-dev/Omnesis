@@ -69,7 +69,8 @@ public enum VisitSchema {
             kind: .constant(.visit),
             modality: .constant(.observed),
             status: .constant(.completed)
-        )
+        ),
+        sharedDiscriminatorColumn: "account_id"
     )
 
     /// Deterministic row id (and bound-document externalId) for a visit —

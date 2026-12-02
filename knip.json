@@ -99,6 +99,8 @@
         "@omnesis/provider-codex",
         "@omnesis/provider-coinbase",
         "@omnesis/provider-discord",
+        "@omnesis/provider-slack",
+        "@omnesis/provider-slack-synth",
         "@omnesis/provider-coinbase-synth",
         "@omnesis/provider-core-location-visits-synth",
         "@omnesis/provider-enable-banking",
@@ -111,6 +113,8 @@
         "@omnesis/provider-granola-synth",
         "@omnesis/provider-health-connect-synth",
         "@omnesis/provider-hermes",
+        "@omnesis/provider-kondo",
+        "@omnesis/provider-kondo-synth",
         "@omnesis/provider-immich",
         "@omnesis/provider-immich-synth",
         "@omnesis/provider-imap",
@@ -127,6 +131,8 @@
         "@omnesis/provider-outlook",
         "@omnesis/provider-outlook-synth",
         "@omnesis/provider-paperless",
+        "@omnesis/provider-quo",
+        "@omnesis/provider-quo-synth",
         "@omnesis/provider-pi",
         "@omnesis/provider-plaid",
         "@omnesis/provider-plaid-synth",
@@ -177,6 +183,9 @@
         "src/chrome/popup.ts",
         "src/chrome/notes.ts",
         "src/chrome/content.ts",
+        "src/safari/background-entry.ts",
+        "src/safari/content.ts",
+        "src/safari/popup.ts",
         "src/**/*.test.ts"
       ]
     },
@@ -189,6 +198,8 @@
     ".claude/**",
     "integrations/**",
     "extension/scripts/test-manifest.d.mts",
+    "extension/scripts/build-safari.d.mts",
+    "ios/Sources/OmnesisSafariExtension/Resources/**",
     "scripts/lib/check-process.d.mts"
   ],
   "rules": {

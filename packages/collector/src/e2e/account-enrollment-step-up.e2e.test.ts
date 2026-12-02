@@ -8,7 +8,8 @@
  * loosens the gateway, asked through the relay or by a device that joined on its own, waits for
  * that passkey on the gateway's own page: an admin credential alone, as a compromised relay
  * session or a stolen portal cookie would carry, mints no pairing code, makes no token, approves
- * no device and switches nothing to automatic.
+ * no device and switches nothing to automatic. An app confirms its own refused request on the
+ * gateway's page in its sign-in browser, and collects the step-up with its own credential.
  */
 
 import { mkdtemp, rm } from "node:fs/promises";
@@ -452,6 +453,120 @@ describe.skipIf(!browserReady)(
       );
       expect(await page.locator(".relay-step-up-sheet").count()).toBe(0);
       expect(owner.errors).toEqual([]);
+    }, 240_000);
+
+    /** A phone paired with admin access, whose requests come through the relay like the app's. */
+    async function relayedPhone(name: string) {
+      const phone = await gateway.json<{ device: { id: string }; token: string }>(
+        "/admin/devices",
+        {
+          method: "POST",
+          body: JSON.stringify({ name, kind: "ios", scopes: ["admin", "read"] }),
+        },
+      );
+      const send: typeof relayed = (path, init = {}) =>
+        relayed(path, { ...init, token: phone.token });
+      const mint = {
+        method: "POST",
+        path: "/admin/tokens",
+        body: JSON.stringify({ deviceId: phone.device.id, scopes: ["write:web"], name: "safari" }),
+      };
+      return { phone, send, mint };
+    }
+
+    /** The app's first steps after a 428: open a ceremony for exactly the refused request. */
+    async function openPhoneCeremony(
+      send: typeof relayed,
+      request: { method: string; path: string; body: string },
+    ) {
+      const refused = await send(request.path, { body: request.body });
+      expect(refused.status).toBe(428);
+      expect(refused.json).toMatchObject({ code: "STEP_UP_REQUIRED" });
+      const { method, path, bodySha256 } = refused.json.detail;
+      const opened = await send("/admin/step-up/page", {
+        body: JSON.stringify({ method, path, bodySha256 }),
+      });
+      expect(opened.status).toBe(200);
+      return opened.json as { ceremony: string; page: string; expiresAt: number };
+    }
+
+    test("the iPhone app's step-up: refused through the relay, the owner confirms on the gateway's page and the app collects the id with its own credential", async () => {
+      const { send, mint } = await relayedPhone("Fictional relayed iPhone");
+      const opened = await openPhoneCeremony(send, mint);
+      expect(opened.page).toBe(`${gateway.publicOrigin}/portal/step-up#${opened.ceremony}`);
+      const result = JSON.stringify({ ceremony: opened.ceremony });
+      expect((await send("/admin/step-up/page/result", { body: result })).status).toBe(409);
+
+      // The app's sign-in browser: the gateway's own page, no portal login.
+      const page = owner.page;
+      await page.goto(opened.page);
+      await page.getByText("Fictional relayed iPhone").waitFor({ timeout: 30_000 });
+      expect(await page.locator(".step-up-action").textContent()).toBe("Create an access token");
+      await page.getByRole("button", { name: "Confirm with passkey", exact: true }).click();
+      await page.getByText("Confirmed. Return to the app to finish.").waitFor({ timeout: 30_000 });
+      // The page only says where to return, with the ceremony; the step-up id is not in it.
+      expect(await page.getByRole("link", { name: "Return to the app" }).getAttribute("href")).toBe(
+        `omnesis-step-up://done?ceremony=${opened.ceremony}`,
+      );
+
+      // Another credential, here the gateway's admin through the relay, collects nothing.
+      expect((await relayed("/admin/step-up/page/result", { body: result })).status).toBe(404);
+      const collected = await send("/admin/step-up/page/result", { body: result });
+      expect(collected.status).toBe(200);
+      expect(collected.json).toEqual({
+        stepUpId: expect.any(String),
+        expiresAt: expect.any(Number),
+      });
+      expect(page.url()).not.toContain(collected.json.stepUpId);
+      // Collected once.
+      expect((await send("/admin/step-up/page/result", { body: result })).status).toBe(404);
+
+      const minted = await send(mint.path, { body: mint.body, stepUp: collected.json.stepUpId });
+      expect(minted.status).toBe(200);
+      expect(minted.json).toMatchObject({ scopes: ["write:web"], token: expect.any(String) });
+      // Reused: refused, so the app starts over.
+      const reused = await send(mint.path, { body: mint.body, stepUp: collected.json.stepUpId });
+      expect(reused.status).toBe(428);
+      const again = await openPhoneCeremony(send, mint);
+      expect(again.ceremony).not.toBe(opened.ceremony);
+    }, 240_000);
+
+    test("TM-01 (app step-up): an assertion for the phone's ceremony made on a relay page or a sibling gateway's page confirms nothing", async () => {
+      const { send, mint } = await relayedPhone("Fictional steered iPhone");
+      const opened = await openPhoneCeremony(send, mint);
+      // The page's routes are public, on the gateway's own name.
+      const publicPost = async (path: string, body: unknown) => {
+        const response = await gateway.throughRelay(path, {
+          method: "POST",
+          body: JSON.stringify(body),
+        });
+        return { status: response.status, json: JSON.parse(response.body) as Record<string, any> };
+      };
+      for (const from of [
+        world.relayOrigin,
+        `https://${hostedGatewayHostname(randomUUID(), RELAY_HOST)}:${world.dataPort}`,
+      ]) {
+        const ceremony = await publicPost("/devices/step-up/options", {
+          ceremony: opened.ceremony,
+        });
+        expect(ceremony.status).toBe(200);
+        expect(ceremony.json).toMatchObject({ purpose: "step-up", origin: gateway.publicOrigin });
+        const credential = await assertionOn(
+          owner,
+          from,
+          gatewayPasskeyChallenge("step-up", from, ceremony.json.challenge, ceremony.json.binding),
+        );
+        const refused = await publicPost("/devices/step-up", {
+          ceremony: opened.ceremony,
+          proof: { type: "gateway-passkey", challenge: ceremony.json.challenge, credential },
+        });
+        expect(refused.status, from).toBe(403);
+        expect(refused.json).toMatchObject({ code: "STEP_UP_REFUSED" });
+      }
+      // Still waiting for the owner: nothing to collect, and the token is not minted.
+      const result = JSON.stringify({ ceremony: opened.ceremony });
+      expect((await send("/admin/step-up/page/result", { body: result })).status).toBe(409);
+      expect((await send(mint.path, { body: mint.body })).status).toBe(428);
     }, 240_000);
   },
 );

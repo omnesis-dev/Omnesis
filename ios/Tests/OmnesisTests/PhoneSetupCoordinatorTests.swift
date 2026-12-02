@@ -78,7 +78,7 @@ final class PhoneSetupCoordinatorTests: XCTestCase {
 
         let other = makeSetup(host: host)
         other.holdForEvaluation(deviceId: otherDevice)
-        other.resetForUnpair()
+        other.endForPairingLoss()
         XCTAssertFalse(other.isGateActive)
     }
 
@@ -93,7 +93,7 @@ final class PhoneSetupCoordinatorTests: XCTestCase {
         XCTAssertFalse(setup.isGateActive)
     }
 
-    func testRepairKeepsSetupFinishedAndUnpairOffersItAgain() {
+    func testRepairKeepsSetupFinishedAndAnotherDeviceIsOfferedItAgain() {
         let host = FakePhoneSetupHost()
         let setup = makeSetup(host: host)
         setup.evaluateAutomaticPresentation(deviceId: device, anyPhoneSourceEnabled: false)
@@ -108,7 +108,7 @@ final class PhoneSetupCoordinatorTests: XCTestCase {
         setup.complete()
         setup.presentationDidEnd()
 
-        setup.resetForUnpair()
+        setup.resetForAnotherDevice()
         setup.evaluateAutomaticPresentation(deviceId: otherDevice, anyPhoneSourceEnabled: false)
         XCTAssertEqual(setup.presentation, .firstRun)
     }
@@ -431,7 +431,7 @@ extension PhoneSetupCoordinatorTests {
             await Task.yield()
         }
 
-        setup.resetForUnpair()
+        setup.endForPairingLoss()
         host.releaseHeldEnable()
         await run.value
 
@@ -439,6 +439,12 @@ extension PhoneSetupCoordinatorTests {
         XCTAssertFalse(setup.isGateActive)
         XCTAssertNil(setup.busyStepId)
         XCTAssertEqual(setup.flow, PhoneSetupFlow(includesConnected: true))
+        XCTAssertNotNil(
+            PhoneSetupProgressStore(defaults: defaults).progress(for: device),
+            "the run stays saved for this device, so pairing it again resumes the run"
+        )
+
+        setup.resetForAnotherDevice()
         XCTAssertNil(PhoneSetupProgressStore(defaults: defaults).progress(for: device))
     }
 

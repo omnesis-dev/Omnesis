@@ -10,6 +10,7 @@ import { SourceId, ProviderId, parseSourceId } from "@omnesis/types";
 import type { AppleRemindersSyncCursor, RawReminder } from "./types.js";
 import { validateAppleRemindersSyncCursor } from "./types.js";
 import { coreDataToISO, isoToCoreData } from "./note-parser.js";
+import { cycleProcessedAfter, cycleProcessedBefore } from "./cycle-progress.js";
 import { release } from "node:os";
 
 const log = createLogger("source:apple-reminders");
@@ -204,6 +205,10 @@ export class AppleRemindersSource {
     // pinned in the cursor so the progress bar's `total` stays stable
     // across pages. Bootstrap and incremental share the same model.
     let totalReminders: number | undefined = state?.cycleQueueTotal;
+    const processedBefore = cycleProcessedBefore(
+      totalReminders !== undefined,
+      state?.cycleProcessed,
+    );
     if (totalReminders === undefined) {
       const countParams: number[] = [lastModified, lastModified, lastModifiedPk];
       if (cutoffTimestamp !== null) countParams.push(cutoffTimestamp);
@@ -317,6 +322,7 @@ export class AppleRemindersSource {
     }
 
     const isBootstrap = lastModified === 0;
+    const processed = cycleProcessedAfter(processedBefore, pageRows.length, totalReminders);
 
     log.info(
       `Sync produced ${allDocuments.length} docs, -${allDeletedIds.length} (${isBootstrap ? "bootstrap" : "incremental"}, hasMore: ${hasMore})`,
@@ -329,13 +335,14 @@ export class AppleRemindersSource {
         lastModifiedTimestamp: maxModified,
         lastModifiedPk: maxModifiedPk,
         cycleQueueTotal: hasMore ? totalReminders : undefined,
+        cycleProcessed: hasMore ? processed : undefined,
       } satisfies AppleRemindersSyncCursor,
       hasMore,
       progress:
         totalReminders > 0
           ? {
               phase: isBootstrap ? "bootstrap" : "incremental",
-              processed: allDocuments.length,
+              processed,
               total: totalReminders,
             }
           : undefined,

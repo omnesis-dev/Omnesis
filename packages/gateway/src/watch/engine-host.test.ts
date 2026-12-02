@@ -2219,6 +2219,38 @@ describe("a host with a journal history reader", () => {
     }
   });
 
+  it("reads nothing ahead, and nothing on the main thread, for a watch that does not wait for the index", async () => {
+    journal.commit({
+      events: [
+        mail(1, FIRST, "one"),
+        {
+          kind: "doc.indexed",
+          occurredAt: at(1),
+          observedAt: at(1),
+          payload: { docId: FIRST, eventIndexedAt: at(1) },
+        },
+      ],
+    });
+    addWatch(fromAlice(await fingerprint()), 0);
+    let readAhead = 0;
+    const direct = journal.documentAt.bind(journal);
+    journal.documentAt = () => {
+      throw new Error("the main thread read the journal for a document");
+    };
+    try {
+      const result = await hostWith(() => {
+        readAhead += 1;
+        return Promise.resolve(new Map());
+      }).evaluate();
+
+      expect(result.firings).toBe(1);
+      expect(result.paused).toBe(0);
+      expect(readAhead).toBe(0);
+    } finally {
+      journal.documentAt = direct;
+    }
+  });
+
   it("reads on the main thread when the reader fails, and decides the same", async () => {
     await twoIndexedMails();
     const result = await hostWith(() =>

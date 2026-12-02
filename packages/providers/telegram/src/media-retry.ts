@@ -42,7 +42,8 @@ export function isProcessableKind(kind: TgMediaKind): boolean {
  *                      it enrolled (a PDF whose scanned pages await OCR).
  * - `empty`          — an attachment with no text in it.
  * - `transient`      — the download failed and may succeed later; counts toward
- *                      giving up. `retryAfterSec` is Telegram's own wait.
+ *                      giving up unless `keepTrying` (a voice note, retried at
+ *                      the capped backoff). `retryAfterSec` is Telegram's own wait.
  * - `process-failed` — bytes in hand, but no transcriber or extractor could
  *                      run; retried at the capped backoff, never given up.
  * - `terminal`       — Telegram no longer has the file.
@@ -52,7 +53,7 @@ export type MediaOutcome =
   | { kind: "transcribed"; text: string }
   | { kind: "extracted"; extraction: string; complete: boolean }
   | { kind: "empty" }
-  | { kind: "transient"; error: string; retryAfterSec?: number }
+  | { kind: "transient"; error: string; retryAfterSec?: number; keepTrying?: boolean }
   | { kind: "process-failed"; error: string }
   | { kind: "terminal"; error: string }
   | { kind: "skipped"; reason: string };

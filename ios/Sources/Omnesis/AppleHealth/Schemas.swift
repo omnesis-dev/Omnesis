@@ -10,6 +10,11 @@ import Foundation
 /// `/analytics/ingest` call via `SyncResult.schema` so the gateway
 /// creates tables on first sight and evolves them via ALTER TABLE
 /// when new columns appear in later pages.
+///
+/// Every table names `account_id` as its account column, so another Apple
+/// Health account on the same gateway (a second phone under a different
+/// account, a synthetic twin) shares the tables without either account's
+/// deletions reaching the other's rows.
 public enum HealthSchemas {
     private static let sleepStages = [
         "inBed", "asleepUnspecified", "asleepCore", "asleepDeep", "asleepREM", "awake",
@@ -161,7 +166,8 @@ public enum HealthSchemas {
             record: RecordDisplaySpec(
                 titleColumns: ["metric_slug"],
                 keyColumns: ["metric_slug", "value", "unit", "start_time"]
-            )
+            ),
+            sharedDiscriminatorColumn: "account_id"
         )
     }
 
@@ -243,7 +249,8 @@ public enum HealthSchemas {
             "SELECT date_trunc('day', start_time) AS night, SUM(date_diff('minute', start_time, end_time))/60.0 AS hours FROM health_sleep WHERE stage IN ('asleepCore','asleepDeep','asleepREM','asleepUnspecified') GROUP BY night ORDER BY night DESC LIMIT 14",
         ],
         semanticTimeColumn: "start_time",
-        record: RecordDisplaySpec(titleColumns: ["stage"], keyColumns: ["stage", "start_time", "end_time"])
+        record: RecordDisplaySpec(titleColumns: ["stage"], keyColumns: ["stage", "start_time", "end_time"]),
+        sharedDiscriminatorColumn: "account_id"
     )
 
     /// Specialized — mindfulness is just session intervals, no value.
@@ -271,7 +278,8 @@ public enum HealthSchemas {
         // Each mindful session also mints a searchable summary document
         // whose externalId == this row's id — declare the 1:1 doc↔row
         // same-entity edge.
-        boundDocument: BoundDocumentSpec(externalIdColumns: ["id"])
+        boundDocument: BoundDocumentSpec(externalIdColumns: ["id"]),
+        sharedDiscriminatorColumn: "account_id"
     )
 
     /// Specialized — workouts record duration + distance + kcal as
@@ -309,7 +317,8 @@ public enum HealthSchemas {
         // Each workout also mints a searchable summary document whose
         // externalId == this row's id — declare the 1:1 doc↔row
         // same-entity edge.
-        boundDocument: BoundDocumentSpec(externalIdColumns: ["id"])
+        boundDocument: BoundDocumentSpec(externalIdColumns: ["id"]),
+        sharedDiscriminatorColumn: "account_id"
     )
 
     /// Specialized — mood carries structured, non-numeric fields (kind,
@@ -358,7 +367,8 @@ public enum HealthSchemas {
         // Each mood log also mints a searchable summary document whose
         // externalId == this row's id — declare the 1:1 doc↔row
         // same-entity edge, same as workouts / mindful sessions.
-        boundDocument: BoundDocumentSpec(externalIdColumns: ["id"])
+        boundDocument: BoundDocumentSpec(externalIdColumns: ["id"]),
+        sharedDiscriminatorColumn: "account_id"
     )
 
     /// Lookup by category — SampleReader calls this to attach schema to

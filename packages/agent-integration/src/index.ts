@@ -45,6 +45,7 @@ export {
 export { agentIntegrationVersion, describeVersionDrift } from "./version.js";
 export { capDeviceUpdateDetail, summarizeCommandFailure } from "./command-output.js";
 export { resolveHarnessBinary, resolveHarnessCommand } from "./harness-command.js";
+export { UPDATE_HARNESS_ENV, type HarnessSelfUpdater } from "./self-update.js";
 export { integrationOAuthFetch } from "./native-answer-mcp.js";
 export { FORWARDED_TOOL_NAMES } from "./forwarded-tools.js";
 export {

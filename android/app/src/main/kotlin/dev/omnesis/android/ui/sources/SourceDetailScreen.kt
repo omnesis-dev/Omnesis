@@ -71,6 +71,7 @@ import dev.omnesis.android.designsystem.components.NoticeUi
 import dev.omnesis.android.designsystem.components.OmnesisStatePill
 import dev.omnesis.android.designsystem.components.SourceIcon
 import dev.omnesis.android.designsystem.components.SourceIconModel
+import dev.omnesis.android.designsystem.components.SyncProgressIndicator
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
@@ -314,17 +315,15 @@ private fun StatusSection(detail: SourceDetailUi, onOpenSourceNotices: () -> Uni
         }
         detail.lastSyncAt?.let { KV("Last sync", formatTimeAgo(it) ?: it) }
         detail.unit?.let { KV("Unit", it) }
-        if (detail.syncState == "syncing") {
-            val progressText = when {
-                detail.progressTotal != null && detail.progressDone != null -> "${detail.progressDone} / ${detail.progressTotal}"
-                detail.progressDone != null -> "${detail.progressDone} processed"
-                else -> null
-            }
-            progressText?.let { KV("Progress", it) }
-            detail.progressPercent?.let { OmProgressBar(it) }
-            detail.progressMessage?.let {
-                Text(it, fontSize = 11.sp, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+        if (detail.syncState == "syncing" &&
+            (detail.progressPercent != null || detail.progressDone != null || detail.progressMessage != null)
+        ) {
+            SyncProgressIndicator(
+                label = detail.progressMessage,
+                processed = detail.progressDone ?: 0,
+                total = detail.progressTotal,
+                fraction = detail.progressPercent?.let { (it / 100.0).toFloat() },
+            )
         }
         detail.percentIndexed?.let { pct ->
             val p = pct.coerceIn(0.0, 100.0)

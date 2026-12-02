@@ -53,17 +53,35 @@
  *     `selfMatched: true`; mapping it otherwise undoes the recognition for
  *     that session.
  *   - `GET /recordings/self-voice` says whether the owner's voice is enrolled
- *     and can be used (`inference.recordings.selfVoice`).
+ *     and can be used (`inference.recordings.selfVoice`): `profile` is the one
+ *     enrolled from the asking device, `profiles` every one by device.
  *   - `PUT /recordings/self-voice` enrols it from a multipart `audio` part of
- *     the owner reading aloud, replacing any before; only one mean voice
- *     vector is kept. 409 `SELF_VOICE_OFF` while the setting is off, 503
+ *     the owner reading aloud, for the asking device (a portal session has
+ *     none), replacing the one before there; only one mean voice vector per
+ *     device is kept. 409 `SELF_VOICE_OFF` while the setting is off, 503
  *     `VOICES_UNAVAILABLE` while voices cannot be separated, 422
  *     `SELF_VOICE_UNREADABLE`, `SELF_VOICE_TOO_SHORT` or
  *     `SELF_VOICE_SEVERAL_VOICES` for a clip that cannot be enrolled, and 409
  *     `SELF_VOICE_SUPERSEDED` when the voice was deleted, switched off or
- *     enrolled again by a later request while the clip was being read.
- *   - `DELETE /recordings/self-voice` deletes it, and refuses enrolments still
- *     under way.
+ *     enrolled again on the same device by a later request while the clip was
+ *     being read.
+ *   - `DELETE /recordings/self-voice` deletes the asking device's voice, or
+ *     with `?device=<id>` that device's (`none`: the one enrolled with no
+ *     device), and refuses enrolments there still under way.
+ *   - `GET /recordings/voices` lists the voices of other people the owner
+ *     enrolled (`inference.recordings.knownVoices`), each with who it is.
+ *   - `POST /recordings/voices` enrols one from a multipart `audio` part of
+ *     that person reading aloud and a `personId` or `name` field; with a
+ *     `voiceId` field, it enrols that voice again. 409 `KNOWN_VOICES_OFF`
+ *     while the setting is off, 503 `VOICES_UNAVAILABLE`, 422
+ *     `VOICE_UNREADABLE`, `VOICE_TOO_SHORT` or `VOICE_SEVERAL_VOICES`, 400 for
+ *     a person id that names nobody, 404 for a voice id that names no voice,
+ *     and 409 `VOICE_SUPERSEDED` when the voice was deleted, switched off or
+ *     enrolled again while the clip was being read.
+ *   - `DELETE /recordings/voices/:voiceId` deletes one; 404 when there is none.
+ *   - A speaker the gateway recognised by one of those voices reads
+ *     `voiceMatched: true`; mapping it otherwise undoes the recognition, and
+ *     that voice names nobody else in that session.
  *
  * Scope: `write:omnesis-recordings` (satisfied by admin).
  */
@@ -83,6 +101,8 @@ import { enforceWriteScopeForSource, scope } from "../scope.js";
 import {
   addRecordingParticipantBody,
   dismissRecordingSuggestionBody,
+  enrollKnownVoiceFields,
+  knownVoiceId,
   finishRecordingBody,
   setRecordingTitleBody,
   listRecordingsQuery,
@@ -109,6 +129,8 @@ import type { RouteApp } from "./types.js";
 /** The largest chunk accepted: several minutes of compressed speech, or a minute of WAV. */
 export const MAX_RECORDING_CHUNK_BYTES = 10 * 1024 * 1024;
 const METADATA_ALLOWANCE_BYTES = 16 * 1024;
+/** The longest device id a self-voice deletion may name. */
+const MAX_DEVICE_ID_LENGTH = 200;
 /** A media type served back as it was uploaded: audio, and nothing that could carry parameters. */
 const AUDIO_TYPE = /^audio\/[a-z0-9.+-]{1,64}$/i;
 
@@ -263,7 +285,7 @@ export function mountRecordingRoutes(app: RouteApp, deps: RecordingRoutesDeps): 
   app.get("/recordings/self-voice", scope.writeAny(), (c) => {
     enforceScope(c);
     c.header("Cache-Control", "no-store");
-    return c.json(deps.service.selfVoiceStatus());
+    return c.json(deps.service.selfVoiceStatus(c.get("auth").deviceId));
   });
 
   app.put(
@@ -289,6 +311,7 @@ export function mountRecordingRoutes(app: RouteApp, deps: RecordingRoutesDeps): 
       const outcome = await deps.service.enrollSelfVoice(
         new Uint8Array(await audio.arrayBuffer()),
         audio.type || "application/octet-stream",
+        c.get("auth").deviceId,
       );
       switch (outcome.kind) {
         case "enrolled":
@@ -334,7 +357,113 @@ export function mountRecordingRoutes(app: RouteApp, deps: RecordingRoutesDeps): 
 
   app.delete("/recordings/self-voice", scope.writeAny(), async (c) => {
     enforceScope(c);
-    await deps.service.deleteSelfVoice();
+    const device = c.req.query("device");
+    if (device !== undefined && (device.length === 0 || device.length > MAX_DEVICE_ID_LENGTH)) {
+      throw new BadRequestError("device must be a device id or none");
+    }
+    await deps.service.deleteSelfVoice({
+      deviceId: device === undefined ? c.get("auth").deviceId : device === "none" ? null : device,
+    });
+    return c.body(null, 204);
+  });
+
+  // Also before `/recordings/:id`.
+  app.get("/recordings/voices", scope.writeAny(), (c) => {
+    enforceScope(c);
+    c.header("Cache-Control", "no-store");
+    return c.json(deps.service.knownVoicesStatus());
+  });
+
+  app.post(
+    "/recordings/voices",
+    scope.writeAny(),
+    bodyLimit({
+      maxSize: MAX_RECORDING_CHUNK_BYTES + METADATA_ALLOWANCE_BYTES,
+      onError: (c) => c.json(tooLarge, 413),
+    }),
+    async (c) => {
+      enforceScope(c);
+      let form: FormData;
+      try {
+        form = await c.req.formData();
+      } catch {
+        throw new BadRequestError("expected a multipart/form-data body");
+      }
+      const audio = form.get("audio");
+      if (!(audio instanceof File) || audio.size === 0) {
+        throw new BadRequestError("missing the audio part");
+      }
+      if (audio.size > MAX_RECORDING_CHUNK_BYTES) return c.json(tooLarge, 413);
+      const raw: Record<string, string> = {};
+      for (const key of ["personId", "name", "voiceId"]) {
+        const value = form.get(key);
+        if (typeof value === "string") raw[key] = value;
+      }
+      const fields = enrollKnownVoiceFields.safeParse(raw);
+      if (!fields.success) {
+        throw new ValidationError("expected a personId or a name, and optionally a voiceId", {
+          issues: fields.error.issues,
+        });
+      }
+      const { voiceId, ...who } = fields.data;
+      const outcome = await deps.service.enrollKnownVoice(
+        new Uint8Array(await audio.arrayBuffer()),
+        audio.type || "application/octet-stream",
+        "personId" in who ? { personId: who.personId } : { name: who.name },
+        voiceId,
+      );
+      switch (outcome.kind) {
+        case "enrolled":
+          return c.json(outcome.voice, voiceId === undefined ? 201 : 200);
+        case "off":
+          throw new HttpError(
+            409,
+            "KNOWN_VOICES_OFF",
+            "Recognising other voices is off: set inference.recordings.knownVoices to match.",
+          );
+        case "unavailable":
+          throw new HttpError(
+            503,
+            "VOICES_UNAVAILABLE",
+            "Voices cannot be told apart yet: speakers are off, or the voice models are still downloading.",
+          );
+        case "unreadable":
+          throw new HttpError(422, "VOICE_UNREADABLE", "The recording could not be read.");
+        case "too-short":
+          throw new HttpError(
+            422,
+            "VOICE_TOO_SHORT",
+            `The recording holds ${Math.round(outcome.speechMs / 1000)} seconds of speech; read aloud for at least ${Math.round(MIN_ENROLMENT_SPEECH_MS / 1000)}.`,
+            { speechMs: outcome.speechMs, minSpeechMs: MIN_ENROLMENT_SPEECH_MS },
+          );
+        case "several-voices":
+          throw new HttpError(
+            422,
+            "VOICE_SEVERAL_VOICES",
+            "More than one voice is heard in the recording; record one person alone.",
+          );
+        case "no-such-person":
+          throw new BadRequestError("no such person");
+        case "missing":
+          throw new NotFoundError("voice not found");
+        case "superseded":
+          throw new HttpError(
+            409,
+            "VOICE_SUPERSEDED",
+            "The voice was deleted, switched off or enrolled again while this recording was being read; nothing was stored.",
+          );
+        default:
+          return assertNever(outcome);
+      }
+    },
+  );
+
+  app.delete("/recordings/voices/:voiceId", scope.writeAny(), async (c) => {
+    enforceScope(c);
+    const id = knownVoiceId.safeParse(c.req.param("voiceId"));
+    if (!id.success || !(await deps.service.deleteKnownVoice(id.data))) {
+      throw new NotFoundError("voice not found");
+    }
     return c.body(null, 204);
   });
 

@@ -83,9 +83,14 @@ export function omatelFixture(): OmatelFixture {
     messages: () => (messages ??= open("messages.db", MESSAGES_DDL)),
     calls: () => (calls ??= open("calls.db", CALLS_DDL)),
     hide(file) {
-      // Everything committed is in the main file, so the store that comes
-      // back is the one that went.
-      for (const db of [messages, calls]) db?.pragma("wal_checkpoint(TRUNCATE)");
+      // Closing the fixture's own handles checkpoints each store into its
+      // main file, so the store that comes back is the one that went, and
+      // frees the files: Windows refuses to rename a file, or a folder
+      // holding one, while a handle is open on it. The next `calls()` or
+      // `messages()` opens the store again.
+      messages?.close();
+      calls?.close();
+      messages = calls = undefined;
       const from = file ? join(dir, file) : dir;
       const away = `${from}.away`;
       renameSync(from, away);

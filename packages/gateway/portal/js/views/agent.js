@@ -57,6 +57,7 @@ import {
 import { getAgentModel } from "../api.js";
 import { AgentCloudInferenceRecovery, cloudInferenceRecovery } from "./agent-cloud-inference.js";
 import { ProviderIcon } from "../components/provider-icon.js";
+import { ConfidentialShield } from "../components/confidential-shield.js";
 
 export function loadPersistedConversation(client, id) {
   return client.listConversationMessages(id, { limit: 25 });
@@ -1191,6 +1192,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
               <div class="agent-model-header">
                 <${ProviderIcon} providerId=${agentModel.providerId} />
                 <span>${agentModel.providerLabel} · ${agentModel.modelName}</span>
+                ${agentModel.confidential ? html`<${ConfidentialShield} focusable />` : null}
                 ${developer && state.sessionId
                   ? html`<${DevAnnotateButton}
                       target=${{

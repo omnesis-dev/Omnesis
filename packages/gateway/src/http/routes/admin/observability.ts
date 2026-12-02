@@ -15,6 +15,7 @@ const SYNTHETIC_PERIODIC_TASKS = new Set([
   "backfill.interactionScoresRefresh",
   "backfill.peopleCountsRefresh",
   "backfill.mergeCandidatesDetect",
+  "backfill.mergeJudge",
   "backfill.linkBatch",
   "backfill.linkReconcile",
   "nearDup.inboxFlush",

@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { devNull, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { isEntryScript } from "../lib/is-entry-script.mjs";
 
@@ -22,6 +22,11 @@ const UPSTREAM = "https://github.com/omnesis-dev/Omnesis.git";
 const SHA = /^[a-f0-9]{40}$/;
 const DIGEST = /^[a-f0-9]{64}$/;
 const PROOF_PATH = "packages/gateway/telemetry-build.json";
+// The empty config and graft file Git accepts on every platform. Git for Windows
+// maps `/dev/null` to its null device but refuses Node's `os.devNull` (`\\.\nul`)
+// with "Invalid argument", so every command would fail and a public build would
+// report custom.
+const GIT_EMPTY_FILE = "/dev/null";
 
 // These are the runtime-build stage's COPY inputs. Tests bind this list to the
 // Dockerfile. Dependency outputs are excluded; npm installs them from the lockfile.
@@ -109,10 +114,10 @@ export function telemetryBuildCommit(
     ...inherited,
     GIT_TERMINAL_PROMPT: "0",
     GIT_NO_REPLACE_OBJECTS: "1",
-    GIT_GRAFT_FILE: devNull,
+    GIT_GRAFT_FILE: GIT_EMPTY_FILE,
     GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: devNull,
-    GIT_CONFIG_SYSTEM: devNull,
+    GIT_CONFIG_GLOBAL: GIT_EMPTY_FILE,
+    GIT_CONFIG_SYSTEM: GIT_EMPTY_FILE,
   };
   const git = (args, cwd = root) =>
     run("git", args, {

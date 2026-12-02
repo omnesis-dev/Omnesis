@@ -597,8 +597,9 @@ function runSchemaSetupInTxn(db: Db): void {
   // gateway, so deleting its `sources` row doesn't stop it — the next
   // ingest would auto-recreate it. A row here makes removal stick: ingest
   // rejects pushes for the id and auto-register refuses to resurrect it,
-  // until an explicit re-enable (re-pair / re-opt-in / portal Add) clears
-  // the tombstone. See `SourceRepository` removal-tombstone helpers.
+  // until an explicit re-enable (re-pairing a device that hosted it, the
+  // device re-adding it, or portal Add) clears the tombstone. See the
+  // `SourceRepository` removal-tombstone helpers.
   db.exec(`
     CREATE TABLE IF NOT EXISTS removed_sources (
       id TEXT PRIMARY KEY,
@@ -608,6 +609,21 @@ function runSchemaSetupInTxn(db: Db): void {
       cleanup_done_at INTEGER
     )
   `);
+  // The devices that hosted a source when it was removed: its owner and every
+  // member. Pairing one of those devices again lifts the tombstone for the
+  // source types that device may write (the documented way to resume a
+  // removed push source); pairing any other device leaves it in place. The
+  // rows go with their tombstone (see the SourceRepository helpers).
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS removed_source_hosts (
+      source_id TEXT NOT NULL,
+      device_id TEXT NOT NULL,
+      PRIMARY KEY (source_id, device_id)
+    )
+  `);
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_removed_source_hosts_device ON removed_source_hosts(device_id)",
+  );
 
   // Durable per-document tombstones for the single-document privacy delete
   // (`DELETE /documents/:id`). A document's natural dedup key is
@@ -1070,6 +1086,14 @@ function runSchemaSetupInTxn(db: Db): void {
   );
   db.exec(
     "CREATE INDEX IF NOT EXISTS idx_near_dup_edges_b ON near_dup_edges(doc_b, algo_version, jaccard DESC)",
+  );
+  // Serves only the near-dup sweep's search for edges of a version other than
+  // the active one (`STALE_ALGO_DELETE_SQL`), which filters on the same
+  // `+algo_version` expression. An index on the bare column would also match
+  // `algo_version = ? AND (doc_a = ? OR doc_b = ?)`, and SQLite would pick it
+  // over the two indexes above, reading every edge instead of one document's.
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_near_dup_edges_stale_algo ON near_dup_edges(+algo_version)",
   );
 
   db.exec(`

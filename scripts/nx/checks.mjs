@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { nodeCommandInvocation } from "../../packages/core/src/node-command.ts";
 import { runCheckCommand, checkFailureMessage } from "../lib/check-process.mjs";
@@ -16,6 +17,7 @@ import {
   bundleTestArgs,
   uncoveredE2ETests,
 } from "./bundles.mjs";
+import { reachedFiles } from "./test-reach.mjs";
 import { assertTreeFingerprint, treeFingerprint } from "./tree-state.mjs";
 
 const require = createRequire(import.meta.url);
@@ -316,28 +318,156 @@ export function workspaceProjects() {
   return queryNx(["show", "projects", "--json"]);
 }
 
-export function buildPlan({ base = "origin/main", extraBundles = [], files: filesOverride } = {}) {
+/**
+ * A child that answers affected-project queries from one Nx project graph
+ * (`affected-projects.mjs`). The graph is what makes a query cost seconds, so
+ * every plan of one tree shares it. The child does not keep this process
+ * alive while no query is waiting, and it exits once this process does.
+ */
+export class AffectedProjects {
+  constructor(script = fileURLToPath(new URL("./affected-projects.mjs", import.meta.url))) {
+    this.script = script;
+    this.pending = new Map();
+    this.nextId = 0;
+    this.attempt = 0;
+    this.start();
+  }
+
+  start() {
+    this.attempt += 1;
+    const child = spawn(process.execPath, [this.script], {
+      env: { ...process.env, NX_DAEMON: "false" },
+      stdio: ["ignore", "pipe", "pipe", "ipc"],
+    });
+    const printed = { stdout: "", stderr: "" };
+    for (const stream of ["stdout", "stderr"]) {
+      child[stream].setEncoding("utf8");
+      child[stream].on(
+        "data",
+        (chunk) => (printed[stream] = (printed[stream] + chunk).slice(-4000)),
+      );
+      child[stream].unref();
+    }
+    const failed = (error) => this.failed(child, { ...printed, ...error });
+    child.on("error", (error) => failed({ code: error.code, message: error.message }));
+    child.on("close", (status, signal) => failed({ status, signal }));
+    child.on("message", (message) => {
+      if (child !== this.child) return;
+      if (message.ready) {
+        this.ready = true;
+        for (const [id, request] of this.pending) child.send({ id, files: request.files });
+        return;
+      }
+      const request = this.pending.get(message.id);
+      if (!request) return;
+      this.pending.delete(message.id);
+      if (message.error) request.reject(new Error(`Nx affected query failed:\n${message.error}`));
+      else request.resolve(message.projects);
+      this.idle();
+    });
+    child.unref();
+    this.child = child;
+    this.ready = false;
+    this.idle();
+  }
+
+  /** Hold this process open only while a query waits for its answer. */
+  idle() {
+    if (this.pending.size) this.child.channel?.ref();
+    else this.child.channel?.unref();
+  }
+
+  /** The projects `nx show projects --affected --files=<files> --json` names. */
+  query(files) {
+    if (this.error) return Promise.reject(this.error);
+    return new Promise((resolve, reject) => {
+      const id = this.nextId++;
+      this.pending.set(id, { files, resolve, reject });
+      if (this.ready) this.child.send({ id, files });
+      this.idle();
+    });
+  }
+
+  /**
+   * The child ended before it was closed. Like `jsonCommand`, a child that
+   * dies without a word on stderr is started once more for the queries still
+   * waiting; any other ending fails them with what the child printed.
+   */
+  failed(child, ending) {
+    if (child !== this.child || this.closed || this.error) return;
+    const failure = commandFailure(process.execPath, child.spawnargs.slice(1), ending);
+    const ran = !ending.code && (ending.signal || typeof ending.status === "number");
+    if (ran && !ending.stderr?.trim() && this.attempt === 1) {
+      process.stderr.write(`${failure.message}\nTrying once more.\n`);
+      this.start();
+      return;
+    }
+    this.error = failure;
+    for (const request of this.pending.values()) request.reject(failure);
+    this.pending.clear();
+  }
+
+  close() {
+    this.closed = true;
+    if (this.child.connected) this.child.disconnect();
+  }
+}
+
+/** The Nx graph and unit reach shared by every plan of the current tree. */
+let planning = null;
+
+function planningSession(state) {
+  const key = JSON.stringify([process.cwd(), state.mergeBase, state.fingerprint]);
+  if (planning?.key !== key) {
+    releasePlanning();
+    planning = { key, affected: null, reach: null };
+  }
+  return planning;
+}
+
+/** Stop the child holding the Nx project graph. The next plan starts a new one. */
+export function releasePlanning() {
+  planning?.affected?.close();
+  planning = null;
+}
+
+/**
+ * The checks a change needs. Plans of one tree share its Nx project graph and
+ * unit reach; call `releasePlanning` once no more plans are coming.
+ */
+export async function buildPlan({
+  base = "origin/main",
+  extraBundles = [],
+  files: filesOverride,
+} = {}) {
   const uncovered = uncoveredE2ETests();
   if (uncovered.length) {
     throw new Error(`E2E tests are not assigned to a bundle: ${uncovered.join(", ")}`);
   }
   const state = treeFingerprint(base);
+  const session = planningSession(state);
   if (filesOverride) state.files = [...new Set(filesOverride)].sort();
   const selectedFiles = selectionFiles(state.mergeBase, state.files);
   const nxFiles = selectedFiles.filter((file) => !isTargetedTooling(file));
   const unsupported = selectedFiles.filter((file) => !isKnown(file));
   const broad = unsupported.length > 0 || selectedFiles.some(isGlobal);
   // A broad plan runs the all-project tasks, so it needs no project graph.
-  let projects = [];
-  if (!broad && nxFiles.length) {
-    projects = queryNx([
-      "show",
-      "projects",
-      "--affected",
-      `--files=${nxFiles.join(",")}`,
-      "--json",
+  const narrow = !broad && nxFiles.length > 0;
+  // The graph is computed in its child while the unit reach is loaded here.
+  if (narrow) session.affected ??= new AffectedProjects();
+  const affected = narrow ? session.affected.query(nxFiles) : Promise.resolve([]);
+  // Observed below; a reach failure first must not leave it unhandled.
+  affected.catch(() => {});
+  // A project whose unit config tests or measures another project's files
+  // runs when one of them changes. Nx sees the same files as the project's
+  // `unitReach` input, but the portal-only narrowing below drops what it adds.
+  // The configs are loaded in a child process, as TypeScript.
+  if (narrow)
+    session.reach ??= jsonCommand(process.execPath, [
+      fileURLToPath(new URL("./test-reach.mjs", import.meta.url)),
     ]);
-  }
+  const reaching = narrow ? reachedFiles(session.reach, nxFiles) : {};
+  const projects = await affected;
   if (selectedFiles.some(isTargetedTooling)) projects.push("omnesis-workspace");
   const selectedBundles = new Set(
     broad ? [...allE2EBundles, ...allNativeBundles] : behavioralBundles(selectedFiles),
@@ -375,6 +505,7 @@ export function buildPlan({ base = "origin/main", extraBundles = [], files: file
   ) {
     validationProjects.push("omnesis-workspace");
   }
+  validationProjects.push(...Object.keys(reaching));
   validationProjects = [...new Set(validationProjects)].sort();
   const releaseMetadata =
     hasVersionMetadata(state.files, selectedFiles) ||
@@ -411,6 +542,8 @@ export function buildPlan({ base = "origin/main", extraBundles = [], files: file
             : "explicitly requested bundle",
         ];
       }
+      const reached = reaching[task.slice(0, task.lastIndexOf(":"))];
+      if (reached) return [task, `unit config tests or measures ${reached.join(", ")}`];
       return [task, "Nx affected project or dependent project"];
     }),
   );
@@ -591,19 +724,26 @@ export async function main(args = process.argv.slice(2)) {
   const positional = rest.filter(
     (arg, index) => !arg.startsWith("--") && rest[index - 1] !== "--base",
   );
+  const planOnce = async () => {
+    try {
+      return await buildPlan({ base, extraBundles: positional });
+    } finally {
+      releasePlanning();
+    }
+  };
   if (mode === "plan") {
-    printPlan(buildPlan({ base, extraBundles: positional }), rest.includes("--json"));
+    printPlan(await planOnce(), rest.includes("--json"));
     return 0;
   }
   if (mode === "affected") {
-    const plan = buildPlan({ base, extraBundles: positional });
+    const plan = await planOnce();
     printPlan(plan);
     return runPlan(plan);
   }
   if (mode === "bundle") {
     if (!positional.length)
       throw new Error(`Provide at least one bundle: ${Object.keys(bundles).join(", ")}`);
-    const plan = buildPlan({ base, extraBundles: positional });
+    const plan = await planOnce();
     plan.affectedProjects = [];
     plan.bundles = positional;
     plan.tasks = positional.map((name) => `omnesis-workspace:nx-bundle-${name}`);

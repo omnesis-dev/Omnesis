@@ -225,6 +225,9 @@ export const CONFIG_DEFAULTS = {
       commonTokenThreshold: 0.1,
       memoryIndex: true,
     },
+    lexicalIndex: {
+      deltaMaxPostings: 2_000_000,
+    },
     snapshot: {
       enabled: true,
       refreshIntervalMs: 600_000,
@@ -252,6 +255,9 @@ export const CONFIG_DEFAULTS = {
     pushWakeRetry: DEFAULT_PUSH_WAKE_RETRY_SETTINGS,
     // Mirrors DEFAULTS.ioReservedUserSlots in the gateway's runtime-settings.
     ioReservedUserSlots: 1,
+    // Mirrors SQL_TIMEOUT_DEFAULT_MS in the gateway's sql-query-runner; the
+    // cross-check test pins the two together.
+    sql: { timeout: "15s" },
     // Mirrors DEFAULTS.readCacheSizeBytes / ioReadCacheSizeBytes in the
     // gateway's runtime-settings (config can't import from gateway).
     readHandle: {
@@ -330,7 +336,17 @@ export const CONFIG_DEFAULTS = {
       interactionScores: { interval: "60s", idleDelay: "5m" },
       mergeRulesEval: { interval: "60s", idleDelay: "5m" },
       autoDetect: { interval: "5m" },
-      mergeCandidates: { interval: "5m", idleDelay: "30m" },
+      mergeCandidates: {
+        interval: "5m",
+        idleDelay: "30m",
+        judge: "off",
+        judgeThresholds: {
+          samePersonMergeAt: 3,
+          samePersonDismissAt: 0.5,
+          individualsMergeAt: 0.8,
+          individualsDismissAt: 0.1,
+        },
+      },
     },
     sharedAddressDemotion: { nameThreshold: 15, maxEmails: 5 },
     reauthReminders: {
@@ -641,6 +657,8 @@ const SOURCE_UNSET_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "Effective precedence: account setting, source-type setting, sources.default.attachmentTypes, then the extractor's built-in document and image types (plus audio when transcription is enabled).",
   attachmentMaxTextLength:
     "Effective precedence: account setting, source-type setting, sources.default.attachmentMaxTextLength, then 512000 characters.",
+  documentPreviews:
+    "Effective precedence: account setting, source-type setting, sources.default.documentPreviews, then on for a source that makes previews.",
   maxAge:
     'Effective precedence: account setting, source-type setting, sources.default.maxAge, then dataRetention.maxAge; without any of them, there is no age limit. "unlimited" sets no age limit whatever a broader setting says.',
 };

@@ -34,7 +34,7 @@ import { navigate, replaceRoute } from "../lib/router.js";
 import { accessLevels, accessRules, errorMessage, overviewPolicies } from "./access/shared.js";
 import { answerPrivacySummary, reachSummary } from "./access/terms.js";
 import { CHROME_WEB_STORE_URL } from "../lib/extension-links.js";
-import { TESTFLIGHT_URL } from "../lib/ios-links.js";
+import { APP_STORE_URL, TESTFLIGHT_URL } from "../lib/ios-links.js";
 import { ANDROID_OPT_IN_URL, ANDROID_TESTER_GROUP_URL } from "../lib/android-links.js";
 import { KindIcon, PairKindIcon } from "../lib/device-kind-icon.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
@@ -332,7 +332,8 @@ export function PhoneAppInstall({ kind }) {
   return html`<p class="devices-pair-ext-note devices-app-install">
     Don't have the Omnesis app yet?${" "}
     ${kind === "ios"
-      ? html`${external(TESTFLIGHT_URL, "Install it with TestFlight")}.`
+      ? html`Choose ${external(APP_STORE_URL, "App Store (stable)")} or${" "}
+          ${external(TESTFLIGHT_URL, "TestFlight (beta)")}.`
       : html`${external(ANDROID_TESTER_GROUP_URL, "Join the tester group")}, then${" "}
           ${external(ANDROID_OPT_IN_URL, "opt in on Google Play")} with the same Google account.`}${" "}
     ${external(MOBILE_APPS_DOCS_URL, "Getting the apps in the docs")}
