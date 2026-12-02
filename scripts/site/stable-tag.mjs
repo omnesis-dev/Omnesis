@@ -2,34 +2,24 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * The newest stable release tag, by the rule the installer applies when it
- * resolves "the newest stable source release": a `vX.Y.Z` tag with plain
- * numeric components (a prerelease such as `v0.7.0-beta.1` is not one),
- * ordered numerically. The site build and the installer must agree on which
- * release is current, so this mirrors the installer's own pattern, and a test
- * holds the two to the same expression.
+ * The newest stable release tag: the one with the highest version, by the
+ * rule every moving release pointer follows (`scripts/release/highest-version.mjs`)
+ * and the installer applies when it resolves "the newest stable source
+ * release". A `vX.Y.Z` tag with plain numeric components counts (a prerelease
+ * such as `v0.7.0-beta.1` does not), ordered numerically and never by when it
+ * was created, so a patch to an older line released after a newer release does
+ * not become the site's release. The site build and the installer must agree
+ * on which release is current, so a test holds the installer to the same
+ * expression.
  */
 import { execFileSync } from "node:child_process";
+import { highestStableTag, STABLE_TAG } from "../release/highest-version.mjs";
 import { isEntryScript } from "../lib/is-entry-script.mjs";
 
-export const STABLE_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+export { STABLE_TAG };
 
 /** The stable tag with the highest version among `tags`, or null when there is none. */
-export function newestStableTag(tags) {
-  let best = null;
-  for (const tag of tags) {
-    const parts = tag.match(STABLE_TAG);
-    if (!parts) continue;
-    const version = parts.slice(1, 4).map(Number);
-    if (!best || compareVersions(version, best.version) > 0) best = { tag, version };
-  }
-  return best ? best.tag : null;
-}
-
-function compareVersions(a, b) {
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i];
-  return 0;
-}
+export const newestStableTag = highestStableTag;
 
 /**
  * Reads the repository's release tags from its `origin` remote, so a shallow

@@ -18,7 +18,18 @@ import { basename, dirname, join, resolve } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
 import { createServer } from "node:http";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi, type Mock } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+  type Mock,
+} from "vitest";
 import { parse as parseYaml } from "yaml";
 
 type OAuthAuthorizationResult = "AUTHORIZED" | "REDIRECT";
@@ -145,6 +156,42 @@ vi.mock("../harness-restart.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../harness-restart.js")>()),
   spawnHarnessCommand: harnessCommands.run,
 }));
+// Every OpenClaw connect compiles the integration package with two TypeScript
+// builds before it packs the plugin, and that output is the same for every run
+// against one source tree. Here each source tree is compiled once for the file
+// and every run packs that output with a real `npm pack`: a test that connects
+// twice would otherwise pay for four compiles, which a loaded CI runner cannot
+// fit in one test's time limit. The checkout's own source is compiled before
+// any test runs (see `beforeAll` below), so no test pays for it; a fixture
+// source tree is compiled on its own, so the archive tests still exercise the
+// real build.
+const compiledIntegrationRuntimes = vi.hoisted(
+  () => new Map<string, { packageRoot: string; cleanup(): void }>(),
+);
+vi.mock("./integration-runtime.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./integration-runtime.js")>();
+  return {
+    ...actual,
+    prepareIntegrationPackageRuntime: (source: { packageRoot: string; entry: string }) => {
+      const key = JSON.stringify([source.packageRoot, source.entry]);
+      let runtime = compiledIntegrationRuntimes.get(key);
+      if (!runtime) {
+        runtime = actual.prepareIntegrationPackageRuntime(source);
+        compiledIntegrationRuntimes.set(key, runtime);
+      }
+      return { packageRoot: runtime.packageRoot, cleanup() {} };
+    },
+  };
+});
+/** Generous: one compile takes several seconds on a busy macOS CI runner. */
+const INTEGRATION_COMPILE_BUDGET_MS = 120_000;
+beforeAll(() => {
+  prepareIntegrationPackageRuntime().cleanup();
+}, INTEGRATION_COMPILE_BUDGET_MS);
+afterAll(() => {
+  for (const runtime of compiledIntegrationRuntimes.values()) runtime.cleanup();
+  compiledIntegrationRuntimes.clear();
+});
 
 import {
   ensureGatewayTrust,
@@ -188,6 +235,7 @@ import {
   openClawConfigPath,
   integrationSourceCommit,
   publishManifestForLocalInstall,
+  prepareIntegrationPackageRuntime,
   prepareOpenClawInstallArchive,
   retireLegacyHermesConfig,
   retireLegacyOpenClawConfig,

@@ -133,10 +133,12 @@ const PRIVATE_KEY_END = String.raw`\\?-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLO
 const KEY_SEPARATOR = String.raw`(?:[ \t]*(?:\r?\n[ \t>]*){1,2}|[ \t]+)`;
 /**
  * One line of key material: a base64 chunk of at least 16 characters, a
- * shorter one as the last before the end marker, PGP's `=XXXX` checksum
- * (Markdown-escaped or not), or an armour header.
+ * shorter one as the last before the end marker (which takes PGP's `=XXXX`
+ * checksum too), the checksum as Markdown escapes it (`\=XXXX`), or an armour
+ * header. No two alternatives read the same line, so the repeat over lines
+ * cannot backtrack exponentially.
  */
-const KEY_CHUNK = String.raw`(?:[A-Za-z0-9+/=]{16,}|[A-Za-z0-9+/=]{1,15}(?=${KEY_SEPARATOR}(?:\\?=[A-Za-z0-9+/]{4}${KEY_SEPARATOR})?${PRIVATE_KEY_END})|\\?=[A-Za-z0-9+/]{4}(?=${KEY_SEPARATOR}${PRIVATE_KEY_END})|(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset):[^\n]{0,200})`;
+const KEY_CHUNK = String.raw`(?:[A-Za-z0-9+/=]{16,}|[A-Za-z0-9+/=]{1,15}(?=${KEY_SEPARATOR}(?:\\?=[A-Za-z0-9+/]{4}${KEY_SEPARATOR})?${PRIVATE_KEY_END})|\\=[A-Za-z0-9+/]{4}(?=${KEY_SEPARATOR}${PRIVATE_KEY_END})|(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset):[^\n]{0,200})`;
 /**
  * A private key from its armour: key material only, then the end marker if
  * there is one. The body cannot contain prose, so a key with no end marker
@@ -395,24 +397,33 @@ const XML_ELEMENT = /<([A-Za-z][A-Za-z0-9_-]{0,63})>([^<\n]{1,512})<\/\1>/dg;
 /** A span of the line to replace, start inclusive and end exclusive. */
 type Span = [number, number];
 
-/** The value of a credential assignment that starts at `valueStart`, as a span, or null. */
-function assignedValueSpan(text: string, valueStart: number): Span | null {
+/**
+ * The value of a credential assignment that starts at `valueStart`, as a
+ * span, or null. When `text` is a window that `cut` short of its line's end,
+ * an unquoted value that runs to the window's end may go on past it, so it is
+ * left to the next window, which sees it whole.
+ */
+function assignedValueSpan(text: string, valueStart: number, cut: boolean): Span | null {
   ASSIGNED_VALUE.lastIndex = valueStart;
   const value = ASSIGNED_VALUE.exec(text)?.[0];
   if (!value || value.startsWith(REDACTED_SECRET) || !looksLikeCredential(value)) return null;
+  if (cut && valueStart + value.length === text.length && !/^(["']).*\1$/.test(value)) return null;
   const trailing = /^["']/.test(value) ? "" : (/[;,)\]}`*]+$/.exec(value)?.[0] ?? "");
   return [valueStart, valueStart + value.length - trailing.length];
 }
 
-/** Spans of credential values assigned to credential names in `text`. */
-function assignmentSpans(text: string, atLineStart: boolean): Span[] {
+/**
+ * Spans of credential values assigned to credential names in `text`, a window
+ * that may be `cut` short of its line's end.
+ */
+function assignmentSpans(text: string, atLineStart: boolean, cut: boolean): Span[] {
   const spans: Span[] = [];
   ASSIGNMENT.lastIndex = 0;
   for (let match = ASSIGNMENT.exec(text); match; match = ASSIGNMENT.exec(text)) {
     const valueStart = match.index + match[0].length;
     ASSIGNMENT.lastIndex = valueStart;
     if (!namesCredential(match[1]!)) continue;
-    const span = assignedValueSpan(text, valueStart);
+    const span = assignedValueSpan(text, valueStart, cut);
     if (span) {
       spans.push(span);
       ASSIGNMENT.lastIndex = span[1];
@@ -421,7 +432,7 @@ function assignmentSpans(text: string, atLineStart: boolean): Span[] {
   if (atLineStart) {
     const key = PROPERTIES_KEY.exec(text);
     if (key && namesCredential(key[1]!)) {
-      const span = assignedValueSpan(text, key[0].length);
+      const span = assignedValueSpan(text, key[0].length, cut);
       if (span) spans.push(span);
     }
   }
@@ -515,7 +526,8 @@ function lineSpans(line: string, withAssignments: boolean): Span[] {
     const from = Math.max(0, start - WINDOW_CONTEXT);
     const window = line.slice(from, start + WINDOW_CHARS);
     const found = shapedSpans(window);
-    if (withAssignments) found.push(...assignmentSpans(window, start === 0));
+    const cut = start + WINDOW_CHARS < line.length;
+    if (withAssignments) found.push(...assignmentSpans(window, start === 0, cut));
     for (const [a, b] of found) {
       if (from + a >= start || start === 0) spans.push([from + a, from + b]);
     }
@@ -655,3 +667,16 @@ export function redactSecrets(text: string): string {
   if (!text) return text;
   return redact(text, true);
 }
+
+/**
+ * Every pattern built at run time, by name. A test checks each for
+ * exponential backtracking; it reads the regex literals from the source.
+ */
+export const COMPOSED_PATTERNS_FOR_TESTS: Readonly<Record<string, RegExp>> = {
+  PRIVATE_KEY,
+  SHAPED_SECRET,
+  AWS_SECRET,
+  ASSIGNMENT,
+  LONG_TOKEN_RUN,
+  LONG_TOKEN_START,
+};

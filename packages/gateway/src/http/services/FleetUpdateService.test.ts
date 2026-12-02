@@ -342,22 +342,44 @@ describe("requesting an update", () => {
     expect(rowOf(pending)).toMatchObject({ desiredVersion: "9.9.3", updateState: "pending" });
   });
 
-  test("a request naming devices closes out only those devices' rows", async () => {
-    const named = pair("named-collector", "collector", TARGET);
-    const other = pair("other-collector", "collector", TARGET);
-    for (const id of [named, other]) {
-      setDeviceUpdateRequest(db, id, { desiredVersion: "9.9.1", state: "failed", detail: "old" });
-    }
+  test("a request naming only the behind devices closes out the current ones too", async () => {
+    // The CLI names the devices it commands, which are the ones behind; the
+    // devices already on the target are never in that list.
+    const behind = pair("behind-collector");
+    const current = pair("current-collector", "collector", TARGET);
+    setDeviceUpdateRequest(db, current, {
+      desiredVersion: null,
+      state: "installed",
+      detail: "Reconnected on 9.9.1.",
+    });
+    const { server, sent } = fakeWs(async () => ({ accepted: true }));
 
-    const outcomes = await service(fakeWs(async () => ({ accepted: true })).server).request([
-      named,
-    ]);
+    await service(server).request([behind]);
 
-    expect(outcomes).toEqual([
-      { id: named, name: "named-collector", state: "current", detail: `Already on ${TARGET}.` },
-    ]);
-    expect(rowOf(named)).toMatchObject({ updateState: "installed", desiredVersion: null });
-    expect(rowOf(other)).toMatchObject({ updateState: "failed", desiredVersion: "9.9.1" });
+    expect(sent).toEqual([behind]);
+    expect(rowOf(current)).toMatchObject({
+      desiredVersion: null,
+      updateState: "installed",
+      updateDetail: `Already on ${TARGET}.`,
+    });
+  });
+
+  test("a request naming no devices commands nothing and still closes out current ones", async () => {
+    const behind = pair("behind-collector");
+    const current = pair("current-collector", "collector", TARGET);
+    setDeviceUpdateRequest(db, current, {
+      desiredVersion: "9.9.1",
+      state: "failed",
+      detail: "old",
+    });
+    const { server, sent } = fakeWs(async () => ({ accepted: true }));
+
+    const outcomes = await service(server).request([]);
+
+    expect(outcomes).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(rowOf(behind)).toMatchObject({ desiredVersion: null, updateState: null });
+    expect(rowOf(current)).toMatchObject({ desiredVersion: null, updateState: "installed" });
   });
 
   test("a device with no update history is left without one", async () => {

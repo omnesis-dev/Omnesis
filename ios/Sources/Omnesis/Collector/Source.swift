@@ -300,8 +300,9 @@ extension OmnesisSource {
 /// A single unit of work queued on the offline buffer and uploaded to
 /// the gateway in one POST. Produced from a `SyncResult`.
 public struct Batch: Codable, Equatable, Sendable {
-    /// Monotonic-by-creation id used for filenames and FIFO order.
-    /// Format: `YYYYMMDDHHMMSSmmm-<8-hex>`.
+    /// The batch's identity, carrying the time it was made (see `makeId`).
+    /// Format: `YYYYMMDDHHMMSSmmm-<8-hex>`. The offline buffer's order comes
+    /// from the sequence in its file names, not from this.
     public let id: String
 
     public let sourceId: String
@@ -359,8 +360,8 @@ public struct Batch: Codable, Equatable, Sendable {
         createdAt = try c.decode(Date.self, forKey: .createdAt)
     }
 
-    /// Derive an id like `20260418T145023123-a1b2c3d4` that sorts
-    /// lexicographically in the order batches were produced. With a
+    /// Derive an id like `20260418T145023123-a1b2c3d4` that starts with the
+    /// time the batch was made, which is how old it reads. With a
     /// `sourceId`, the id ends in that source's key
     /// (`20260418T145023123-a1b2c3d4-s0f1e2d3c`) so the offline buffer can
     /// account each source's share from file names alone.

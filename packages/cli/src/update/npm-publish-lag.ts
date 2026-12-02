@@ -13,11 +13,16 @@
  * earlier, and the same install succeeds once the registry catches up. npm
  * retries a dropped connection or a timeout on its own, but never a 404.
  *
- * The window is usually seconds and has lasted a few minutes. Three tries
- * with 30s and then 60s between them get past most of it, and a version that
- * really is missing still fails within two minutes, with npm's own error.
- * The installer (`scripts/install.sh`, `npm_install_global`) applies the same
- * policy to its own global install.
+ * The registry usually catches up within seconds, but npm's CDN keeps a 404
+ * for a tarball for up to five minutes (it sends `cache-control: public,
+ * max-age=300`). Once a 404 is in that cache, every attempt in the next five
+ * minutes gets it again, even after the tarball arrives. The pauses in
+ * {@link NPM_PUBLISH_LAG_WAITS_SECONDS}, one after each failed attempt, start
+ * short for the common case and add up to five and a half minutes, so the last
+ * attempt asks after any cached 404 has expired. A version that really is
+ * missing still fails within about six minutes, with npm's own error. The
+ * installer (`scripts/install.sh`, `npm_install_global`) applies the same
+ * policy, with the same pauses, to its own global install.
  */
 
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -26,8 +31,9 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { CommandSpec } from "./detect.js";
 
-const NPM_PUBLISH_LAG_ATTEMPTS = 3;
-const NPM_PUBLISH_LAG_RETRY_SECONDS = 30;
+/** The pause after each failed attempt; one attempt more than there are pauses. */
+export const NPM_PUBLISH_LAG_WAITS_SECONDS: readonly number[] = [30, 60, 120, 120];
+const NPM_PUBLISH_LAG_ATTEMPTS = NPM_PUBLISH_LAG_WAITS_SECONDS.length + 1;
 
 /** The lines npm writes for a version it lists but does not serve yet. */
 const PUBLISH_LAG = /404 Not Found - GET \S+\.tgz|code ETARGET/u;
@@ -103,7 +109,7 @@ export async function runThroughNpmPublishLag<
         );
         return outcome;
       }
-      const seconds = attempt * NPM_PUBLISH_LAG_RETRY_SECONDS;
+      const seconds = NPM_PUBLISH_LAG_WAITS_SECONDS[attempt - 1]!;
       options.notice(
         "npm lists a version it does not serve yet, which happens for a few minutes after one is " +
           `published (attempt ${attempt} of ${NPM_PUBLISH_LAG_ATTEMPTS}); retrying in ${seconds}s.`,
