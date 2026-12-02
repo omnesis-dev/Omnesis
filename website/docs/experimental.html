@@ -3362,6 +3362,8 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           signed test firing and says whether the host accepted it. A firing goes to the keeping
           agent's own webhooks when it has any, otherwise to the connection's hook, otherwise to
           you. A hook suspended after a day of failed deliveries resumes when you save it again.
+          While Watches is off in Omnesis Lab, nothing is sent to the hook and it cannot be set or
+          tested; a hook set before still shows under the agent host, so you can remove it.
         </p>
         <p>
           Each watch names its route: the webhook its firings go to, the connection's hook, or none.

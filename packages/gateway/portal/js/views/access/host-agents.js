@@ -290,6 +290,8 @@ function NewPersonDefault({ binding, levels, busy, onDefault }) {
  * The connections bound to an agent host, their agents and each person's
  * default. Renders nothing until a connection is bound; a connection is bound
  * from its menu, and `onEditBinding(connectionId)` reopens that binding.
+ * `offerWatches` says the Watches Lab feature is on, which is what offers each
+ * binding's watch hook.
  */
 export function HostAgents({
   hostIdentity,
@@ -297,6 +299,7 @@ export function HostAgents({
   entries,
   onChanged = async () => {},
   onEditBinding = () => {},
+  offerWatches = false,
 }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -441,7 +444,7 @@ export function HostAgents({
                 onDefault=${(person, levelId) => changeDefault(binding, person, levelId)}
               />`
             : null}
-          <${ConnectionHook} connectionId=${binding.connectionId} disabled=${expired} />
+          <${ConnectionHook} connectionId=${binding.connectionId} offered=${offerWatches} disabled=${expired} />
         </div>
       </section>`;
     })}

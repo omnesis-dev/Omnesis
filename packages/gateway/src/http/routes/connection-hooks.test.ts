@@ -180,5 +180,24 @@ describe("a connection's hook, from Settings → Access", () => {
     enabled = false;
     expect((await call("GET")).status).toBe(404);
     expect((await call("PUT", "", { url: "https://agents.example.com/omnesis" })).status).toBe(404);
+    expect((await call("GET")).status).toBe(404);
+  });
+
+  test("while Watches is off, a hook set before can be read and removed, and nothing else", async () => {
+    await call("PUT", "", { url: "https://agents.example.com/omnesis" });
+    enabled = false;
+    for (const [method, path, body] of [
+      ["PUT", "", { url: "https://agents.example.com/elsewhere" }],
+      ["POST", "/rotate", undefined],
+      ["POST", "/test", undefined],
+    ] as const) {
+      expect((await call(method, path, body)).status).toBe(404);
+    }
+    expect(sent).toHaveLength(0);
+    expect((await call("GET")).body.hook).toMatchObject({
+      url: "https://agents.example.com/omnesis",
+    });
+    expect(await call("DELETE")).toEqual({ status: 200, body: { removed: true } });
+    expect((await call("GET")).status).toBe(404);
   });
 });

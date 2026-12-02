@@ -11,7 +11,7 @@ const api = vi.hoisted(() => ({
   setHostAgentLevel: vi.fn(),
   revokeHostAgent: vi.fn(),
   // Watches is off in these tests, so each binding's hook section stays empty.
-  getConnectionHook: vi.fn(async () => {
+  getConnectionHook: vi.fn(async (): Promise<{ hook: unknown }> => {
     throw Object.assign(new Error("not found"), { status: 404 });
   }),
 }));
@@ -100,6 +100,9 @@ describe("HostAgents", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    api.getConnectionHook.mockImplementation(async () => {
+      throw Object.assign(new Error("not found"), { status: 404 });
+    });
     onChanged = vi.fn().mockResolvedValue(undefined);
     originalDocument = globalThis.document;
     originalWindow = globalThis.window;
@@ -116,9 +119,9 @@ describe("HostAgents", () => {
     else globalThis.window = originalWindow;
   });
 
-  async function mount(hostIdentity: unknown) {
+  async function mount(hostIdentity: unknown, offerWatches = false) {
     await act(async () => {
-      render(h(HostAgents, { hostIdentity, levels: LEVELS, entries: ENTRIES, onChanged }), host);
+      render(h(HostAgents, { hostIdentity, levels: LEVELS, entries: ENTRIES, onChanged, offerWatches }), host);
       await Promise.resolve();
     });
   }
@@ -161,6 +164,18 @@ describe("HostAgents", () => {
   test("renders nothing until a connection is bound to an agent host", async () => {
     await mount({ bindings: [] });
     expect(host.innerHTML).toBe("");
+  });
+
+  test("offers each binding a watch hook only while the Lab feature for watches is on", async () => {
+    api.getConnectionHook.mockImplementation(async () => ({ hook: null }));
+    await mount(identity(), false);
+    await settle();
+    expect(host.querySelector(".access-hook")).toBeNull();
+
+    await mount(identity(), true);
+    await settle();
+    expect(host.querySelector(".access-hook")).not.toBeNull();
+    expect(host.textContent).toContain("Watch hook");
   });
 
   test("marks an expired connection, and offers it no new default", async () => {

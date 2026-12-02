@@ -12,8 +12,10 @@
 // accepted it; a hook suspended after a day of failed deliveries resumes when
 // it is saved again.
 //
-// The section reads its hook itself and renders nothing while Watches is off,
-// which the gateway answers with 404.
+// The section is offered while the Watches Lab feature is on. With it off, a
+// hook set before still shows, read-only, so the owner can see it and remove
+// it; the gateway sends nothing to it then, and without one the gateway
+// answers 404 and the section renders nothing.
 
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -49,7 +51,7 @@ export function connectionHookTestMessage(result) {
 }
 
 /** The connection's watch hook, under its agent host binding. */
-export function ConnectionHook({ connectionId, disabled = false }) {
+export function ConnectionHook({ connectionId, offered = false, disabled = false }) {
   const [state, setState] = useState({ loaded: false, available: false, hook: null });
   const [editing, setEditing] = useState(false);
   const [url, setUrl] = useState("");
@@ -72,7 +74,7 @@ export function ConnectionHook({ connectionId, disabled = false }) {
 
   useEffect(() => {
     load();
-  }, [connectionId]);
+  }, [connectionId, offered]);
 
   /** Runs one change, says what it did, and reloads the hook either way. */
   async function run(action, failure) {
@@ -124,6 +126,7 @@ export function ConnectionHook({ connectionId, disabled = false }) {
 
   if (!state.loaded || !state.available) return null;
   const { hook } = state;
+  if (!offered && !hook) return null;
   const inputId = `access-hook-url-${connectionId}`;
   const locked = busy || disabled;
   const form = html`<form
@@ -159,7 +162,12 @@ export function ConnectionHook({ connectionId, disabled = false }) {
             ${hook.suspended ? html`<span class="access-revoked">Suspended</span>` : null}`
         : html`<span class="access-hook-note">Where the host receives the watch firings of agents that registered no webhook of their own. Without a hook, those firings come to you.</span>`}
     </div>
-    ${hook && !editing
+    ${hook && !offered
+      ? html`<p class="access-hook-facts">Watches is off in Omnesis Lab, so nothing is sent to this hook.</p>
+          <div class="access-hook-actions">
+            <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => setConfirmRemove(true)}>Remove</button>
+          </div>`
+      : hook && !editing
       ? html`<p class="access-hook-facts">${connectionHookFacts(hook).join(" · ")}</p>
           <div class="access-hook-actions">
             <button type="button" class="btn-secondary" disabled=${locked} onClick=${sendTest}>Send test</button>

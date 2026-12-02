@@ -128,4 +128,23 @@ describe("the MCP event delivery drain", () => {
     expect(await drain.drainOnce()).toMatchObject({ claimed: 0 });
     expect(posts).toHaveLength(0);
   });
+
+  it("sends nothing to a connection's hook while watches are off either", async () => {
+    const hookDelivery = claimed({
+      url: "http://hooks.internal.example/omnesis",
+      ownerEntered: true,
+    });
+    const off = service({
+      deliveries: [hookDelivery],
+      reply: { ok: true, status: 204, body: Buffer.alloc(0) },
+      enabled: false,
+    });
+    expect(await off.drain.drainOnce()).toMatchObject({ claimed: 0 });
+    expect(off.posts).toHaveLength(0);
+    const on = service({
+      deliveries: [hookDelivery],
+      reply: { ok: true, status: 204, body: Buffer.alloc(0) },
+    });
+    expect(await on.drain.drainOnce()).toMatchObject({ delivered: 1 });
+  });
 });

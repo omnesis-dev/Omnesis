@@ -83,9 +83,9 @@ describe("the watch hook section", () => {
     Object.assign(globalThis, previous);
   });
 
-  async function mount() {
+  async function mount(offered = true) {
     await act(async () => {
-      render(h(ConnectionHook, { connectionId: CONNECTION }), root);
+      render(h(ConnectionHook, { connectionId: CONNECTION, offered }), root);
     });
     await settle();
   }
@@ -109,6 +109,25 @@ describe("the watch hook section", () => {
     api.getConnectionHook.mockRejectedValue(Object.assign(new Error("off"), { status: 404 }));
     await mount();
     expect(root.textContent).toBe("");
+  });
+
+  test("renders nothing while the Lab feature is off and no hook was set", async () => {
+    api.getConnectionHook.mockResolvedValue({ hook: null });
+    await mount(false);
+    expect(root.textContent).toBe("");
+    expect(root.querySelector("input")).toBeNull();
+  });
+
+  test("with the Lab feature off, shows a hook set before only to see and remove it", async () => {
+    api.getConnectionHook.mockResolvedValue({ hook: HOOK });
+    await mount(false);
+    expect(root.textContent).toContain("https://agents.example.com/omnesis");
+    expect(root.textContent).toContain("nothing is sent to this hook");
+    const labels = [...root.querySelectorAll("button")].map((found) => found.textContent?.trim());
+    expect(labels).toContain("Remove");
+    for (const offeredOnly of ["Send test", "New secret", "Change address…", "Set hook"]) {
+      expect(labels).not.toContain(offeredOnly);
+    }
   });
 
   test("sets a hook and shows its secret once", async () => {

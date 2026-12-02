@@ -7,8 +7,10 @@
  * Read and set from the portal's Settings → Access.
  *
  * The signing secret is in an answer exactly twice: when the hook is made and
- * when it is rotated. Every route answers 404 while the Watches Lab feature is
- * off, like the rest of the watch surface.
+ * when it is rotated. While the Watches Lab feature is off, setting, rotating
+ * and testing answer 404 like the rest of the watch surface, and nothing is
+ * delivered to the hook; a hook set before the feature went off can still be
+ * read and removed, so the owner is never left with one they cannot see.
  */
 
 import { createLogger } from "@omnesis/core";
@@ -49,9 +51,12 @@ export function mountConnectionHookRoutes(app: RouteApp, deps: ConnectionHookRou
   const now = deps.now ?? Date.now;
   const stepUp = requireStepUp();
 
-  /** The connection's live grant id, or a 404 for anything else. */
-  const grantOf = (id: string): string => {
-    if (!deps.isEnabled()) throw new NotFoundError("Watches are not enabled.");
+  /**
+   * The connection's live grant id, or a 404 for anything else. Only reading
+   * and removing a hook reach a connection while the Lab feature is off.
+   */
+  const grantOf = (id: string, whileOff = false): string => {
+    if (!whileOff && !deps.isEnabled()) throw new NotFoundError("Watches are not enabled.");
     const connectionId = oauthApprovalId.safeParse(id);
     const grant = connectionId.success
       ? getConnectionGrant(deps.db, connectionId.data, now())
@@ -61,8 +66,10 @@ export function mountConnectionHookRoutes(app: RouteApp, deps: ConnectionHookRou
   };
 
   app.get("/admin/access/connections/:id/hook", noStore, scope.admin(), (c) => {
-    const grantId = grantOf(c.req.param("id"));
-    return c.json({ hook: getConnectionHook(deps.db, grantId, now()) });
+    const grantId = grantOf(c.req.param("id"), true);
+    const hook = getConnectionHook(deps.db, grantId, now());
+    if (!hook && !deps.isEnabled()) throw new NotFoundError("Watches are not enabled.");
+    return c.json({ hook });
   });
 
   // Make the hook, or move it to another address. The owner typed the
@@ -125,7 +132,7 @@ export function mountConnectionHookRoutes(app: RouteApp, deps: ConnectionHookRou
   );
 
   app.delete("/admin/access/connections/:id/hook", noStore, scope.portalAdmin(), async (c) => {
-    const grantId = grantOf(c.req.param("id"));
+    const grantId = grantOf(c.req.param("id"), true);
     const removed = await deps.writer.removeConnectionHook({
       grantId,
       actorTokenId: c.get("auth").tokenId ?? null,

@@ -742,6 +742,7 @@ export function AccessView({
             entries=${entries}
             onChanged=${loadHostIdentity}
             onEditBinding=${(connectionId) => setHostBindingFor(connectionId)}
+            offerWatches=${offerWatches}
           />`
         : null}
 
