@@ -29,6 +29,7 @@ export class AttachmentParser {
   private queue: Promise<unknown> = Promise.resolve();
   private nextId = 0;
   private closed = false;
+  private disposal: Promise<void> | undefined;
 
   constructor(private readonly parserEntry?: URL) {}
 
@@ -44,8 +45,12 @@ export class AttachmentParser {
   }
 
   /** Join all accepted files, then retire the idle parser. */
-  async dispose(): Promise<void> {
+  dispose(): Promise<void> {
     this.closed = true;
+    return (this.disposal ??= this.finishDisposal());
+  }
+
+  private async finishDisposal(): Promise<void> {
     await this.queue;
     clearTimeout(this.idleTimer);
     const handle = this.current;

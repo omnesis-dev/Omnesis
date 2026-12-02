@@ -286,4 +286,21 @@ describe("attachment parser isolation", () => {
     expect((await accepted)?.text).toBe("1");
     await closed;
   });
+
+  test("concurrent closes all wait until the same parser has been joined", async () => {
+    const instance = parser(scriptedParser);
+    const result = await instance.parse(new Uint8Array([7]), "text/rtf");
+    const pid = Number(result?.text);
+    expect(Number.isSafeInteger(pid)).toBe(true);
+    expect(pid).toBeGreaterThan(1);
+    let firstClosed = false;
+    const first = instance.dispose().then(() => {
+      firstClosed = true;
+    });
+    const second = instance.dispose();
+    await second;
+    expect(firstClosed).toBe(true);
+    expect(() => process.kill(pid, 0)).toThrow();
+    await first;
+  });
 });
