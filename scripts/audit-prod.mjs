@@ -51,6 +51,18 @@ const ALLOWLIST = {
     "Nothing reads an untrusted archive through it at runtime. A patched 7.5.22 " +
     "exists; take it whenever cmake-js widens its range or the dependency tree " +
     "is next refreshed.",
+  "GHSA-25mm-r35j-6hgm":
+    "node-tar's UnpackSync stops completing after a failing entry, and only " +
+    "synchronous extraction reaches it. Nothing in production extracts " +
+    "synchronously through the root tar copy: Omnesis never imports tar, and " +
+    "cmake-js (under node-llama-cpp) extracts CMake and Node header archives " +
+    "asynchronously, piping a gunzip stream into tar.extract() while compiling " +
+    "the native addon. OpenClaw lists tar as a dependency but bundles its own " +
+    "copy into its dist, which an override cannot reach; Omnesis imports only " +
+    "its plugin SDK. The only fix is tar 8.0.0, a new API without Node " +
+    "streams whose extract() returns a promise, so overriding to it would " +
+    "break cmake-js's downloadTgz. Revisit when cmake-js supports tar 8 or " +
+    "a patched 7.x is released.",
   "GHSA-fc5q-39xc-vjpf":
     "picomatch has no patched release; every version through 4.0.7 compiles a " +
     "repeated single-branch extglob such as +(*a) into an exponentially " +
