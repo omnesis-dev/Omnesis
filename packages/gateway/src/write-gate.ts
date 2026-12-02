@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import type { AbsenceImportWindow } from "./absence/import-window.js";
 import {
   reconcileStorageRetentionBindings,
   bindStorageRetentionPolicy,
@@ -925,7 +926,12 @@ export interface WriteGate extends KnowledgeWriteGate {
    */
   sweepDueAbsences(
     documentIds: string[],
-    opts: { minObservations: number; dueBefore: number; now: number },
+    opts: {
+      minObservations: number;
+      dueBefore: number;
+      now: number;
+      importWindows?: readonly AbsenceImportWindow[];
+    },
   ): Promise<AbsenceSweepBatch>;
   acknowledgeAbsenceCascade(id: number, part: "index" | "cognition"): Promise<void>;
   deleteAllBySource(sourceId: string): Promise<number>;

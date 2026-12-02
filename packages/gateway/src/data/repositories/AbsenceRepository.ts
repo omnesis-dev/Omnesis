@@ -35,6 +35,16 @@
  */
 
 import { createLogger } from "@omnesis/core";
+import {
+  AbsenceImportWindowChangedError,
+  assertImportWindowAuthority,
+  readImportProtectedIds,
+  resolveAbsenceImportWindow,
+  importWindowIsCurrent,
+  protectedByImportWindow,
+  type AbsenceImportPolicy,
+  type AbsenceImportWindow,
+} from "../../absence/import-window.js";
 import { getWipeEpoch, resetAllMemberCursors } from "./SyncStateRepository.js";
 import { listDisputedExternalIds, recordDeletionClaims } from "./ReplicaDeletionClaimRepository.js";
 import type { Db } from "../types.js";
@@ -87,6 +97,7 @@ export function observationSpacingMs(policy: SnapshotAbsencePolicy): number {
 
 /** Where a snapshot applies, and what the page carrying it is about to store. */
 export interface SnapshotAbsenceScope {
+  importPolicy?: AbsenceImportPolicy;
   /** The stream the snapshot describes; `""` for a source with one stream. */
   streamId?: string;
   /** The instant to judge the snapshot against. Defaults to now. */
@@ -134,6 +145,7 @@ export interface AbsenceMark {
  * handle; `applySnapshotAbsencePlan` is the writer half.
  */
 export interface SnapshotAbsencePlan {
+  importWindow?: AbsenceImportWindow;
   providerId: string;
   sourceId: string;
   streamId: string;
@@ -225,6 +237,10 @@ export function computeSnapshotAbsencePlan(
   const streamId = opts.streamId ?? "";
   const now = opts.now ?? Date.now();
   const arriving = opts.arrivingExternalIds;
+  const importWindow = opts.importPolicy
+    ? resolveAbsenceImportWindow(db, sourceId, opts.importPolicy, opts.observedBy)
+    : undefined;
+  const protectedIds = readImportProtectedIds(db, importWindow);
   const { generation, revision } = absenceScope(db, providerId, sourceId, streamId);
   const presentSet = new Set(presentExternalIds);
   // Scoped to the claimed partitions when the snapshot is a claim, and to the
@@ -269,10 +285,9 @@ export function computeSnapshotAbsencePlan(
 
   for (const row of rows) {
     stored.add(row.external_id);
-    if (presentSet.has(row.external_id)) {
-      // Reappearance revokes the deadline outright: the source now says the
-      // document exists, which is the same class of assertion that took it
-      // away. A later omission starts a fresh clock rather than resuming.
+    if (presentSet.has(row.external_id) || protectedIds.has(row.id)) {
+      // Presence or an import limit revokes the deadline outright. A later
+      // observable omission starts a fresh clock rather than resuming.
       if (pending.has(row.id)) {
         clearCount += 1;
         if (clearDocumentIds.length < ABSENCE_WRITER_CHUNK) clearDocumentIds.push(row.id);
@@ -315,6 +330,7 @@ export function computeSnapshotAbsencePlan(
     streamId,
     generation,
     revision,
+    ...(importWindow === undefined ? {} : { importWindow }),
     ...(opts.observationId === undefined ? {} : { observationId: opts.observationId }),
     mark,
     clearDocumentIds,
@@ -470,53 +486,56 @@ export function applySnapshotAbsencePlan(
   expectedWipeEpoch?: number,
   cursorRow = "",
 ): SnapshotAbsenceApplied {
-  // A wipe between the diff and here replaced the source's corpus, so the
-  // plan describes documents that no longer stand for anything. A re-bootstrap
-  // re-derives the same document ids, so the foreign-key guard below would not
-  // catch it — the epoch is the only thing that can.
-  if (
-    expectedWipeEpoch !== undefined &&
-    getWipeEpoch(db, plan.sourceId, cursorRow) !== expectedWipeEpoch
-  ) {
-    return { marked: 0, cleared: 0 };
-  }
-  const currentScope = absenceScope(db, plan.providerId, plan.sourceId, plan.streamId);
-  if (plan.observationId !== undefined) {
-    const received = db
-      .prepare<[string, string, string, string], { found: number }>(
-        "SELECT 1 AS found FROM document_absence_observations WHERE provider_id = ? AND source_id = ? AND stream_id = ? AND observation_id = ?",
-      )
-      .get(plan.providerId, plan.sourceId, plan.streamId, plan.observationId);
-    if (received !== undefined) return { marked: 0, cleared: 0 };
-  }
-  if (plan.observationId !== undefined) {
-    // Claim the source observation before validating the plan revision. The
-    // identity belongs to the snapshot, not this writer attempt: if newer
-    // positive evidence superseded its plan, retrying the same old omission
-    // must not replan it against that newer row.
-    db.prepare(
-      `INSERT INTO document_absence_observations
+  const apply = db.transaction((): SnapshotAbsenceApplied => {
+    // A wipe between the diff and here replaced the source's corpus, so the
+    // plan describes documents that no longer stand for anything. A re-bootstrap
+    // re-derives the same document ids, so the foreign-key guard below would not
+    // catch it — the epoch is the only thing that can.
+    if (
+      expectedWipeEpoch !== undefined &&
+      getWipeEpoch(db, plan.sourceId, cursorRow) !== expectedWipeEpoch
+    ) {
+      return { marked: 0, cleared: 0 };
+    }
+    if (plan.importWindow && !importWindowIsCurrent(db, plan.importWindow))
+      return { marked: 0, cleared: 0 };
+    const currentScope = absenceScope(db, plan.providerId, plan.sourceId, plan.streamId);
+    if (plan.observationId !== undefined) {
+      const received = db
+        .prepare<[string, string, string, string], { found: number }>(
+          "SELECT 1 AS found FROM document_absence_observations WHERE provider_id = ? AND source_id = ? AND stream_id = ? AND observation_id = ?",
+        )
+        .get(plan.providerId, plan.sourceId, plan.streamId, plan.observationId);
+      if (received !== undefined) return { marked: 0, cleared: 0 };
+    }
+    if (plan.observationId !== undefined) {
+      // Claim the source observation before validating the plan revision. The
+      // identity belongs to the snapshot, not this writer attempt: if newer
+      // positive evidence superseded its plan, retrying the same old omission
+      // must not replan it against that newer row.
+      db.prepare(
+        `INSERT INTO document_absence_observations
          (provider_id, source_id, stream_id, observation_id, created_at)
        VALUES (?, ?, ?, ?, ?)`,
-    ).run(plan.providerId, plan.sourceId, plan.streamId, plan.observationId, plan.observedAt);
-    // Receipt retention is time-bounded, and each reconcile reclaims only a
-    // fixed tranche so an idle backlog cannot turn one cursor write unbounded.
-    db.prepare(
-      `DELETE FROM document_absence_observations
+      ).run(plan.providerId, plan.sourceId, plan.streamId, plan.observationId, plan.observedAt);
+      // Receipt retention is time-bounded, and each reconcile reclaims only a
+      // fixed tranche so an idle backlog cannot turn one cursor write unbounded.
+      db.prepare(
+        `DELETE FROM document_absence_observations
         WHERE rowid IN (
           SELECT rowid FROM document_absence_observations
            WHERE created_at < ? ORDER BY created_at LIMIT ?
         )`,
-    ).run(plan.observedAt - OBSERVATION_RECEIPT_RETENTION_MS, ABSENCE_WRITER_CHUNK);
-  }
-  if (currentScope.generation !== plan.generation || currentScope.revision !== plan.revision) {
-    return { marked: 0, cleared: 0 };
-  }
+      ).run(plan.observedAt - OBSERVATION_RECEIPT_RETENTION_MS, ABSENCE_WRITER_CHUNK);
+    }
+    if (currentScope.generation !== plan.generation || currentScope.revision !== plan.revision) {
+      return { marked: 0, cleared: 0 };
+    }
 
-  const writeGeneration = currentScope.generation + (plan.invalidateGeneration ? 1 : 0);
-  const claimed = db
-    .prepare<[string, string, string, number, number, number, number], { generation: number }>(
-      `INSERT INTO document_absence_scopes
+    const writeGeneration = currentScope.generation + (plan.invalidateGeneration ? 1 : 0);
+    const claimed = db
+      .prepare<[string, string, string, number, number, number, number], { generation: number }>(
+        `INSERT INTO document_absence_scopes
          (provider_id, source_id, stream_id, generation, revision)
        VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(provider_id, source_id, stream_id) DO UPDATE SET
@@ -525,52 +544,52 @@ export function applySnapshotAbsencePlan(
        WHERE document_absence_scopes.generation = ?
          AND document_absence_scopes.revision = ?
        RETURNING generation`,
-    )
-    .get(
-      plan.providerId,
-      plan.sourceId,
-      plan.streamId,
-      writeGeneration,
-      plan.revision + 1,
-      plan.generation,
-      plan.revision,
-    );
-  if (claimed === undefined) return { marked: 0, cleared: 0 };
+      )
+      .get(
+        plan.providerId,
+        plan.sourceId,
+        plan.streamId,
+        writeGeneration,
+        plan.revision + 1,
+        plan.generation,
+        plan.revision,
+      );
+    if (claimed === undefined) return { marked: 0, cleared: 0 };
 
-  let cleared = 0;
-  if (plan.invalidateGeneration) {
-    // A mass recovery must revoke every old deadline immediately, but deleting
-    // every mark would make the cursor transaction proportional to the source.
-    // Advancing the scope generation invalidates the whole old set in one row;
-    // stale rows are ignored by both planning and sweeping and are overwritten
-    // if that document is absent again later. A partition-scoped plan advances
-    // the same stream-wide counter — see `invalidateGeneration`.
-    cleared = plan.clearCount;
-  } else {
-    if (plan.clearDocumentIds.length > 0) {
-      const placeholders = plan.clearDocumentIds.map(() => "?").join(", ");
-      cleared = db
-        .prepare(
-          `DELETE FROM document_absences
+    let cleared = 0;
+    if (plan.invalidateGeneration) {
+      // A mass recovery must revoke every old deadline immediately, but deleting
+      // every mark would make the cursor transaction proportional to the source.
+      // Advancing the scope generation invalidates the whole old set in one row;
+      // stale rows are ignored by both planning and sweeping and are overwritten
+      // if that document is absent again later. A partition-scoped plan advances
+      // the same stream-wide counter — see `invalidateGeneration`.
+      cleared = plan.clearCount;
+    } else {
+      if (plan.clearDocumentIds.length > 0) {
+        const placeholders = plan.clearDocumentIds.map(() => "?").join(", ");
+        cleared = db
+          .prepare(
+            `DELETE FROM document_absences
             WHERE generation = ? AND document_id IN (${placeholders})`,
-        )
-        .run(currentScope.generation, ...plan.clearDocumentIds).changes;
+          )
+          .run(currentScope.generation, ...plan.clearDocumentIds).changes;
+      }
     }
-  }
 
-  // One statement covers both a first sighting and a corroboration: the insert
-  // starts the clock, the conflict arm advances the count and the last-seen
-  // stamp while leaving `first_absent_at` — the deadline's origin — alone.
-  //
-  // The `EXISTS` guard is what makes the plan safe to apply out of band. The
-  // diff runs on a read handle, so between it and this write the same page's
-  // tombstones may have removed a document the snapshot also omitted, or a user
-  // may have deleted one outright. Marking a row that is already gone would
-  // fail the foreign key and take the whole page's write down with it; skipping
-  // it is the right answer anyway, since the deletion the mark was heading
-  // towards has already happened.
-  const upsert = db.prepare(
-    `INSERT INTO document_absences
+    // One statement covers both a first sighting and a corroboration: the insert
+    // starts the clock, the conflict arm advances the count and the last-seen
+    // stamp while leaving `first_absent_at` — the deadline's origin — alone.
+    //
+    // The `EXISTS` guard is what makes the plan safe to apply out of band. The
+    // diff runs on a read handle, so between it and this write the same page's
+    // tombstones may have removed a document the snapshot also omitted, or a user
+    // may have deleted one outright. Marking a row that is already gone would
+    // fail the foreign key and take the whole page's write down with it; skipping
+    // it is the right answer anyway, since the deletion the mark was heading
+    // towards has already happened.
+    const upsert = db.prepare(
+      `INSERT INTO document_absences
        (document_id, provider_id, source_id, stream_id, external_id, generation,
         first_absent_at, last_absent_at, observations, observed_by)
      SELECT ?, ?, ?, ?, ?, ?, ?, ?, 1, ?
@@ -588,29 +607,38 @@ export function applySnapshotAbsencePlan(
        source_id = excluded.source_id,
        stream_id = excluded.stream_id,
        external_id = excluded.external_id`,
-  );
-  let marked = 0;
-  for (const entry of plan.mark) {
-    const { changes } = upsert.run(
-      entry.documentId,
-      plan.providerId,
-      plan.sourceId,
-      plan.streamId,
-      entry.externalId,
-      writeGeneration,
-      plan.observedAt,
-      plan.observedAt,
-      plan.observedBy,
-      entry.documentId,
     );
-    marked += changes;
-  }
+    let marked = 0;
+    for (const entry of plan.mark) {
+      const { changes } = upsert.run(
+        entry.documentId,
+        plan.providerId,
+        plan.sourceId,
+        plan.streamId,
+        entry.externalId,
+        writeGeneration,
+        plan.observedAt,
+        plan.observedAt,
+        plan.observedBy,
+        entry.documentId,
+      );
+      marked += changes;
+    }
 
-  return { marked, cleared };
+    assertImportWindowAuthority(plan.importWindow);
+    return { marked, cleared };
+  });
+  try {
+    return apply();
+  } catch (error) {
+    if (error instanceof AbsenceImportWindowChangedError) return { marked: 0, cleared: 0 };
+    throw error;
+  }
 }
 
 /** A pending absence that has spent both of its deadlines. */
 export interface DueAbsence {
+  importWindow?: AbsenceImportWindow;
   documentId: string;
   providerId: string;
   sourceId: string;
@@ -627,8 +655,14 @@ export interface DueAbsence {
  */
 export function listDueAbsences(
   db: Db,
-  opts: { dueBefore: number; minObservations: number; limit: number },
+  opts: {
+    dueBefore: number;
+    minObservations: number;
+    limit: number;
+    importPolicy?: AbsenceImportPolicy;
+  },
 ): DueAbsence[] {
+  const windows = new Map<string, AbsenceImportWindow>();
   return db
     .prepare<
       [number, number, number],
@@ -638,9 +672,10 @@ export function listDueAbsences(
         source_id: string;
         stream_id: string;
         external_id: string;
+        observed_by: string;
       }
     >(
-      `SELECT a.document_id, a.provider_id, a.source_id, a.stream_id, a.external_id
+      `SELECT a.document_id, a.provider_id, a.source_id, a.stream_id, a.external_id, a.observed_by
          FROM document_absence_scopes AS s
          CROSS JOIN document_absences AS a INDEXED BY idx_document_absences_scope
         WHERE a.provider_id = s.provider_id AND a.source_id = s.source_id
@@ -650,13 +685,22 @@ export function listDueAbsences(
         LIMIT ?`,
     )
     .all(opts.minObservations, opts.dueBefore, opts.limit)
-    .map((row) => ({
-      documentId: row.document_id,
-      providerId: row.provider_id,
-      sourceId: row.source_id,
-      streamId: row.stream_id,
-      externalId: row.external_id,
-    }));
+    .map((row) => {
+      const key = `${row.source_id}\0${row.observed_by}`;
+      if (opts.importPolicy && !windows.has(key))
+        windows.set(
+          key,
+          resolveAbsenceImportWindow(db, row.source_id, opts.importPolicy, row.observed_by),
+        );
+      return {
+        ...(windows.has(key) ? { importWindow: windows.get(key)! } : {}),
+        documentId: row.document_id,
+        providerId: row.provider_id,
+        sourceId: row.source_id,
+        streamId: row.stream_id,
+        externalId: row.external_id,
+      };
+    });
 }
 
 /** Pending absences across every source — the sweep's backlog reading. */
@@ -825,6 +869,7 @@ export function sweepDueAbsences(
     minObservations: number;
     dueBefore: number;
     now: number;
+    importWindows?: readonly AbsenceImportWindow[];
     /**
      * The document delete, injected rather than imported: this module is the
      * lower of the two and importing the document repository back would close a
@@ -836,6 +881,14 @@ export function sweepDueAbsences(
 ): AbsenceSweepBatch {
   if (documentIds.length === 0) return { deletedDocumentIds: [], revoked: 0, disputed: 0 };
   const apply = db.transaction((): AbsenceSweepBatch => {
+    const windows = new Map(
+      (opts.importWindows ?? []).map((window) => [
+        `${window.sourceId}\0${window.deviceId}`,
+        window,
+      ]),
+    );
+    if ([...windows.values()].some((window) => !importWindowIsCurrent(db, window)))
+      return { deletedDocumentIds: [], revoked: documentIds.length, disputed: 0 };
     let due: Array<{
       document_id: string;
       provider_id: string;
@@ -844,6 +897,8 @@ export function sweepDueAbsences(
       external_id: string;
       observed_by: string;
       multi_device_mode: string | null;
+      source_created_at: string;
+      document_type: string | null;
     }> = [];
     for (let i = 0; i < documentIds.length; i += ABSENCE_IN_LIST_CHUNK) {
       const chunk = documentIds.slice(i, i + ABSENCE_IN_LIST_CHUNK);
@@ -860,14 +915,17 @@ export function sweepDueAbsences(
               external_id: string;
               observed_by: string;
               multi_device_mode: string | null;
+              source_created_at: string;
+              document_type: string | null;
             }
           >(
             `SELECT a.document_id, a.provider_id, a.source_id, a.stream_id, a.external_id,
-                    a.observed_by, src.multi_device_mode
+                    a.observed_by, src.multi_device_mode, d.source_created_at, (SELECT json_extract(t.metadata, '$.documentType') FROM documents t INDEXED BY idx_documents_id_document_type WHERE t.id = d.id) AS document_type
                FROM document_absences AS a
                JOIN document_absence_scopes AS s
                  ON s.provider_id = a.provider_id AND s.source_id = a.source_id
                 AND s.stream_id = a.stream_id AND s.generation = a.generation
+               JOIN documents AS d ON d.id = a.document_id
                LEFT JOIN sources AS src ON src.id = a.source_id
               WHERE a.document_id IN (${placeholders})
                 AND a.first_absent_at <= ?
@@ -876,6 +934,18 @@ export function sweepDueAbsences(
           .all(...chunk, opts.dueBefore, opts.minObservations),
       );
     }
+    // Protected due rows are revoked rather than left at the head of the queue.
+    // If the import window widens, new omissions must earn a fresh deadline.
+    const clearProtected = db.prepare("DELETE FROM document_absences WHERE document_id = ?");
+    due = due.filter((row) => {
+      const window = windows.get(`${row.source_id}\0${row.observed_by}`);
+      // New corroboration may have changed the observer while the batch queued.
+      // Resolve that member's import authority on the next reader pass.
+      if (opts.importWindows !== undefined && window === undefined) return false;
+      if (!protectedByImportWindow(window, row.source_created_at, row.document_type)) return true;
+      clearProtected.run(row.document_id);
+      return false;
+    });
     // A replicated item another member restored after a deletion is in
     // dispute, and a dispute is settled by the members' verdicts, not by this
     // sweep: deleting it here would only reset every replica and start the
@@ -999,6 +1069,7 @@ export function sweepDueAbsences(
               .run(opts.now, JSON.stringify(deletedDocumentIds)).lastInsertRowid,
           )
         : undefined;
+    for (const window of windows.values()) assertImportWindowAuthority(window);
     log.info(
       `Absence sweep deleted ${deletedDocumentIds.length} document(s) across ${byScope.size} source stream(s); ids recorded in snapshot_absence_deletions`,
     );
@@ -1018,5 +1089,11 @@ export function sweepDueAbsences(
           }),
     };
   });
-  return apply();
+  try {
+    return apply();
+  } catch (error) {
+    if (error instanceof AbsenceImportWindowChangedError)
+      return { deletedDocumentIds: [], revoked: documentIds.length, disputed: 0 };
+    throw error;
+  }
 }

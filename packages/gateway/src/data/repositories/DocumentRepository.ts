@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { assertImportWindowAuthority } from "../../absence/import-window.js";
 import {
   recordSourceInventoryPage,
   recordSourceInventoryDocument,
@@ -2033,6 +2034,7 @@ export function applyReplicaVerdicts(db: Db, a: ReplicaVerdictArgs): ReplicaVerd
     a.streamId,
   );
   pruneUncontestedClaims(db, a.sourceId, a.now);
+  if (matured.length > 0) assertImportWindowAuthority(a.restorerSnapshot?.importWindow);
   return {
     deletedDocumentIds: [...freshDeletedIds, ...settledDeletedIds],
     disputed: verdict.disputed,

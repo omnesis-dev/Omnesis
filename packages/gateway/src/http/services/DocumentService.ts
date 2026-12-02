@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import {
+  captureAbsenceImportPolicy,
+  resolveAbsenceImportWindow,
+  type AbsenceImportPolicy,
+} from "../../absence/import-window.js";
+import type { RestorerSnapshot } from "../../data/repositories/ReplicaDeletionClaimRepository.js";
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -839,7 +845,7 @@ export class DocumentService {
     // an absence needs. The sets are read here, before a non-holder's snapshot
     // is set aside below, and are bounded by the member's disputes, not by the
     // snapshot; the writer counts them inside the page transaction.
-    let restorerSnapshot: { omitted: string[]; named: string[] } | undefined;
+    let restorerSnapshot: RestorerSnapshot | undefined;
     if (
       args.replicaClaimDeviceId !== undefined &&
       snapshot.presentExternalIds !== undefined &&
@@ -862,6 +868,12 @@ export class DocumentService {
         const present = new Set(snapshot.presentExternalIds);
         const tombstoned = new Set(args.body.deletedExternalIds ?? []);
         restorerSnapshot = {
+          importWindow: resolveAbsenceImportWindow(
+            this.deps.db,
+            args.body.sourceId,
+            this.absenceImportPolicy(),
+            args.replicaClaimDeviceId,
+          ),
           named: restored.filter((id) => present.has(id)),
           omitted: restored.filter((id) => !present.has(id) && !tombstoned.has(id)),
         };
@@ -1037,8 +1049,9 @@ export class DocumentService {
             streamId: args.streamId ?? "",
             arrivingExternalIds: documents.map((d) => d.externalId),
             observationId: body.observationId,
-            observedBy: args.cursorDeviceId ?? "",
+            observedBy: args.replicaClaimDeviceId ?? args.cursorDeviceId ?? "",
             claimedPartitions: snapshot.claimedPartitions,
+            importPolicy: this.absenceImportPolicy(),
           },
         ),
       );
@@ -1186,11 +1199,15 @@ export class DocumentService {
     };
   }
 
-  /**
-   * The thresholds an absence must clear before it deletes, read fresh from
-   * the live config so an operator can widen the window on a source that is
-   * misbehaving without restarting the gateway.
-   */
+  /** Capture import authority before dispatching snapshot reads to a worker. */
+  private absenceImportPolicy(): AbsenceImportPolicy {
+    return captureAbsenceImportPolicy(
+      this.deps.configStore?.get() ?? this.deps.config ?? {},
+      this.deps.configStore?.captureRevisionFence(),
+    );
+  }
+
+  /** Corroboration thresholds are read fresh so live configuration edits apply. */
   private absencePolicy(): SnapshotAbsencePolicy {
     const settings = resolveRuntimeSettings(this.deps.configStore?.get() ?? this.deps.config);
     return {
@@ -1308,7 +1325,13 @@ export class DocumentService {
         return { deleted: 0, deletedIds: [] };
       }
       const policy = this.absencePolicy();
-      const scope = { streamId, observationId, observedBy: cursorRow, claimedPartitions };
+      const scope = {
+        streamId,
+        observationId,
+        observedBy: replicaClaimDeviceId ?? cursorRow,
+        claimedPartitions,
+        importPolicy: this.absenceImportPolicy(),
+      };
       const plan = await runWithPriority("background", async () =>
         ioGate
           ? ioGate.snapshotAbsencePlan(providerId, sourceId, presentExternalIds, policy, scope)
@@ -1356,6 +1379,12 @@ export class DocumentService {
               sourceId,
               deviceId: replicaClaimDeviceId,
               restorerSnapshot: {
+                importWindow: resolveAbsenceImportWindow(
+                  this.deps.db,
+                  sourceId,
+                  this.absenceImportPolicy(),
+                  replicaClaimDeviceId,
+                ),
                 named: restored.filter((id) => present.has(id)),
                 omitted: restored.filter((id) => !present.has(id)),
               },

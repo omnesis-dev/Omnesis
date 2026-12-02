@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 // Load $OMNESIS_CONFIG_DIR/.env into process.env before any env reads.
+import { captureAbsenceImportPolicy } from "./absence/import-window.js";
 import { X509Certificate } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -4054,6 +4055,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // control instead of parking the writer on a catch-up burst.
   const absenceSweepBundle = createAbsenceSweepTask(
     {
+      getImportPolicy: () =>
+        captureAbsenceImportPolicy(configStore.get(), configStore.captureRevisionFence()),
       writeGate,
       ioGate,
       indexWriteGate: workerCoordinatedIndexWriteGate(

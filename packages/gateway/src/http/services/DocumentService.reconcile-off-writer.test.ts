@@ -22,7 +22,8 @@ import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { SCOPE_WRITE_ALL, SourceId, type DocumentInput } from "@omnesis/types";
-import { bumpWipeEpoch, countPendingAbsences } from "../../db.js";
+import type { OmnesisConfig } from "@omnesis/config";
+import { upsertDocuments, bumpWipeEpoch, countPendingAbsences } from "../../db.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { getActivePriority, runWithPriority } from "../../priority.js";
 import {
@@ -77,6 +78,7 @@ interface SpiedCalls {
 
 function makeService(opts: {
   ioGate: boolean;
+  config?: OmnesisConfig;
   afterCompute?: (plan: SnapshotAbsencePlan) => void | Promise<void>;
 }): {
   service: DocumentService;
@@ -112,6 +114,7 @@ function makeService(opts: {
     },
   };
   const service = new DocumentService({
+    config: opts.config,
     db,
     writeGate: spied,
     events: new EventService(db, undefined, false),
@@ -611,4 +614,36 @@ describe("the /documents/reconcile endpoint", () => {
     expect(result.absence).toMatchObject({ marked: 2 });
     expect(survivingExternalIds()).toEqual(["a", "b", "c"]);
   });
+});
+
+test.each([true, false])(
+  "standalone snapshot preserves history outside the configured import window (IO gate %s)",
+  async (ioGate) => {
+    const { service } = makeService({ ioGate, config: { sources: { default: { maxAge: "1d" } } } });
+    upsertDocuments(db, [doc("retained-old")]);
+    await service.reconcile("google", "gmail", []);
+    expect(countPendingAbsences(db)).toBe(0);
+    expect(survivingExternalIds()).toEqual(["retained-old"]);
+  },
+);
+
+test("cursor-page snapshots receive the import-window guard off the writer", async () => {
+  const { service, calls } = makeService({
+    ioGate: true,
+    config: { sources: { default: { maxAge: "1d" } } },
+  });
+  upsertDocuments(db, [doc("retained-old")]);
+  await service.upsertWithCursor({
+    callerScopes: [SCOPE_WRITE_ALL],
+    body: {
+      providerId: "google",
+      sourceId: "gmail",
+      documents: [],
+      cursor: {},
+      hasMore: false,
+      presentExternalIds: [],
+    },
+  });
+  expect(calls.upsertWithCursorArgs.at(-1)?.absencePlan?.importWindow?.cutoff).not.toBeNull();
+  expect(countPendingAbsences(db)).toBe(0);
 });

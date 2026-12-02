@@ -48,6 +48,11 @@
  * member — detach, wipe, reset, the status counts — covers both at once.
  */
 
+import {
+  importWindowIsCurrent,
+  protectedByImportWindow,
+  type AbsenceImportWindow,
+} from "../../absence/import-window.js";
 import type { Db } from "../types.js";
 
 export type ReplicaClaimRole = "deleted" | "restored";
@@ -174,6 +179,7 @@ export interface RestorerOmissionPolicy {
 
 /** What a member's full snapshot said about the items it keeps alive. */
 export interface RestorerSnapshot {
+  importWindow?: AbsenceImportWindow;
   /** Items the snapshot still names: positive evidence. */
   named: readonly string[];
   /** Items the snapshot no longer names and the page did not tombstone. */
@@ -203,6 +209,35 @@ export function recordRestorerOmissions(
   now: number,
 ): string[] {
   if (!hasAnyReplicaClaims(db)) return [];
+  if (snapshot.importWindow) {
+    if (!importWindowIsCurrent(db, snapshot.importWindow)) return [];
+    const protectedIds = new Set<string>();
+    for (
+      let i = 0;
+      snapshot.importWindow.cutoff !== null && i < snapshot.omitted.length;
+      i += CLAIM_IN_LIST_CHUNK
+    ) {
+      const chunk = snapshot.omitted.slice(i, i + CLAIM_IN_LIST_CHUNK);
+      const rows = db
+        .prepare<
+          unknown[],
+          { external_id: string; source_created_at: string; document_type: string | null }
+        >(
+          `SELECT d.external_id, d.source_created_at, (SELECT json_extract(t.metadata, '$.documentType') FROM documents t INDEXED BY idx_documents_id_document_type WHERE t.id = d.id) AS document_type FROM documents d WHERE provider_id = ? AND source_id = ? AND external_id IN (${chunk.map(() => "?").join(", ")})`,
+        )
+        .all(namespace, sourceId, ...chunk);
+      for (const row of rows)
+        if (
+          protectedByImportWindow(snapshot.importWindow, row.source_created_at, row.document_type)
+        )
+          protectedIds.add(row.external_id);
+    }
+    snapshot = {
+      ...snapshot,
+      named: [...snapshot.named, ...protectedIds],
+      omitted: snapshot.omitted.filter((id) => !protectedIds.has(id)),
+    };
+  }
   for (let i = 0; i < snapshot.named.length; i += CLAIM_IN_LIST_CHUNK) {
     const chunk = snapshot.named.slice(i, i + CLAIM_IN_LIST_CHUNK);
     const placeholders = chunk.map(() => "?").join(", ");
