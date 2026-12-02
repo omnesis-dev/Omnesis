@@ -35,6 +35,7 @@ import {
 } from "./brain-bench/openai-server.js";
 import { authorizeMcpClient, type AuthorizedMcpClient } from "./mcp-oauth-helper.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import type { GatewayRequestError } from "./gateway-request.js";
 
 const EVENT = "omnesis.watch.fired";
 const EVENTS_EXTENSION = "io.modelcontextprotocol/events";
@@ -567,12 +568,25 @@ describe("a connection's watches under the privacy policy, and their firings", (
       results: [expect.objectContaining({ delivered: true })],
     });
 
-    const { test: ownerTest } = await harness.gatewayJson<{
-      test: { results: Array<{ delivered: boolean }> };
-    }>(`/admin/watch/watches/${encodeURIComponent(allowedId)}/route-test`, {
-      method: "POST",
-      body: "{}",
-    });
+    // Tests of one watch are spaced apart, whoever sends them, so the owner's
+    // is refused until the app's has had its few seconds.
+    const { test: ownerTest } = await waitFor(
+      "the owner's Send test, once the app's spacing has passed",
+      async () => {
+        try {
+          return await harness.gatewayJson<{
+            test: { results: Array<{ delivered: boolean }> };
+          }>(`/admin/watch/watches/${encodeURIComponent(allowedId)}/route-test`, {
+            method: "POST",
+            body: "{}",
+          });
+        } catch (error) {
+          if ((error as GatewayRequestError).status === 429) return undefined;
+          throw error;
+        }
+      },
+      30_000,
+    );
     expect(ownerTest.results).toEqual([expect.objectContaining({ delivered: true })]);
     const tests = receiver.posts
       .slice(before)
@@ -602,7 +616,10 @@ describe("a connection's watches under the privacy policy, and their firings", (
       },
       60_000,
     );
-    expect(delivered.ownerToldAt).toBeNull();
+    expect(
+      delivered.ownerToldAt,
+      JSON.stringify((await watchDetail(allowedId)).delivery),
+    ).toBeNull();
 
     const answered = await callTool(connection, "ask_omnesis", {
       question: QUESTION,
@@ -632,6 +649,7 @@ describe("a connection's watches under the privacy policy, and their firings", (
   test("a firing with nowhere to go is brought to the owner", async () => {
     const removed = await eventsRpc("events/unsubscribe", {
       name: EVENT,
+      arguments: { watchId: allowedId },
       delivery: { url: `${receiver.origin}/hooks/mail` },
     });
     expect(removed.error, JSON.stringify(removed)).toBeUndefined();
