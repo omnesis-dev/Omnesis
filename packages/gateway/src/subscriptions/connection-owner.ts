@@ -93,3 +93,18 @@ export function connectionGrantLive(db: Db, grantId: string, now: number): boole
       .get(grantId, now) !== undefined
   );
 }
+
+/**
+ * Who approves the connection's watches, as its Answer rule says: `policy`
+ * lets the privacy policy decide each one, `ask` brings every one to the
+ * owner. Null when the grant has no Answer rule with watches on.
+ */
+export function connectionWatchApproval(db: Db, grantId: string): "policy" | "ask" | null {
+  const row = db
+    .prepare<[string], { watches: string }>(
+      `SELECT watches FROM access_grant_capabilities
+        WHERE grant_id = ? AND capability = 'answer'`,
+    )
+    .get(grantId);
+  return row?.watches === "policy" || row?.watches === "ask" ? row.watches : null;
+}

@@ -39,6 +39,7 @@ const CALL_LABELS = {
   get_watch: ["read a watch", "tried to read a watch"],
   update_watch: ["paused or resumed a watch", "tried to pause or resume a watch"],
   delete_watch: ["deleted a watch", "tried to delete a watch"],
+  test_watch_route: ["sent a test of a watch's route", "tried to send a test of a watch's route"],
   "events/list": ["listed the events it can subscribe to", "tried to list the events it can subscribe to"],
   "events/subscribe": ["registered a webhook", "tried to register a webhook"],
   "events/unsubscribe": ["removed a webhook", "tried to remove a webhook"],
@@ -49,6 +50,13 @@ const CALL_OUTCOMES = {
   failed: { label: "Failed", tone: "failed" },
   timed_out: { label: "Timed out", tone: "failed" },
   cancelled: { label: "Cancelled", tone: "unknown" },
+};
+
+/** Why the owner was told about a firing no agent handled. */
+const FOLLOW_UP_REASONS = {
+  no_route: "Nothing received it.",
+  gave_up: "Omnesis could not deliver it.",
+  unhandled: "No agent asked about it within 30 minutes.",
 };
 
 /** How a watch is named in a sentence: its label, else the agent's own condition. */
@@ -117,6 +125,22 @@ export function watchActivityDisplay(item) {
           label: "Open firing",
         }
       : null;
+  if (item?.kind === "outcome") {
+    if (item.outcome === "handled") {
+      return {
+        sentence: name ? `${agent} asked Omnesis about ${name} firing` : `${agent} asked Omnesis about a firing`,
+        chip: { label: "Handled", tone: "released" },
+        detail: null,
+        link: firingLink,
+      };
+    }
+    return {
+      sentence: name ? `Omnesis told you ${name} fired and no agent handled it` : "Omnesis told you no agent handled a firing",
+      chip: { label: "Not handled", tone: "review" },
+      detail: FOLLOW_UP_REASONS[item.reason] ?? null,
+      link: firingLink,
+    };
+  }
   if (item?.kind === "unsent") {
     return {
       sentence: name

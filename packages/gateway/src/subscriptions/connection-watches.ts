@@ -25,6 +25,11 @@ import { lastAnchorsOwnedBy, wakeDelivery, type AnchorRow } from "../watch/ancho
 import { isSpentAnchorStatus, isStandingAnchorStatus } from "../watch/anchor-order.js";
 import { ANCHOR_CONNECTION_GONE_NOTE, isUnarmedNote, stoppedCause } from "../watch/health.js";
 import { connectionGrantLive, liveWatchConnection } from "./connection-owner.js";
+import { connectionWatchRoute, type WatchRoute } from "./watch-route.js";
+import {
+  recentConnectionFiringDeliveries,
+  type FiringDeliveryView,
+} from "./store-firing-delivery.js";
 import {
   validateConnectionFiringAnswerAuthority,
   type ConnectionFiringAnswerAuthority,
@@ -39,6 +44,7 @@ import type { CompilesInFlight } from "../watch/in-flight-requests.js";
 import type { McpToolInvocationAuditInput } from "../access/types.js";
 import type { RecordedAnswerEgress } from "../privacy/store-types.js";
 import type { WriteGate } from "../write-gate.js";
+import type { WebhookTestResult } from "../mcp/events/delivery-service.js";
 import type { Db } from "../data/types.js";
 
 export type { ConnectionFiringAnswerAuthority };
@@ -72,10 +78,14 @@ export interface ConnectionWatchView {
   /** The condition, in the words the connection asked in. */
   condition: string;
   label: string | null;
+  /** What the connection said it wants the watch for. */
+  purpose: string | null;
   status: "pending_approval" | "active" | "paused" | "denied" | "revoked" | "expired" | "held";
   createdAt: string;
   lastFiredAt: string | null;
   firingCount: number;
+  /** Where its firings go now. */
+  route: WatchRoute;
   /** Why the gateway stopped it, when `status` is `held`. */
   heldReason?: string;
 }
@@ -138,6 +148,21 @@ export interface ConnectionWatchServiceDeps {
    * else wrote first keeps its own reason.
    */
   readonly hold?: (watchId: string, note: string) => Promise<void>;
+  /**
+   * Send one delivery test of a watch's event to every webhook that receives
+   * it, now; absent where nothing can send one.
+   */
+  readonly sendRouteTest?: (input: {
+    grantId: string;
+    watchId: string;
+    condition: string;
+    label: string | null;
+  }) => Promise<WebhookTestResult[]>;
+  /**
+   * Tell the owner that a watch just created has no route, so its firings
+   * would reach no agent. Called once per created watch.
+   */
+  readonly onCreatedWithoutRoute?: (watchId: string) => Promise<void>;
   /** Whether Watches is enabled in Omnesis Lab. */
   readonly enabled: () => boolean;
   /** Whether the gateway is still willing to start a compile. */
@@ -157,6 +182,18 @@ export const CREATE_WAIT_MS = 20_000;
 const SETTLED_KEEP_MS = 10 * 60_000;
 
 /** What `start` hands back: the watch, or word that it is still compiling. */
+/** What a route test did: the route it used and each receiver's answer. */
+/** A connection watch's route and latest firings, as the owner's watch page shows them. */
+export interface ConnectionWatchDelivery {
+  route: WatchRoute;
+  firings: FiringDeliveryView[];
+}
+
+export interface WatchRouteTest {
+  route: WatchRoute;
+  results: WebhookTestResult[];
+}
+
 export type ConnectionWatchStart =
   { status: "ready"; watch: ConnectionWatchView } | { status: "compiling"; requestId: string };
 
@@ -187,6 +224,9 @@ export interface CompilingWatchRequest {
   startedAt: number;
 }
 const MAX_LABEL_CHARS = 200;
+const MAX_PURPOSE_CHARS = 500;
+/** How many of a watch's latest firings its page shows. */
+const RECENT_FIRINGS = 10;
 
 export class ConnectionWatchService {
   private readonly now: () => number;
@@ -223,7 +263,7 @@ export class ConnectionWatchService {
    */
   async start(
     caller: ConnectionCaller,
-    input: { condition: string; label?: string; idempotencyKey: string },
+    input: { condition: string; label?: string; purpose?: string; idempotencyKey: string },
     waitMs: number = CREATE_WAIT_MS,
   ): Promise<ConnectionWatchStart> {
     this.forgetSettledCompiles();
@@ -317,11 +357,12 @@ export class ConnectionWatchService {
 
   async create(
     caller: ConnectionCaller,
-    input: { condition: string; label?: string; idempotencyKey: string },
+    input: { condition: string; label?: string; purpose?: string; idempotencyKey: string },
   ): Promise<ConnectionWatchView> {
     this.requireAvailable(caller);
     const condition = input.condition.trim();
     const label = input.label?.trim();
+    const purpose = input.purpose?.trim();
     if (condition.length === 0 || condition.length > MAX_CONDITION_CHARS) {
       throw new ConnectionWatchError(
         "invalid",
@@ -330,6 +371,12 @@ export class ConnectionWatchService {
     }
     if (label !== undefined && (label.length === 0 || label.length > MAX_LABEL_CHARS)) {
       throw new ConnectionWatchError("invalid", `A label is 1 to ${MAX_LABEL_CHARS} characters.`);
+    }
+    if (purpose !== undefined && (purpose.length === 0 || purpose.length > MAX_PURPOSE_CHARS)) {
+      throw new ConnectionWatchError(
+        "invalid",
+        `A purpose is 1 to ${MAX_PURPOSE_CHARS} characters.`,
+      );
     }
     if (input.idempotencyKey.length === 0 || input.idempotencyKey.length > 200) {
       throw new ConnectionWatchError("invalid", "An idempotency key is 1 to 200 characters.");
@@ -362,6 +409,7 @@ export class ConnectionWatchService {
           kind: "mcp-event",
           wake: { kind: "connection", grantId: caller.grantId },
           ...(label === undefined ? {} : { label }),
+          ...(purpose === undefined ? {} : { purpose }),
         },
         authoredBy: "integration",
         requestKey,
@@ -400,9 +448,23 @@ export class ConnectionWatchService {
       case "conflict":
         throw new ConnectionWatchError("conflict", result.because);
       case "unarmed":
-      case "installed":
-        return this.viewOne(caller.grantId, result.watch);
+      case "installed": {
+        const created = this.viewOne(caller.grantId, result.watch);
+        if (retried === null && created.route.kind === "none")
+          this.tellOwnerNoRoute(created.watchId);
+        return created;
+      }
     }
+  }
+
+  private tellOwnerNoRoute(watchId: string): void {
+    const notify = this.deps.onCreatedWithoutRoute;
+    if (!notify) return;
+    notify(watchId).catch((error: unknown) => {
+      log.warn(
+        `Could not tell the owner that watch ${watchId} has no route: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
   }
 
   /** Every watch this connection keeps, newest first. */
@@ -411,7 +473,12 @@ export class ConnectionWatchService {
     const records = this.records(caller.grantId);
     const fired = this.firingStats(caller.grantId);
     return this.ownedWatches(caller.grantId).map((watch) =>
-      view(watch, records.get(watch.id) ?? null, fired.get(watch.id)),
+      view(
+        watch,
+        records.get(watch.id) ?? null,
+        fired.get(watch.id),
+        this.routeOf(caller.grantId, watch.id),
+      ),
     );
   }
 
@@ -419,6 +486,31 @@ export class ConnectionWatchService {
   get(caller: ConnectionCaller, watchId: string): ConnectionWatchView {
     this.requireEnabled();
     return this.viewOne(caller.grantId, this.owned(caller.grantId, watchId));
+  }
+
+  /**
+   * Send a test of one of this connection's watches through its route now,
+   * and say what happened. A watch with no route sends nothing.
+   */
+  async testRoute(caller: ConnectionCaller, watchId: string): Promise<WatchRouteTest> {
+    this.requireAvailable(caller);
+    return this.sendTest(
+      caller.grantId,
+      this.viewOne(caller.grantId, this.owned(caller.grantId, watchId)),
+    );
+  }
+
+  private async sendTest(grantId: string, watch: ConnectionWatchView): Promise<WatchRouteTest> {
+    if (watch.route.kind === "none" || !this.deps.sendRouteTest) {
+      return { route: watch.route, results: [] };
+    }
+    const results = await this.deps.sendRouteTest({
+      grantId,
+      watchId: watch.watchId,
+      condition: watch.condition,
+      label: watch.label,
+    });
+    return { route: this.routeOf(grantId, watch.watchId), results };
   }
 
   /**
@@ -774,7 +866,49 @@ export class ConnectionWatchService {
       watch,
       this.records(grantId).get(watch.id) ?? null,
       this.firingStats(grantId, watch.id).get(watch.id),
+      this.routeOf(grantId, watch.id),
     );
+  }
+
+  /**
+   * For the owner's watch page: where a connection's watch delivers its
+   * firings now, and what became of its latest ones. Null for a watch no
+   * connection keeps.
+   */
+  ownerDelivery(watchId: string): ConnectionWatchDelivery | null {
+    const grantId = this.keeperOf(watchId);
+    if (grantId === null) return null;
+    return {
+      route: this.routeOf(grantId, watchId),
+      firings: recentConnectionFiringDeliveries(this.deps.db, {
+        grantId,
+        watchId,
+        limit: RECENT_FIRINGS,
+      }),
+    };
+  }
+
+  /**
+   * The owner's Send test: a test event through the watch's route now, as
+   * the connection's own `test_watch_route` sends it. Null for a watch no
+   * connection keeps.
+   */
+  async ownerTestRoute(watchId: string): Promise<WatchRouteTest | null> {
+    this.requireEnabled();
+    const grantId = this.keeperOf(watchId);
+    if (grantId === null) return null;
+    return this.sendTest(grantId, this.viewOne(grantId, this.owned(grantId, watchId)));
+  }
+
+  private keeperOf(watchId: string): string | null {
+    const watch = this.deps.definitions.get(watchId);
+    const declared = watch ? wakeDelivery(watch.dsl) : null;
+    return declared?.kind === "connection" ? declared.grantId : null;
+  }
+
+  /** Where a watch of this connection sends its firings now. */
+  routeOf(grantId: string, watchId: string): WatchRoute {
+    return connectionWatchRoute(this.deps.db, { grantId, watchId, now: this.now() });
   }
 
   /**
@@ -788,12 +922,14 @@ export class ConnectionWatchService {
     }
     const declared = wakeDelivery(watch.dsl);
     const label = declared?.kind === "connection" ? declared.label : null;
+    const purpose = declared?.kind === "connection" ? declared.purpose : null;
     const result = await this.deps.authorWatch({
       request: requestOf(watch) ?? watch.name,
       delivery: {
         kind: "mcp-event",
         wake: { kind: "connection", grantId },
         ...(label === null ? {} : { label }),
+        ...(purpose === null ? {} : { purpose }),
       },
       authoredBy: "integration",
       requestKey: watch.requestKey,
@@ -838,16 +974,19 @@ function view(
   watch: StoredWatch,
   record: AnchorRow | null,
   fired: FiringStats | undefined,
+  route: WatchRoute,
 ): ConnectionWatchView {
   const declared = wakeDelivery(watch.dsl);
   return {
     watchId: watch.id,
     condition: requestOf(watch) ?? watch.name,
     label: declared?.kind === "connection" ? declared.label : null,
+    purpose: declared?.kind === "connection" ? declared.purpose : null,
     ...statusOf(watch, record?.status ?? null),
     createdAt: watch.addedAt,
     lastFiredAt: fired?.last == null ? null : new Date(fired.last).toISOString(),
     firingCount: fired?.count ?? 0,
+    route,
   };
 }
 

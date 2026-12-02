@@ -95,6 +95,10 @@ interface Harness {
   compileCalls: number;
   /** No model is assigned to compile. */
   noCompiler: boolean;
+  /** Watches the owner was told have nowhere to deliver. */
+  noRoute: string[];
+  /** The route tests sent, by watch. */
+  routeTests: string[];
 }
 
 function seedConnection(
@@ -185,6 +189,8 @@ function setup(): Harness {
     compileGate: null,
     compileCalls: 0,
     noCompiler: false,
+    noRoute: [],
+    routeTests: [],
   } as Harness;
   harness.subscriptions = new SubscriptionService({
     db,
@@ -267,6 +273,14 @@ function setup(): Harness {
     hold: (watchId, note) => {
       holdUnarmed(holdStore, watchId, note);
       return Promise.resolve();
+    },
+    onCreatedWithoutRoute: (watchId) => {
+      harness.noRoute.push(watchId);
+      return Promise.resolve();
+    },
+    sendRouteTest: (input) => {
+      harness.routeTests.push(input.watchId);
+      return Promise.resolve([{ host: "hooks.example.com", delivered: true }]);
     },
     enabled: () => harness.enabled,
     now: () => harness.now,
@@ -431,6 +445,64 @@ describe("a connected app's watches", () => {
     // request is nobody's agreement yet.
     await h.subscriptions.reapplyOperatorApprovals();
     expect(h.service.get(maya, view.watchId).status).toBe("pending_approval");
+  });
+
+  it("names the route a watch takes, and tells the owner once about one created with none", async () => {
+    const created = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    expect(created.route).toEqual({ kind: "none" });
+    await h.service.create(maya, { condition: "A readout lands.", idempotencyKey: "k" });
+    expect(h.noRoute).toEqual([created.watchId]);
+
+    seedEndpoint(h.db, { id: "ep", grantId: "grant-maya", dialect: "mcp" });
+    expect(h.service.get(maya, created.watchId).route).toEqual({
+      kind: "webhook",
+      host: "hooks.example.com",
+      suspended: false,
+    });
+    h.db.prepare("UPDATE mcp_event_subscriptions SET suspended_at = ?").run(NOW);
+    expect(h.service.get(maya, created.watchId).route).toMatchObject({ suspended: true });
+  });
+
+  it("sends a route test only where a route exists, for the connection and for the owner", async () => {
+    const view = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    expect(await h.service.testRoute(maya, view.watchId)).toEqual({
+      route: { kind: "none" },
+      results: [],
+    });
+    expect(h.routeTests).toEqual([]);
+
+    seedEndpoint(h.db, { id: "ep", grantId: "grant-maya", dialect: "mcp" });
+    expect((await h.service.testRoute(maya, view.watchId)).results).toEqual([
+      { host: "hooks.example.com", delivered: true },
+    ]);
+    expect((await h.service.ownerTestRoute(view.watchId))?.results).toHaveLength(1);
+    expect(h.routeTests).toEqual([view.watchId, view.watchId]);
+    await expect(h.service.testRoute(jamie, view.watchId)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect(await h.service.ownerTestRoute("no-such-watch")).toBeNull();
+  });
+
+  it("shows the owner each firing's route and what became of it", async () => {
+    const view = await createApproved(h, maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    expect(await fire(h, view.watchId, "1")).toEqual({ fired: true });
+    seedEndpoint(h.db, { id: "ep", grantId: "grant-maya", dialect: "mcp" });
+    h.now += 1_000;
+    expect(await fire(h, view.watchId, "2")).toEqual({ fired: true });
+
+    const delivery = h.service.ownerDelivery(view.watchId);
+    expect(delivery?.route).toMatchObject({ kind: "webhook" });
+    expect(delivery?.firings.map((firing) => firing.state)).toEqual(["sending", "no_route"]);
+    expect(h.service.ownerDelivery("no-such-watch")).toBeNull();
   });
 
   it("converges a retried request on the watch it already made", async () => {

@@ -245,7 +245,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleWatchFiring(launchIntent: Intent, delivery: LaunchDelivery): Boolean {
         val watchId = launchIntent.getStringExtra(EXTRA_WATCH_ID)?.takeIf { it.isNotBlank() } ?: return false
-        val firingKey = launchIntent.getStringExtra(EXTRA_WATCH_FIRING_KEY)?.takeIf { it.isNotBlank() } ?: return false
+        val firingKey = launchIntent.getStringExtra(EXTRA_WATCH_FIRING_KEY)?.takeIf { it.isNotBlank() }
         val stamp = launchIntent.getLongExtra(EXTRA_WATCH_LAUNCH_STAMP, 0L)
         if (!launches.accept(KIND_WATCH_FIRING, launchIntent, stamp, delivery)) return false
         notificationLaunchBus.postWatchFiring(watchId, firingKey)

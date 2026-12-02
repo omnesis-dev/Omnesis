@@ -272,7 +272,12 @@ import { sweepCollapsedCandidates } from "./scheduler/tasks/backfill-helpers.js"
 import { DERIVATION_STAGES, type DerivationStage } from "./domain/DocumentDerivation.js";
 import { subscribeDerivationNudge } from "./scheduler/tasks/derivation-nudge.js";
 import { SubscriptionDeliveryService } from "./subscriptions/delivery.js";
-import { McpEventDeliveryService } from "./mcp/events/delivery-service.js";
+import { McpEventDeliveryService, sendWebhookTest } from "./mcp/events/delivery-service.js";
+import {
+  FiringFollowUpService,
+  notifyWatchWithoutRoute,
+} from "./subscriptions/firing-follow-up.js";
+import { webhookTestTargets } from "./mcp/events/store.js";
 import {
   createWebhookTransport,
   trustedCallbackOriginsFromEnv,
@@ -2737,6 +2742,14 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
             () => undefined,
           ),
         ),
+      sendRouteTest: async (input) => {
+        const now = Date.now();
+        const targets = webhookTestTargets(db, { ...input, now });
+        return Promise.all(
+          targets.map((target) => sendWebhookTest(mcpEventsTransport, target, { ...input, now })),
+        );
+      },
+      onCreatedWithoutRoute: (watchId) => notifyWatchWithoutRoute(pushBroadcaster, watchId),
       enabled: () => labFeatureEnabled(db, "watches"),
       compiles: compilesInFlight,
     });
@@ -2833,6 +2846,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       forget: (id) => watchV2Engine.forget(id),
       disclosureSummaries: () => watchDisclosureSummaries(db),
       disclosure: (id) => watchDisclosure(db, id),
+      delivery: (id) => connectionWatches?.ownerDelivery(id) ?? null,
+      testRoute: async (id) => (connectionWatches ? connectionWatches.ownerTestRoute(id) : null),
       reactivate: (id) => watchV2Engine.reactivate(id),
       failure: (id) => watchV2Engine.failure(id),
       setWakeAnchor: setWakeAnchor,
@@ -4213,6 +4228,35 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     scheduler,
   );
   for (const task of mcpEventDeliveriesBundle.tasks) scheduleAfterRepairs(task);
+  const firingFollowUps = new FiringFollowUpService({
+    db,
+    writer: writeGate,
+    publisher: pushBroadcaster,
+    isEnabled: () => labFeatureEnabled(db, "watches"),
+    log: log.child("watch-follow-up"),
+  });
+  const firingFollowUpTask = {
+    name: "watches.firingFollowUp",
+    runner: "main" as const,
+    priority: "background" as const,
+    periodMs: optionalEnvInt("OMNESIS_WATCH_FOLLOW_UP_INTERVAL_MS") ?? 60_000,
+    startDelayMs: 30_000,
+    latencyBudgetMs: 60_000,
+    initialArgs: undefined,
+    isIdle: (result: { claimed: number }) => result.claimed === 0,
+    async run() {
+      return { kind: "done" as const, value: await firingFollowUps.runOnce() };
+    },
+  };
+  scheduleAfterRepairs(firingFollowUpTask);
+  const firingFollowUpJob = periodicJob(firingFollowUpTask, {
+    scheduler,
+    displayName: "Watch firing follow-up",
+    description:
+      "Tells you about a watch firing no agent handled: one with no route, one that could not be delivered, or one nobody asked about within 30 minutes.",
+    category: "watches",
+    tracker: new StatelessTracker(),
+  });
   const sourcePermissionReminderTask = {
     name: "auth.mobilePermissionReminders",
     runner: "main" as const,
@@ -4284,6 +4328,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     ...backendReprobeBundle.jobs,
     ...subscriptionDeliveriesBundle.jobs,
     ...mcpEventDeliveriesBundle.jobs,
+    firingFollowUpJob,
     sourcePermissionReminderJob,
     ...derivationSlaBundle.jobs,
     noteAgentDrainJob,

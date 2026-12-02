@@ -147,6 +147,17 @@ export const CONNECTION_WAKE_INSTRUCTION =
   "Tell the connected app that asked for this watch that it fired.";
 
 /**
+ * The instruction a connection's anchor carries for a watch the app said it
+ * wants for `purpose`. The purpose is fixed when the watch is made, and is
+ * part of what the owner and the privacy policy approve.
+ */
+export function connectionWakeInstruction(purpose: string | null): string {
+  return purpose === null
+    ? CONNECTION_WAKE_INSTRUCTION
+    : `${CONNECTION_WAKE_INSTRUCTION} The app says it wants the watch for: ${purpose}`;
+}
+
+/**
  * Who an anchor wakes: a paired agent device, or a connected app told through
  * its event log. The same union the subscriptions store holds a record's owner
  * in.
@@ -442,7 +453,12 @@ export type DeclaredWake =
       readonly instruction: string;
       readonly bindings: WakeBindings;
     }
-  | { readonly kind: "connection"; readonly grantId: string; readonly label: string | null };
+  | {
+      readonly kind: "connection";
+      readonly grantId: string;
+      readonly label: string | null;
+      readonly purpose: string | null;
+    };
 
 /**
  * Whom a watch's definition says it wakes, and with what.
@@ -467,6 +483,7 @@ export function wakeDelivery(dsl: unknown): DeclaredWake | null {
           bindings?: unknown;
           connection?: unknown;
           label?: unknown;
+          purpose?: unknown;
         };
       };
     } | null
@@ -478,6 +495,7 @@ export function wakeDelivery(dsl: unknown): DeclaredWake | null {
       kind: "connection",
       grantId: connection,
       label: typeof delivery.label === "string" ? delivery.label : null,
+      purpose: typeof delivery.purpose === "string" ? delivery.purpose : null,
     };
   }
   if (delivery?.kind !== "agent-wake") return null;
@@ -943,7 +961,7 @@ export function createWakeAnchors(deps: WakeAnchorsDeps): WakeAnchors {
     const request = wakeRequest(watch.dsl);
     const resolved =
       declared.kind === "connection"
-        ? await resolveConnectionWake(watch, declared.grantId)
+        ? await resolveConnectionWake(watch, declared.grantId, declared.purpose)
         : await resolveAgentWake(watch, declared, asker);
     if (resolved === null) return null;
     const { owner, instruction, bindings, authoredBy, idempotencyKey: suppliedKey } = resolved;
@@ -1108,6 +1126,7 @@ export function createWakeAnchors(deps: WakeAnchorsDeps): WakeAnchors {
   async function resolveConnectionWake(
     watch: StoredWatch,
     grantId: string,
+    purpose: string | null,
   ): Promise<ResolvedWake | null> {
     if (liveWatchConnection(deps.db, grantId, (deps.now ?? Date.now)()) === null) {
       log.warn(
@@ -1118,7 +1137,7 @@ export function createWakeAnchors(deps: WakeAnchorsDeps): WakeAnchors {
     }
     return {
       owner: { kind: "connection", grantId },
-      instruction: CONNECTION_WAKE_INSTRUCTION,
+      instruction: connectionWakeInstruction(purpose),
       bindings: {},
       authoredBy: "integration",
     };
@@ -1329,7 +1348,7 @@ export function createWakeAnchors(deps: WakeAnchorsDeps): WakeAnchors {
     if (!declared) return 0;
     const expected =
       declared.kind === "connection"
-        ? { instruction: CONNECTION_WAKE_INSTRUCTION, bindings: {} }
+        ? { instruction: connectionWakeInstruction(declared.purpose), bindings: {} }
         : { instruction: declared.instruction, bindings: declared.bindings };
     // Whether the evidence rule agrees is only askable of a definition this
     // build can read. `wakeEvidence` answers `condition-only` for one it

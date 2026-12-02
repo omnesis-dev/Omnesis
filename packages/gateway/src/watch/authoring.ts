@@ -185,6 +185,7 @@ function deliveryBlock(delivery: AuthorWatchDelivery): WatchDelivery {
         kind: "mcp-event",
         connection: delivery.wake.grantId,
         ...(delivery.label === undefined ? {} : { label: delivery.label }),
+        ...(delivery.purpose === undefined ? {} : { purpose: delivery.purpose }),
       };
     default:
       return assertNever(delivery);
@@ -276,6 +277,8 @@ export type AuthorWatchDelivery =
       readonly wake: Extract<WakeTarget, { kind: "connection" }>;
       /** The connection's own short name for the watch. */
       readonly label?: string;
+      /** What the connection wants the watch for. */
+      readonly purpose?: string;
     }
   | {
       readonly kind: "omnesis-notify";

@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { audit } from "./store-mutation-helpers.js";
+import type { Db } from "../data/types.js";
+
+/**
+ * What became of a watch firing on its way to an agent, and the follow-up
+ * that tells the owner about one nobody handled.
+ *
+ * A firing is `sending` until a receiver accepts it (`delivered_at`) or every
+ * try fails (`gave_up_at`); it is `handled` once an agent got an answer about
+ * it from Omnesis (`handled_at`). A firing nobody handled within
+ * {@link UNHANDLED_AFTER_MS}, one that went nowhere, and one Omnesis gave up
+ * delivering are each brought to the owner exactly once (`followed_up_at`).
+ *
+ * The writers run on the writer and touch one firing, or a bounded batch. Each
+ * change is written to the watch's audit trail as it happens.
+ */
+
+/** How long after firing an agent has to ask about it before the owner is told. */
+export const UNHANDLED_AFTER_MS = 30 * 60_000;
+
+export type FiringDeliveryRoute = "webhook" | "plugin" | "none";
+
+/** Where a firing went when it fired. Written in the firing's own transaction. */
+export function stampFiringRoute(db: Db, firingId: string, route: FiringDeliveryRoute): void {
+  db.prepare(
+    "UPDATE subscription_firings SET delivery_route = ? WHERE id = ? AND delivery_route IS NULL",
+  ).run(route, firingId);
+}
+
+/** A receiver accepted the firing. The first acceptance counts. */
+export function recordFiringDelivered(db: Db, firingId: string, now: number): void {
+  const changed = db
+    .prepare(
+      "UPDATE subscription_firings SET delivered_at = ? WHERE id = ? AND delivered_at IS NULL",
+    )
+    .run(now, firingId).changes;
+  if (changed > 0) auditFiring(db, firingId, "firing_delivered", "Firing delivered", now);
+}
+
+/** Every try to deliver the firing failed, and none succeeded first. */
+export function recordFiringGaveUp(db: Db, firingId: string, now: number): void {
+  const changed = db
+    .prepare(
+      `UPDATE subscription_firings SET gave_up_at = ?
+        WHERE id = ? AND gave_up_at IS NULL AND delivered_at IS NULL`,
+    )
+    .run(now, firingId).changes;
+  if (changed > 0) {
+    auditFiring(db, firingId, "firing_gave_up", "Gave up delivering the firing", now);
+  }
+}
+
+/** An agent got an answer about the firing from Omnesis. The first answer counts. */
+export function recordFiringHandled(db: Db, firingId: string, now: number): void {
+  const changed = db
+    .prepare("UPDATE subscription_firings SET handled_at = ? WHERE id = ? AND handled_at IS NULL")
+    .run(now, firingId).changes;
+  if (changed > 0) {
+    auditFiring(db, firingId, "firing_handled", "An agent asked about the firing", now);
+  }
+}
+
+function auditFiring(
+  db: Db,
+  firingId: string,
+  eventType: string,
+  title: string,
+  now: number,
+  payload?: Record<string, unknown>,
+): void {
+  const firing = db
+    .prepare<[string], { subscription_id: string; revision: number }>(
+      "SELECT subscription_id, revision FROM subscription_firings WHERE id = ?",
+    )
+    .get(firingId);
+  if (!firing) return;
+  audit(db, {
+    subscriptionId: firing.subscription_id,
+    revision: firing.revision,
+    eventType,
+    title,
+    firingId,
+    createdAt: now,
+    ...(payload ? { payload } : {}),
+  });
+}
+
+/**
+ * One MCP event's webhook message settled. The firing is delivered when any
+ * receiver accepted it, and given up on once every message for it is
+ * settled without one doing so.
+ */
+export function recordConnectionEventSettled(
+  db: Db,
+  input: { eventSequence: number; delivered: boolean; now: number },
+): void {
+  const firing = db
+    .prepare<[number], { firing_id: string }>("SELECT firing_id FROM mcp_events WHERE sequence = ?")
+    .get(input.eventSequence);
+  if (!firing) return;
+  if (input.delivered) {
+    recordFiringDelivered(db, firing.firing_id, input.now);
+    return;
+  }
+  const open = db
+    .prepare<[number], { open: number }>(
+      `SELECT COUNT(*) AS open FROM mcp_event_deliveries
+        WHERE event_sequence = ? AND kind = 'event'
+          AND status IN ('pending', 'claimed', 'delivered')`,
+    )
+    .get(input.eventSequence)?.open;
+  if (open === 0) recordFiringGaveUp(db, firing.firing_id, input.now);
+}
+
+/** Why the owner is told about a firing. */
+export type FiringFollowUpReason = "no_route" | "gave_up" | "unhandled";
+
+export interface FiringFollowUp {
+  firingId: string;
+  subscriptionId: string;
+  revision: number;
+  /** The runtime's identity for the firing, from which its deep link is built. */
+  indexEventKey: string;
+  reason: FiringFollowUpReason;
+  firedAt: number;
+}
+
+/**
+ * Take the firings the owner must now hear about, and mark each followed up
+ * in the same transaction, so a firing is brought to the owner at most once
+ * however the sweep is interrupted. A firing withdrawn before it was handled
+ * (its evidence deleted) is closed without a word.
+ */
+export function claimFiringFollowUps(
+  db: Db,
+  input: { now: number; limit: number },
+): FiringFollowUp[] {
+  return db.transaction((): FiringFollowUp[] => {
+    const rows = db
+      .prepare<
+        [number, number],
+        {
+          id: string;
+          subscription_id: string;
+          revision: number;
+          index_event_key: string;
+          status: string;
+          delivery_route: FiringDeliveryRoute | null;
+          gave_up_at: number | null;
+          fired_at: number;
+        }
+      >(
+        `SELECT id, subscription_id, revision, index_event_key, status, delivery_route, gave_up_at, fired_at
+           FROM subscription_firings
+          WHERE handled_at IS NULL AND followed_up_at IS NULL
+            AND (status IN ('blocked', 'failed') OR delivery_route = 'none'
+                 OR gave_up_at IS NOT NULL OR fired_at <= ?)
+          ORDER BY fired_at, id
+          LIMIT ?`,
+      )
+      .all(input.now - UNHANDLED_AFTER_MS, input.limit);
+    const close = db.prepare("UPDATE subscription_firings SET followed_up_at = ? WHERE id = ?");
+    const followUps: FiringFollowUp[] = [];
+    for (const row of rows) {
+      close.run(input.now, row.id);
+      if (row.status === "blocked") continue;
+      const reason: FiringFollowUpReason =
+        row.delivery_route === "none"
+          ? "no_route"
+          : row.gave_up_at !== null || row.status === "failed"
+            ? "gave_up"
+            : "unhandled";
+      auditFiring(db, row.id, "firing_followed_up", "Told the owner about the firing", input.now, {
+        reason,
+      });
+      followUps.push({
+        firingId: row.id,
+        subscriptionId: row.subscription_id,
+        revision: row.revision,
+        indexEventKey: row.index_event_key,
+        reason,
+        firedAt: row.fired_at,
+      });
+    }
+    return followUps;
+  })();
+}
+
+/** A firing's delivery as the owner reads it. */
+export type FiringDeliveryState = "sending" | "delivered" | "handled" | "gave_up" | "no_route";
+
+export function firingDeliveryState(row: {
+  delivery_route: FiringDeliveryRoute | null;
+  delivered_at: number | null;
+  handled_at: number | null;
+  gave_up_at: number | null;
+}): FiringDeliveryState {
+  if (row.handled_at !== null) return "handled";
+  if (row.delivery_route === "none") return "no_route";
+  if (row.gave_up_at !== null) return "gave_up";
+  if (row.delivered_at !== null) return "delivered";
+  return "sending";
+}
+
+/** One firing of a connection's watch and what became of it, for the owner. */
+export interface FiringDeliveryView {
+  /** The firing's record, which its page is addressed by. */
+  firingId: string;
+  subscriptionId: string;
+  firedAt: number;
+  state: FiringDeliveryState;
+  deliveredAt: number | null;
+  handledAt: number | null;
+  gaveUpAt: number | null;
+  /** When the owner was told nobody handled it, if they were. */
+  followedUpAt: number | null;
+}
+
+/** A connection watch's most recent firings, newest first, through its event log. */
+export function recentConnectionFiringDeliveries(
+  db: Db,
+  input: { grantId: string; watchId: string; limit: number },
+): FiringDeliveryView[] {
+  return db
+    .prepare<
+      [string, string, number],
+      {
+        id: string;
+        subscription_id: string;
+        fired_at: number;
+        delivery_route: FiringDeliveryRoute | null;
+        delivered_at: number | null;
+        handled_at: number | null;
+        gave_up_at: number | null;
+        followed_up_at: number | null;
+        status: string;
+      }
+    >(
+      `SELECT f.id, f.subscription_id, f.fired_at, f.delivery_route, f.delivered_at,
+              f.handled_at, f.gave_up_at, f.followed_up_at, f.status
+         FROM mcp_events ev
+         JOIN subscription_firings f ON f.id = ev.firing_id
+        WHERE ev.access_grant_id = ? AND ev.watch_id = ?
+        ORDER BY ev.occurred_at DESC, ev.sequence DESC
+        LIMIT ?`,
+    )
+    .all(input.grantId, input.watchId, input.limit)
+    .map((row) => ({
+      firingId: row.id,
+      subscriptionId: row.subscription_id,
+      firedAt: row.fired_at,
+      state: firingDeliveryState(row),
+      deliveredAt: row.delivered_at,
+      handledAt: row.handled_at,
+      gaveUpAt: row.gave_up_at,
+      // A firing from before delivery was tracked counts as followed up at its
+      // firing, which told the owner nothing.
+      followedUpAt:
+        row.followed_up_at !== null && row.followed_up_at !== row.fired_at
+          ? row.followed_up_at
+          : null,
+    }));
+}

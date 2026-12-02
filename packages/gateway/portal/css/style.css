@@ -20884,3 +20884,27 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
   color: var(--text-secondary);
   font-size: 13px;
 }
+
+/* A connected app's watch: its route, Send test, and latest firings. */
+.watch-delivery-test {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 8px 0 12px;
+}
+.watch-delivery-test .privacy-item-status { white-space: normal; }
+.watch-delivery-firings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.watch-delivery-firings li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+.watch-delivery-firings li:first-child { border-top: none; }

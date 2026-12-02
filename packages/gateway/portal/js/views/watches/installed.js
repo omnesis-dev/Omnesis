@@ -22,7 +22,9 @@ import {
   listPrivacySubscriptionFirings,
   listWatchV2Firings,
   restampWatchV2Watch,
+  testWatchV2Route,
 } from "../../api.js";
+import { WatchDeliverySection } from "./delivery.js";
 import { purgePrivacySubscription, revokePrivacySubscriptionRequest } from "./revoke.js";
 import { CopyIconButton } from "../../components/copy-button.js";
 import { ConfirmModal } from "../../components/confirm-modal.js";
@@ -508,6 +510,11 @@ export function InstalledWatchDetail({
   dslLoading = false,
   dslError = null,
   onShowDefinition = () => {},
+  // A connected app's watch: its route, latest firings and Send test.
+  onTestRoute = null,
+  routeTesting = false,
+  routeTest = null,
+  routeTestError = null,
 }) {
   const request = installedWatchRequest(watch);
   const delivery = installedWatchDelivery(watch);
@@ -638,6 +645,13 @@ export function InstalledWatchDetail({
                 </p>`}
           </section>`}
     </div>
+    <${WatchDeliverySection}
+      delivery=${watch.delivery ?? null}
+      onTest=${onTestRoute}
+      testing=${routeTesting}
+      test=${routeTest}
+      testError=${routeTestError}
+    />
     <${WatchDefinition}
       dsl=${dsl}
       loading=${dslLoading}
@@ -752,6 +766,9 @@ export function InstalledWatchRoute({ watch }) {
   const [egressError, setEgressError] = useState(null);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [confirmPurge, setConfirmPurge] = useState(false);
+  const [routeTesting, setRouteTesting] = useState(false);
+  const [routeTest, setRouteTest] = useState(null);
+  const [routeTestError, setRouteTestError] = useState(null);
   // A generation guard belongs to the read it guards: it may only discard a
   // result of its own read. These two start together on mount, so each carries
   // its own counter.
@@ -827,6 +844,24 @@ export function InstalledWatchRoute({ watch }) {
       if (egressGeneration.current === current) egressGeneration.current += 1;
     };
   }, [subscriptionId]);
+
+  async function testRoute() {
+    setRouteTesting(true);
+    setRouteTest(null);
+    setRouteTestError(null);
+    try {
+      const payload = await testWatchV2Route(watchId);
+      if (!mounted.current) return;
+      setRouteTest(payload?.test ?? null);
+      // The test may have resumed a suspended webhook or found it gone.
+      const refreshed = await getWatchV2Watch(watchId);
+      if (mounted.current && refreshed?.watch) setCurrentWatch(refreshed.watch);
+    } catch (err) {
+      if (mounted.current) setRouteTestError(errorMessage(err));
+    } finally {
+      if (mounted.current) setRouteTesting(false);
+    }
+  }
 
   async function revoke() {
     if (!subscriptionId) return;
@@ -950,6 +985,10 @@ export function InstalledWatchRoute({ watch }) {
       egressError=${egressError}
       onRevoke=${subscriptionId ? () => setConfirmRevoke(true) : null}
       onPurge=${subscriptionId ? () => setConfirmPurge(true) : null}
+      onTestRoute=${testRoute}
+      routeTesting=${routeTesting}
+      routeTest=${routeTest}
+      routeTestError=${routeTestError}
     />
     <${ConfirmModal}
       open=${confirmRevoke}

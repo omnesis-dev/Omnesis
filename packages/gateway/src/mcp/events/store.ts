@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { EVENTS_ERROR } from "./protocol.js";
+import { recordConnectionEventSettled } from "../../subscriptions/store-firing-delivery.js";
+import { EVENTS_ERROR, WATCH_FIRED_EVENT } from "./protocol.js";
 import { newWebhookMessageId } from "./webhook-signing.js";
 import type { Db } from "../../data/types.js";
 import type { CallbackFailure, EventsDialect } from "./protocol.js";
@@ -491,14 +492,7 @@ export function claimWebhookDeliveries(
     const claimed: ClaimedWebhookDelivery[] = [];
     for (const row of rows) {
       if (row.kind === "event" && !grantIsLive(db, row.access_grant_id, input.now)) continue;
-      const secrets = [row.secret];
-      if (
-        row.previous_secret !== null &&
-        row.secret_rotated_at !== null &&
-        row.secret_rotated_at > input.now - SECRET_ROTATION_GRACE_MS
-      ) {
-        secrets.push(row.previous_secret);
-      }
+      const secrets = signingSecrets(row, input.now);
       let message: ClaimedWebhookDelivery["message"];
       if (row.kind === "event") {
         const event = db
@@ -533,6 +527,68 @@ export function claimWebhookDeliveries(
     }
     return claimed;
   })();
+}
+
+/** A webhook a delivery test goes to, read as the outbox would send to it. */
+export interface WebhookTestTarget {
+  subscriptionId: string;
+  url: string;
+  secrets: string[];
+  /** The safe-to-persist position the test carries, so a receiver that stores it skips nothing. */
+  cursor: number;
+}
+
+/**
+ * The live, unsuspended webhooks that receive `watchId`'s firings. A read: the
+ * test itself is sent off the writer and leaves no row behind.
+ */
+export function webhookTestTargets(
+  db: Db,
+  input: { grantId: string; watchId: string; now: number },
+): WebhookTestTarget[] {
+  return db
+    .prepare<
+      [string, string, number, string],
+      {
+        id: string;
+        url: string;
+        secret: string;
+        previous_secret: string | null;
+        secret_rotated_at: number | null;
+      }
+    >(
+      `SELECT id, url, secret, previous_secret, secret_rotated_at FROM mcp_event_subscriptions
+        WHERE access_grant_id = ? AND event_name = ? AND terminated_at IS NULL
+          AND active = 1 AND suspended_at IS NULL
+          AND (refresh_before IS NULL OR refresh_before > ?)
+          AND (json_extract(arguments_json, '$.watchId') IS NULL
+               OR json_extract(arguments_json, '$.watchId') = ?)
+        ORDER BY created_at, id
+        LIMIT 5`,
+    )
+    .all(input.grantId, WATCH_FIRED_EVENT, input.now, input.watchId)
+    .map((row) => ({
+      subscriptionId: row.id,
+      url: row.url,
+      secrets: signingSecrets(row, input.now),
+      cursor: watermarkOf(db, row.id, input.grantId),
+    }));
+}
+
+/** The secrets a message is signed with: the current one, and the old one during its grace. */
+function signingSecrets(
+  row: { secret: string; previous_secret: string | null; secret_rotated_at: number | null },
+  now: number,
+): string[] {
+  const secrets = [row.secret];
+  if (
+    row.previous_secret !== null &&
+    row.secret_rotated_at !== null &&
+    row.secret_rotated_at > now - SECRET_ROTATION_GRACE_MS
+  ) {
+    secrets.push(row.previous_secret);
+  }
+  return secrets;
 }
 
 /** Webhooks past their granted lifetime end quietly; the client stopped refreshing. */
@@ -635,12 +691,13 @@ export function settleWebhookDelivery(
         [string, number],
         {
           event_subscription_id: string;
+          event_sequence: number | null;
           attempts: number;
           first_attempt_at: number | null;
           kind: string;
         }
       >(
-        `SELECT event_subscription_id, attempts, first_attempt_at, kind
+        `SELECT event_subscription_id, event_sequence, attempts, first_attempt_at, kind
            FROM mcp_event_deliveries WHERE id = ? AND status = 'claimed' AND attempts = ?`,
       )
       .get(input.deliveryId, input.attempts);
@@ -649,6 +706,13 @@ export function settleWebhookDelivery(
       db.prepare(
         "UPDATE mcp_event_deliveries SET status = 'delivered', settled_at = ?, last_error = NULL WHERE id = ?",
       ).run(input.now, input.deliveryId);
+      if (row.event_sequence !== null) {
+        recordConnectionEventSettled(db, {
+          eventSequence: row.event_sequence,
+          delivered: true,
+          now: input.now,
+        });
+      }
       db.prepare(
         `UPDATE mcp_event_subscriptions
             SET last_delivery_at = ?, last_error = NULL, failed_since = NULL,
@@ -666,6 +730,13 @@ export function settleWebhookDelivery(
       db.prepare(
         "UPDATE mcp_event_deliveries SET status = 'abandoned', settled_at = ?, last_error = ? WHERE id = ?",
       ).run(input.now, failure, input.deliveryId);
+      if (row.event_sequence !== null) {
+        recordConnectionEventSettled(db, {
+          eventSequence: row.event_sequence,
+          delivered: false,
+          now: input.now,
+        });
+      }
     } else {
       const backoff = retryDelay(row.attempts, input.outcome.retryAfterMs);
       db.prepare(

@@ -658,7 +658,9 @@ function readWatchNotificationWakeOutcomes(
     }
     const parsed = notificationRouteSchema.safeParse(route);
     if (!parsed.success || parsed.data.kind !== "watch") continue;
-    if ((watchId && parsed.data.watchId !== watchId) || !parsed.data.firingId) continue;
+    // A notification about the watch itself names no firing, and is no firing's outcome.
+    if (!parsed.data.firingId || !parsed.data.firingKey) continue;
+    if (watchId && parsed.data.watchId !== watchId) continue;
     let outcomes = outcomesByWatch.get(parsed.data.watchId);
     if (!outcomes) {
       outcomes = new Map();

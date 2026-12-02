@@ -128,6 +128,47 @@ describe("a firing no webhook covered", () => {
   });
 });
 
+describe("what became of a firing", () => {
+  test("an agent asking about it is handled, and links the firing", () => {
+    expect(
+      watchActivityDisplay({
+        kind: "outcome",
+        outcome: "handled",
+        reason: null,
+        connection,
+        watchId: "w1",
+        firingId: "sf_1",
+        subscriptionId: "sub_1",
+        watch: { watchId: "w1", condition: "A parcel ships", label: "Parcel" },
+      }),
+    ).toMatchObject({
+      sentence: "Assistant asked Omnesis about “Parcel” firing",
+      chip: { label: "Handled" },
+      link: { href: "/portal/watches/sub_1/firings/sf_1" },
+    });
+  });
+
+  test("the owner being told says why", () => {
+    expect(
+      watchActivityDisplay({
+        kind: "outcome",
+        outcome: "followed_up",
+        reason: "unhandled",
+        connection,
+        watchId: "w1",
+        firingId: "sf_1",
+        subscriptionId: null,
+        watch: null,
+      }),
+    ).toMatchObject({
+      sentence: "Omnesis told you no agent handled a firing",
+      chip: { label: "Not handled" },
+      detail: "No agent asked about it within 30 minutes.",
+      link: null,
+    });
+  });
+});
+
 describe("a registered webhook", () => {
   test("states whether it is live, and why an ended one ended", () => {
     expect(

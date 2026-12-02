@@ -24,6 +24,9 @@ import * as z from "zod/v4";
 export const EVENTS_EXTENSION_ID = "io.modelcontextprotocol/events";
 export const WATCH_FIRED_EVENT = "omnesis.watch.fired";
 
+/** The prefix of a delivery test's firing id; no stored firing has it. */
+export const TEST_FIRING_PREFIX = "test_";
+
 export type EventsDialect = "mcp" | "chatgpt";
 
 /** JSON-RPC error codes the extension defines, by name. */
@@ -136,6 +139,11 @@ export function watchFiredEventType() {
         condition: { type: "string", description: "The condition as you wrote it." },
         label: { type: ["string", "null"] },
         matchCount: { type: "integer", minimum: 0 },
+        test: {
+          type: "boolean",
+          description:
+            "true for a delivery test: nothing happened, and asking Omnesis about its firingId says so.",
+        },
       },
       required: ["watchId", "firingId", "firedAt", "condition", "matchCount"],
     },

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { randomBytes } from "node:crypto";
 import { createLogger, type Logger } from "@omnesis/core";
-import { encodeCursor } from "./protocol.js";
+import { encodeCursor, TEST_FIRING_PREFIX, WATCH_FIRED_EVENT } from "./protocol.js";
 import { occurrence } from "./server.js";
-import { signWebhook } from "./webhook-signing.js";
-import type { ClaimedWebhookDelivery, WebhookAttemptOutcome } from "./store.js";
+import { newWebhookMessageId, signWebhook } from "./webhook-signing.js";
+import type { ClaimedWebhookDelivery, WebhookAttemptOutcome, WebhookTestTarget } from "./store.js";
 import type { WebhookTransport } from "./webhook-transport.js";
 
 /**
@@ -157,4 +158,70 @@ export function webhookBody(
     ...occurrence(delivery.message.event),
     cursor: encodeCursor({ sequence: delivery.message.cursor, issuedAt: now }),
   };
+}
+
+/** What one delivery test did at one webhook. */
+export interface WebhookTestResult {
+  host: string;
+  delivered: boolean;
+  /** Why not, in the outbox's failure vocabulary, with the HTTP status when there was one. */
+  failure?: string;
+  status?: number;
+}
+
+/**
+ * Send one signed test of `watchId`'s event to a webhook, now, and report what
+ * the receiver did. The event is shaped exactly like a firing, marked `test`,
+ * with a firing id no stored firing has; nothing is logged or retried.
+ */
+export async function sendWebhookTest(
+  transport: WebhookTransport,
+  target: WebhookTestTarget,
+  input: { watchId: string; condition: string; label: string | null; now: number },
+): Promise<WebhookTestResult> {
+  const firingId = `${TEST_FIRING_PREFIX}${randomBytes(12).toString("base64url")}`;
+  const body = JSON.stringify({
+    eventId: `evt_${firingId}`,
+    name: WATCH_FIRED_EVENT,
+    timestamp: new Date(input.now).toISOString(),
+    data: {
+      watchId: input.watchId,
+      firingId,
+      firedAt: new Date(input.now).toISOString(),
+      condition: input.condition,
+      label: input.label,
+      matchCount: 0,
+      test: true,
+    },
+    cursor: encodeCursor({ sequence: target.cursor, issuedAt: input.now }),
+  });
+  const webhookId = newWebhookMessageId("test");
+  const timestamp = Math.floor(input.now / 1000);
+  const host = new URL(target.url).host;
+  try {
+    const result = await transport.post(
+      target.url,
+      {
+        "webhook-id": webhookId,
+        "webhook-timestamp": String(timestamp),
+        "webhook-signature": signWebhook({
+          secrets: target.secrets,
+          webhookId,
+          timestampSeconds: timestamp,
+          body,
+        }),
+        "X-MCP-Subscription-Id": target.subscriptionId,
+      },
+      body,
+    );
+    if (result.ok) return { host, delivered: true };
+    return {
+      host,
+      delivered: false,
+      failure: result.failure,
+      ...(result.status === undefined ? {} : { status: result.status }),
+    };
+  } catch {
+    return { host, delivered: false, failure: "connection_refused" };
+  }
 }

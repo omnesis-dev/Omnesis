@@ -25,6 +25,7 @@
 import { createHash } from "node:crypto";
 import { addRealtimeCallingLabFeature } from "../lab/store.js";
 import { migrateMcpWatchEvents } from "./migration-mcp-watch-events.js";
+import { migrateWatchFiringDelivery } from "./migration-watch-firing-delivery.js";
 import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
 import type { Db } from "./types.js";
 
@@ -137,6 +138,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     ownTransaction: true,
     invalidatesSourceCursors: false,
     up: migrateMcpWatchEvents,
+  },
+  {
+    key: "2026-12-02-watch-firing-delivery",
+    description: "record what became of each watch firing: route, delivered, handled, gave up",
+    invalidatesSourceCursors: false,
+    up: migrateWatchFiringDelivery,
   },
 ];
 

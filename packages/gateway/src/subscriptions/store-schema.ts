@@ -6,6 +6,7 @@ import {
   createSubscriptionOwnerIndexes,
   subscriptionTableColumns,
 } from "../data/migration-mcp-watch-events.js";
+import { addFiringDeliveryColumns } from "../data/migration-watch-firing-delivery.js";
 import type { Db } from "../data/types.js";
 
 /**
@@ -276,6 +277,7 @@ export function createSubscriptionTables(db: Db): void {
   createSubscriptionApprovalListIndexes(db);
   createSubscriptionOwnerIndexes(db);
   createMcpEventTables(db);
+  addFiringDeliveryColumns(db);
 }
 
 export function createSubscriptionApprovalListIndexes(db: Db): void {

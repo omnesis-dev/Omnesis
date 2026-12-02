@@ -22,6 +22,7 @@ import {
 } from "./store-codecs.js";
 import { connectionWatchAuthoritySql } from "./connection-owner.js";
 import { isWatchV2Plan } from "./watch-v2-plan.js";
+import { stampFiringRoute } from "./store-firing-delivery.js";
 import type { Db } from "../data/types.js";
 import type { PrivacyCumulativeCategory } from "@omnesis/types/privacy";
 import type { FireSubscriptionMutation, FireSubscriptionMutationResult } from "./store-types.js";
@@ -277,6 +278,7 @@ function fireSubscriptionInTransaction(
       input.firedAt,
       input.firedAt,
     );
+    stampFiringRoute(db, input.firingId, "plugin");
     deliveryPayload = { firingId: input.firingId, deliveryId };
   }
   db.prepare(
@@ -374,8 +376,8 @@ function writeConnectionEvent(
         input.firedAt,
       ).lastInsertRowid,
   );
-  // The event is the delivery: there is no agent to claim it, so the firing is
-  // settled the moment it is in the log.
+  // The firing is settled the moment it is in the log: the log is what every
+  // route reads from. Whether a receiver took it is recorded beside it.
   db.prepare("UPDATE subscription_firings SET status = 'delivered' WHERE id = ?").run(
     input.firingId,
   );
@@ -418,6 +420,7 @@ function writeConnectionEvent(
       input.firedAt,
     );
   }
+  stampFiringRoute(db, input.firingId, endpoints.length > 0 ? "webhook" : "none");
   return eventId;
 }
 

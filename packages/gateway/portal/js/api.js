@@ -1634,6 +1634,10 @@ export const getWatchV2JudgeExchanges = (watchId, { limit = 20 } = {}) =>
 export const restampWatchV2Watch = (watchId) =>
   watchV2Request("POST", `/admin/watch/watches/${encodeURIComponent(watchId)}/restamp`);
 
+/** Send a test event through a connected app's watch route now. */
+export const testWatchV2Route = (watchId) =>
+  watchV2Request("POST", `/admin/watch/watches/${encodeURIComponent(watchId)}/route-test`);
+
 export const deleteWatchV2Watch = (watchId) =>
   watchV2Request("DELETE", `/admin/watch/watches/${encodeURIComponent(watchId)}`);
 

@@ -55,6 +55,7 @@ import {
 import { eventsCapabilities, registerMcpEventsHandlers } from "../../mcp/events/server.js";
 import {
   envelopeCapabilities,
+  TEST_FIRING_PREFIX,
   requestEventsDialect,
   type EventsDialect,
 } from "../../mcp/events/protocol.js";
@@ -480,6 +481,11 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
         options: Parameters<Parameters<typeof registerAnswerMcpTools>[1]["submit"]>[1],
         egressAudit: McpToolInvocationAuditInput | undefined,
       ) => {
+        if (firingId.startsWith(TEST_FIRING_PREFIX)) {
+          throw new NotFoundError(
+            "That firing was a delivery test Omnesis sent to check that firings reach you: nothing happened, so there is nothing to ask about it.",
+          );
+        }
         const service = firingWatches();
         if (!answerService || !answerAuthorization) {
           throw new ForbiddenError("Asking about a watch firing requires Answer access.");
@@ -738,6 +744,7 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
                 watchService.start(connectionCaller, {
                   condition: input.condition,
                   ...(input.label ? { label: input.label } : {}),
+                  ...(input.purpose ? { purpose: input.purpose } : {}),
                   idempotencyKey: input.requestId,
                 }),
               (started) =>
@@ -752,6 +759,12 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
             watchCall(
               "get_watch",
               async () => watchService.get(connectionCaller, watchId),
+              () => ({ watchId }),
+            ),
+          testRoute: (watchId) =>
+            watchCall(
+              "test_watch_route",
+              () => watchService.testRoute(connectionCaller, watchId),
               () => ({ watchId }),
             ),
           setPaused: (watchId, paused) =>

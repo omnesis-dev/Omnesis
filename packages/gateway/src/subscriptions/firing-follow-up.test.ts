@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { describe, expect, it, vi } from "vitest";
+import { FiringFollowUpService, notifyWatchWithoutRoute } from "./firing-follow-up.js";
+import type { FiringFollowUp } from "./store-firing-delivery.js";
+import type { Db } from "../data/types.js";
+
+const NOW = 1_800_000_000_000;
+const PLAN = { kind: "watch-v2", predicate: { watchId: "watch-1" } };
+
+vi.mock("./store-queries.js", () => ({
+  getSubscriptionCompiledPlan: (_db: unknown, id: string) => (id === "sub-1" ? PLAN : null),
+}));
+vi.mock("./watch-v2-plan.js", () => ({
+  isWatchV2Plan: (plan: unknown) => plan === PLAN,
+  watchV2FiringSeq: (key: string, watchId: string) => {
+    const [watch, seq] = key.split(":");
+    return watch === watchId && seq ? Number(seq) : null;
+  },
+}));
+
+function followUp(input: Partial<FiringFollowUp> = {}): FiringFollowUp {
+  return {
+    firingId: "sf_1",
+    subscriptionId: "sub-1",
+    revision: 1,
+    indexEventKey: "watch-1:7:node:hash",
+    reason: "unhandled",
+    firedAt: NOW,
+    ...input,
+  };
+}
+
+function service(followUps: FiringFollowUp[], enabled = true) {
+  const publish = vi.fn().mockResolvedValue(undefined);
+  const claim = vi.fn().mockResolvedValue(followUps);
+  const svc = new FiringFollowUpService({
+    db: {} as Db,
+    writer: { claimFiringFollowUps: claim },
+    publisher: { publish } as never,
+    isEnabled: () => enabled,
+    now: () => NOW,
+  });
+  return { svc, publish, claim };
+}
+
+describe("following up watch firings", () => {
+  it("sends one content-free notification per firing that opens it", async () => {
+    const { svc, publish } = service([followUp()]);
+    expect(await svc.runOnce()).toEqual({ claimed: 1, notified: 1 });
+    expect(publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "watch",
+        title: "No agent handled a watch firing",
+        data: { watchId: "watch-1", firingKey: "watch-1:7", firingId: "watch-1:7:node:hash" },
+      }),
+      undefined,
+      { idempotencyKey: "watch-follow-up:sf_1" },
+    );
+  });
+
+  it("says why for each reason", async () => {
+    const { svc, publish } = service([
+      followUp({ firingId: "a", reason: "no_route" }),
+      followUp({ firingId: "b", reason: "gave_up" }),
+    ]);
+    await svc.runOnce();
+    expect(publish.mock.calls.map((call) => call[0].title)).toEqual([
+      "A watch fired with nowhere to go",
+      "A watch firing was not delivered",
+    ]);
+  });
+
+  it("skips a firing whose watch it cannot name, and does nothing while Watches is off", async () => {
+    const { svc, publish } = service([followUp({ subscriptionId: "gone" })]);
+    expect(await svc.runOnce()).toEqual({ claimed: 1, notified: 0 });
+    expect(publish).not.toHaveBeenCalled();
+
+    const off = service([followUp()], false);
+    expect(await off.svc.runOnce()).toEqual({ claimed: 0, notified: 0 });
+    expect(off.claim).not.toHaveBeenCalled();
+  });
+
+  it("keeps going when one notification fails", async () => {
+    const { svc, publish } = service([followUp({ firingId: "a" }), followUp({ firingId: "b" })]);
+    publish.mockRejectedValueOnce(new Error("queue full"));
+    expect(await svc.runOnce()).toEqual({ claimed: 2, notified: 1 });
+  });
+});
+
+describe("a watch created with nowhere to go", () => {
+  it("tells the owner once, opening the watch itself", async () => {
+    const publish = vi.fn().mockResolvedValue(undefined);
+    await notifyWatchWithoutRoute({ publish } as never, "watch-1");
+    expect(publish).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "watch", data: { watchId: "watch-1" } }),
+      undefined,
+      { idempotencyKey: "watch-route:watch-1" },
+    );
+  });
+});

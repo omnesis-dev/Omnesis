@@ -31,6 +31,7 @@ import { CONNECTION_REVOKED_REASON } from "../subscriptions/store-connection-mut
 import { ANCHOR_DEVICE_GONE_NOTE, ANCHOR_UNMINTED_NOTE, holdUnarmed } from "./health.js";
 import {
   CONNECTION_WAKE_INSTRUCTION,
+  connectionWakeInstruction,
   createWakeAnchors,
   lastAnchorOf,
   readAnchors,
@@ -1338,7 +1339,30 @@ describe("a watch a connected app owns", () => {
       kind: "connection",
       grantId: "grant-example",
       label: null,
+      purpose: null,
     });
+  });
+
+  it("tells the reviewer what the app says it wants the watch for", () => {
+    const base = connectionWatch("grant-example");
+    const dsl = base.dsl as { watch: Record<string, unknown> };
+    const withPurpose = {
+      watch: {
+        ...dsl.watch,
+        delivery: {
+          kind: "mcp-event",
+          connection: "grant-example",
+          purpose: "Draft a reply when a renewal notice arrives.",
+        },
+      },
+    };
+    expect(wakeDelivery(withPurpose)).toMatchObject({
+      purpose: "Draft a reply when a renewal notice arrives.",
+    });
+    expect(connectionWakeInstruction("Draft a reply when a renewal notice arrives.")).toBe(
+      `${CONNECTION_WAKE_INSTRUCTION} The app says it wants the watch for: Draft a reply when a renewal notice arrives.`,
+    );
+    expect(connectionWakeInstruction(null)).toBe(CONNECTION_WAKE_INSTRUCTION);
   });
 
   it("mints a record the connection owns, waiting for approval whoever arms it", async () => {

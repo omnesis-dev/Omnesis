@@ -433,6 +433,61 @@ describe("SubscriptionService watch privacy policy", () => {
     expect(review).toHaveBeenCalledOnce();
   });
 
+  function seedConnectionWatches(grantId: string, watches: "policy" | "ask"): void {
+    db.prepare(
+      `INSERT INTO access_principals (id, name, kind, created_at, updated_at)
+       VALUES (?, 'assistant-connection', 'interactive', 1, 1)`,
+    ).run(`principal-${grantId}`);
+    db.prepare(
+      `INSERT INTO access_grants (id, principal_id, name, created_at, updated_at)
+       VALUES (?, ?, 'Fictional level', 1, 1)`,
+    ).run(grantId, `principal-${grantId}`);
+    db.prepare(
+      `INSERT INTO access_grant_capabilities
+         (grant_id, capability, source_mode, source_ids, release_mode, watches)
+       VALUES (?, 'answer', 'all', '[]', 'unreviewed', ?)`,
+    ).run(grantId, watches);
+  }
+
+  it("lets the privacy policy decide a connection's watch when its Answer rule follows the policy", async () => {
+    seedConnectionWatches("grant-policy", "policy");
+    const review = vi.fn(async () => policyReviewResult("allow"));
+    const service = serviceFor("allow", { review });
+    const created = await service.create(
+      { kind: "connection" as const, grantId: "grant-policy" },
+      { condition: CONDITION, reaction: REACTION, idempotencyKey: "fictional-connection-policy" },
+      compiled(),
+    );
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(created.status).toBe("active");
+  });
+
+  it("brings every watch of a connection that asks for each one to the owner", async () => {
+    seedConnectionWatches("grant-ask", "ask");
+    const review = vi.fn(async () => policyReviewResult("allow"));
+    const service = serviceFor("allow", { review });
+    const created = await service.create(
+      { kind: "connection" as const, grantId: "grant-ask" },
+      { condition: CONDITION, reaction: REACTION, idempotencyKey: "fictional-connection-ask" },
+      compiled(),
+    );
+    expect(review).not.toHaveBeenCalled();
+    expect(created.status).toBe("pending_approval");
+    await expect(service.reevaluatePendingWatchPolicies()).resolves.toBe(0);
+    expect(review).not.toHaveBeenCalled();
+  });
+
+  it("lets the policy deny a connection's watch", async () => {
+    seedConnectionWatches("grant-deny", "policy");
+    const service = serviceFor("deny");
+    const created = await service.create(
+      { kind: "connection" as const, grantId: "grant-deny" },
+      { condition: CONDITION, reaction: REACTION, idempotencyKey: "fictional-connection-deny" },
+      compiled(),
+    );
+    expect(created.status).toBe("denied");
+  });
+
   it("denies a watch whose existence disclosure the policy denies", async () => {
     const service = serviceFor("deny");
     const created = await service.create(

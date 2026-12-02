@@ -622,6 +622,11 @@ const deliverySchema = z
         connection: z.string().min(1).max(128),
         /** The connection's own short name for the watch, when it gave one. */
         label: z.string().min(1).max(200).optional(),
+        /**
+         * What the connection said it wants the watch for, shown to the owner
+         * when the watch is reviewed and read by the privacy reviewer.
+         */
+        purpose: z.string().min(1).max(500).optional(),
       })
       .strict(),
   ])

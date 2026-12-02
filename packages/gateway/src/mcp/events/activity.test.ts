@@ -5,6 +5,11 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { recordMcpToolInvocationAudit } from "../../access/store-audit.js";
 import { runSchemaSetup } from "../../data/schema.js";
+import {
+  UNHANDLED_AFTER_MS,
+  claimFiringFollowUps,
+  recordFiringHandled,
+} from "../../subscriptions/store-firing-delivery.js";
 import { listWatchAgentActivity, listWatchAgentWebhooks } from "./activity.js";
 import { subscribeWebhook, unsubscribeWebhook } from "./store.js";
 import { WATCH_FIRED_EVENT } from "./protocol.js";
@@ -96,6 +101,35 @@ beforeEach(() => {
 afterEach(() => db.close());
 
 describe("agent watch activity", () => {
+  it("shows an agent handling a firing and the owner being told about one nobody handled", () => {
+    for (const id of ["firing-h", "firing-u"]) {
+      db.prepare(
+        `INSERT INTO subscription_firings (id, subscription_id, revision, workflow_id, index_event_key, status, fired_at)
+         VALUES (?, 'sub-anchor', 1, 'workflow-1', ?, 'delivered', ?)`,
+      ).run(id, id, NOW);
+      db.prepare(
+        `INSERT INTO mcp_events (access_grant_id, event_name, event_id, subscription_id, firing_id, watch_id, data_json, occurred_at, created_at)
+         VALUES ('grant-a', ?, ?, 'sub-anchor', ?, 'watch-1', '{}', ?, ?)`,
+      ).run(WATCH_FIRED_EVENT, `evt_${id}`, id, NOW, NOW);
+    }
+    recordFiringHandled(db, "firing-h", NOW + 10);
+    claimFiringFollowUps(db, { now: NOW + UNHANDLED_AFTER_MS, limit: 10 });
+
+    const outcomes = listWatchAgentActivity(db, { limit: 10 }).items.filter(
+      (item) => item.kind === "outcome",
+    );
+    expect(outcomes).toEqual([
+      expect.objectContaining({
+        outcome: "followed_up",
+        reason: "unhandled",
+        firingId: "firing-u",
+        subscriptionId: "sub-anchor",
+        connection: expect.objectContaining({ grantId: "grant-a" }),
+      }),
+      expect.objectContaining({ outcome: "handled", reason: null, firingId: "firing-h" }),
+    ]);
+  });
+
   it("interleaves watch calls and deliveries newest first, and leaves other calls out", () => {
     webhook("sub_one", "https://hooks.example.com/secret-path?token=abc");
     call("create_watch", NOW + 1);

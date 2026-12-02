@@ -47,6 +47,7 @@ import {
   type SubscriptionApprovalPage,
   validateSubscriptionFiringAnswerAuthority,
 } from "./store-queries.js";
+import { connectionWatchApproval } from "./connection-owner.js";
 import {
   parseStoredSubscriptionJson,
   storedSubscriptionCompiledPlanCodec,
@@ -181,17 +182,6 @@ function ownerOfDetail(subscription: SubscriptionDetail): SubscriptionOwner {
     return { kind: "connection", grantId: subscription.connection.grantId };
   }
   throw new Error(`subscription ${subscription.id} has no owner`);
-}
-
-/**
- * Whether a watch request waits for the owner rather than the privacy policy.
- *
- * A connection's watch is decided by the owner, whichever approval its Answer
- * rule names: `ask` waits for the owner by design, and `policy` does too
- * because policy approval of a connection's watches is not implemented yet.
- */
-function ownerApprovesConnectionWatch(owner: SubscriptionOwner): boolean {
-  return owner.kind === "connection";
 }
 
 function fingerprint(value: unknown): string {
@@ -524,7 +514,7 @@ export class SubscriptionService {
   ): Promise<SubscriptionDetail> {
     const approvalId = subscription.approval?.id;
     if (!approvalId) return subscription;
-    if (ownerApprovesConnectionWatch(owner)) return subscription;
+    if (this.ownerApprovesConnectionWatch(owner)) return subscription;
     if (!this.supportsPolicyDrivenWatches(owner)) {
       // A rolling plugin refresh updates this capability in place. Keep the
       // worklist eligible for another cheap scan so an already-pending watch
@@ -670,7 +660,7 @@ export class SubscriptionService {
         : approval.connection
           ? { kind: "connection", grantId: approval.connection.grantId }
           : null;
-      if (owner === null || ownerApprovesConnectionWatch(owner)) continue;
+      if (owner === null || this.ownerApprovesConnectionWatch(owner)) continue;
       if (!this.supportsPolicyDrivenWatches(owner)) {
         waitingForCompatiblePlugin = true;
         continue;
@@ -688,12 +678,26 @@ export class SubscriptionService {
   }
 
   /**
+   * Whether a connection's watch request waits for the owner rather than the
+   * privacy policy: its Answer rule asks for every watch, or no longer lets it
+   * keep watches at all.
+   */
+  private ownerApprovesConnectionWatch(owner: SubscriptionOwner): boolean {
+    return (
+      owner.kind === "connection" &&
+      connectionWatchApproval(this.deps.db, owner.grantId) !== "policy"
+    );
+  }
+
+  /**
    * Whether the privacy policy may decide this paired agent's watch requests:
    * its plugin must understand a policy-decided watch, or it would be told
    * nothing about a request decided without it.
    */
   private supportsPolicyDrivenWatches(owner: SubscriptionOwner): boolean {
-    if (owner.kind === "connection") return false;
+    if (owner.kind === "connection") {
+      return connectionWatchApproval(this.deps.db, owner.grantId) === "policy";
+    }
     const id = tryDeviceId(owner.deviceId);
     if (!id) return false;
     const device = getDevice(this.deps.db, id);

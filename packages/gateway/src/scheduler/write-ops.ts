@@ -562,6 +562,7 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "mcpEvents.claim", priority: "background" },
   { name: "mcpEvents.settle", priority: "background" },
   { name: "mcpEvents.prune", priority: "background" },
+  { name: "subscriptions.claimFiringFollowUps", priority: "background" },
   { name: "subscriptions.reconcilePolicy", priority: "background" },
   { name: "cognition.bootstrapMarkProcessed", priority: "background" },
   { name: "cognition.bootstrapReadmitFailed", priority: "background" },

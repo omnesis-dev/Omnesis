@@ -453,6 +453,10 @@ import {
   finalizeConnectionFiringAnswerEgress,
 } from "./subscriptions/store-mutations.js";
 import {
+  claimFiringFollowUps,
+  type FiringFollowUp,
+} from "./subscriptions/store-firing-delivery.js";
+import {
   claimWebhookDeliveries,
   pruneMcpEvents,
   settleWebhookDelivery,
@@ -2149,6 +2153,7 @@ export interface WriteGate extends KnowledgeWriteGate {
   }): Promise<void>;
   /** Bounded retention for the MCP event log and webhook outbox. */
   pruneMcpEvents(input: { now: number; limit: number }): Promise<number>;
+  claimFiringFollowUps(input: { now: number; limit: number }): Promise<FiringFollowUp[]>;
   reconcileSubscriptionsPolicy(policyRevision: string, reconciledAt: number): Promise<number>;
   /**
    * LLM temporal-annotation ops. This is the only mutable temporal store:
@@ -3160,6 +3165,7 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     claimWebhookDeliveries: (input) => call("mcpEvents.claim", [input]),
     settleWebhookDelivery: (input) => call("mcpEvents.settle", [input]),
     pruneMcpEvents: (input) => call("mcpEvents.prune", [input]),
+    claimFiringFollowUps: (input) => call("subscriptions.claimFiringFollowUps", [input]),
     reconcileSubscriptionsPolicy: (policyRevision, reconciledAt) =>
       call("subscriptions.reconcilePolicy", [policyRevision, reconciledAt]),
     markDocsBootstrapProcessed: (docIds, nowIso) =>
@@ -3961,6 +3967,7 @@ export function directWriteGate(db: Db): WriteGate {
     claimWebhookDeliveries: async (input) => claimWebhookDeliveries(db, input),
     settleWebhookDelivery: async (input) => settleWebhookDelivery(db, input),
     pruneMcpEvents: async (input) => pruneMcpEvents(db, input),
+    claimFiringFollowUps: async (input) => claimFiringFollowUps(db, input),
     reconcileSubscriptionsPolicy: async (policyRevision, reconciledAt) =>
       reconcileSubscriptionsPolicy(db, policyRevision, reconciledAt),
     markDocsBootstrapProcessed: async (docIds, nowIso) =>

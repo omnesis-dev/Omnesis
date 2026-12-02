@@ -2,11 +2,13 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import * as z from "zod/v4";
+import { describeWatchRoute } from "../subscriptions/watch-route.js";
 import { WATCH_FIRED_EVENT } from "./events/protocol.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type {
   ConnectionWatchStart,
   ConnectionWatchView,
+  WatchRouteTest,
 } from "../subscriptions/connection-watches.js";
 
 /**
@@ -25,6 +27,8 @@ export const WATCHES_MCP_INSTRUCTIONS =
   "The watch may need the user's approval in Omnesis before it starts. " +
   "Subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method, which registers a webhook); when a watch fires, Omnesis POSTs that event, carrying the watchId and firingId, to it. To learn what happened, " +
   "call ask_omnesis with that firingId. Keep what to do about a firing in your own instructions: Omnesis does not store them. " +
+  "When you create a watch, say in purpose why the user wants it and what you will do when it fires; the user sees it when approving. " +
+  "Each watch says in route where its firings go; test_watch_route sends a test firing through it. " +
   "Use list_watches, get_watch, update_watch (pause or resume) and delete_watch to manage watches you created.";
 
 const watchId = z.string().min(1).max(128);
@@ -42,6 +46,14 @@ export const createWatchInputSchema = z.strictObject({
     .max(200)
     .optional()
     .describe("A short name for the watch, shown to the user and carried in each firing."),
+  purpose: z
+    .string()
+    .min(1)
+    .max(500)
+    .optional()
+    .describe(
+      "Why the user wants this watch and what you will do when it fires, in one or two sentences. The user sees it when approving the watch, and their privacy policy reads it.",
+    ),
   requestId: z
     .string()
     .min(8)
@@ -57,10 +69,17 @@ export const updateWatchInputSchema = z.strictObject({
   paused: z.boolean().describe("true pauses the watch; false resumes it."),
 });
 
+const routeSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("webhook"), host: z.string(), suspended: z.boolean() }),
+  z.object({ kind: z.literal("none") }),
+]);
+
 const watchViewSchema = z.object({
   watchId: z.string(),
   condition: z.string(),
   label: z.string().nullable(),
+  purpose: z.string().nullable(),
+  route: routeSchema.describe("Where this watch's firings go now."),
   status: z.enum(["pending_approval", "active", "paused", "denied", "revoked", "expired", "held"]),
   createdAt: z.string(),
   lastFiredAt: z.string().nullable(),
@@ -91,8 +110,10 @@ export interface McpWatchClient {
   create(input: {
     condition: string;
     label?: string;
+    purpose?: string;
     requestId: string;
   }): Promise<ConnectionWatchStart>;
+  testRoute(watchId: string): Promise<WatchRouteTest>;
   list(): Promise<ConnectionWatchView[]>;
   get(watchId: string): Promise<ConnectionWatchView>;
   setPaused(watchId: string, paused: boolean): Promise<ConnectionWatchView>;
@@ -119,7 +140,23 @@ const STATUS_TEXT: Record<ConnectionWatchView["status"], string> = {
 
 function describe(view: ConnectionWatchView): string {
   const name = view.label ?? view.condition;
-  return `Watch ${view.watchId} (${name}) is ${STATUS_TEXT[view.status]}.`;
+  return `Watch ${view.watchId} (${name}) is ${STATUS_TEXT[view.status]}. ${describeWatchRoute(view.route)}`;
+}
+
+/** One line per receiver a route test reached, or why it reached none. */
+function describeRouteTest(watchId: string, test: WatchRouteTest): string {
+  if (test.results.length === 0) {
+    return test.route.kind === "none"
+      ? `Nothing was sent: no route receives watch ${watchId}. ${subscribeReminder(watchId)}`
+      : `Nothing was sent: the route for watch ${watchId} is not taking deliveries now. ${describeWatchRoute(test.route)}`;
+  }
+  return test.results
+    .map((result) =>
+      result.delivered
+        ? `The test reached ${result.host}; it is an ${WATCH_FIRED_EVENT} event with test: true.`
+        : `The test did not reach ${result.host}: ${result.failure ?? "it failed"}${result.status === undefined ? "" : ` (HTTP ${result.status})`}.`,
+    )
+    .join("\n");
 }
 
 function failure(error: unknown) {
@@ -136,6 +173,18 @@ function failure(error: unknown) {
     isError: true,
   };
 }
+
+const routeTestOutputSchema = z.object({
+  route: routeSchema,
+  results: z.array(
+    z.object({
+      host: z.string(),
+      delivered: z.boolean(),
+      failure: z.string().optional(),
+      status: z.number().int().optional(),
+    }),
+  ),
+});
 
 /**
  * Said with every watch create_watch returns. A watch reaches its agent only
@@ -176,6 +225,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
         const started = await client.create({
           condition: args.condition.trim(),
           ...(args.label ? { label: args.label.trim() } : {}),
+          ...(args.purpose ? { purpose: args.purpose.trim() } : {}),
           requestId: args.requestId,
         });
         if (started.status === "compiling") {
@@ -193,7 +243,10 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
           content: [
             {
               type: "text" as const,
-              text: `${describe(started.watch)} ${subscribeReminder(started.watch.watchId)}`,
+              text:
+                started.watch.route.kind === "none"
+                  ? `${describe(started.watch)} ${subscribeReminder(started.watch.watchId)}`
+                  : describe(started.watch),
             },
           ],
           structuredContent: started.watch,
@@ -240,6 +293,29 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
         return {
           content: [{ type: "text" as const, text: describe(view) }],
           structuredContent: view,
+        };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+  server.registerTool(
+    "test_watch_route",
+    {
+      title: "WATCHES — Test where a watch's firings go",
+      description:
+        "Send one test firing of a watch you created through its route now, and report whether the receiver accepted it. " +
+        "The test is an omnesis.watch.fired event with test: true; nothing happened, so there is nothing to ask Omnesis about it.",
+      inputSchema: watchIdInputSchema,
+      outputSchema: routeTestOutputSchema,
+      annotations: { ...writeAnnotations, idempotentHint: false, openWorldHint: true },
+    },
+    async ({ watchId: id }) => {
+      try {
+        const test = await client.testRoute(id);
+        return {
+          content: [{ type: "text" as const, text: describeRouteTest(id, test) }],
+          structuredContent: test,
         };
       } catch (error) {
         return failure(error);

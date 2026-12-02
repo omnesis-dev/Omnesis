@@ -209,6 +209,7 @@ import {
   retireConnectionSubscriptions,
   finalizeConnectionFiringAnswerEgress,
 } from "../subscriptions/store-mutations.js";
+import { claimFiringFollowUps } from "../subscriptions/store-firing-delivery.js";
 import {
   claimWebhookDeliveries,
   pruneMcpEvents,
@@ -1955,6 +1956,8 @@ export const writerHandlers = {
     input: { deliveryId: string; attempts: number; outcome: WebhookAttemptOutcome; now: number },
   ) => settleWebhookDelivery(db, input),
   "mcpEvents.prune": (db: Db, input: { now: number; limit: number }) => pruneMcpEvents(db, input),
+  "subscriptions.claimFiringFollowUps": (db: Db, input: { now: number; limit: number }) =>
+    claimFiringFollowUps(db, input),
   "subscriptions.reconcilePolicy": (db: Db, policyRevision: string, reconciledAt: number): number =>
     reconcileSubscriptionsPolicy(db, policyRevision, reconciledAt),
   "cognition.bootstrapMarkProcessed": (db: Db, docIds: readonly string[], nowIso: string): number =>
