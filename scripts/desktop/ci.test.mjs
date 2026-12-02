@@ -435,7 +435,7 @@ test("external AX diagnosis has an independent hosted job and runner-only opt-in
   expect(diagnostic.steps.find((step) => step.name === "Verify runner architecture").env).toEqual({
     EXPECTED_NODE_ARCH: "${{ matrix.arch }}",
   });
-  expect(diagnostic["timeout-minutes"]).toBe(20);
+  expect(diagnostic["timeout-minutes"]).toBe("${{ matrix.arch == 'x64' && 40 || 20 }}");
   expect(diagnostic).not.toHaveProperty("needs");
   expect(diagnostic["continue-on-error"]).toBe("${{ matrix.arch == 'x64' }}");
   expect(diagnostic).not.toHaveProperty("env");

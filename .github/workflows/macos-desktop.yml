@@ -219,7 +219,8 @@ jobs:
             label: Intel
             artifact: intel
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    # Install and build alone take about 16 minutes on Intel; both comparisons must still finish.
+    timeout-minutes: ${{ matrix.arch == 'x64' && 40 || 20 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
