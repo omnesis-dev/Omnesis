@@ -68,7 +68,9 @@ describe("Find search orchestration", () => {
       results?.type === "find.results" && results.payload.results.map((hit) => hit.sourceUrl),
     ).toEqual(["https://example.org/guide", "mobilenotes://note/fictional"]);
     expect(f.getAgentService).not.toHaveBeenCalled();
-    expect(f.search).toHaveBeenCalledWith({ text: "ownership", limit: 25 });
+    expect(f.search).toHaveBeenCalledWith({ text: "ownership", limit: 25 }, undefined, {
+      signal: f.execution.signal,
+    });
   });
 
   it("forced direct search does not resolve or call a decision model", async () => {

@@ -67,6 +67,9 @@ interface ClientUse {
   attempts: number;
 }
 
+/** Milliseconds since the epoch; the per-minute windows are aligned to its minutes. */
+export type LoginClock = () => number;
+
 /**
  * Global bounds include unauthenticated callers and slow request bodies. Each
  * client address also has its own smaller bounds, so one caller cannot use up
@@ -84,6 +87,8 @@ export class LoginAdmission {
     private readonly maxConcurrent = 8,
     private readonly maxPerMinute = 60,
     perClient: { maxConcurrent?: number; maxPerMinute?: number } = {},
+    // Read at every call, so a clock replaced after construction still counts.
+    private readonly now: LoginClock = () => Date.now(),
   ) {
     this.maxConcurrentPerClient = perClient.maxConcurrent ?? Math.ceil(maxConcurrent / 2);
     this.maxPerMinutePerClient = perClient.maxPerMinute ?? Math.ceil(maxPerMinute / 3);
@@ -98,11 +103,16 @@ export class LoginAdmission {
     }
   }
 
-  static fromLimits(limits: LoginLimits | undefined): LoginAdmission {
-    return new LoginAdmission(limits?.maxConcurrent, limits?.maxPerMinute, {
-      maxConcurrent: limits?.maxConcurrentPerClient,
-      maxPerMinute: limits?.maxPerMinutePerClient,
-    });
+  static fromLimits(limits: LoginLimits | undefined, now?: LoginClock): LoginAdmission {
+    return new LoginAdmission(
+      limits?.maxConcurrent,
+      limits?.maxPerMinute,
+      {
+        maxConcurrent: limits?.maxConcurrentPerClient,
+        maxPerMinute: limits?.maxPerMinutePerClient,
+      },
+      now,
+    );
   }
 
   snapshot(): {
@@ -113,7 +123,7 @@ export class LoginAdmission {
   } {
     return {
       activeLogins: this.active,
-      loginAttempts: this.window === Math.floor(Date.now() / 60_000) ? this.attempts : 0,
+      loginAttempts: this.window === this.minute() ? this.attempts : 0,
       maxConcurrentLogins: this.maxConcurrent,
       maxLoginsPerMinute: this.maxPerMinute,
     };
@@ -163,8 +173,12 @@ export class LoginAdmission {
     }
   }
 
+  private minute(): number {
+    return Math.floor(this.now() / 60_000);
+  }
+
   private roll(): void {
-    const window = Math.floor(Date.now() / 60_000);
+    const window = this.minute();
     if (window === this.window) return;
     this.window = window;
     this.attempts = 0;

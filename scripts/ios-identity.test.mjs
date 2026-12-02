@@ -75,6 +75,7 @@ describe("iOS build identities", () => {
       "OmnesisDemo",
       "OmnesisNotificationService",
       "OmnesisWidgets",
+      "OmnesisSafariExtension",
       "OmnesisWatch",
       "OmnesisWatchWidgets",
       "OmnesisDemoWatch",
@@ -88,6 +89,7 @@ describe("iOS build identities", () => {
       OmnesisDemo: `${base}.demo`,
       OmnesisNotificationService: `${base}.notification-service`,
       OmnesisWidgets: `${base}.widgets`,
+      OmnesisSafariExtension: `${base}.safari-extension`,
       OmnesisWatch: `${base}.watchkitapp`,
       OmnesisWatchWidgets: `${base}.watchkitapp.widgets`,
       OmnesisDemoWatch: `${base}.demo.watchkitapp`,
@@ -115,22 +117,34 @@ describe("iOS build identities", () => {
   });
 
   it.each(["dev.omnesis.ios", "com.example.myomnesis"])(
-    "isolates notification and task-widget Keychain groups for %s",
+    "isolates notification, task-widget and web-capture Keychain groups for %s",
     (base) => {
       const shared = `${base}.notifications`;
       const widgetShared = `${base}.task-widgets`;
+      const safariShared = `${base}.safari`;
       const production = read("ios/Omnesis.entitlements");
       const demo = read("ios/Omnesis-Demo.entitlements");
       const service = read("ios/OmnesisNotificationService.entitlements");
       const widgets = read("ios/OmnesisWidgets.entitlements");
+      const safari = read("ios/OmnesisSafariExtension.entitlements");
       const group = (xml) =>
         [...xml.matchAll(/<string>\$\(AppIdentifierPrefix\)([^<]+)<\/string>/g)].map((match) =>
           expanded(match[1], base),
         );
-      expect(group(production)).toEqual([base, shared, widgetShared]);
+      expect(group(production)).toEqual([base, shared, widgetShared, safariShared]);
       expect(group(demo)).toEqual([`${base}.demo`]);
       expect(group(service)).toEqual([shared]);
       expect(group(widgets)).toEqual([widgetShared]);
+      expect(group(safari)).toEqual([safariShared]);
+      expect(targetSetting("OmnesisSafariExtension", "CODE_SIGN_ENTITLEMENTS")).toBe(
+        "OmnesisSafariExtension.entitlements",
+      );
+      for (const path of ["ios/Info.plist", "ios/Sources/OmnesisSafariExtension/Info.plist"]) {
+        expect(expanded(plistValue(path, "OmnesisSafariAccessGroup"), base)).toBe(
+          `$(AppIdentifierPrefix)${safariShared}`,
+        );
+      }
+      expect(read("ios/Info-Demo.plist")).not.toContain("OmnesisSafariAccessGroup");
       expect(targetSetting("OmnesisWidgets", "CODE_SIGN_ENTITLEMENTS")).toBe(
         "OmnesisWidgets.entitlements",
       );
@@ -214,12 +228,15 @@ group = "EXAMPLETEAM." + base + ".notifications"
 write("Omnesis.app", {**common, "CFBundleIdentifier": base,
     "BGTaskSchedulerPermittedIdentifiers": json.loads(sys.argv[3]),
     "OmnesisKeychainAccessGroup": group,
+    "OmnesisSafariAccessGroup": "EXAMPLETEAM." + base + ".safari",
     "OmnesisGoogleClientID": "fictional-ios.apps.googleusercontent.com",
     "CFBundleURLTypes": [{"CFBundleURLSchemes": ["omnesis", "com.googleusercontent.apps.fictional-ios"]}],
     "OmnesisCloudRelayURL": "https://relay.example.com"})
-for name, suffix in [("OmnesisNotificationService", "notification-service"), ("OmnesisWidgets", "widgets")]:
+for name, suffix in [("OmnesisNotificationService", "notification-service"), ("OmnesisWidgets", "widgets"), ("OmnesisSafariExtension", "safari-extension")]:
     write("Omnesis.app/PlugIns/" + name + ".appex", {**common,
-        "CFBundleIdentifier": base + "." + suffix, "OmnesisKeychainAccessGroup": group})
+        "CFBundleIdentifier": base + "." + suffix, "OmnesisKeychainAccessGroup": group,
+        "OmnesisSafariAccessGroup": "EXAMPLETEAM." + base + ".safari"})
+(root / "Omnesis.app/PlugIns/OmnesisSafariExtension.appex/manifest.json").write_text("{}")
 write("Omnesis.app/Watch/OmnesisWatch.app", {"CFBundleIdentifier": base + ".watchkitapp",
     "WKCompanionAppBundleIdentifier": base})
 write("Omnesis.app/Watch/OmnesisWatch.app/PlugIns/OmnesisWatchWidgets.appex",
@@ -613,6 +630,17 @@ describe("hosted iOS simulator preparation", () => {
       expect(setup).toBeLessThan(steps.findIndex((step) => step.name?.startsWith("lane [")));
       expect(workflow.jobs[job].env?.[variable]).toBeUndefined();
     }
+    // A booted phone can be missing from Xcode's destinations for a while;
+    // xcodebuild then exits 70 before compiling anything.
+    const build = workflow.jobs["build-and-test"].steps;
+    const discover = build.findIndex((step) =>
+      step.run?.includes("scripts/ci/wait-ios-destination.mjs"),
+    );
+    expect(discover).toBeGreaterThan(
+      build.findIndex((step) => step.run?.includes("scripts/ci/resolve-ios-packages.sh")),
+    );
+    expect(discover).toBeLessThan(build.findIndex((step) => step.name === "lane [ios-build]"));
+    expect(build[discover].run).toContain('"$IOS_DESTINATION"');
     const mobile = parse(read(".github/workflows/mobile-journeys.yml")).jobs;
     const journeys = mobile.ios.steps;
     expect(journeys.find((step) => step.name === "Prepare iPhone simulator").run).toContain(
@@ -746,6 +774,14 @@ describe("Xcode simulator destination discovery", () => {
     const check = discovery([
       `${heading}\n${placeholder}\nIneligible destinations for the "Omnesis" scheme:\n${phone}`,
     ]);
+    expect(check.invoke).toThrow("did not discover eligible destination");
+  });
+
+  it("reads Xcode 27.1's compatible and incompatible destination headings", () => {
+    const compatible = 'Destinations compatible with the "Omnesis" scheme:';
+    const incompatible = 'Destinations incompatible with the "Omnesis" scheme:';
+    discovery([`${compatible}\n${placeholder}\n${phone}\n\n${incompatible}`]).invoke();
+    const check = discovery([`${compatible}\n${placeholder}\n${incompatible}\n${phone}`]);
     expect(check.invoke).toThrow("did not discover eligible destination");
   });
 
@@ -1275,4 +1311,93 @@ describe.skipIf(process.platform === "win32")("iOS live gateway Lab fixture", ()
       expect(result.calls.at(-1)).toBe("stop");
     },
   );
+});
+
+const processedIdentityBase = "com.example.myomnesis";
+const processedIdentityFixture = `
+import plistlib, sys
+from pathlib import Path
+products, source, base, change = sys.argv[1:]
+with Path(source).open("rb") as stream:
+    identifiers = plistlib.load(stream)["BGTaskSchedulerPermittedIdentifiers"]
+identifiers = [value.replace("$(PRODUCT_BUNDLE_IDENTIFIER)", base) for value in identifiers]
+if change == "missing":
+    identifiers.pop()
+elif change == "extra":
+    identifiers.append(f"{base}.unexpected")
+
+def write(relative, info):
+    bundle = Path(products) / "Omnesis.app" / relative
+    bundle.mkdir(parents=True, exist_ok=True)
+    with (bundle / "Info.plist").open("wb") as stream:
+        plistlib.dump(info, stream)
+
+group = f"EXAMPLETEAM.{base}.notifications"
+write("", {
+    "CFBundleIdentifier": base,
+    "BGTaskSchedulerPermittedIdentifiers": identifiers,
+    "OmnesisKeychainAccessGroup": group,
+    "NSLocalNetworkUsageDescription": "Connect to a fictional gateway.",
+    "OmnesisGoogleClientID": "fixture.apps.googleusercontent.com",
+    "CFBundleURLTypes": [{"CFBundleURLSchemes": ["omnesis", "com.googleusercontent.apps.fixture"]}],
+    "OmnesisCloudRelayURL": "https://relay.example.com",
+    "OmnesisSafariAccessGroup": f"EXAMPLETEAM.{base}.safari",
+})
+for name, suffix in [("OmnesisNotificationService", "notification-service"), ("OmnesisWidgets", "widgets")]:
+    write(f"PlugIns/{name}.appex", {
+        "CFBundleIdentifier": f"{base}.{suffix}",
+        "OmnesisKeychainAccessGroup": group,
+        "NSLocalNetworkUsageDescription": "Connect to a fictional gateway.",
+    })
+write("PlugIns/OmnesisSafariExtension.appex", {
+    "CFBundleIdentifier": f"{base}.safari-extension",
+    "OmnesisSafariAccessGroup": f"EXAMPLETEAM.{base}.safari",
+    "NSLocalNetworkUsageDescription": "Connect to a fictional gateway.",
+})
+(Path(products) / "Omnesis.app/PlugIns/OmnesisSafariExtension.appex/manifest.json").write_text("{}")
+write("Watch/OmnesisWatch.app", {
+    "CFBundleIdentifier": f"{base}.watchkitapp", "WKCompanionAppBundleIdentifier": base,
+})
+write("Watch/OmnesisWatch.app/PlugIns/OmnesisWatchWidgets.appex", {
+    "CFBundleIdentifier": f"{base}.watchkitapp.widgets",
+})
+`;
+
+describe.skipIf(process.platform === "win32")("processed iOS background-task identities", () => {
+  for (const source of ["Info.plist", "Info-Demo.plist"]) {
+    it.each(["unchanged", "missing", "extra"])(`${source}: %s task identifiers`, (change) => {
+      const products = mkdtempSync(join(tmpdir(), "omnesis-built-identities-"));
+      try {
+        const setup = spawnSync(
+          "python3",
+          [
+            "-c",
+            processedIdentityFixture,
+            products,
+            join(root, "ios", source),
+            processedIdentityBase,
+            change,
+          ],
+          { encoding: "utf8", timeout: 5000 },
+        );
+        expect(setup.status, setup.stderr).toBe(0);
+        const checked = spawnSync(
+          "python3",
+          [join(root, "ios/scripts/verify-built-identities.py"), products, processedIdentityBase],
+          { encoding: "utf8", timeout: 5000 },
+        );
+        if (change === "unchanged") {
+          expect(checked.status, checked.stderr).toBe(0);
+          expect(checked.stdout).toContain(
+            `Verified processed app, extension, widget and Watch identities for ${processedIdentityBase}`,
+          );
+        } else {
+          expect(checked.status).toBe(1);
+          expect(checked.stderr).toContain("app background task IDs: expected");
+        }
+      } finally {
+        rmSync(products, { recursive: true, force: true });
+      }
+    });
+  }
 });

@@ -6,6 +6,7 @@ package dev.omnesis.android.feature.appusage
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.util.Log
+import dev.omnesis.android.transport.SyncProgressSink
 import dev.omnesis.android.transport.dto.DocumentInputDto
 import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
@@ -62,14 +63,26 @@ class AppUsageSource(
         const val PROVIDER_ID = "android"
     }
 
-    suspend fun sync(cursor: AppUsageCursor): AppUsageSyncResult = withContext(Dispatchers.IO) {
+    /**
+     * One pass. [progress] hears two steps: reading the events logged since
+     * [cursor] — counted as they arrive, since the event stream does not say
+     * how long it is — then rebuilding each day they touch, against the
+     * number of those days.
+     */
+    suspend fun sync(
+        cursor: AppUsageCursor,
+        progress: SyncProgressSink = SyncProgressSink.None,
+    ): AppUsageSyncResult = withContext(Dispatchers.IO) {
         val now = clock()
         if (cursor.lastQueriedThroughMillis >= now) {
             return@withContext AppUsageSyncResult(emptyList(), emptyList(), emptyList(), emptyList(), AppUsageCursor(now))
         }
 
-        val newEvents = queryEvents(cursor.lastQueriedThroughMillis, now)
+        progress.phase("reading-events", "Reading app usage")
+        val newEvents = queryEvents(cursor.lastQueriedThroughMillis, now) { progress.advance() }
         val affectedDates = newEvents.map { AppUsageNormalizer.epochMillisToUtcDate(it.timestampMillis) }.toSet()
+
+        progress.phase("rebuilding-days", "Rebuilding usage days", affectedDates.size)
 
         val sessionRows = mutableListOf<Map<String, JsonElement>>()
         val dailyRows = mutableListOf<Map<String, JsonElement>>()
@@ -92,6 +105,7 @@ class AppUsageSource(
                 sourceId = "$SOURCE_TYPE:$ACCOUNT_ID_LOCAL",
                 labelResolver = labelResolver,
             )
+            progress.advance()
         }
         if (documents.isNotEmpty()) {
             Log.i(TAG, "Rebuilt ${documents.size} attention-timeline day document(s): ${affectedDates.sorted().joinToString(", ")}")
@@ -106,12 +120,14 @@ class AppUsageSource(
         )
     }
 
-    private fun queryEvents(startMillis: Long, endMillis: Long): List<RawUsageEvent> {
+    /** The events of interest in `[startMillis, endMillis)`; [onEvent] hears every event read, kept or not. */
+    private fun queryEvents(startMillis: Long, endMillis: Long, onEvent: () -> Unit = {}): List<RawUsageEvent> {
         val events = mutableListOf<RawUsageEvent>()
         val usageEvents = usageStatsManager.queryEvents(startMillis, endMillis)
         val event = UsageEvents.Event()
         while (usageEvents.hasNextEvent()) {
             usageEvents.getNextEvent(event)
+            onEvent()
             val kind = kindFor(event.eventType) ?: continue
             val packageName = event.packageName ?: continue
             events += RawUsageEvent(packageName, event.timeStamp, kind, event.className)

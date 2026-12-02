@@ -405,13 +405,13 @@ de-duplicating by `name@version`. It includes optional production dependencies
 (e.g. platform-specific native binaries), so multiple platform variants of the
 same library each appear as a distinct entry.
 
-**532 distinct third-party production packages**, grouped by their declared SPDX
+**540 distinct third-party production packages**, grouped by their declared SPDX
 license expression:
 
 | Count | License (as declared in package metadata)            |
 | ----: | ---------------------------------------------------- |
 |   383 | MIT                                                  |
-|    38 | Apache-2.0                                           |
+|    46 | Apache-2.0                                           |
 |    30 | ISC                                                  |
 |    16 | BSD-3-Clause                                         |
 |    14 | MPL-2.0                                              |
@@ -433,6 +433,15 @@ license expression:
 |     1 | 0BSD                                                 |
 |     1 | Unlicense                                            |
 
+The gateway's optional `sherpa-onnx-node` (Apache-2.0), which tells the
+speakers of recorded conversations apart, adds itself and its seven
+platform-specific native packages (`sherpa-onnx-<platform>`), all Apache-2.0.
+The speaker models it runs are not distributed: the gateway downloads them on
+first use from Hugging Face, pinned by checksum — the pyannote
+segmentation-3.0 model (MIT, CNRS) and the 3D-Speaker ERes2Net base speaker
+embedding model (Apache-2.0, Alibaba), both exported to ONNX by the sherpa-onnx
+project.
+
 The experimental Telegram provider adds the MTProto client `@mtcute/*`
 (`core`, `node`, `file-id`, `tl-runtime`, `wasm`, `html-parser`,
 `markdown-parser`) and its `@fuman/*` utilities (`io`, `net`, `node`, `utils`),
@@ -446,6 +455,19 @@ converts Traditional Chinese characters to Simplified. The conversion
 dictionaries `opencc-js` ships are built from `opencc-data` and licensed under
 Apache-2.0; the package carries that notice in its `THIRD_PARTY_LICENSES.md`
 and the license text in `LICENSES/Apache-2.0.txt`.
+
+Confidential inference through Tinfoil adds the Tinfoil SDK `tinfoil` and its
+verifier `@tinfoilsh/verifier` (both Apache-2.0, authored by Tinfoil), which
+check an enclave's attestation and encrypt requests to it. Their dependencies
+are the encrypted HTTP body protocol `ehbp`, `hpke` and `@panva/hpke-noble`
+(MIT), the `@noble/*` cryptography libraries (`ciphers`, `curves`, `hashes`,
+`post-quantum`, MIT), the Sigstore and TUF verifiers
+`@freedomofpress/sigstore-browser` and `@freedomofpress/tuf-browser` (MIT) with
+`@freedomofpress/crypto-browser` (Apache-2.0), and, because the SDK also offers
+OpenAI and AI SDK clients, `openai`, `@ai-sdk/openai-compatible`,
+`@ai-sdk/provider`, `@ai-sdk/provider-utils` and `@workflow/serde` (Apache-2.0)
+with `@standard-schema/spec`, `eventsource-parser` and `@types/ws` (MIT) and
+`json-schema` (AFL-2.1 OR BSD-3-Clause).
 
 Notes on the non-normalized rows: the two `Apache 2.0` entries (`usearch`,
 `qrcode-terminal`) are Apache-2.0; the three bare `BSD` entries (`duck`,

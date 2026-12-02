@@ -7,41 +7,9 @@ import Foundation
 // backends and the local model lifecycle — decoded by `AdminClient` and
 // rendered by the Models screen. Provider credentials are in
 // `ModelCredentialWireTypes.swift`, the decision API of presets and backends
-// in `DecisionWireTypes.swift`.
-
-/// Display projection of a resolved model assignment — what the UI
-/// shows for "which model is configured for this role" / "which model
-/// answers now". Computed server-side via `resolveModelDisplay`; mirrors
-/// `ModelDisplay` in `@omnesis/core/models/provider-brands.ts`. Served
-/// by `GET /agent/model` (current agent model) and inside the
-/// `assignmentDisplays` map of `GET /admin/models`.
-public struct ModelDisplay: Decodable, Equatable, Sendable {
-    /// Provider brand id (a `PROVIDER_BRANDS` key) — drives `ProviderIcon`.
-    public let providerId: String
-    /// Human-readable provider label, from the brand registry.
-    public let providerLabel: String
-    /// Friendly model name (catalog display name, else the raw model id).
-    public let modelName: String
-    /// Whether the assignment is currently usable (file present / key set).
-    public let available: Bool
-    /// True when something is configured for this role; false when the
-    /// role is unresolved / disabled.
-    public let configured: Bool
-
-    public init(
-        providerId: String,
-        providerLabel: String,
-        modelName: String,
-        available: Bool,
-        configured: Bool
-    ) {
-        self.providerId = providerId
-        self.providerLabel = providerLabel
-        self.modelName = modelName
-        self.available = available
-        self.configured = configured
-    }
-}
+// in `DecisionWireTypes.swift`, a resolved assignment's display in
+// `ModelDisplay.swift` and confidential inference in
+// `ConfidentialInferenceInfo.swift`.
 
 /// The slice of `GET /admin/models` the mobile model-management surface decodes.
 /// Mirrors the gateway's `ModelsOverview` (`packages/gateway/src/models/`), but
@@ -235,6 +203,12 @@ public struct ProviderPreset: Decodable, Equatable, Hashable, Sendable, Identifi
     /// The provider's decision API, when it has one.
     public let decision: ProviderDecisionPreset?
     public let builtIn: String?
+    /// Set when the provider serves confidential inference.
+    public let confidential: ConfidentialInferenceInfo?
+
+    public var isConfidential: Bool {
+        confidential != nil
+    }
 
     public var isLocal: Bool {
         kind == "local"
@@ -259,7 +233,8 @@ public struct ProviderPreset: Decodable, Equatable, Hashable, Sendable, Identifi
         knownModels: [String]? = nil,
         capabilities: [String] = [],
         decision: ProviderDecisionPreset? = nil,
-        builtIn: String? = nil
+        builtIn: String? = nil,
+        confidential: ConfidentialInferenceInfo? = nil
     ) {
         self.id = id
         self.name = name
@@ -271,10 +246,12 @@ public struct ProviderPreset: Decodable, Equatable, Hashable, Sendable, Identifi
         self.capabilities = capabilities
         self.decision = decision
         self.builtIn = builtIn
+        self.confidential = confidential
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, kind, modelsDevId, defaultUrl, apiPathPrefix, knownModels, capabilities, decision, builtIn
+        case id, name, kind, modelsDevId, defaultUrl, apiPathPrefix, knownModels, capabilities, decision, builtIn,
+             confidential
     }
 
     public init(from decoder: Decoder) throws {
@@ -289,6 +266,7 @@ public struct ProviderPreset: Decodable, Equatable, Hashable, Sendable, Identifi
         capabilities = try values.decodeIfPresent([String].self, forKey: .capabilities) ?? []
         decision = try values.decodeIfPresent(ProviderDecisionPreset.self, forKey: .decision)
         builtIn = try values.decodeIfPresent(String.self, forKey: .builtIn)
+        confidential = try values.decodeIfPresent(ConfidentialInferenceInfo.self, forKey: .confidential)
     }
 }
 
@@ -409,6 +387,12 @@ public struct BackendStatus: Decodable, Equatable, Hashable, Sendable {
     public let preset: String?
     /// The backend's decision API, when it has one.
     public let decision: BackendDecisionStatus?
+    /// Set when the backend is confidential, with its enclave verification state.
+    public let confidential: ConfidentialInferenceInfo?
+
+    public var isConfidential: Bool {
+        confidential != nil
+    }
 
     /// Whether the backend has an OpenAI-compatible API, so it can serve the
     /// ordinary roles (a decision-only backend has none).
@@ -425,7 +409,8 @@ public struct BackendStatus: Decodable, Equatable, Hashable, Sendable {
         modelRoles: [String: [String]]? = nil,
         hasApiKey: Bool? = nil,
         preset: String? = nil,
-        decision: BackendDecisionStatus? = nil
+        decision: BackendDecisionStatus? = nil,
+        confidential: ConfidentialInferenceInfo? = nil
     ) {
         self.type = type
         self.status = status
@@ -436,6 +421,7 @@ public struct BackendStatus: Decodable, Equatable, Hashable, Sendable {
         self.hasApiKey = hasApiKey
         self.preset = preset
         self.decision = decision
+        self.confidential = confidential
     }
 }
 
@@ -777,10 +763,16 @@ public struct RecentModelEntry: Decodable, Equatable, Sendable, Identifiable {
     public var providerId = ""
     public var providerLabel = ""
     public var modelName = ""
+    /// True when the model runs on a confidential backend; absent → nil.
+    public var confidential: Bool?
     public var apply = RecentModelApply()
 
     public var id: String {
         assignment
+    }
+
+    public var isConfidential: Bool {
+        confidential == true
     }
 }
 

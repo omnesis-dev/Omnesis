@@ -70,6 +70,9 @@ data class SourceRowUi(
     val progressPercent: Double?,
     val progressMessage: String?,
     val paused: Boolean = false,
+    /** Items the running step has gone through, and how many it covers when known. */
+    val progressDone: Int? = null,
+    val progressTotal: Int? = null,
     val count: Int? = null,
     val unit: String? = null,
     val activityAgo: String? = null,
@@ -316,9 +319,9 @@ class SourcesViewModel @Inject constructor(
                     accountId = record.accountId,
                     icon = catalog.iconModel(record.id),
                     countLabel = unitCount?.let { catalog.unitLabel(record.id, it) },
-                    syncState = st?.state ?: "idle",
+                    syncState = if (record.archived) "historical" else st?.state ?: "idle",
                     percentIndexed = index?.bySource?.get(record.id)?.percentIndexed,
-                    hostDevice = rowDeviceLabel(
+                    hostDevice = if (record.archived) record.archivedDevices.joinToString { it.name } else rowDeviceLabel(
                         st,
                         snap.deviceNames[record.deviceId]?.takeIf { it.isNotBlank() }
                             ?: if (record.id in internalIds) "Gateway" else null,
@@ -326,12 +329,14 @@ class SourcesViewModel @Inject constructor(
                     lastActivity = activity?.let { activityTitle(it) },
                     progressPercent = st?.progress?.let { progressPercent(it) },
                     progressMessage = st?.progress?.message?.takeIf { it.isNotBlank() },
-                    paused = !record.enabled,
+                    progressDone = st?.progress?.processed,
+                    progressTotal = st?.progress?.total,
+                    paused = !record.enabled && !record.archived,
                     count = unitCount,
                     unit = unitCount?.let { pluralizeUnit(unit, it) },
                     activityAgo = activity?.let { formatTimeAgo(it.latestActivityAt) },
                     isInternal = record.id in internalIds,
-                    noticeGroups = noticeGroups(st) { snap.deviceNames[it] },
+                    noticeGroups = if (record.archived) emptyList() else noticeGroups(st) { snap.deviceNames[it] },
                 )
             }
             .sortedWith(compareBy({ it.label.lowercase() }, { it.accountId.lowercase() }))
@@ -367,18 +372,17 @@ internal fun rebuiltContent(rebuilt: SourcesContent, shown: Loadable<SourcesCont
     Loadable.Content(rebuilt.copy(refreshError = (shown as? Loadable.Content)?.value?.refreshError))
 
 /**
- * Render the bar whenever we have either a server percentage or enough info to derive one
- * (processed + total). Falls back to 0 when only `processed` is known so the bar still
- * appears during early bootstrap before `total` is known. Mirrors the iOS `progressPercent`.
+ * How full the bar is: the server's percentage, or one derived from processed and total.
+ * Null without either, so a step that has only a running count shows an indeterminate bar
+ * beside it rather than an empty one.
  */
-private fun progressPercent(prog: SourceSyncStatus.Progress): Double? {
+internal fun progressPercent(prog: SourceSyncStatus.Progress): Double? {
     prog.percentComplete?.let { return it.coerceIn(0.0, 100.0) }
     val total = prog.total
     val done = prog.processed
     if (total != null && total > 0 && done != null) {
         return (done.toDouble() / total * 100).coerceIn(0.0, 100.0)
     }
-    if (done != null) return 0.0
     return null
 }
 

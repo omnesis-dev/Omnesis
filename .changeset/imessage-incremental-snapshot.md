@@ -1,0 +1,5 @@
+---
+"omnesis": patch
+---
+
+The iMessage source no longer reads the whole message history on every sync. Each sync checks the last week in full, notices deleted messages and conversations anywhere through counts Messages keeps indexed, and checks the older history a share at a time, so on a history of hundreds of thousands of messages a sync with nothing new takes a fraction of a second instead of several seconds, without holding the collector up. The sync position the collector stores is about ten times smaller; on a very long history it could exceed its 32 MB ceiling, which failed every sync. The first sync of a long history no longer renders every conversation day twice, a deleted conversation is removed from search even when nothing new arrives on the Mac, and a data cutoff that moves forward each day no longer makes the next sync re-read everything. Updating renders nothing again: days are signed exactly as before. A collector moved back to an earlier release after this one renders its iMessage history once more.

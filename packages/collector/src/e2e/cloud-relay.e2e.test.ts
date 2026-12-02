@@ -44,6 +44,8 @@ import { authorizeMcpClient, revokeAccess, type AuthorizedMcpClient } from "./mc
 import { lostAckProxy } from "./lost-ack-proxy.js";
 import { verifiedLoopbackFetch } from "./verified-tls-fetch.js";
 import { execCliWithDiagnostics } from "./cli-process.js";
+import { gatewayLogTail } from "./gateway-request.js";
+import { waitForRelayedGateway } from "./relay-tunnel-wait.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -64,6 +66,10 @@ describe("native cloud tunnel with real gateway, collector sync engine and CLI",
   const wireChunks: Buffer[] = [];
   const gatewayId = randomUUID();
   const gatewayHostname = hostedGatewayHostname(gatewayId, "relay.example.test");
+  /** Setup waits twice, each within the boot budget: for the gateway, then for its tunnel. */
+  const setupBudgetMs = 2 * gatewayBootBudgetMs() + 30_000;
+  /** A test that restarts the relay also waits, within the boot budget, for the tunnel to return. */
+  const reconnectBudgetMs = gatewayBootBudgetMs() + 30_000;
 
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), "omnesis-cloud-e2e-"));
@@ -215,14 +221,8 @@ describe("native cloud tunnel with real gateway, collector sync engine and CLI",
       },
       gatewayTransport: async (url) => {
         directGateway = url;
-        const deadline = Date.now() + 15_000;
-        for (;;) {
-          const health = await fetch(`${proxyUrl}/health`);
-          await health.arrayBuffer();
-          if (health.status === 200) return proxyUrl;
-          if (Date.now() >= deadline) throw new Error("Gateway tunnel did not register");
-          await new Promise((resolve) => setTimeout(resolve, 20));
-        }
+        await waitForTunnel();
+        return proxyUrl;
       },
     });
     const source = harness.registerMockSource({
@@ -275,7 +275,24 @@ describe("native cloud tunnel with real gateway, collector sync engine and CLI",
           config: {},
         }),
       });
-  }, gatewayBootBudgetMs() + 30_000);
+  }, setupBudgetMs);
+
+  /** Until the relay holds the gateway's tunnel and `path` answers 200 through it. */
+  const waitForTunnel = (path = "/health", headers?: Record<string, string>): Promise<void> =>
+    waitForRelayedGateway({
+      metrics: async () => {
+        const response = await fetch(`http://127.0.0.1:${relay.metricsPort}/metrics`);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.text();
+      },
+      request: async () => {
+        const response = await fetch(`${proxyUrl}${path}`, { headers });
+        await response.arrayBuffer();
+        return response.status;
+      },
+      budgetMs: gatewayBootBudgetMs(),
+      diagnostics: () => gatewayLogTail(harness.gatewayLogPath),
+    });
 
   afterAll(async () => {
     try {
@@ -691,92 +708,89 @@ describe("native cloud tunnel with real gateway, collector sync engine and CLI",
     }
   }, 30_000);
 
-  test("fresh direct MCP OAuth and refresh keep working while the separately configured relay is offline", async () => {
-    const documents = await harness.gatewayJson<{ items: Array<{ id: string; title: string }> }>(
-      "/documents/list",
-    );
-    const selected = documents.items.find((item) => item.title === "Fictional tunnel note")!;
-    expect(selected).toBeDefined();
-    const offline = relay;
-    await offline.close();
-    const actualFetch = globalThis.fetch;
-    const directFetch = verifiedLoopbackFetch(
-      directGateway,
-      gatewayAuthorityCertificate,
-      actualFetch,
-    );
-    const forbidden: string[] = [];
-    vi.stubGlobal("fetch", (async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      if (new URL(request.url).origin === publicOrigin) {
-        forbidden.push(request.url);
-        throw new Error("Relay is offline during direct OAuth");
+  test(
+    "fresh direct MCP OAuth and refresh keep working while the separately configured relay is offline",
+    async () => {
+      const documents = await harness.gatewayJson<{ items: Array<{ id: string; title: string }> }>(
+        "/documents/list",
+      );
+      const selected = documents.items.find((item) => item.title === "Fictional tunnel note")!;
+      expect(selected).toBeDefined();
+      const offline = relay;
+      await offline.close();
+      const actualFetch = globalThis.fetch;
+      const directFetch = verifiedLoopbackFetch(
+        directGateway,
+        gatewayAuthorityCertificate,
+        actualFetch,
+      );
+      const forbidden: string[] = [];
+      vi.stubGlobal("fetch", (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        if (new URL(request.url).origin === publicOrigin) {
+          forbidden.push(request.url);
+          throw new Error("Relay is offline during direct OAuth");
+        }
+        return directFetch(request);
+      }) as typeof fetch);
+      let authorized: AuthorizedMcpClient | undefined;
+      try {
+        const challenge = await fetch(`${directGateway}/mcp`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+          },
+          body: "{}",
+        });
+        expect(challenge.status).toBe(401);
+        expect(challenge.headers.get("www-authenticate")).toContain(
+          `${directGateway}/.well-known/oauth-protected-resource/mcp`,
+        );
+        await challenge.arrayBuffer();
+        authorized = await authorizeMcpClient(
+          { gatewayUrl: directGateway, apiKey: harness.apiKey },
+          {
+            principalName: "Fictional independent direct client",
+            grantName: "Direct while relay offline",
+            credentialLabel: "Synthetic direct MCP",
+            capabilities: ["direct"],
+            rules: [{ capability: "direct", sources: { mode: "all", sourceIds: [] } }],
+          },
+        );
+        expect(authorized.provider.authorizationUrl?.origin).toBe(directGateway);
+        expect((await authorized.client.listTools()).tools.map((tool) => tool.name)).toContain(
+          "fetch_many",
+        );
+        const result = await authorized.client.callTool({
+          name: "fetch_many",
+          arguments: { documents: [{ documentId: selected.id }] },
+        });
+        expect(JSON.stringify(result)).toContain(
+          "A synthetic note transported through the native cloud tunnel.",
+        );
+        const refresh = await fetch(`${directGateway}/oauth/token`, {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            grant_type: "refresh_token",
+            client_id: authorized.provider.savedClientInformation!.client_id,
+            refresh_token: authorized.provider.savedTokens!.refresh_token!,
+          }),
+        });
+        expect(refresh.status).toBe(200);
+        expect((await refresh.json()).access_token).toMatch(/^omn_oat_/);
+        expect(forbidden).toEqual([]);
+      } finally {
+        await authorized?.client.close();
+        await authorized?.transport.close();
+        vi.unstubAllGlobals();
+        relay = await offline.restart();
+        await waitForTunnel();
       }
-      return directFetch(request);
-    }) as typeof fetch);
-    let authorized: AuthorizedMcpClient | undefined;
-    try {
-      const challenge = await fetch(`${directGateway}/mcp`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          accept: "application/json, text/event-stream",
-        },
-        body: "{}",
-      });
-      expect(challenge.status).toBe(401);
-      expect(challenge.headers.get("www-authenticate")).toContain(
-        `${directGateway}/.well-known/oauth-protected-resource/mcp`,
-      );
-      await challenge.arrayBuffer();
-      authorized = await authorizeMcpClient(
-        { gatewayUrl: directGateway, apiKey: harness.apiKey },
-        {
-          principalName: "Fictional independent direct client",
-          grantName: "Direct while relay offline",
-          credentialLabel: "Synthetic direct MCP",
-          capabilities: ["direct"],
-          rules: [{ capability: "direct", sources: { mode: "all", sourceIds: [] } }],
-        },
-      );
-      expect(authorized.provider.authorizationUrl?.origin).toBe(directGateway);
-      expect((await authorized.client.listTools()).tools.map((tool) => tool.name)).toContain(
-        "fetch_many",
-      );
-      const result = await authorized.client.callTool({
-        name: "fetch_many",
-        arguments: { documents: [{ documentId: selected.id }] },
-      });
-      expect(JSON.stringify(result)).toContain(
-        "A synthetic note transported through the native cloud tunnel.",
-      );
-      const refresh = await fetch(`${directGateway}/oauth/token`, {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          grant_type: "refresh_token",
-          client_id: authorized.provider.savedClientInformation!.client_id,
-          refresh_token: authorized.provider.savedTokens!.refresh_token!,
-        }),
-      });
-      expect(refresh.status).toBe(200);
-      expect((await refresh.json()).access_token).toMatch(/^omn_oat_/);
-      expect(forbidden).toEqual([]);
-    } finally {
-      await authorized?.client.close();
-      await authorized?.transport.close();
-      vi.unstubAllGlobals();
-      relay = await offline.restart();
-      await vi.waitFor(
-        async () => {
-          const response = await fetch(`${proxyUrl}/health`);
-          await response.arrayBuffer();
-          expect(response.status).toBe(200);
-        },
-        { timeout: 15_000, interval: 20 },
-      );
-    }
-  }, 30_000);
+    },
+    reconnectBudgetMs,
+  );
 
   test("direct no-Google collector and relay collector share one gateway with independent identities", async () => {
     const command = e2eTsxCommand("packages/collector/src/main.ts");
@@ -1046,29 +1060,24 @@ describe("native cloud tunnel with real gateway, collector sync engine and CLI",
     }
   }, 120_000);
 
-  test("a relay daemon restart preserves account routing and the gateway reconnects automatically", async () => {
-    const countBeforeRestart = await getDocumentCount(
-      proxyUrl,
-      harness.apiKey,
-      "mock-relay-notes:fictional",
-    );
-    const url = relay.url;
-    relay = await relay.restart();
-    expect(relay.url).toBe(url);
-    const deadline = Date.now() + 15_000;
-    for (;;) {
-      const response = await fetch(`${proxyUrl}/whoami`, {
-        headers: { authorization: `Bearer ${harness.apiKey}` },
-      });
-      await response.arrayBuffer();
-      if (response.status === 200) break;
-      if (Date.now() >= deadline) throw new Error("Gateway did not reconnect after relay restart");
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    expect(await getDocumentCount(proxyUrl, harness.apiKey, "mock-relay-notes:fictional")).toBe(
-      countBeforeRestart,
-    );
-  }, 30_000);
+  test(
+    "a relay daemon restart preserves account routing and the gateway reconnects automatically",
+    async () => {
+      const countBeforeRestart = await getDocumentCount(
+        proxyUrl,
+        harness.apiKey,
+        "mock-relay-notes:fictional",
+      );
+      const url = relay.url;
+      relay = await relay.restart();
+      expect(relay.url).toBe(url);
+      await waitForTunnel("/whoami", { authorization: `Bearer ${harness.apiKey}` });
+      expect(await getDocumentCount(proxyUrl, harness.apiKey, "mock-relay-notes:fictional")).toBe(
+        countBeforeRestart,
+      );
+    },
+    reconnectBudgetMs,
+  );
 
   test("relay identity does not authorize gateway access, and direct access coexists", async () => {
     expect((await fetch(`${proxyUrl}/whoami`)).status).toBe(401);
@@ -1106,9 +1115,14 @@ describe("native cloud tunnel with real gateway, collector sync engine and CLI",
   });
 });
 
-interface RelayProcess {
+interface RelayPorts {
   url: string;
   dataPort: number;
+  /** Its private loopback metrics listener: the relay's own record of the tunnel. */
+  metricsPort: number;
+}
+
+interface RelayProcess extends RelayPorts {
   close(): Promise<void>;
   restart(): Promise<RelayProcess>;
 }
@@ -1121,6 +1135,7 @@ async function startRelayProcess(env: NodeJS.ProcessEnv): Promise<RelayProcess> 
     env: {
       ...e2eGatewayEnv(),
       ...env,
+      OMNESIS_CLOUD_RELAY_METRICS_PORT: "0",
       OMNESIS_LOG_LEVEL: "info",
     },
     detached: true,
@@ -1128,7 +1143,7 @@ async function startRelayProcess(env: NodeJS.ProcessEnv): Promise<RelayProcess> 
   });
   registerSubprocessGroup(proc);
   try {
-    const ready = await new Promise<{ url: string; dataPort: number }>((resolve, reject) => {
+    const ready = await new Promise<RelayPorts>((resolve, reject) => {
       let output = "";
       const timer = setTimeout(
         () => reject(new Error(`Relay daemon did not become ready: ${output}`)),
@@ -1138,9 +1153,10 @@ async function startRelayProcess(env: NodeJS.ProcessEnv): Promise<RelayProcess> 
         output = (output + chunk.toString()).slice(-16000);
         const match = /Listening on (http:\/\/127\.0\.0\.1:\d+)/.exec(output);
         const data = /TLS passthrough port (\d+)/.exec(output);
-        if (match && data) {
+        const metrics = /Metrics port (\d+)/.exec(output);
+        if (match && data && metrics) {
           clearTimeout(timer);
-          resolve({ url: match[1], dataPort: Number(data[1]) });
+          resolve({ url: match[1], dataPort: Number(data[1]), metricsPort: Number(metrics[1]) });
         }
       };
       proc.stdout!.on("data", inspect);

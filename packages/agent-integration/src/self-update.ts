@@ -181,6 +181,16 @@ export function resolveCliPath(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 /**
+ * Names the harness a commanded update is run for, in the environment of the
+ * `omnesis update` it runs. Its own exit status then covers that harness's
+ * plugin: a refresh of it that failed, or one the host's update did not make,
+ * fails the update rather than leaving it to say it installed a plugin that is
+ * still the previous one. A CLI from before the variable ignores it, and
+ * exits as it always has. The Hermes adapter sets the same variable.
+ */
+export const UPDATE_HARNESS_ENV = "OMNESIS_UPDATE_HARNESS";
+
+/**
  * How long the update may run before this plugin stops believing in it. A
  * cold install plus a build is minutes, so the budget is generous — but
  * unbounded is worse than long: a wedged child never settles, no result is
@@ -209,7 +219,8 @@ export function lockWaitMinutes(deadlineMs: number): number {
  * a separate flag whatever the argument parser does with its value.
  * `--wait-for-lock` makes an update already running here — the collector's,
  * commanded by the same fleet update — something to wait for rather than a
- * refusal.
+ * refusal. {@link UPDATE_HARNESS_ENV} makes a clean exit mean this harness's
+ * plugin was refreshed.
  */
 export function createHarnessCliUpdater(opts: {
   harness: Harness;
@@ -239,7 +250,12 @@ export function createHarnessCliUpdater(opts: {
           ...(target.allowRewind ? ["--allow-rewind"] : []),
           `--wait-for-lock=${lockWaitMinutes(deadlineMs)}`,
         ],
-        { deadlineMs, signal: opts.signal, spawnFn: opts.spawnFn },
+        {
+          deadlineMs,
+          signal: opts.signal,
+          spawnFn: opts.spawnFn,
+          env: { [UPDATE_HARNESS_ENV]: opts.harness },
+        },
       );
       if (Object.hasOwn(result, "cleanupFailure")) {
         const reason =

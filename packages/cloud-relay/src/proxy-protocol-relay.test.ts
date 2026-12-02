@@ -10,7 +10,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect as connectTls } from "node:tls";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { fixture as relayFixture, listen, closeServer, tlsFiles } from "../test/support.js";
+import {
+  fixture as relayFixture,
+  listen,
+  closeServer,
+  oneLoginWindow,
+  tlsFiles,
+} from "../test/support.js";
 import { ProxyProtocolPeers } from "./proxy-protocol.js";
 import { relayedClientAddress } from "./relay-client-address.js";
 
@@ -74,6 +80,7 @@ test("the control listener counts sign-ins by the front layer's client, and requ
   const f = await fixture({
     proxyProtocolPeers: ProxyProtocolPeers.parse(FRONT),
     loginLimits: { maxConcurrent: 8, maxPerMinute: 60, maxPerMinutePerClient: 2 },
+    loginClock: oneLoginWindow,
   });
   const port = Number(new URL(f.url).port);
   try {

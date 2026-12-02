@@ -23,6 +23,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import dev.omnesis.android.transport.SyncPassProgress
 
 /**
  * Render-review screenshots for the Photos settings section across its
@@ -246,5 +247,23 @@ class PhotosParityScreenshotTest {
                     lastResult = PhotosSyncCoordinator.SyncResult.NeedsAttention("authentication failed — re-pair this device"),
                 ),
             )()
+        }
+
+    @Test
+    fun settings_progress_determinate_light() =
+        capture("photos_settings_progress_determinate_light", dark = false) {
+            section(enabledState().copy(lastResult = null, pass = SyncPassProgress("analysing", "Analysing older photos", processed = 2_340, total = 5_787)))()
+        }
+
+    @Test
+    fun settings_progress_determinate_dark() =
+        capture("photos_settings_progress_determinate_dark", dark = true) {
+            section(enabledState().copy(lastResult = null, pass = SyncPassProgress("analysing", "Analysing older photos", processed = 2_340, total = 5_787)))()
+        }
+
+    @Test
+    fun settings_progress_starting_light() =
+        capture("photos_settings_progress_starting_light", dark = false) {
+            section(enabledState().copy(lastResult = null, pass = SyncPassProgress()))()
         }
 }

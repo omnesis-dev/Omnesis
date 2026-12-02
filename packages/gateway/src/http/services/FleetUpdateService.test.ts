@@ -13,8 +13,10 @@
 
 import { randomUUID } from "node:crypto";
 import { existsSync, unlinkSync } from "node:fs";
+import { join as fixtureJoin } from "node:path";
+import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { createDatabase } from "../../db.js";
+import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import {
   createDevice,
   getDevice,
@@ -24,10 +26,9 @@ import {
 } from "../../data/repositories/DeviceRepository.js";
 import { directWriteGate, type WriteGate } from "../../write-gate.js";
 import { FleetUpdateService } from "./FleetUpdateService.js";
+import type { createDatabase } from "../../db.js";
 import type { DeviceWsServer } from "../../ws.js";
-import type { DeviceId, DeviceKind } from "@omnesis/types";
-import { join as fixtureJoin } from "node:path";
-import { tmpdir as fixtureTmpdir } from "node:os";
+import type { DeviceCapability, DeviceId, DeviceKind } from "@omnesis/types";
 
 const TARGET = "9.9.2";
 const BEHIND = "9.9.0";
@@ -38,7 +39,7 @@ let db: ReturnType<typeof createDatabase>;
 
 beforeEach(() => {
   dbPath = fixtureJoin(fixtureTmpdir(), `omnesis-fleet-update-test-${randomUUID()}.db`);
-  db = createDatabase(dbPath);
+  db = createFreshTestDatabase(dbPath);
 });
 
 afterEach(() => {
@@ -289,6 +290,108 @@ describe("requesting an update", () => {
     const outcomes = await service(server).request();
     expect(outcomes.map((o) => o.id)).toEqual([behind]);
     expect(sent).toEqual([behind]);
+  });
+
+  test("a device already on the target has an earlier failure closed out, without a command", async () => {
+    const id = pair("agent-host", "collector");
+    updateDeviceCapabilities(db, id, { version: BEHIND, sourceCommit: COMMIT }, 1);
+    setDeviceUpdateRequest(db, id, {
+      desiredVersion: `commit:${"b".repeat(40)}`,
+      state: "failed",
+      detail: "Reconnected without commit bbbbbbbbbbbb — the update did not land.",
+    });
+    const { server, sent } = fakeWs(async () => ({ accepted: true }));
+
+    const outcomes = await service(server).request(undefined, { kind: "commit", commit: COMMIT });
+
+    expect(outcomes).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(rowOf(id)).toMatchObject({
+      desiredVersion: null,
+      updateState: "installed",
+      updateDetail: "Already on commit aaaaaaaaaaaa.",
+    });
+  });
+
+  test("a settled row naming an older build is rewritten for the build the device runs", async () => {
+    const id = pair("host-collector", "collector", TARGET);
+    setDeviceUpdateRequest(db, id, {
+      desiredVersion: null,
+      state: "installed",
+      detail: "Reconnected on 9.9.1.",
+    });
+
+    await service(fakeWs(async () => ({ accepted: true })).server).request();
+
+    expect(rowOf(id)).toMatchObject({
+      desiredVersion: null,
+      updateState: "installed",
+      updateDetail: `Already on ${TARGET}.`,
+    });
+  });
+
+  test("an update still pending or in flight on a current device is left to settle itself", async () => {
+    const dispatched = pair("dispatched-collector", "collector", TARGET);
+    const pending = pair("pending-collector", "collector", TARGET);
+    setDeviceUpdateRequest(db, dispatched, { desiredVersion: "9.9.3", state: "dispatched" });
+    setDeviceUpdateRequest(db, pending, { desiredVersion: "9.9.3", state: "pending" });
+
+    await service(fakeWs(async () => ({ accepted: true })).server).request();
+
+    expect(rowOf(dispatched)).toMatchObject({ desiredVersion: "9.9.3", updateState: "dispatched" });
+    expect(rowOf(pending)).toMatchObject({ desiredVersion: "9.9.3", updateState: "pending" });
+  });
+
+  test("a request naming only the behind devices closes out the current ones too", async () => {
+    // The CLI names the devices it commands, which are the ones behind; the
+    // devices already on the target are never in that list.
+    const behind = pair("behind-collector");
+    const current = pair("current-collector", "collector", TARGET);
+    setDeviceUpdateRequest(db, current, {
+      desiredVersion: null,
+      state: "installed",
+      detail: "Reconnected on 9.9.1.",
+    });
+    const { server, sent } = fakeWs(async () => ({ accepted: true }));
+
+    await service(server).request([behind]);
+
+    expect(sent).toEqual([behind]);
+    expect(rowOf(current)).toMatchObject({
+      desiredVersion: null,
+      updateState: "installed",
+      updateDetail: `Already on ${TARGET}.`,
+    });
+  });
+
+  test("a request naming no devices commands nothing and still closes out current ones", async () => {
+    const behind = pair("behind-collector");
+    const current = pair("current-collector", "collector", TARGET);
+    setDeviceUpdateRequest(db, current, {
+      desiredVersion: "9.9.1",
+      state: "failed",
+      detail: "old",
+    });
+    const { server, sent } = fakeWs(async () => ({ accepted: true }));
+
+    const outcomes = await service(server).request([]);
+
+    expect(outcomes).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(rowOf(behind)).toMatchObject({ desiredVersion: null, updateState: null });
+    expect(rowOf(current)).toMatchObject({ desiredVersion: null, updateState: "installed" });
+  });
+
+  test("a device with no update history is left without one", async () => {
+    const id = pair("fresh-collector", "collector", TARGET);
+
+    await service(fakeWs(async () => ({ accepted: true })).server).request();
+
+    expect(rowOf(id)).toMatchObject({
+      desiredVersion: null,
+      updateState: null,
+      updateDetail: null,
+    });
   });
 
   test("two overlapping requests command the device once", async () => {
@@ -1003,6 +1106,219 @@ describe("what a reconnect settles", () => {
 
     await svc.onDeviceConnected(id);
     expect(sent).toEqual([id]);
+  });
+});
+
+describe("a device that reports its own update in its hello", () => {
+  // Agent-harness plugins say in every hello which update they are running
+  // and the outcome no connection carried. Such a device settles its row on
+  // its next connection instead of after the hour an older one is given.
+  const OLD = "b".repeat(40);
+  const THIRD = "c".repeat(40);
+  const toCommit = { kind: "commit", commit: COMMIT } as const;
+
+  /** An agent commanded to `COMMIT` from `OLD`, on a gateway that then restarts. */
+  async function dispatchedAgent(): Promise<DeviceId> {
+    const id = pair("fictional-hermes", "agent");
+    updateDeviceCapabilities(db, id, { version: BEHIND, sourceCommit: OLD }, 1);
+    const { server } = fakeWs(async () => ({ accepted: true }));
+    await service(server).request([id], toCommit);
+    expect(rowOf(id)).toMatchObject({
+      updateState: "dispatched",
+      desiredVersion: `commit:${COMMIT}`,
+    });
+    return id;
+  }
+
+  /** The device's hello on a later connection, written after the row's request. */
+  function reconnect(id: DeviceId, capabilities: DeviceCapability): void {
+    db.prepare("UPDATE devices SET update_state_at = update_state_at - 1000 WHERE id = ?").run(id);
+    updateDeviceCapabilities(db, id, capabilities, 1);
+  }
+
+  /** The gateway after a restart: a fresh service over the same table. */
+  const restarted = (): ReturnType<typeof fakeWs> => fakeWs(async () => ({ accepted: true }));
+
+  test("the outcome it could not send while the gateway restarted is recorded from its hello", async () => {
+    const id = await dispatchedAgent();
+    const after = restarted();
+    reconnect(id, {
+      version: BEHIND,
+      sourceCommit: OLD,
+      selfUpdate: {
+        result: { commit: COMMIT, state: "failed", detail: "The hermes plugin refresh failed." },
+      },
+    });
+
+    await service(after.server).onDeviceConnected(id);
+
+    expect(rowOf(id)).toMatchObject({
+      desiredVersion: `commit:${COMMIT}`,
+      updateState: "failed",
+      updateDetail: "The hermes plugin refresh failed.",
+    });
+    expect(after.sent).toEqual([]);
+  });
+
+  test("an unsent installed outcome from a device already on the target closes the row", async () => {
+    const id = await dispatchedAgent();
+    reconnect(id, {
+      version: BEHIND,
+      sourceCommit: COMMIT,
+      selfUpdate: { result: { commit: COMMIT, state: "installed" } },
+    });
+
+    await service(restarted().server).onDeviceConnected(id);
+
+    expect(rowOf(id)).toMatchObject({ desiredVersion: null, updateState: "installed" });
+  });
+
+  test.each([
+    ["the target commit", COMMIT, { desiredVersion: null, updateState: "installed" }],
+    ["the old commit", OLD, { desiredVersion: `commit:${COMMIT}`, updateState: "failed" }],
+    ["a third commit", THIRD, { desiredVersion: `commit:${COMMIT}`, updateState: "failed" }],
+  ] as const)(
+    "a reconnect on %s with no update running settles at once",
+    async (_, commit, row) => {
+      const id = await dispatchedAgent();
+      reconnect(id, { version: BEHIND, sourceCommit: commit, selfUpdate: {} });
+
+      await service(restarted().server).onDeviceConnected(id);
+
+      expect(rowOf(id)).toMatchObject(row);
+      if (row.updateState === "failed") {
+        expect(rowOf(id)?.updateDetail).toBe(
+          "Reconnected without commit aaaaaaaaaaaa, with no update to it running — the update did not land.",
+        );
+      }
+    },
+  );
+
+  test("a later fleet run is not blocked once the row has settled", async () => {
+    const id = await dispatchedAgent();
+    reconnect(id, { version: BEHIND, sourceCommit: OLD, selfUpdate: {} });
+    const after = restarted();
+    const svc = service(after.server);
+    await svc.onDeviceConnected(id);
+
+    const outcomes = await svc.request(undefined, toCommit);
+
+    expect(outcomes).toEqual([{ id, name: "fictional-hermes", state: "dispatched" }]);
+    expect(after.sent).toEqual([id]);
+  });
+
+  test("an update it says is still running is left to finish, for the device's budget", async () => {
+    const id = await dispatchedAgent();
+    reconnect(id, {
+      version: BEHIND,
+      sourceCommit: OLD,
+      selfUpdate: { running: { commit: COMMIT } },
+    });
+    const svc = service(restarted().server);
+
+    await svc.onDeviceConnected(id);
+    expect(rowOf(id)).toMatchObject({ updateState: "dispatched" });
+
+    // A device that keeps claiming the update long past any install is not
+    // believed forever.
+    db.prepare("UPDATE devices SET update_state_at = ? WHERE id = ?").run(
+      Date.now() - 3 * 60 * 60 * 1_000,
+      id,
+    );
+    await svc.onDeviceConnected(id);
+    expect(rowOf(id)).toMatchObject({ updateState: "failed" });
+  });
+
+  test("an update to another target running there does not keep this one alive", async () => {
+    const id = await dispatchedAgent();
+    reconnect(id, {
+      version: BEHIND,
+      sourceCommit: OLD,
+      selfUpdate: { running: { commit: THIRD } },
+    });
+
+    await service(restarted().server).onDeviceConnected(id);
+
+    expect(rowOf(id)).toMatchObject({ updateState: "failed" });
+  });
+
+  test("a hello written before the request was claimed says nothing about it", async () => {
+    // The command for a request claimed after the hello may still be on its
+    // way to the device, so that hello's "nothing running" is not evidence.
+    const id = pair("fictional-openclaw", "agent");
+    updateDeviceCapabilities(db, id, { version: BEHIND, sourceCommit: OLD, selfUpdate: {} }, 1);
+    db.prepare("UPDATE devices SET version_seen_at = version_seen_at - 1000 WHERE id = ?").run(id);
+    const { server } = fakeWs(async () => ({ accepted: true }));
+    const svc = service(server);
+    await svc.request([id], toCommit);
+
+    await svc.onDeviceConnected(id);
+
+    expect(rowOf(id)).toMatchObject({ updateState: "dispatched" });
+  });
+
+  test("an account that does not parse is ignored, and the device is given its hour", async () => {
+    const id = await dispatchedAgent();
+    reconnect(id, { version: BEHIND, sourceCommit: OLD, selfUpdate: { running: "yes" } });
+
+    await service(restarted().server).onDeviceConnected(id);
+
+    expect(rowOf(id)).toMatchObject({ updateState: "dispatched" });
+  });
+
+  test("a device without the account keeps the hour it always had", async () => {
+    const id = await dispatchedAgent();
+    reconnect(id, { version: BEHIND, sourceCommit: OLD });
+
+    await service(restarted().server).onDeviceConnected(id);
+
+    expect(rowOf(id)).toMatchObject({ updateState: "dispatched" });
+  });
+
+  test("a parked request it is already running is claimed, not sent again", async () => {
+    // The acknowledgement was lost with the socket, so the row was parked;
+    // the device did start the update, and a second command would be refused.
+    const id = pair("fictional-hermes", "agent");
+    updateDeviceCapabilities(db, id, { version: BEHIND, sourceCommit: OLD }, 1);
+    await service(fakeWs(async () => ({ accepted: true }), false).server).request([id], toCommit);
+    expect(rowOf(id)?.updateState).toBe("pending");
+    reconnect(id, {
+      version: BEHIND,
+      sourceCommit: OLD,
+      selfUpdate: { running: { commit: COMMIT } },
+    });
+    const online = restarted();
+
+    await service(online.server).onDeviceConnected(id);
+
+    expect(online.sent).toEqual([]);
+    expect(rowOf(id)).toMatchObject({ updateState: "dispatched" });
+  });
+
+  test("two fleet runs to one device: the second waits for the first to settle", async () => {
+    const id = await dispatchedAgent();
+    const second = fakeWs(async () => ({ accepted: true }));
+    const nextGateway = service(second.server, directWriteGate(db), THIRD);
+    const third = { kind: "commit", commit: THIRD } as const;
+
+    expect(await nextGateway.request(undefined, third)).toEqual([
+      {
+        id,
+        name: "fictional-hermes",
+        state: "dispatched",
+        detail: "An update is already under way on this device.",
+      },
+    ]);
+    expect(second.sent).toEqual([]);
+
+    // Its next connection settles the first run, and the next run goes out.
+    reconnect(id, { version: BEHIND, sourceCommit: OLD, selfUpdate: {} });
+    await nextGateway.onDeviceConnected(id);
+    expect(rowOf(id)?.updateState).toBe("failed");
+    expect(await nextGateway.request(undefined, third)).toEqual([
+      { id, name: "fictional-hermes", state: "dispatched" },
+    ]);
+    expect(second.sent).toEqual([id]);
   });
 });
 

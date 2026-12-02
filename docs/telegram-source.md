@@ -719,8 +719,10 @@ export default defineProvider<TelegramProvider>({
   - `FILE_REFERENCE_EXPIRED` → re-fetch the message (`getMessages`), update `media_json`, retry once in the same attempt.
   - `FLOOD_WAIT` → transient, `next_attempt = now + seconds`.
   - Not found or `forbidden` → terminal `unavailable`.
+  - Any other failed download (a stall, Telegram's `-503`) → transient. An attachment is given up as `unavailable` after `MEDIA_MAX_ATTEMPTS`; a voice note keeps retrying at the capped backoff.
   - Cancellation (`signal`) or a revoked session → leave pending, record nothing, start no further download this page.
-  - At most `MEDIA_ATTEMPTS_PER_PAGE` per page and `MEDIA_DOWNLOAD_CONCURRENCY` in parallel. Text is never blocked by media.
+  - At most `MEDIA_ATTEMPTS_PER_PAGE` per page for voice notes and as many for attachments, one at a time, and the retry sweep re-arms each lane's most recent due day separately, so a photo backlog never holds back a voice note. Text is never blocked by media.
+  - A download passes the descriptor's size to mtcute, so it requests only the file's own parts, and aborts any part request still in flight once the read ends.
 - **Lazy:** only messages in days being drained are candidates. A bootstrap enrols media as `pending` and the retry sweep processes it gradually. There is never a bulk download pass.
 
 ---

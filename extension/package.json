@@ -1,6 +1,6 @@
 {
   "name": "@omnesis/extension",
-  "version": "0.7.8",
+  "version": "0.8.1",
   "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
@@ -9,10 +9,12 @@
   "exports": {
     ".": "./src/push/index.ts",
     "./capture/lifecycle": "./src/capture/lifecycle.ts",
+    "./safari": "./src/safari/index.ts",
     "./scripts/test-manifest": "./scripts/test-manifest.mjs"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:safari": "node scripts/build-safari.mjs",
     "generate:icons": "node scripts/generate-icons.mjs",
     "generate:store-assets": "node scripts/generate-store-assets.mjs",
     "package:store": "node scripts/package-store.mjs",
@@ -23,7 +25,7 @@
     "@omnesis/core": "*",
     "@omnesis/provider-web": "*",
     "@omnesis/types": "*",
-    "defuddle": "^0.19.6",
+    "defuddle": "^0.19.13",
     "turndown": "^7.2.5",
     "turndown-plugin-gfm": "^1.0.2"
   },
@@ -34,6 +36,6 @@
     "jszip": "^3.10.2",
     "linkedom": "^0.18.15",
     "playwright": "^1.60.0",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.6"
   }
 }

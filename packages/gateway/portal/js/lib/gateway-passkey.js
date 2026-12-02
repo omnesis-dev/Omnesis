@@ -187,6 +187,22 @@ export async function approveWithPasskey(
   if (!response.ok) throw new GatewayPasskeyError("Couldn't approve this request. Try again.");
 }
 
+/**
+ * Confirms an app's step-up ceremony with the owner's passkey on this gateway's page
+ * (packages/gateway/src/http/step-up-page.ts). The gateway keeps the step-up for the app's own
+ * device; this page only learns where to return to.
+ */
+export async function confirmAppStepUp({ ceremony, signal }, { prove = gatewayPasskeyProof } = {}) {
+  const options = await postJson("/devices/step-up/options", { ceremony }, signal);
+  if (!options.ok)
+    throw new GatewayPasskeyError("This confirmation expired or was already used. Start again from the app.");
+  const proof = await prove(await options.json(), { ...(signal ? { signal } : {}) });
+  const response = await postJson("/devices/step-up", { ceremony, proof }, signal);
+  if (response.status === 403) throw new GatewayPasskeyError(PASSKEY_NOT_ACCEPTED);
+  if (!response.ok) throw new GatewayPasskeyError("Couldn't confirm. Try again.");
+  return (await response.json()).callback;
+}
+
 /** ECDSA P-256 over the approval transcript, base64url IEEE P1363 as WebCrypto returns it. */
 export async function signApproval(privateKey, requestId, challenge) {
   const signature = await crypto.subtle.sign(

@@ -144,13 +144,19 @@ describe("local-files sync", () => {
   });
 
   test("editing a file after an atomic save retains its inherited stable identity", async () => {
+    // Both versions carry one modification time, as two saves inside one
+    // filesystem timestamp tick do; the save is told apart by its new file.
+    const tick = new Date("2026-03-01T09:00:00Z");
     write(root, "plan.txt", "Fictional initial plan");
+    utimesSync(join(root, "plan.txt"), tick, tick);
     const source = await createInstance(root);
     const first = await source.sync(null);
     const id = first.documents[0]!.externalId;
     write(root, "replacement.txt", "Fictional replacement plan");
+    utimesSync(join(root, "replacement.txt"), tick, tick);
     renameSync(join(root, "replacement.txt"), join(root, "plan.txt"));
     const second = await source.sync(first.cursor);
+    expect(second.documents[0]!.content).toContain("Fictional replacement plan");
     expect(second.documents[0]!.externalId).toBe(id);
     write(root, "plan.txt", "Fictional plan edited after replacement");
     const future = new Date(Date.now() + 10_000);
@@ -158,6 +164,35 @@ describe("local-files sync", () => {
     const third = await source.sync(second.cursor);
     expect(third.documents[0]!.externalId).toBe(id);
     expect(third.presentExternalIds).toEqual([id]);
+  });
+
+  test("a change inside one timestamp tick is read when the file's size or identity moved", async () => {
+    const tick = new Date("2026-03-01T09:00:00Z");
+    write(root, "draft.txt", "Fictional draft, version one");
+    utimesSync(join(root, "draft.txt"), tick, tick);
+    const source = await createInstance(root);
+    const first = await source.sync(null);
+    const id = first.documents[0]!.externalId;
+
+    // Saved over atomically with the same length and modification time.
+    write(root, "draft.tmp.txt", "Fictional draft, version two");
+    utimesSync(join(root, "draft.tmp.txt"), tick, tick);
+    renameSync(join(root, "draft.tmp.txt"), join(root, "draft.txt"));
+    const second = await source.sync(first.cursor);
+    expect(second.documents.map((doc) => doc.externalId)).toEqual([id]);
+    expect(second.documents[0]!.content).toContain("version two");
+
+    // Rewritten in place to a new length, modification time unchanged.
+    write(root, "draft.txt", "Fictional draft, version three and longer");
+    utimesSync(join(root, "draft.txt"), tick, tick);
+    const third = await source.sync(second.cursor);
+    expect(third.documents.map((doc) => doc.externalId)).toEqual([id]);
+    expect(third.documents[0]!.content).toContain("version three");
+
+    // Nothing moved: nothing is read again.
+    const fourth = await source.sync(third.cursor);
+    expect(fourth.documents).toEqual([]);
+    expect(fourth.presentExternalIds).toEqual([id]);
   });
 
   test("a stored brace glob keeps excluding files after configuration parsing", async () => {
@@ -257,7 +292,6 @@ describe("local-files sync", () => {
           phase: "incremental",
           total: 120,
           processed: 120,
-          percentComplete: 100,
         });
         expect(cursor.cycleProcessed).toBeUndefined();
         expect(cursor.cycleQueueTotal).toBeUndefined();
@@ -268,7 +302,7 @@ describe("local-files sync", () => {
     expect(seen).toEqual([50, 100, 120]);
   });
 
-  test("progress counts emitted docs, so a cycle with skips ends below 100%", async () => {
+  test("progress counts files worked through, so a cycle with skips still reaches its total", async () => {
     for (let i = 0; i < 60; i++) {
       write(root, `ok${i}.txt`, `indexable file number ${i} with enough text`);
     }
@@ -280,20 +314,24 @@ describe("local-files sync", () => {
     const instance = await createInstance(root);
     let cursor: LocalFilesSyncCursor | null = null;
     let total = 0;
+    const seen: number[] = [];
     for (;;) {
       const result = await instance.sync(cursor);
       total += result.documents.length;
       cursor = result.cursor as LocalFilesSyncCursor;
+      seen.push(result.progress?.processed ?? -1);
       if (!result.hasMore) {
-        expect(result.progress).toMatchObject({
-          total: 120,
-          processed: 60,
-          percentComplete: 50,
-        });
+        expect(result.progress).toMatchObject({ total: 120, processed: 120 });
         break;
       }
     }
     expect(total).toBe(60);
+    expect(seen).toEqual([50, 100, 120]);
+
+    // An unchanged tree queues nothing, so a re-check reports no total.
+    const again = await instance.sync(cursor);
+    expect(again.documents).toEqual([]);
+    expect(again.progress).toBeUndefined();
   });
 
   test("create refuses a root that is a git repo", async () => {

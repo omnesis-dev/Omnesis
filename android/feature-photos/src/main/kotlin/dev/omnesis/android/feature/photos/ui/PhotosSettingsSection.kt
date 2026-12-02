@@ -44,9 +44,9 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.designsystem.components.AuthoritativeSyncStatus
 import dev.omnesis.android.designsystem.components.MembershipRefusalNotice
-import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.OmnesisCard
 import dev.omnesis.android.designsystem.components.StopContributingRow
+import dev.omnesis.android.designsystem.components.SyncProgressIndicator
 import dev.omnesis.android.designsystem.components.sourceSyncStatusSummary
 import dev.omnesis.android.setup.notices.toNoticeUi
 import dev.omnesis.android.designsystem.theme.OmRadius
@@ -232,15 +232,17 @@ private fun StatusCard(
     OmnesisCard(padding = OmSpacing.lg) {
         StatusRow(state)
         RowDivider()
-        if (state.syncing || state.lastResult == null && state.authoritativeStatus?.state == "syncing") {
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = OmSpacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-            ) {
-                OmSpinner(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = c.textSecondary)
-                Text("Syncing…", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
-            }
+        val pass = state.pass
+        if (pass != null || state.syncing) {
+            // A running pass takes the action row's place with its progress. The
+            // pass is this phone's own, so it is known here: a gateway status left
+            // over from a pass that ended without saying so never hides Sync now.
+            SyncProgressIndicator(
+                label = pass?.label,
+                processed = pass?.processed ?: 0,
+                total = pass?.total,
+                modifier = Modifier.fillMaxWidth().padding(vertical = OmSpacing.xs),
+            )
         } else {
             ActionRow("Sync now", c.accent, onSyncNow)
         }
@@ -270,7 +272,7 @@ private fun StatusRow(state: PhotosViewModel.UiState) {
                 Icon(Icons.Outlined.WarningAmber, null, tint = c.warning, modifier = Modifier.size(18.dp))
                 StatusText("Selected photos only", c.warning)
             }
-            state.syncing -> AuthoritativeSyncStatus(sourceSyncStatusSummary(state = "syncing"))
+            state.syncing || state.pass != null -> AuthoritativeSyncStatus(sourceSyncStatusSummary(state = "syncing"))
             state.lastResult is PhotosSyncCoordinator.SyncResult.Success -> {
                 val n = state.lastResult.processed
                 Icon(Icons.Outlined.CheckCircle, null, tint = c.success, modifier = Modifier.size(18.dp))

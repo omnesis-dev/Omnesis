@@ -9,10 +9,13 @@
 
 import { existsSync, unlinkSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { join as fixtureJoin } from "node:path";
+import { tmpdir as fixtureTmpdir } from "node:os";
 import { vi, afterEach, beforeEach, describe, expect, test } from "vitest";
 import { SCOPE_ADMIN, SCOPE_READ, ProviderId, SourceId, type Scope } from "@omnesis/types";
 import { setLabFlag } from "../../lab/store.js";
-import { createDatabase, upsertDocuments } from "../../db.js";
+import { upsertDocuments } from "../../db.js";
+import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { createServer } from "../../server.js";
 import { createToken } from "../../data/repositories/TokenRepository.js";
 import { createDevice } from "../../data/repositories/DeviceRepository.js";
@@ -21,8 +24,6 @@ import { proposeTaskChange } from "../storage/tasks.js";
 import { createMutableClock } from "../virtual-clock.js";
 import type { StatusCache } from "../../http/services/StatusCache.js";
 import type Database from "better-sqlite3";
-import { join as fixtureJoin } from "node:path";
-import { tmpdir as fixtureTmpdir } from "node:os";
 
 const NOW = Date.parse("2026-03-10T12:00:00");
 const TODAY = "2026-03-10";
@@ -69,7 +70,7 @@ const action = (id: string, body: Record<string, unknown>) =>
 beforeEach(() => {
   clock.set(NOW);
   dbPath = fixtureJoin(fixtureTmpdir(), `omnesis-test-${randomUUID()}.db`);
-  db = createDatabase(dbPath);
+  db = createFreshTestDatabase(dbPath);
   vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
   setLabFlag(db, "tasks", true);
   admin = mintToken([SCOPE_ADMIN]);
@@ -602,6 +603,7 @@ describe("Tasks Lab boundary", () => {
       brain: false,
       tasks: true,
       watches: false,
+      recordings: false,
       realtimeCalling: false,
     });
     expect(status.json.labAvailable).toBe(true);
@@ -621,6 +623,7 @@ describe("Tasks Lab boundary", () => {
       brain: true,
       tasks: false,
       watches: false,
+      recordings: false,
       realtimeCalling: false,
     });
     setLabFlag(db, "tasks", true);

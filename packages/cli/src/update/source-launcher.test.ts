@@ -32,6 +32,39 @@ afterEach(() => {
   for (const path of scratch.splice(0)) rmSync(path, { recursive: true, force: true });
 });
 describe("source recovery launcher", () => {
+  test.skipIf(process.platform === "win32")(
+    "the installed source front door grants production while preserving explicit test isolation",
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "omnesis-source-mode-"));
+      scratch.push(dir);
+      const root = join(dir, "source");
+      const bin = join(dir, "bin");
+      mkdirSync(join(root, "node_modules/tsx/dist"), { recursive: true });
+      mkdirSync(bin);
+      writeFileSync(join(root, "node_modules/tsx/dist/loader.mjs"), "");
+      writeFileSync(
+        join(bin, "node"),
+        '#!/bin/sh\nif [ "$1" = --version ]; then echo v24.0.0; else printf "%s" "$OMNESIS_RUNTIME_MODE"; fi\n',
+        { mode: 0o755 },
+      );
+      const launcher = join(dir, "omnesis");
+      writeFileSync(launcher, sourceRecoveryLauncher(root, join(dir, "config")));
+      const env = {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        OMNESIS_RUNTIME_MODE: undefined,
+      };
+      expect(execFileSync("sh", [launcher, "gateway", "serve"], { env, encoding: "utf8" })).toBe(
+        "production",
+      );
+      expect(
+        execFileSync("sh", [launcher, "gateway", "serve"], {
+          env: { ...env, OMNESIS_RUNTIME_MODE: "test" },
+          encoding: "utf8",
+        }),
+      ).toBe("test");
+    },
+  );
   test("keeps the toolchain-free installer's lock helper identical", () => {
     const installer = readFileSync(join(process.cwd(), "scripts", "install.sh"), "utf8");
     const start = installer.indexOf("  cat > \"$UPDATE_LOCK_HELPER_TMP\" <<'EOF'\n");
@@ -500,45 +533,91 @@ describe("source recovery launcher", () => {
   });
 
   test("two stale-lock reapers leave exactly one live successor", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "omnesis-source-launcher-"));
-    scratch.push(dir);
-    const helper = join(dir, "update-lock.cjs");
-    const configDir = join(dir, "config");
-    const lockDir = join(configDir, "update.lock");
-    mkdirSync(lockDir, { recursive: true });
-    writeFileSync(helper, sourceUpdateLockHelper(), { mode: 0o755 });
-    writeFileSync(
-      join(lockDir, "owner.json"),
-      `${JSON.stringify({
-        version: 1,
-        id: "dead-owner",
-        owner: "interrupted update",
-        pid: 2_147_483_647,
-        processStart: null,
-        startedAt: "2026-01-01T00:00:00.000Z",
-        updatedAt: "2026-01-01T00:00:00.000Z",
-        currentStep: "applying",
-      })}\n`,
-    );
-
+    const { helper, configDir, lockDir } = deadLockFixture();
     const run = (label: string) =>
-      new Promise<{ code: number | null; stdout: string }>((resolve) => {
+      new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
         const child = spawn(
           process.execPath,
           [helper, "acquire", configDir, label, String(process.pid)],
-          {
-            stdio: ["ignore", "pipe", "ignore"],
-          },
+          { stdio: ["ignore", "pipe", "pipe"] },
         );
         let stdout = "";
+        let stderr = "";
         child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
-        child.on("close", (code) => resolve({ code, stdout }));
+        child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+        child.on("close", (code) => resolve({ code, stdout, stderr }));
       });
     const results = await Promise.all([run("reaper one"), run("reaper two")]);
-    expect(results.map((result) => result.code).sort()).toEqual([0, 73]);
+    expect(
+      results.map((result) => result.code).sort(),
+      results.map((result) => `exit ${result.code}: ${result.stderr}`).join("\n"),
+    ).toEqual([0, 73]);
     const winner = results.find((result) => result.code === 0)?.stdout;
     expect(JSON.parse(readFileSync(join(lockDir, "owner.json"), "utf8")).id).toBe(winner);
     execFileSync(process.execPath, [helper, "release", configDir, winner!]);
+  });
+
+  // The two tests below replay, in one helper process, the interleavings two
+  // concurrent reapers can produce. A preloaded hook plays the other reaper:
+  // it acts on the lock directory at the exact filesystem call where the
+  // other process's step lands, and records each step it took.
+  test("a reaper that finds the stale lock already replaced leaves the successor alone", () => {
+    const { dir, helper, configDir, lockDir } = deadLockFixture();
+    const result = runHookedHelper(
+      dir,
+      helper,
+      configDir,
+      `
+      // The other reaper retires the dead lock just before this process looks
+      // at it, then creates its own lock directory and has not yet written its
+      // owner file when this process looks again.
+      const watched = new Set([lockDir, path.join(lockDir, "owner.json")]);
+      const lstatSync = fs.lstatSync;
+      fs.lstatSync = function (target, ...rest) {
+        if (!watched.has(path.resolve(String(target)))) return lstatSync.call(this, target, ...rest);
+        if (step("retired by the other reaper")) fs.renameSync(lockDir, lockDir + ".other-reaper");
+        else if (stepped("retired by the other reaper") && !stepped("replaced by the successor")) {
+          try { return lstatSync.call(this, target, ...rest); }
+          finally {
+            step("replaced by the successor");
+            fs.mkdirSync(lockDir);
+            fs.writeFileSync(path.join(lockDir, "successor"), "");
+          }
+        }
+        return lstatSync.call(this, target, ...rest);
+      };
+      `,
+    );
+
+    expect(result.steps).toEqual(["retired by the other reaper", "replaced by the successor"]);
+    expect(result.status, result.stderr).toBe(73);
+    expect(existsSync(join(lockDir, "successor"))).toBe(true);
+  });
+
+  test("an acquirer whose new lock is retired before it holds its owner contends again", () => {
+    const { dir, helper, configDir, lockDir } = deadLockFixture();
+    const result = runHookedHelper(
+      dir,
+      helper,
+      configDir,
+      `
+      // Another reaper retires this process's freshly created lock directory
+      // while this process is writing its owner file into it.
+      const writeFileSync = fs.writeFileSync;
+      fs.writeFileSync = function (target, ...rest) {
+        const owner = path.join(lockDir, "owner.json") + ".";
+        if (String(target).startsWith(owner) && step("new lock retired by another reaper")) {
+          fs.renameSync(lockDir, lockDir + ".other-reaper");
+        }
+        return writeFileSync.call(this, target, ...rest);
+      };
+      `,
+    );
+
+    expect(result.steps).toEqual(["new lock retired by another reaper"]);
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(readFileSync(join(lockDir, "owner.json"), "utf8")).id).toBe(result.stdout);
+    execFileSync(process.execPath, [helper, "release", configDir, result.stdout]);
   });
 
   test("the helper reports a blocked release instead of abandoning it", () => {
@@ -602,3 +681,67 @@ describe("source recovery launcher", () => {
     );
   });
 });
+
+/** A source update lock left behind by an update whose process is gone. */
+function deadLockFixture(): { dir: string; helper: string; configDir: string; lockDir: string } {
+  const dir = mkdtempSync(join(tmpdir(), "omnesis-source-launcher-"));
+  scratch.push(dir);
+  const helper = join(dir, "update-lock.cjs");
+  const configDir = join(dir, "config");
+  const lockDir = join(configDir, "update.lock");
+  mkdirSync(lockDir, { recursive: true });
+  writeFileSync(helper, sourceUpdateLockHelper(), { mode: 0o755 });
+  writeFileSync(
+    join(lockDir, "owner.json"),
+    `${JSON.stringify({
+      version: 1,
+      id: "dead-owner",
+      owner: "interrupted update",
+      pid: 2_147_483_647,
+      processStart: null,
+      startedAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      currentStep: "applying",
+    })}\n`,
+  );
+  return { dir, helper, configDir, lockDir };
+}
+
+/**
+ * Run the helper's `acquire` with `hook` preloaded. The hook sees `fs`, `path`,
+ * the resolved `lockDir`, `step(name)` (true, and recorded, the first time a
+ * step is taken) and `stepped(name)`; the steps taken are returned in order.
+ */
+function runHookedHelper(
+  dir: string,
+  helper: string,
+  configDir: string,
+  hook: string,
+): { status: number | null; stdout: string; stderr: string; steps: string[] } {
+  const preload = join(dir, "interleave.cjs");
+  const trace = join(dir, "interleave.trace");
+  writeFileSync(
+    preload,
+    `"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+const lockDir = path.resolve(${JSON.stringify(join(configDir, "update.lock"))});
+const taken = [];
+function stepped(name) { return taken.includes(name); }
+function step(name) {
+  if (stepped(name)) return false;
+  taken.push(name);
+  fs.appendFileSync(${JSON.stringify(trace)}, name + "\\n");
+  return true;
+}
+${hook}
+`,
+  );
+  const result = spawnSync(
+    process.execPath,
+    ["--require", preload, helper, "acquire", configDir, "hooked reaper", String(process.pid)],
+    { encoding: "utf8" },
+  );
+  const steps = existsSync(trace) ? readFileSync(trace, "utf8").split("\n").filter(Boolean) : [];
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr, steps };
+}

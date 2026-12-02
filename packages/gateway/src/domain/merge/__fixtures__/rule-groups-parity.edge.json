@@ -149,7 +149,8 @@
        "personId": "p-sarah-old",
        "sourceIds": [],
        "when": "2026-01-21T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -179,7 +180,8 @@
        "personId": null,
        "sourceIds": [],
        "when": "2026-01-20T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-orphan-2",
@@ -190,7 +192,8 @@
        "personId": null,
        "sourceIds": [],
        "when": "2026-01-19T00:00:05.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -236,7 +239,8 @@
        "personId": "p-jamie-lid",
        "sourceIds": [],
        "when": "2026-01-19T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-root",
@@ -247,7 +251,8 @@
        "personId": "p-jamie",
        "sourceIds": [],
        "when": "2026-01-18T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-lid",
@@ -258,7 +263,8 @@
        "personId": "p-loser",
        "sourceIds": [],
        "when": "2026-01-17T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -297,7 +303,8 @@
        "personId": "p-percent-alt",
        "sourceIds": [],
        "when": "2026-01-16T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -336,7 +343,8 @@
        "personId": "p-back-alt",
        "sourceIds": [],
        "when": "2026-01-15T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -375,7 +383,8 @@
        "personId": null,
        "sourceIds": [],
        "when": "2026-01-13T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -414,7 +423,8 @@
        "personId": null,
        "sourceIds": [],
        "when": "2026-01-13T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     }
@@ -576,7 +586,8 @@
        "personId": "p-sarah-old",
        "sourceIds": [],
        "when": "2026-01-21T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -604,7 +615,8 @@
        "personId": null,
        "sourceIds": [],
        "when": "2026-01-19T00:00:05.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -647,7 +659,8 @@
        "personId": "p-jamie-lid",
        "sourceIds": [],
        "when": "2026-01-19T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -686,7 +699,8 @@
        "personId": "p-percent-alt",
        "sourceIds": [],
        "when": "2026-01-16T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -725,7 +739,8 @@
        "personId": "p-back-alt",
        "sourceIds": [],
        "when": "2026-01-15T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -764,7 +779,8 @@
        "personId": null,
        "sourceIds": [],
        "when": "2026-01-13T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -803,7 +819,8 @@
        "personId": null,
        "sourceIds": [],
        "when": "2026-01-13T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     }
@@ -877,7 +894,8 @@
        "personId": null,
        "sourceIds": [],
        "when": "2026-01-20T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -921,7 +939,8 @@
        "personId": "p-jamie",
        "sourceIds": [],
        "when": "2026-01-18T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-lid",
@@ -932,7 +951,8 @@
        "personId": "p-loser",
        "sourceIds": [],
        "when": "2026-01-17T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     }
@@ -1026,7 +1046,8 @@
        "personId": "p-percent-alt",
        "sourceIds": [],
        "when": "2026-01-16T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     }
@@ -1104,7 +1125,8 @@
        "personId": "p-sarah-old",
        "sourceIds": [],
        "when": "2026-01-21T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     }
@@ -1185,7 +1207,8 @@
        "personId": "p-jamie-lid",
        "sourceIds": [],
        "when": "2026-01-19T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-root",
@@ -1196,7 +1219,8 @@
        "personId": "p-jamie",
        "sourceIds": [],
        "when": "2026-01-18T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-lid",
@@ -1207,7 +1231,8 @@
        "personId": "p-loser",
        "sourceIds": [],
        "when": "2026-01-17T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     }
@@ -1281,7 +1306,8 @@
        "personId": "p-percent-alt",
        "sourceIds": [],
        "when": "2026-01-16T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     }
@@ -1355,7 +1381,8 @@
        "personId": "p-percent-alt",
        "sourceIds": [],
        "when": "2026-01-16T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     }
@@ -1429,7 +1456,8 @@
        "personId": "p-back-alt",
        "sourceIds": [],
        "when": "2026-01-15T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     }
@@ -1494,7 +1522,8 @@
        "personId": null,
        "sourceIds": [],
        "when": "2026-01-20T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-orphan-2",
@@ -1505,7 +1534,8 @@
        "personId": null,
        "sourceIds": [],
        "when": "2026-01-19T00:00:05.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     }

@@ -161,6 +161,44 @@ describe("ImapFlow adapter", () => {
     await expect(client.search({ uid: "1:10" })).rejects.toThrow("IMAP SEARCH failed");
   });
 
+  it("rejects SEARCH without a selected mailbox instead of reading it as empty", async () => {
+    mocks.search.mockResolvedValue(undefined);
+    const client = createImapClient({
+      host: "imap.example.com",
+      username: "account@example.com",
+      password: "invented-app-password",
+    });
+
+    await expect(client.search({ uid: "1:10" })).rejects.toThrow("IMAP SEARCH failed");
+  });
+
+  it("drops an unparseable Date header and reads a body at the cap with no reported size as truncated", async () => {
+    mocks.fetchAll.mockResolvedValue([
+      {
+        uid: 9,
+        envelope: { subject: "Odd date", date: "sometime last week" },
+        size: 10,
+        bodyStructure: { type: "text/plain", size: 10 },
+      },
+    ]);
+    mocks.download.mockResolvedValue({
+      meta: { contentType: "text/plain" },
+      content: Readable.from([Buffer.from("0123456789")]),
+    });
+    const client = createImapClient({
+      host: "imap.example.com",
+      username: "account@example.com",
+      password: "invented-app-password",
+    });
+
+    const [message] = await client.fetch([9], 10);
+
+    expect(message.envelope.date).toBeUndefined();
+    expect(message.envelope.subject).toBe("Odd date");
+    expect(message.text).toBe("0123456789");
+    expect(message.truncated).toBe(true);
+  });
+
   it("requests dates without bodies for deletion metadata, with envelope fallback", async () => {
     const date = new Date("2026-01-01T00:00:00.000Z");
     mocks.fetchAll.mockResolvedValue([

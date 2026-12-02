@@ -162,10 +162,18 @@ export interface CandidateGenResult {
   notices: SearchNotice[];
 }
 
+/**
+ * Run candidate generation. `checkpoint` is called between stages and throws
+ * to abandon a search whose caller has given up; each stage, once started,
+ * runs to its end, since a SQLite statement or a usearch call cannot be
+ * interrupted.
+ */
 export function runCandidateGen(
   res: CandidateGenResources,
   req: CandidateGenRequest,
+  checkpoint: () => void = () => {},
 ): CandidateGenResult {
+  checkpoint();
   const stageReports: StageReports = {};
   const notices: SearchNotice[] = [];
   const timing: CandidateGenResult["timing"] = {};
@@ -218,6 +226,7 @@ export function runCandidateGen(
       ...(lexicalVersion !== null ? { lexicalVersion } : {}),
       droppedTokens: droppedTokens.length > 0 ? droppedTokens : undefined,
     };
+    checkpoint();
 
     // Vector lane. bm25 || usearch are both synchronous, so — inside one
     // thread — they run sequentially; there is no real parallelism to preserve.
@@ -226,6 +235,7 @@ export function runCandidateGen(
     const vectorRun = runVector(res, req, stageReports, timing);
     const vectorCandidates = vectorRun.candidates;
     if (vectorRun.degraded) vectorDegraded = true;
+    checkpoint();
 
     // The temporal lane ranks by meaning only where the vector lane could:
     // its query vector is compared with the same generation of stored
@@ -269,6 +279,7 @@ export function runCandidateGen(
   // Hydrate the chunk text of the WHOLE pool and fetch the content-hash map, so
   // the caller's dedupe and finalize need no further `index.db` read.
   // `hydrateChunkText` is idempotent, so a caller that re-hydrates is a no-op.
+  checkpoint();
   hydrateChunkText(res.indexDb, results);
   const contentHashByDoc = fetchContentHashByDoc(
     res.indexDb,

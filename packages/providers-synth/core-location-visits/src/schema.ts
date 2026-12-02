@@ -48,6 +48,7 @@ export const LOCATION_VISITS_SCHEMA: AnalyticsTableSchema = {
     { name: "duration_seconds", type: "INTEGER", description: "Dwell duration" },
   ],
   primaryKey: ["id"],
+  sharedDiscriminatorColumn: "account_id",
   semanticTimeColumn: "arrival_time",
   record: {
     titleColumns: ["place_name"],

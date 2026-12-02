@@ -200,6 +200,8 @@ class PermissionHealthCoordinatorTest {
 
     private class NoopOptIn(override val sourceId: String) : HostedSourceOptIn {
         override fun forget() {}
+        override fun stopCollection() {}
+        override fun restartCollection() {}
         override fun withdraw() {}
     }
 

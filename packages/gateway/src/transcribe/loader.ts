@@ -117,6 +117,7 @@ async function loadProvider(
           model: resolved.model,
           apiKey: deps.getBackendApiKey?.(resolved.backendKey),
           allowRemoteInference: resolved.allowRemoteInference,
+          confidential: resolved.confidential,
           maxChunkSeconds: resolved.transcription?.maxChunkSeconds,
           fetchFn: deps.fetchFn,
           decodeAudio: deps.decodeAudio,

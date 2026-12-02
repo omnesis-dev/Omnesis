@@ -7,10 +7,13 @@ import android.util.Log
 import dev.omnesis.android.transport.DeliveryEvidence
 import dev.omnesis.android.transport.DeliveryReporter
 import dev.omnesis.android.transport.GatewayFailureKind
+import dev.omnesis.android.transport.LiveSyncPass
 import dev.omnesis.android.transport.RetryOutcome
 import dev.omnesis.android.transport.SkippedPush
+import dev.omnesis.android.transport.SyncPassReporter
 import dev.omnesis.android.transport.classifyGatewayFailure
 import dev.omnesis.android.transport.countOf
+import dev.omnesis.android.transport.gatewayRefusalMessage
 import dev.omnesis.android.transport.client.AnalyticsClient
 import dev.omnesis.android.transport.client.DocumentsClient
 import dev.omnesis.android.transport.dto.AnalyticsIngestBody
@@ -21,13 +24,11 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 
 /**
  * Orchestrates the device-hosted Activity Segments source against the
@@ -76,6 +77,7 @@ class ActivitySegmentsSyncCoordinator(
     private val availability: () -> ActivitySegmentsAvailability,
     private val sendEvent: (String, JsonObject) -> Unit,
     private val clock: () -> Instant = Instant::now,
+    private val livePass: LiveSyncPass = LiveSyncPass(),
 ) : DeliveryReporter {
     /** Terminal state of one [syncNow] call. */
     sealed interface SyncResult {
@@ -123,9 +125,7 @@ class ActivitySegmentsSyncCoordinator(
 
     private val inFlightLock = Any()
     private var inFlight: CompletableDeferred<SyncResult>? = null
-
-
-
+    private val reporter = SyncPassReporter(SOURCE_ID, sendEvent, livePass, clock)
 
     /**
      * Runs one full sync pass, serialized: the first caller owns the drain and
@@ -230,10 +230,7 @@ class ActivitySegmentsSyncCoordinator(
             return SyncResult.Skipped("Google Play services is not available: $avail")
         }
 
-        emitStatus {
-            put("state", "syncing")
-            put("startedAt", clock().toEpochMilli())
-        }
+        reporter.begin()
 
         // The buffer range this pass is about to push, captured before the
         // push so the catch below can count a refusal against it.
@@ -249,12 +246,14 @@ class ActivitySegmentsSyncCoordinator(
                 (cursor["historyReplayAfter"] as? JsonPrimitive)?.contentOrNull
             } else null
             if (revision != HISTORY_PROJECTION_VERSION || afterId != null) {
+                reporter.phase("resending-history", "Resending activity history", history.countAfter(afterId))
                 while (true) {
                     yield()
                     val page = history.segmentsPage(afterId, HISTORY_PAGE_SIZE)
                     val upload = uploadSegments(page)
                     if (upload !is SyncResult.Success) return upload
                     processed += upload.processed
+                    reporter.advance(page.size)
                     val more = page.size == HISTORY_PAGE_SIZE
                     val next = buildJsonObject {
                         cursor.forEach { (key, value) -> if (key != "historyReplayAfter") put(key, value) }
@@ -287,20 +286,18 @@ class ActivitySegmentsSyncCoordinator(
                 // existing cursor stamps lastSyncedAt so the UI does not fall
                 // back to "Ready to sync" after briefly receiving the live
                 // completion event.
-                emitStatus {
-                    put("state", "completed")
-                    put("completedAt", clock().toEpochMilli())
-                    putJsonObject("progress") { put("processed", processed) }
-                }
+                reporter.completed(processed)
                 return SyncResult.Success(processed)
             }
 
             pushed = outcome.consumedThroughId?.let { BufferRange(headId = events.first().id, throughId = it) }
             history.upsertAll(outcome.closedSegments)
 
+            reporter.phase("sending", "Sending new activity", outcome.closedSegments.size)
             val upload = uploadSegments(outcome.closedSegments)
             if (upload !is SyncResult.Success) return upload
             processed += upload.processed
+            reporter.advance(outcome.closedSegments.size)
             persistCursor(cursorWithConsumed(cursor, outcome.consumedThroughId))
 
             // Both pushes succeeded — safe to drop the resolved events. A
@@ -312,11 +309,7 @@ class ActivitySegmentsSyncCoordinator(
                 settings.pushRefusals.blocked = false
             }
 
-            emitStatus {
-                put("state", "completed")
-                put("completedAt", clock().toEpochMilli())
-                putJsonObject("progress") { put("processed", processed) }
-            }
+            reporter.completed(processed)
             return SyncResult.Success(processed)
         } catch (e: CancellationException) {
             throw e
@@ -329,6 +322,8 @@ class ActivitySegmentsSyncCoordinator(
                     .onFailure { Log.w(TAG, "Could not record the refusal: $it") }
             }
             return classify(e)
+        } finally {
+            reporter.end()
         }
     }
 
@@ -425,21 +420,8 @@ class ActivitySegmentsSyncCoordinator(
         )
     }
 
-    private fun emitStatus(build: JsonObjectBuilder.() -> Unit) {
-        sendEvent(
-            "sync.status",
-            buildJsonObject {
-                put("sourceId", SOURCE_ID)
-                build()
-            },
-        )
-    }
-
     private fun emitError(e: Exception) {
-        emitStatus {
-            put("state", "error")
-            put("errorMessage", e.message ?: "Activity Segments sync failed")
-        }
+        reporter.failed(gatewayRefusalMessage(e) ?: e.message ?: "Activity Segments sync failed")
         Log.w(TAG, "Sync failed: $e")
     }
 

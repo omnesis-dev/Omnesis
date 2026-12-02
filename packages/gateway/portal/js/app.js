@@ -34,6 +34,13 @@ import { DevAnnotationButton } from "./components/dev-annotation-button.js";
 import { DevAnnotationComposer } from "./components/dev-annotation-composer.js";
 import { LoadMore } from "./components/load-more.js";
 import { useCursorPage } from "./lib/use-cursor-page.js";
+import {
+  CONVERSATION_SEARCH_DEBOUNCE_MS,
+  MAX_CONVERSATION_QUERY_LENGTH,
+  conversationListPath,
+  normalizeConversationQuery,
+  orderSidebarConversations,
+} from "./lib/conversation-search.js";
 import { useVisiblePoll } from "./lib/use-visible-poll.js";
 import { canDeleteConversation, deleteSidebarConversation } from "./lib/sidebar-conversations.js";
 import { releaseUpdateFromStatus } from "./lib/release-update.js";
@@ -44,6 +51,7 @@ import { countLabel, localDay, supportsTaskConversations } from "./lib/tasks-mod
 import { onTaskCounts } from "./lib/task-counts.js";
 import { CloudPairingLogin } from "./components/cloud-pairing-login.js";
 import { WaitingDevicesBanner } from "./components/waiting-devices-banner.js";
+import { TelemetryNotice } from "./components/telemetry.js";
 import { AttentionIcon } from "./components/attention-icon.js";
 import { navAttention } from "./lib/attention.js";
 import { useAttention } from "./lib/use-attention.js";
@@ -51,6 +59,7 @@ import { useAttention } from "./lib/use-attention.js";
 const DocumentView = lazy(() => import("./views/document.js").then((m) => m.DocumentView));
 const PeopleView = lazy(() => import("./views/people.js").then((m) => m.PeopleView));
 const SourcesView = lazy(() => import("./views/sources.js").then((m) => m.SourcesView));
+const AddSourcePage = lazy(() => import("./views/add-source.js").then((m) => m.AddSourcePage));
 const SourceRecentView = lazy(() => import("./views/source-recent.js").then((m) => m.SourceRecentView));
 const SettingsView = lazy(() => import("./views/settings.js").then((m) => m.SettingsView));
 // Reached only by the OAuth consent redirect, which renders the grant decision
@@ -59,6 +68,7 @@ const AccessView = lazy(() => import("./views/access.js").then((m) => m.AccessVi
 const DebugView = lazy(() => import("./views/debug.js").then((m) => m.DebugView));
 const PrivacyView = lazy(() => import("./views/privacy.js").then((m) => m.PrivacyView));
 const WatchesView = lazy(() => import("./views/watches.js").then((m) => m.WatchesView));
+const RecordingsView = lazy(() => import("./views/recordings.js").then((m) => m.RecordingsView));
 const AgentView = lazy(() => import("./views/agent.js").then((m) => m.AgentView));
 const BrowserNotesApprovalView = lazy(() => import("./views/browser-notes.js").then((m) => m.BrowserNotesApprovalView));
 const CaptureView = lazy(() => import("./views/capture.js").then((m) => m.CaptureView));
@@ -185,8 +195,9 @@ function LoginView({ reason } = {}) {
   `;
 }
 
-// Experimental destinations still appear only when the gateway runs in
-// experimental mode. Privacy is a standard control surface because an Answer
+// A destination that belongs to an Omnesis Lab feature (`lab`) appears only
+// while /status reports that feature on, which also needs experimental mode;
+// an operator who has not opted in sees nothing of it. Privacy is a standard control surface because an Answer
 // integration can require an operator decision in normal operation. Tasks
 // appear once /status says the gateway serves them (`tasks.available`).
 const NAV_ITEMS = [
@@ -195,8 +206,9 @@ const NAV_ITEMS = [
   { view: "sources", href: "/portal/sources", label: "Sources", icon: "sources" },
   { view: "people", href: "/portal/people", label: "People", icon: "people" },
   { view: "capture", href: "/portal/capture", label: "Tell Omnesis", icon: "capture" },
+  { view: "recordings", href: "/portal/recordings", label: "Recordings", icon: "recordings", lab: "recordings" },
   { view: "tasks", href: "/portal/tasks", label: "Tasks", icon: "tasks", requiresTasks: true },
-  { view: "watches", href: "/portal/watches", label: "Watches", icon: "watches", experimental: true },
+  { view: "watches", href: "/portal/watches", label: "Watches", icon: "watches", lab: "watches" },
   { view: "privacy", href: "/portal/audit", label: "Audit", icon: "privacy" },
   { view: "debug", href: "/portal/debug", label: "Debug", icon: "debug" },
   { view: "settings", href: "/portal/settings", label: "Settings", icon: "settings" },
@@ -220,6 +232,9 @@ const ICONS = {
   // "Tell Omnesis" — a microphone (Lucide `mic`), the glyph the iOS
   // (`mic.fill`) and Android capture rows wear. The portal captures typed
   // text only, but the row is the same destination on every client.
+  // Recorded conversations: Lucide `audio-lines`, a waveform, apart from the
+  // microphone that Tell Omnesis already uses.
+  recordings: html`<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></svg>`,
   capture: html`<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>`,
   watches: html`<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>`,
   // "New conversation" — a compose glyph (Lucide `square-pen`), matching the
@@ -234,14 +249,6 @@ const ICONS = {
 // Pushpin glyph (Lucide "pin"), reused for the pinned-row marker and the
 // Pin/Unpin menu item.
 const PIN_ICON = html`<svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>`;
-
-// Stable pinned-first ordering. The gateway already returns conversations
-// pinned-first, but re-partitioning client-side keeps an optimistic pin
-// toggle at the top until the canonical refetch lands. A stable sort
-// preserves the server's newest-first order within each pin group.
-function orderConversations(conversations) {
-  return [...conversations].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
-}
 
 function App() {
   const [route, setRoute] = useState(parseRoute());
@@ -268,13 +275,27 @@ function App() {
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [mobileNavigationOpen]);
   const [sessionExpired, setSessionExpired] = useState(false);
+  // What the operator typed in the sidebar's search field, and the query the
+  // list shows, which follows the input once typing pauses.
+  const [conversationSearchInput, setConversationSearchInput] = useState("");
+  const [conversationQuery, setConversationQuery] = useState("");
+  useEffect(() => {
+    const next = normalizeConversationQuery(conversationSearchInput);
+    if (next === conversationQuery) return undefined;
+    // Clearing the field returns to the plain list at once.
+    if (!next) {
+      setConversationQuery("");
+      return undefined;
+    }
+    const timer = setTimeout(() => setConversationQuery(next), CONVERSATION_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [conversationSearchInput, conversationQuery]);
   const conversationPage = useCursorPage({
-    resetKey: "sidebar-conversations",
+    resetKey: `sidebar-conversations:${conversationQuery}`,
     pageSize: CONVERSATION_PAGE_SIZE,
     loadPage: async ({ limit, cursor }) => {
-      const params = new URLSearchParams({ limit: String(limit) });
-      if (cursor) params.set("cursor", cursor);
-      const res = await apiFetch(`/agent/conversations?${params}`, { cache: "no-store" });
+      const path = conversationListPath({ limit, cursor, query: conversationQuery });
+      const res = await apiFetch(path, { cache: "no-store" });
       if (!res.ok) throw new Error("Conversations are unavailable.");
       const body = await res.json();
       return {
@@ -306,7 +327,7 @@ function App() {
   // release result.
   const [experimental, setExperimental] = useState(false);
   const [labAvailable, setLabAvailable] = useState(false);
-  const [lab, setLab] = useState({ brain: false, tasks: false, watches: false });
+  const [lab, setLab] = useState({ brain: false, tasks: false, watches: false, recordings: false });
   // Whether the gateway has its own Tailscale device: its installation includes the helper program.
   const [tailscaleEmbed, setTailscaleEmbed] = useState(false);
 
@@ -378,7 +399,12 @@ function App() {
       setStoragePressure(status?.storagePressure ?? null);
       setExperimental(status?.experimental === true);
       setLabAvailable(status?.labAvailable === true);
-      setLab({ brain: status?.lab?.brain === true, tasks: status?.lab?.tasks === true, watches: status?.lab?.watches === true });
+      setLab({
+        brain: status?.lab?.brain === true,
+        tasks: status?.lab?.tasks === true,
+        watches: status?.lab?.watches === true,
+        recordings: status?.lab?.recordings === true,
+      });
       setTailscaleEmbed(status?.tailscaleEmbed === true);
       setDeveloper(status?.developer === true);
       setDemo(status?.demo === true);
@@ -647,7 +673,7 @@ function App() {
 
         <nav class="sidebar-nav" aria-label="Main navigation">
           ${NAV_ITEMS.filter(
-            (item) => (!item.experimental || (item.view === "watches" ? lab.watches : experimental)) && (!item.requiresTasks || tasksAvailable),
+            (item) => (!item.lab || lab[item.lab]) && (!item.requiresTasks || tasksAvailable),
           ).map((item) => {
             // "Ask" (the agent landing) is special: it navigates AND
             // dispatches the fresh-session event, so clicking it from
@@ -687,12 +713,31 @@ function App() {
         ${demo === false && html`<${FleetHostUpdate} releaseUpdate=${releaseUpdate} />`}
 
         <div class="sidebar-convos" ref=${menuRootRef}>
+          <label class="sidebar-convos-search">
+            <span class="sidebar-convos-search-icon">${ICONS.search}</span>
+            <input
+            type="search"
+            placeholder="Search conversations"
+            aria-label="Search conversations"
+            maxlength=${MAX_CONVERSATION_QUERY_LENGTH}
+            value=${conversationSearchInput}
+            onInput=${(e) => setConversationSearchInput(e.currentTarget.value)}
+            onKeyDown=${(e) => {
+              if (e.key === "Escape" && conversationSearchInput) {
+                e.stopPropagation();
+                setConversationSearchInput("");
+              }
+            }}
+            />
+          </label>
           <div class="sidebar-convos-list">
             ${conversations.length === 0 && !conversationPage.error
               ? html`<div class="sidebar-convos-empty">
-                  ${conversationPage.loading ? "Loading conversations…" : "No conversations yet."}
+                  ${conversationPage.loading
+                    ? conversationQuery ? "Searching…" : "Loading conversations…"
+                    : conversationQuery ? "No conversations match." : "No conversations yet."}
                 </div>`
-              : orderConversations(conversations).map((c) => {
+              : orderSidebarConversations(conversations, conversationQuery).map((c) => {
                 const isActive = activeConvoId === c.id;
                 const isMenuOpen = menuOpenId === c.id;
                 // The conversation on screen has been read by definition, so
@@ -702,7 +747,7 @@ function App() {
                 return html`
                   <div
                     key=${c.id}
-                    class=${`sidebar-convo-row${isActive ? " active" : ""}${isMenuOpen ? " menu-open" : ""}${c.pinned ? " pinned" : ""}`}
+                    class=${`sidebar-convo-row${isActive ? " active" : ""}${isMenuOpen ? " menu-open" : ""}${c.pinned ? " pinned" : ""}${c.match?.snippet ? " has-snippet" : ""}`}
                   >
                     <a
                       class="sidebar-convo-item"
@@ -718,6 +763,9 @@ function App() {
                         ? html`<span class="sidebar-convo-pin" aria-label="Pinned" title="Pinned">${PIN_ICON}</span>`
                         : null}
                       <span class=${`sidebar-convo-title${isUnread ? " unread" : ""}`}>${c.title || "(untitled)"}</span>
+                      ${c.match?.snippet
+                        ? html`<span class="sidebar-convo-snippet">${c.match.snippet}</span>`
+                        : null}
                     </a>
                     <button
                       class="sidebar-convo-actions"
@@ -797,6 +845,8 @@ function App() {
           ? html`<${DocumentView} id=${route.id} />`
           : route.view === "people"
           ? html`<${PeopleView} personId=${route.personId} tab=${route.tab} initialQuery=${route.query} experimental=${experimental} />`
+          : route.view === "sources" && route.addSource
+          ? html`<${AddSourcePage} sourceType=${route.sourceType} />`
           : route.view === "sources"
           ? html`<${SourcesView} demo=${demo} />`
           : route.view === "source-recent"
@@ -816,6 +866,7 @@ function App() {
               accessConnect=${route.accessConnect}
               pair=${route.pair ?? null}
               device=${route.device ?? null}
+              deviceAction=${route.deviceAction ?? null}
               policyId=${route.policyId}
               completeAccessInPortal=${route.completeAccessInPortal}
               tailscaleEmbed=${tailscaleEmbed}
@@ -844,6 +895,8 @@ function App() {
               directSessionId=${route.directSessionId ?? null}
               waitingAnswers=${attention.answers.count}
             />`
+          : route.view === "recordings" && lab.recordings
+          ? html`<${RecordingsView} recordingId=${route.recordingId ?? null} />`
           : route.view === "watches" && lab.watches
           ? html`<${WatchesView}
               watchApprovalId=${route.watchApprovalId}
@@ -858,6 +911,7 @@ function App() {
         }
       </main>
       <${DevAnnotationButton} route=${route} developer=${developer} activeConvoId=${activeConvoId} />
+      <${TelemetryNotice} />
       ${developer ? html`<${DevAnnotationComposer} />` : null}
     </div>
   `;
@@ -903,6 +957,12 @@ async function init() {
   if (window.location.pathname === "/portal/approve") {
     const { ApproveView } = await import("./views/approve.js");
     render(html`<${ErrorBoundary}><${ApproveView} /></${ErrorBoundary}>`, document.getElementById("app"));
+    return;
+  }
+  // Nor does confirming an app's change: the app opened this page and collects the result itself.
+  if (window.location.pathname === "/portal/step-up") {
+    const { StepUpView } = await import("./views/step-up.js");
+    render(html`<${ErrorBoundary}><${StepUpView} /></${ErrorBoundary}>`, document.getElementById("app"));
     return;
   }
   if (session.authenticated) {

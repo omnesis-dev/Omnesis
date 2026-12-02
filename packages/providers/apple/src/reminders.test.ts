@@ -426,6 +426,52 @@ describe("AppleRemindersSource", () => {
     expect(emittedIds).toEqual(expectedIds);
   });
 
+  test("progress is the cycle's running position and restarts with the next cycle", async () => {
+    const insertRange = (from: number, to: number, stamp: number) => {
+      for (let i = from; i <= to; i++) {
+        insertReminder(testDb, {
+          pk: i,
+          identifier: i.toString(16).toUpperCase().padStart(32, "0"),
+          title: `Errand ${i}`,
+          creationDate: stamp + i,
+          lastModifiedDate: stamp + i,
+          listPk: 1,
+        });
+      }
+    };
+    insertRange(1, 201, TS_2024_03_08);
+
+    const b1 = await source.sync(null);
+    expect(b1.progress).toMatchObject({ processed: 200, total: 201 });
+    const b2 = await source.sync(b1.cursor);
+    expect(b2.hasMore).toBe(false);
+    expect(b2.progress).toMatchObject({ processed: 201, total: 201 });
+    expect(b2.cursor.cycleProcessed).toBeUndefined();
+
+    insertRange(1001, 1201, TS_2024_03_08 + 10_000);
+    const i1 = await source.sync(b2.cursor);
+    expect(i1.progress).toEqual({ phase: "incremental", processed: 200, total: 201 });
+    const i2 = await source.sync(i1.cursor);
+    expect(i2.progress).toEqual({ phase: "incremental", processed: 201, total: 201 });
+  });
+
+  test("a cursor with a malformed cycleProcessed is accepted and counts from 0", async () => {
+    for (let i = 1; i <= 201; i++) {
+      insertReminder(testDb, {
+        pk: i,
+        identifier: i.toString(16).toUpperCase().padStart(32, "0"),
+        title: `Errand ${i}`,
+        creationDate: TS_2024_03_08 + i,
+        lastModifiedDate: TS_2024_03_08 + i,
+        listPk: 1,
+      });
+    }
+    const r1 = await source.sync(null);
+    const r2 = await source.sync({ ...r1.cursor, cycleProcessed: null });
+    expect(r2.documents).toHaveLength(1);
+    expect(r2.progress).toMatchObject({ processed: 1, total: 201 });
+  });
+
   test("detects trashed reminders as deletions on incremental sync", async () => {
     insertReminder(testDb, {
       pk: 1,

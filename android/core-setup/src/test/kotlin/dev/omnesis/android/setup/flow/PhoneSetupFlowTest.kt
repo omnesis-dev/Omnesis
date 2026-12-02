@@ -226,7 +226,7 @@ class PhoneSetupFlowTest {
     }
 
     @Test
-    fun unpairingForgetsWhichDeviceTheLocalStateBelongsTo() {
+    fun clearingForgetsWhichDeviceTheLocalStateBelongsTo() {
         record.claimLocalState("device-1")
         assertEquals("device-1", record.localStateDeviceId)
         record.clear()

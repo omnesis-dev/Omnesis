@@ -107,6 +107,14 @@ export function coerceValue(raw: string): unknown {
 }
 
 /**
+ * A source's own settings (`/sources/<id>/params/<key>`) are stored as text and
+ * parsed by the source's declared config, so `false` or `30` is kept as typed.
+ */
+export function isSourceParamPath(segments: readonly string[]): boolean {
+  return segments.length === 4 && segments[0] === "sources" && segments[2] === "params";
+}
+
+/**
  * Compose the comment-block header inserted at the top of the editor scratch
  * file when another process changed the config under us. Exported for the
  * unit test that pins the wording.
@@ -202,7 +210,7 @@ async function configSet(target: ConfigTarget, pathArg: string, rawValue: string
     );
   }
   if (target.kind === "gateway") await warnIfInertSourceKnob(segments);
-  const value = coerceValue(rawValue);
+  const value = isSourceParamPath(segments) ? rawValue : coerceValue(rawValue);
   const patch = buildNestedPatch(segments, value);
   const res = await target.patch(patch);
   if (!res.ok) {

@@ -24,20 +24,19 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer, type AddressInfo } from "node:net";
-import type { ChildProcess } from "node:child_process";
-import { GatewayWsClient } from "@omnesis/gateway-client";
+import { GatewayWsClient, HttpGatewayClient } from "@omnesis/gateway-client";
 import {
   ownedProcessCleanupReceipt,
   parseSecretStoreBackend,
   readSecretTextFile,
 } from "@omnesis/core";
-import { execE2EBufferedCommand } from "./e2e-buffered-command.js";
 import {
   createRecordingUpdater,
   registerSelfUpdateCommand,
   type RecordingUpdater,
 } from "../self-update.js";
 import { createCommandDispatch } from "../ws-command-dispatch.js";
+import { execE2EBufferedCommand } from "./e2e-buffered-command.js";
 import { e2eGatewayEnv, e2eTsxCommand, gatewayBootBudgetMs } from "./gateway-env.js";
 import { killSubprocessGroup, registerSubprocessGroup } from "./subprocess-reaper.js";
 import {
@@ -47,6 +46,7 @@ import {
   e2eProcessOutput,
   requestE2EProcessShutdown,
 } from "./e2e-owned-process.js";
+import type { ChildProcess } from "node:child_process";
 import type {
   WsCommandType,
   WsRequestPayload,
@@ -54,6 +54,7 @@ import type {
   WsEventPayload,
 } from "@omnesis/core";
 import type { DoctorReport } from "@omnesis/core/doctor";
+import type { DocumentPreviewUpload, DocumentPreviewUploadResult } from "@omnesis/source-sdk";
 import type { DeviceCapability } from "@omnesis/types";
 
 const REPO_ROOT = join(import.meta.dirname, "../../../..");
@@ -189,8 +190,12 @@ export class MultiCollectorHarness {
    * gateway persists: in-memory state such as the sync lease does not.
    * `signal` picks how the old gateway goes: SIGTERM lets it drain and release
    * its stores; SIGKILL leaves them for the replacement to reclaim.
+   * `whileStopped` runs once the old gateway is gone and before the new one
+   * boots, for what a client does while no gateway answers.
    */
-  async restartGateway(opts: { signal?: NodeJS.Signals } = {}): Promise<void> {
+  async restartGateway(
+    opts: { signal?: NodeJS.Signals; whileStopped?: () => Promise<void> } = {},
+  ): Promise<void> {
     this.assertAdmitting();
     for (const c of this.collectors) {
       try {
@@ -200,6 +205,7 @@ export class MultiCollectorHarness {
       }
     }
     await this.killGateway(opts.signal);
+    await opts.whileStopped?.();
     await this.startGateway();
     for (const c of this.collectors) await this.reconnectCollector(c);
   }
@@ -506,6 +512,20 @@ export class MultiCollectorHarness {
       throw new Error(`push as ${collector.name} failed: ${res.status} ${await res.text()}`);
     }
     return (await res.json()) as { ingested: number };
+  }
+
+  /**
+   * Upload a document preview as `collector`, through the real
+   * `HttpGatewayClient` a collector's preview outbox drives, and return how
+   * the client classified the gateway's answer. `providerId` defaults to the
+   * source id, as {@link pushDocuments} names it.
+   */
+  async uploadPreview(
+    collector: PairedCollector,
+    upload: Omit<DocumentPreviewUpload, "providerId"> & { providerId?: string },
+  ): Promise<DocumentPreviewUploadResult> {
+    const client = new HttpGatewayClient(collector.gatewayBase, collector.token);
+    return client.putDocumentPreview({ providerId: upload.sourceId, ...upload });
   }
 
   async destroy(opts: { retainFiles?: boolean } = {}): Promise<void> {

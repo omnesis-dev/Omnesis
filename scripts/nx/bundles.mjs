@@ -20,6 +20,7 @@ export const bundles = {
       "*handoff*.e2e.test.ts",
       "device-*.e2e.test.ts",
       "phone-cursor-authority.e2e.test.ts",
+      "phone-analytics-accounts.e2e.test.ts",
       "things-multi-device.e2e.test.ts",
       "needs-auth-reminder.e2e.test.ts",
       "permission-remediation.e2e.test.ts",
@@ -92,6 +93,9 @@ export const bundles = {
       "outlook-calendar.e2e.test.ts",
       "plaid.e2e.test.ts",
       "telegram-*.e2e.test.ts",
+      "slack-*.e2e.test.ts",
+      "quo-*.e2e.test.ts",
+      "kondo-*.e2e.test.ts",
       "whatsapp-*.e2e.test.ts",
       "attachments.e2e.test.ts",
       "ocr.e2e.test.ts",
@@ -100,6 +104,7 @@ export const bundles = {
       "transcribe.e2e.test.ts",
       "transcription-vocabulary.e2e.test.ts",
       "voice-notes.e2e.test.ts",
+      "recordings.e2e.test.ts",
       "mobile-source-modes.e2e.test.ts",
       "local-transcripts-multi-device.e2e.test.ts",
       "packages/providers/**/*.e2e.test.ts",
@@ -123,6 +128,7 @@ export const bundles = {
       "sidecar-encryption.e2e.test.ts",
       "tofu.e2e.test.ts",
       "reverse-proxy.e2e.test.ts",
+      "cloudflare-access.e2e.test.ts",
       "mobile-permission-health.e2e.test.ts",
       "restart-durability.e2e.test.ts",
     ],
@@ -144,6 +150,7 @@ export const bundles = {
       "sources-add-cli.e2e.test.ts",
       "declared-edges.e2e.test.ts",
       "fleet-update.e2e.test.ts",
+      "fleet-update-agent-restart.e2e.test.ts",
       "portal-fleet-host-update.e2e.test.ts",
       "harness-plugin-conformance.e2e.test.ts",
       "websocket.e2e.test.ts",
@@ -151,6 +158,8 @@ export const bundles = {
       "scheduler-heartbeat.e2e.test.ts",
       "gateway-startup.e2e.test.ts",
       "gateway-lifecycle.e2e.test.ts",
+      "cut-off-upload.e2e.test.ts",
+      "installation-telemetry.e2e.test.ts",
       "packages/gateway/**/*.e2e.test.ts",
       "packages/cli/**/*.e2e.test.ts",
     ],
@@ -333,6 +342,13 @@ const areas = [
     bundles: ["ingestion-providers", "source-lifecycle"],
   },
   {
+    // The gateway's own audio intake: recorded conversations, transcription and
+    // voice notes, whose E2E suites sit in the ingestion bundle.
+    test: (p) =>
+      /^packages\/gateway\/src\/.*(?:recordings|transcrib|transcription|voice-notes)/.test(p),
+    bundles: ["ingestion-providers"],
+  },
+  {
     test: (p) =>
       p.startsWith("packages/") &&
       /(?:source|sync|collector|device|lease|replica|membership|ownership|cursor|snapshot)/.test(p),
@@ -356,7 +372,7 @@ export function behavioralBundles(files) {
     if (
       /^(?:docs|website|\.claude|\.agents|\.changeset)\//.test(file) ||
       /(?:^|\/)(?:CHANGELOG|README)\.md$/.test(file) ||
-      /^(?:AGENTS|CLAUDE|README|CONTRIBUTING|ARCHITECTURE|SECURITY|SUPPORT|CODE_OF_CONDUCT|CHANGELOG|CLA|LICENSE|THIRD_PARTY_NOTICES|TRADEMARKS)\.md$/.test(
+      /^(?:AGENTS|CLAUDE|README|CONTRIBUTING|ARCHITECTURE|SECURITY|SUPPORT|CODE_OF_CONDUCT|CHANGELOG|CLA|LICENSE|THIRD_PARTY_NOTICES|TRADEMARKS|TELEMETRY)\.md$/.test(
         file,
       )
     )
@@ -366,6 +382,9 @@ export function behavioralBundles(files) {
       selected.add(nativeBundle);
       continue;
     }
+    // A changed E2E suite runs in the bundle that owns it, whatever its path says.
+    if (file.endsWith(".e2e.test.ts"))
+      for (const name of allE2EBundles) if (bundleTestArgs(name, [file]).length) selected.add(name);
     for (const area of areas)
       if (area.test(file)) area.bundles.forEach((name) => selected.add(name));
   }

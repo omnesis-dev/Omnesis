@@ -31,7 +31,7 @@ import {
 } from "@omnesis/types";
 import { brandDiscoveredAccounts } from "./discovered-accounts.js";
 import { getEnabledProviderIds, isSourceEnabled } from "./source-config-reconciler.js";
-import { buildProviderHost, buildSourceHost } from "./source-host-builder.js";
+import { buildProviderHost, buildSourceHost, sourceSavesPreviews } from "./source-host-builder.js";
 import type {
   CreateOptions,
   GatewayClient,
@@ -225,8 +225,10 @@ function isExperimentalSourceType(
   for (const def of definitions) {
     if (def.type === "source") {
       if (def.id === String(sourceType)) return def.experimental === true;
-    } else if (def.sources.some((entry) => entry.id === String(sourceType))) {
-      return def.experimental === true;
+    } else {
+      // An entry may be experimental within a provider that is not.
+      const entry = def.sources.find((e) => e.id === String(sourceType));
+      if (entry) return (entry.experimental ?? def.experimental) === true;
     }
   }
   return false;
@@ -635,6 +637,9 @@ async function setupSourceDefinition(
         sourceType: def.id,
         gateway: ctx.gateway,
         declaresAnalytics: Array.isArray(def.analyticsSchemas),
+        providerId: String(providerId),
+        previewOutbox: ctx.engine?.previews,
+        declaresPreviews: sourceSavesPreviews(def.documentPreviews, sourceConfig),
       });
       const options: CreateOptions = {
         accountId,
@@ -967,6 +972,9 @@ async function setupProviderDefinition(
                   sourceType: sourceDef.id,
                   gateway: ctx.gateway,
                   declaresAnalytics: Array.isArray(sourceDef.analyticsSchemas),
+                  providerId: String(providerId),
+                  previewOutbox: ctx.engine?.previews,
+                  declaresPreviews: sourceSavesPreviews(sourceDef.documentPreviews, sourceConfig),
                 }),
               },
               context,

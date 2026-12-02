@@ -57,6 +57,7 @@ import {
 import { getAgentModel } from "../api.js";
 import { AgentCloudInferenceRecovery, cloudInferenceRecovery } from "./agent-cloud-inference.js";
 import { ProviderIcon } from "../components/provider-icon.js";
+import { ConfidentialShield } from "../components/confidential-shield.js";
 
 export function loadPersistedConversation(client, id) {
   return client.listConversationMessages(id, { limit: 25 });
@@ -165,6 +166,9 @@ export function scheduleReplayGapReconcile(
 import { DevAnnotateButton } from "../components/dev-annotate-button.js";
 import { LoadMore } from "../components/load-more.js";
 import { anchorScrollTop, readingAnchor, replyEnded } from "../lib/reading-anchor.js";
+import { useVisiblePoll } from "../lib/use-visible-poll.js";
+
+const CONTROLS_POLL_MS = 2000;
 
 // Pushpin glyph marking a pinned conversation in the rail. The pin/unpin
 // action itself lives in the global sidebar's "…" menu (app.js); the rail
@@ -334,10 +338,10 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
   useEffect(() => {
     const savedEdit = readConversationDraft(`${composerDraftKey}:edit`);
     setEditPrompt(savedEdit.text ? { text: savedEdit.text } : null);
-    refreshControls(state.sessionId);
-    const timer = setInterval(() => refreshControls(state.sessionId), 2000);
-    return () => clearInterval(timer);
+    if (state.sessionId) refreshControls(state.sessionId);
   }, [state.sessionId]);
+  const controlsUnsupported = Boolean(state.sessionId && controls?.sessionId === state.sessionId && controls.unsupported);
+  useVisiblePoll(() => refreshControls(state.sessionId), CONTROLS_POLL_MS, { enabled: Boolean(state.sessionId) && !controlsUnsupported });
 
   // The model that would answer right now — the current agent assignment,
   // independent of any one conversation's history. Shown in a small header
@@ -1188,6 +1192,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
               <div class="agent-model-header">
                 <${ProviderIcon} providerId=${agentModel.providerId} />
                 <span>${agentModel.providerLabel} · ${agentModel.modelName}</span>
+                ${agentModel.confidential ? html`<${ConfidentialShield} focusable />` : null}
                 ${developer && state.sessionId
                   ? html`<${DevAnnotateButton}
                       target=${{

@@ -26,7 +26,7 @@ struct DecisionSectionHeader: View {
 
     var body: some View {
         Text(title)
-            .font(.system(size: 12, weight: .semibold))
+            .scaledFont(size: 12, weight: .semibold)
             .foregroundStyle(Theme.textSecondary)
             .textCase(.uppercase)
             .tracking(0.4)
@@ -51,7 +51,7 @@ struct DecisionOutlineButton: View {
                         .tint(color)
                 }
                 Text(title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .scaledFont(size: 13, weight: .semibold)
             }
             .foregroundStyle(color)
             .padding(.horizontal, Theme.Spacing.md)
@@ -72,7 +72,7 @@ struct DecisionResultLine: View {
     var body: some View {
         Label {
             Text(text)
-                .font(.system(size: 13))
+                .scaledFont(size: 13)
                 .foregroundStyle(ok ? Theme.success : Theme.danger)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
@@ -97,7 +97,7 @@ struct DecisionTextField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
-                .font(.system(size: 12, weight: .semibold))
+                .scaledFont(size: 12, weight: .semibold)
                 .foregroundStyle(Theme.textSecondary)
             Group {
                 if secure {
@@ -107,7 +107,7 @@ struct DecisionTextField: View {
                         .keyboardType(keyboard)
                 }
             }
-            .font(.system(size: 14))
+            .scaledFont(size: 14)
             .foregroundStyle(Theme.textPrimary)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
@@ -120,7 +120,7 @@ struct DecisionTextField: View {
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
             if let error {
                 Text(error)
-                    .font(.system(size: 12))
+                    .scaledFont(size: 12)
                     .foregroundStyle(Theme.danger)
             }
         }

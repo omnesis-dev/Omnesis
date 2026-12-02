@@ -153,6 +153,39 @@ describe("warnAboutUnreachableConfiguredSources", () => {
     expect(warning).not.toMatch(/provider package was removed/);
   });
 
+  it("names an experimental entry of a stable provider as experimental, not removed", () => {
+    const create = async () => ({
+      sync: async () => ({ documents: [], cursor: {}, hasMore: false }),
+    });
+    const def = defineProvider({
+      provider: { id: "mixed", name: "Mixed" },
+      authType: "local",
+      sources: [
+        { id: "mixed-stable", name: "Stable", description: "shipped", create },
+        {
+          id: "mixed-lab",
+          name: "Lab",
+          description: "not yet battle-tested",
+          experimental: true,
+          create,
+        },
+      ],
+    });
+    const ctx = makeCtx([def], []);
+
+    warnAboutUnreachableConfiguredSources(ctx, {
+      "mixed-lab:account": { enabled: true },
+      "mixed-stable:account": { enabled: true },
+    });
+
+    const calls = consoleWarnSpy.mock.calls.map((c) => String(c[0]));
+    const lab = calls.find((m) => m.includes("mixed-lab:account"));
+    expect(lab).toMatch(/experimental and currently hidden/);
+    expect(lab).not.toMatch(/provider package was removed/);
+    const stable = calls.find((m) => m.includes("mixed-stable:account"));
+    expect(stable).toMatch(/provider package was removed/);
+  });
+
   it("stays silent for configured sources that DO have a descriptor", () => {
     const def = defineSource({
       id: "obsidian-notes",
@@ -331,6 +364,70 @@ describe("setupSources — per-instance label override", () => {
     expect(
       registered.flatMap((entry) => entry.sources.map((source) => String(source.id))).sort(),
     ).toEqual(["fixture-child:local", "fixture-single:local"]);
+  });
+
+  it("lends previews only to a declaring source whose settings have not switched them off", async () => {
+    const lent = new Map<string, boolean>();
+    const photos = (id: string) =>
+      defineSource({
+        id,
+        name: "Photos",
+        description: "Fixture",
+        authType: "local",
+        documentPreviews: true,
+        discover: async () => [AccountId("local")],
+        create: async ({ sourceId, host }) => {
+          lent.set(String(sourceId), host?.previews !== undefined);
+          return { sync: noopSync };
+        },
+      });
+    const albums = defineProvider({
+      provider: { id: "fixture-albums", name: "Albums" },
+      authType: "local",
+      discover: async () => [AccountId("local")],
+      createContext: async () => ({}),
+      sources: [
+        {
+          id: "fixture-album",
+          name: "Album",
+          description: "Fixture",
+          documentPreviews: true,
+          create: async ({ sourceId, host }) => {
+            lent.set(String(sourceId), host?.previews !== undefined);
+            return { sync: noopSync };
+          },
+        },
+      ],
+    });
+    const ctx = makeCtx(
+      [photos("fixture-photos-on"), photos("fixture-photos-off"), albums],
+      [
+        makeDescriptor("fixture-photos-on", "fixture-photos-on"),
+        makeDescriptor("fixture-photos-off", "fixture-photos-off"),
+        makeDescriptor("fixture-album", "fixture-albums"),
+      ],
+      [],
+    );
+    ctx.config = {
+      sources: {
+        "fixture-photos-off:local": { documentPreviews: false },
+        "fixture-album:local": { documentPreviews: false },
+      },
+    };
+    ctx.engine = {
+      registerProvider: () => {},
+      previews: { sinkFor: () => ({ offer: async () => "deferred" as const }) },
+    } as never;
+    await setupSources(ctx, {
+      "fixture-photos-on": { enabled: true },
+      "fixture-photos-off": { enabled: true },
+      "fixture-album": { enabled: true },
+    });
+    expect(Object.fromEntries(lent)).toEqual({
+      "fixture-photos-on:local": true,
+      "fixture-photos-off:local": false,
+      "fixture-album:local": false,
+    });
   });
 
   it("a provider account reads whether the broker holds its credential, at the time it is asked", async () => {

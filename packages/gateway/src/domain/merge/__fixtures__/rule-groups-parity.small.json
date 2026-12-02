@@ -87,7 +87,8 @@
         "slack-fixture"
        ],
        "when": "2026-01-11T00:00:00.000Z",
-       "reason": "Same person"
+       "reason": "Same person",
+       "judgement": null
       },
       {
        "ruleId": "r-maya-phone",
@@ -98,7 +99,8 @@
        "personId": "p-maya-phone",
        "sourceIds": [],
        "when": "2026-01-11T00:00:00.000Z",
-       "reason": "Same person"
+       "reason": "Same person",
+       "judgement": null
       }
      ]
     },
@@ -141,7 +143,8 @@
        "personId": "p-david-alt",
        "sourceIds": [],
        "when": "2026-01-06T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     }
@@ -230,7 +233,8 @@
         "slack-fixture"
        ],
        "when": "2026-01-11T00:00:00.000Z",
-       "reason": "Same person"
+       "reason": "Same person",
+       "judgement": null
       },
       {
        "ruleId": "r-maya-phone",
@@ -241,7 +245,8 @@
        "personId": "p-maya-phone",
        "sourceIds": [],
        "when": "2026-01-11T00:00:00.000Z",
-       "reason": "Same person"
+       "reason": "Same person",
+       "judgement": null
       }
      ]
     }
@@ -319,7 +324,8 @@
        "personId": "p-david-alt",
        "sourceIds": [],
        "when": "2026-01-06T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     }
@@ -408,7 +414,8 @@
         "slack-fixture"
        ],
        "when": "2026-01-11T00:00:00.000Z",
-       "reason": "Same person"
+       "reason": "Same person",
+       "judgement": null
       },
       {
        "ruleId": "r-maya-phone",
@@ -419,7 +426,8 @@
        "personId": "p-maya-phone",
        "sourceIds": [],
        "when": "2026-01-11T00:00:00.000Z",
-       "reason": "Same person"
+       "reason": "Same person",
+       "judgement": null
       }
      ]
     }
@@ -519,7 +527,8 @@
         "slack-fixture"
        ],
        "when": "2026-01-11T00:00:00.000Z",
-       "reason": "Same person"
+       "reason": "Same person",
+       "judgement": null
       },
       {
        "ruleId": "r-maya-phone",
@@ -530,7 +539,8 @@
        "personId": "p-maya-phone",
        "sourceIds": [],
        "when": "2026-01-11T00:00:00.000Z",
-       "reason": "Same person"
+       "reason": "Same person",
+       "judgement": null
       }
      ]
     },
@@ -573,7 +583,8 @@
        "personId": "p-david-alt",
        "sourceIds": [],
        "when": "2026-01-06T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     }

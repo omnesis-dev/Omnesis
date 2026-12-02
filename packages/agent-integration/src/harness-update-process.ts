@@ -25,6 +25,8 @@ export function runHarnessUpdateProcess(
     signal?: AbortSignal;
     spawnFn?: typeof spawn;
     spawnJobFn?: SpawnWindowsCommand;
+    /** Added to this process's environment for the child. */
+    env?: Readonly<Record<string, string>>;
   },
 ): Promise<UpdateProcessResult> {
   if (opts.signal?.aborted)
@@ -39,7 +41,7 @@ export function runHarnessUpdateProcess(
     let ready: Promise<void> | undefined;
     let joined: Promise<void> | undefined;
     try {
-      const env = { ...process.env, NO_COLOR: "1" };
+      const env = { ...process.env, ...opts.env, NO_COLOR: "1" };
       if (owned) {
         const invocation = resolveHarnessCommand(command, args);
         const job = (opts.spawnJobFn ?? spawnWindowsIntegrationCommand)(

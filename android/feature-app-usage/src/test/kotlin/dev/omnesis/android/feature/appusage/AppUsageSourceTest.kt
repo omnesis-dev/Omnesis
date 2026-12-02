@@ -17,6 +17,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowUsageStatsManager
+import dev.omnesis.android.transport.SyncProgressSink
 
 /**
  * Exercises [AppUsageSource] against Robolectric's built-in
@@ -181,5 +182,44 @@ class AppUsageSourceTest {
         assertEquals(0, result.dailyRows.size)
         assertEquals(0, result.documents.size)
         assertEquals(nowMillis, result.cursor.lastQueriedThroughMillis)
+    }
+
+    @Test
+    fun `a pass counts every event it reads, kept or not, then every day it rebuilds`() = runTest {
+        fg("com.example.notes", day1Start + 1_000)
+        addEvent("com.example.notes", day1Start + 2_000, UsageEvents.Event.USER_INTERACTION)
+        bg("com.example.notes", day1Start + 61_000)
+        fg("com.example.chat", day2Start + 1_000)
+        bg("com.example.chat", day2Start + 31_000)
+        nowMillis = day2Start + 60_000
+
+        val progress = RecordingProgress()
+        newSource().sync(AppUsageCursor(), progress)
+
+        // The event stream has no length to read up front, so reading is a running
+        // count — the interaction event the source has no use for counted with the rest.
+        assertEquals(
+            listOf(
+                RecordingProgress.Step("reading-events", "Reading app usage", total = null, processed = 5),
+                RecordingProgress.Step("rebuilding-days", "Rebuilding usage days", total = 2, processed = 2),
+            ),
+            progress.steps,
+        )
+    }
+}
+
+/** Keeps every step a pass names, with how many items it then counted. */
+private class RecordingProgress : SyncProgressSink {
+    data class Step(val key: String, val label: String, val total: Int?, val processed: Int)
+
+    val steps = mutableListOf<Step>()
+
+    override fun phase(key: String, label: String, total: Int?, done: Int) {
+        steps += Step(key, label, total, done)
+    }
+
+    override fun advance(by: Int) {
+        val last = steps.removeAt(steps.lastIndex)
+        steps += last.copy(processed = last.processed + by)
     }
 }

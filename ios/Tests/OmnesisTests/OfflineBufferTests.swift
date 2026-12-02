@@ -358,13 +358,16 @@ final class OfflineBufferTests: XCTestCase {
         XCTAssertEqual(setAside, 0)
     }
 
-    func testQuarantineRetentionIsCapped() async throws {
+    /// A set-aside batch is a page its source's cursor has moved past, so
+    /// none is deleted to make room: once the quarantine holds its limit, a
+    /// batch that runs out of retries stays queued, and the health snapshot
+    /// says how many wait that way.
+    func testAFullQuarantineKeepsTheNextBatchQueued() async throws {
         let config = quarantineConfig(retained: 2)
         let buf = OfflineBuffer(directory: directory, config: config)
 
         var ids: [String] = []
         for index in 0 ..< 4 {
-            // Descending age keeps the ids in ascending (creation) order.
             let id = agedId(TimeInterval(4 - index) * 60 * 60)
             ids.append(id)
             try await buf.enqueue(makeBatch(id: id))
@@ -373,15 +376,26 @@ final class OfflineBufferTests: XCTestCase {
         }
 
         let setAside = try await buf.quarantinedCount()
-        XCTAssertEqual(setAside, 2, "Oldest quarantined batches are dropped past the cap")
+        XCTAssertEqual(setAside, 2, "The quarantine holds its limit")
         let kept = try FileManager.default.contentsOfDirectory(
             at: directory.appendingPathComponent("quarantine"), includingPropertiesForKeys: nil
         )
-        .map { $0.deletingPathExtension().lastPathComponent }
+        .map(QueuedBatchFile.batchId(of:))
         .sorted()
-        XCTAssertEqual(kept, Array(ids.suffix(2)), "The newest two survive")
-        let count = try await buf.count()
-        XCTAssertEqual(count, 0)
+        XCTAssertEqual(kept, Array(ids.prefix(2)), "The first two set aside are still there")
+        let queued = try await buf.listIds()
+        XCTAssertEqual(queued, Array(ids.suffix(2)), "The rest wait in the queue")
+        let health = try await buf.healthSnapshot()
+        XCTAssertEqual(health.heldUndeliverableBatches, 2)
+
+        // Once the user discards the set-aside data, the next failure sets
+        // a waiting batch aside as usual.
+        try await buf.discardQuarantined()
+        let quarantined = try await buf.recordPermanentFailure(id: ids[2])
+        XCTAssertTrue(quarantined)
+        let after = try await buf.healthSnapshot()
+        XCTAssertEqual(after.quarantinedBatches, 1)
+        XCTAssertEqual(after.heldUndeliverableBatches, 1)
     }
 
     /// The sidecar must not resurrect a run against an id that is no longer
@@ -394,7 +408,7 @@ final class OfflineBufferTests: XCTestCase {
         try await bufA.enqueue(makeBatch(id: id))
         _ = try await bufA.recordPermanentFailure(id: id)
         // Delete the batch behind the buffer's back, leaving the sidecar entry.
-        try FileManager.default.removeItem(at: directory.appendingPathComponent("\(id).json"))
+        try FileManager.default.removeItem(at: queuedBatchFile(id, in: directory))
 
         let bufB = OfflineBuffer(directory: directory, config: config)
         try await bufB.enqueue(makeBatch(id: id))

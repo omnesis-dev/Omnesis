@@ -45,8 +45,9 @@ struct PushHealthBanner: View {
     let blockedSourceIds: [String]
     let bufferedBatches: Int
     let oldestBufferedAge: TimeInterval?
-    /// Batches the uploader set aside as undeliverable.
-    let quarantinedBatches: Int
+    /// Batches the uploader set aside as undeliverable, and those it could
+    /// not set aside for lack of room.
+    let undelivered: PushHealth.Undelivered
     /// Resolves a source id to the name to show. The banner never spells out a
     /// source name of its own (see the source-encapsulation rule in CLAUDE.md)
     /// — the caller resolves through the descriptor registry.
@@ -65,7 +66,7 @@ struct PushHealthBanner: View {
             if PushHealth.isBacklogged(oldestBufferedAge, blockedSourceIds: blockedSourceIds) {
                 backlogRow
             }
-            if quarantinedBatches > 0 {
+            if undelivered.setAside > 0 {
                 undeliveredRow
             }
         }
@@ -83,7 +84,7 @@ struct PushHealthBanner: View {
             Text(
                 "This phone isn't allowed to send \(blockedSourceIds.count == 1 ? "this source" : "these sources") yet. "
                     + "The data is held on the phone and uploads once the gateway grants permission — but the "
-                    + "phone only keeps a limited backlog, so the oldest of it is dropped if this isn't fixed."
+                    + "phone only keeps a limited backlog, so collecting pauses once it is full."
             )
             .font(.footnote)
             .foregroundStyle(Theme.textMuted)
@@ -131,15 +132,10 @@ struct PushHealthBanner: View {
             Label("Some data never reached Omnesis", systemImage: "tray.full")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
-            Text(
-                "\(Self.batchCount(quarantinedBatches)) couldn't be delivered after repeated attempts, so "
-                    + "\(quarantinedBatches == 1 ? "it was" : "they were") set aside. Everything since is syncing "
-                    + "normally. Set-aside data is kept on this phone for a while, and discarding it now frees "
-                    + "the space immediately."
-            )
-            .font(.footnote)
-            .foregroundStyle(Theme.textMuted)
-            .fixedSize(horizontal: false, vertical: true)
+            Text(undeliveredDetail)
+                .font(.footnote)
+                .foregroundStyle(Theme.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
             Button("Discard", role: .destructive) { confirmingDiscard = true }
                 .font(.footnote.weight(.semibold))
                 .buttonStyle(.borderless)
@@ -154,7 +150,7 @@ struct PushHealthBanner: View {
             Button("Discard", role: .destructive, action: onDiscardUndelivered)
             Button("Keep", role: .cancel) {}
         } message: {
-            Text("\(Self.batchCount(quarantinedBatches)) will be deleted from this phone. This can't be undone.")
+            Text("\(Self.batchCount(undelivered.setAside)) will be deleted from this phone. This can't be undone.")
         }
     }
 
@@ -162,6 +158,21 @@ struct PushHealthBanner: View {
         blockedSourceIds
             .map(labelForSourceId)
             .formatted(.list(type: .and))
+    }
+
+    private var undeliveredDetail: String {
+        let count = undelivered.setAside
+        let setAside = "\(Self.batchCount(count)) couldn't be delivered after repeated attempts, so "
+            + "\(count == 1 ? "it was" : "they were") set aside."
+        let kept = "Set-aside data is kept on this phone for 30 days, and discarding it now frees the space immediately."
+        guard undelivered.held > 0 else {
+            return "\(setAside) Everything since is syncing normally. \(kept)"
+        }
+        // Nothing set aside is deleted to make room, so a further batch the
+        // gateway refuses waits in the upload queue instead.
+        let held = undelivered.held == 1 ? "1 more batch can't" : "\(undelivered.held) more batches can't"
+        return "\(setAside) \(held) be delivered either and \(undelivered.held == 1 ? "waits" : "wait") "
+            + "on this phone, as there's no room left to set data aside. Discard to make room. \(kept)"
     }
 
     private static func batchCount(_ count: Int) -> String {
@@ -205,6 +216,7 @@ private struct PushHealthPreview: View {
     var bufferedBatches: Int = 0
     var oldestBufferedAge: TimeInterval?
     var quarantinedBatches: Int = 0
+    var heldUndeliverableBatches: Int = 0
     var retryPhase: PushHealth.RetryPhase = .idle
 
     var body: some View {
@@ -214,7 +226,7 @@ private struct PushHealthPreview: View {
                     blockedSourceIds: blockedSourceIds,
                     bufferedBatches: bufferedBatches,
                     oldestBufferedAge: oldestBufferedAge,
-                    quarantinedBatches: quarantinedBatches,
+                    undelivered: PushHealth.Undelivered(setAside: quarantinedBatches, held: heldUndeliverableBatches),
                     labelForSourceId: { _ in "Places" },
                     retryPhase: retryPhase,
                     onRetry: {},
@@ -258,6 +270,10 @@ private struct PushHealthPreview: View {
 
 #Preview("Undelivered — a single batch") {
     PushHealthPreview(quarantinedBatches: 1)
+}
+
+#Preview("Undelivered — no room to set more aside") {
+    PushHealthPreview(bufferedBatches: 4, oldestBufferedAge: 60 * 60, quarantinedBatches: 25, heldUndeliverableBatches: 3)
 }
 
 #Preview("Backlog — retry in flight") {

@@ -40,7 +40,7 @@ function resetSessionExpired() {
 /**
  * Single fetch wrapper for every portal API call. Adds
  * `credentials: same-origin` by default, sets the JSON content-type
- * unless overridden, and detects 401 to dispatch the session-expired
+ * unless overridden or the body labels itself (a form, a file), and detects 401 to dispatch the session-expired
  * event. Callers continue to inspect `res.ok` and parse the body
  * themselves — this is the layer underneath `request()` below, used
  * directly by the few view-local fetches (e.g. `search` with its
@@ -52,7 +52,10 @@ export async function apiFetch(input, options = {}) {
   const { stepUpAnnounced = false, ...init } = options;
   const method = String(init.method || "GET").toUpperCase();
   const unsafe = !["GET", "HEAD", "OPTIONS"].includes(method);
-  const headers = { "Content-Type": "application/json", ...(init.headers || {}) };
+  const headers = {
+    ...(sendsOwnContentType(init.body) ? {} : { "Content-Type": "application/json" }),
+    ...(init.headers || {}),
+  };
   if (_csrfToken && unsafe && isSameOriginInput(input)) {
     headers["X-Omnesis-CSRF"] = _csrfToken;
   }
@@ -66,6 +69,14 @@ export async function apiFetch(input, options = {}) {
   if ((res.status === 428 || res.status === 403) && unsafe && isSameOriginInput(input))
     return stepUpAndRetry(input, init, res, headers, stepUpAnnounced);
   return res;
+}
+
+/**
+ * A body the browser labels itself: a form carries its multipart boundary in the Content-Type
+ * fetch derives from it, which a default JSON type would replace.
+ */
+function sendsOwnContentType(body) {
+  return body instanceof FormData || body instanceof Blob || body instanceof URLSearchParams;
 }
 
 // What a person reads when a step-up can't go ahead. Never the gateway's own wording.
@@ -157,13 +168,19 @@ export async function checkSession() {
   // expected on first paint, not a session that just expired. Use raw
   // fetch so we don't trip the session-expired event before the user
   // has even logged in.
-  const res = await fetch("/portal/api/session", { credentials: "same-origin" });
-  const data = await res.json();
-  _authenticated = data.authenticated;
-  _scope = data.scope ?? null;
-  _csrfToken = data.authenticated ? (data.csrfToken ?? null) : null;
-  if (data.authenticated) resetSessionExpired();
-  return data;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10_000);
+  try {
+    const res = await fetch("/portal/api/session", { credentials: "same-origin", signal: controller.signal });
+    const data = await res.json();
+    _authenticated = data.authenticated;
+    _scope = data.scope ?? null;
+    _csrfToken = data.authenticated ? (data.csrfToken ?? null) : null;
+    if (data.authenticated) resetSessionExpired();
+    return data;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 /**
@@ -254,6 +271,7 @@ const fetchOpts = (init = {}) => ({ credentials: "same-origin", ...init });
 async function request(method, path, opts = {}) {
   const init = {
     method,
+    ...(opts.signal ? { signal: opts.signal } : {}),
     ...(opts.cache ? { cache: opts.cache } : {}),
     headers:
       opts.body !== undefined || (opts.csrf && _csrfToken)
@@ -262,7 +280,8 @@ async function request(method, path, opts = {}) {
             ...(opts.csrf && _csrfToken ? { "X-Omnesis-CSRF": _csrfToken } : {}),
           }
         : undefined,
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    // A FormData body sets its own multipart Content-Type, boundary included.
+    body: opts.form ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
   };
   let url = path;
   if (opts.query) {
@@ -289,6 +308,8 @@ async function request(method, path, opts = {}) {
       // The gateway's own sentence about what went wrong, for surfaces that
       // show the operator a message rather than the request line.
       if (typeof envelope?.error === "string") err.serverMessage = envelope.error;
+      // Structured validation diagnostics when a route refuses a definition.
+      if (Array.isArray(envelope?.diagnostics)) err.diagnostics = envelope.diagnostics;
     } catch {
       // Non-JSON error bodies still use the status/message contract above.
     }
@@ -359,6 +380,13 @@ export const setLabFeature = (id, enabled) => request("PUT", `/admin/lab/${encod
 export const getStatus = () => request("GET", "/status");
 
 export const getDocument = (id) => request("GET", `/documents/${encodeURIComponent(id)}`);
+
+// The browser capture policy every paired browser enforces. The portal reads
+// it and flips the shared page-screenshot switch; the rest is edited from the
+// extension.
+export const getWebCapturePolicy = () => request("GET", "/web-capture-policy", { cache: "no-store" });
+export const setWebCaptureScreenshots = (enabled) =>
+  request("PUT", "/web-capture-policy/screenshots", { body: { enabled } });
 
 // Delete a single document from the corpus for privacy. The gateway
 // also removes its attachment children. By default it writes a durable
@@ -703,6 +731,10 @@ export const listMergeCandidates = ({
     },
   });
 
+/** The request and answer behind one merge-judge verdict (its decision card's inspection). */
+export const getMergeJudgeDecision = (id) =>
+  request("GET", `/people/merge-judge/decisions/${encodeURIComponent(id)}`);
+
 /** Deny a candidate. Idempotent. */
 export const denyMergeCandidate = (id) =>
   request("POST", `/people/merge-candidates/${encodeURIComponent(id)}/deny`);
@@ -899,8 +931,8 @@ export const getCalendarItem = (id, timeZone) =>
 // that shape so view code can always destructure `.items` regardless
 // of which endpoint it consumes.
 
-export async function listDevices() {
-  const data = await request("GET", "/admin/devices");
+export async function listDevices(signal) {
+  const data = await request("GET", "/admin/devices", { signal });
   return { items: data.items ?? data.devices ?? [], pageInfo: data.pageInfo };
 }
 
@@ -959,10 +991,17 @@ export const revokeDevice = (deviceId, impactFingerprint) => {
   );
 };
 
-// Permanent delete of a revoked device's row. The gateway refuses while the
-// device still hosts sources.
-export const forgetDevice = (deviceId) =>
-  request("DELETE", `/admin/devices/${encodeURIComponent(deviceId)}?forget=true`).then(() => true);
+/** Review the source history affected by permanently forgetting a device. */
+export const getDeviceForgetImpact = (deviceId) =>
+  request("GET", `/admin/devices/${encodeURIComponent(deviceId)}/forget-impact`);
+
+/** Forget a device, applying the explicitly reviewed history choice when supplied. */
+export const forgetDevice = (deviceId, options = {}) => {
+  const query = new URLSearchParams({ forget: "true" });
+  if (options.data) query.set("data", options.data);
+  if (options.impactFingerprint) query.set("impactFingerprint", options.impactFingerprint);
+  return request("DELETE", `/admin/devices/${encodeURIComponent(deviceId)}?${query}`).then(() => true);
+};
 
 /** Withdraw one phone's relay consent and invalidate its opaque relay credential. */
 export const withdrawRelayPushConsent = (deviceId) =>
@@ -978,7 +1017,7 @@ export const withdrawRelayPushConsent = (deviceId) =>
 export const fleetUpdateTarget = () => request("GET", "/admin/fleet/target");
 
 /** Read the latest per-device health-check state and completed reports. */
-export const getFleetDoctor = () => request("GET", "/admin/fleet/doctor");
+export const getFleetDoctor = (signal) => request("GET", "/admin/fleet/doctor", { signal });
 
 /**
  * Ask every applicable device, or an explicit subset, to run its local
@@ -1009,8 +1048,9 @@ export const getHostFleetUpdate = () =>
 export const startHostFleetUpdate = (planId) =>
   request("POST", "/admin/fleet/host-update", { body: { planId } });
 
-export async function listTokens(deviceId) {
+export async function listTokens(deviceId, signal) {
   const data = await request("GET", "/admin/tokens", {
+    signal,
     query: deviceId ? { deviceId } : undefined,
   });
   return { items: data.items ?? data.tokens ?? [], pageInfo: data.pageInfo };
@@ -1097,6 +1137,58 @@ export const moveConnectionLevel = (connectionId, target, expectedGrantRevision)
     body: { ...target, expectedGrantRevision },
   });
 
+/** Every connection bound to an agent host, with its agents' levels and each person's default. */
+export const getHostIdentity = () =>
+  request("GET", "/admin/access/host-identity", { cache: "no-store" });
+
+/**
+ * Bind a connection to the agent host that calls through it: `issuer` is the
+ * host's address, whose published keys check each call, and `audience` the
+ * gateway address the host saved. Changing either removes the agents' levels.
+ */
+export const bindHostIdentity = (connectionId, issuer, audience) =>
+  request("PUT", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-identity`, {
+    body: { issuer, audience },
+  });
+
+/** Unbind a connection from its agent host, removing every agent level and default on it. */
+export const unbindHostIdentity = (connectionId) =>
+  request("DELETE", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-identity`);
+
+/** Ask the gateway to fetch the keys an agent host publishes and count the usable ones. */
+export const checkHostKeys = (issuer) =>
+  request("POST", "/admin/access/host-identity/check", { body: { issuer } });
+
+/** Give every agent of a bound host that no grant names, acting for `person`, an access level. */
+export const setHostAgentDefault = (connectionId, person, levelId) =>
+  request("PUT", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-agent-default`, {
+    body: { person, levelId },
+  });
+
+/**
+ * Give one agent of a bound host, acting for `person`, an access level, or
+ * deny it any access with `levelId: null`, replacing the grant it has.
+ */
+export const setHostAgentLevel = (connectionId, person, agent, levelId) =>
+  request("PUT", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-agents`, {
+    body: { person, agent, levelId },
+  });
+
+/**
+ * Remove one agent's grant or denial. While its person has a default this is
+ * refused as `default-would-apply` unless `fallback: "default"` is passed.
+ */
+export const revokeHostAgent = (grantId, { fallback } = {}) =>
+  request("DELETE", `/admin/access/host-agents/${encodeURIComponent(grantId)}`, {
+    query: fallback ? { fallback } : undefined,
+  });
+
+/** Clear a person's default, so a host agent no grant names gets nothing again. */
+export const clearHostAgentDefault = (connectionId, person) =>
+  request("DELETE", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-agent-default`, {
+    query: { person },
+  });
+
 /**
  * Put a device on an access level, whose Answer rule then applies to what it
  * asks over `/answer`, or with `levelId: null` on none. The expected revision
@@ -1123,11 +1215,11 @@ export const getSourceRecent = (sourceId, limit = 25, cursor) =>
 
 // --- Sources (gateway admin API + sync status) ---
 
-export async function getAdminSources() {
+export async function getAdminSources(signal) {
   // The canonical Page<T> shape — { items, pageInfo } — plus `pendingRemovals`,
   // the sources that have been removed but whose data is still being deleted.
   // Those have no `sources` row left to appear in `items`.
-  const data = await request("GET", "/admin/sources");
+  const data = await request("GET", "/admin/sources", { signal });
   return {
     items: data.items ?? data.sources ?? [],
     pageInfo: data.pageInfo,
@@ -1135,9 +1227,9 @@ export async function getAdminSources() {
     internalSources: data.internalSources ?? [],
   };
 }
-export const getAdminSyncStatus = () => request("GET", "/admin/sync/status");
-export const getOverallStatus = () => request("GET", "/status");
-export const getIndexStats = () => request("GET", "/index/stats");
+export const getAdminSyncStatus = (signal) => request("GET", "/admin/sync/status", { signal });
+export const getOverallStatus = (signal) => request("GET", "/status", { signal });
+export const getIndexStats = (signal) => request("GET", "/index/stats", { signal });
 
 /**
  * Trigger a sync. A source one device syncs answers
@@ -1233,7 +1325,7 @@ export const resumeSource = (sourceId) =>
  * so the Add Source modal can route the selection to the right collector when
  * more than one advertises the same descriptor.
  */
-export const getSourceDescriptorsUnion = () => request("GET", "/admin/source-descriptors");
+export const getSourceDescriptorsUnion = (signal) => request("GET", "/admin/source-descriptors", { signal });
 
 export const getSourcesSnapshot = (deviceId) =>
   request("GET", "/admin/sources/snapshot", { query: deviceId ? { deviceId } : undefined });
@@ -1264,6 +1356,7 @@ export const addSource = ({ deviceId, descriptorId, accountIds, params }) =>
 // --- Config (unified omnesis.json) ---
 
 export const getAdminConfig = () => request("GET", "/admin/config");
+export const getTelemetryStatus = () => request("GET", "/admin/telemetry");
 
 /**
  * Returns the raw text body, not JSON — the config view feeds this
@@ -1519,6 +1612,12 @@ export const getWatchV2JudgeExchanges = (watchId, { limit = 20 } = {}) =>
 export const deleteWatchV2Watch = (watchId) =>
   watchV2Request("DELETE", `/admin/watch/watches/${encodeURIComponent(watchId)}`);
 
+export const restampWatchV2Watch = (watchId) =>
+  watchV2Request("POST", `/admin/watch/watches/${encodeURIComponent(watchId)}/restamp`);
+
+export const restampWatchV2Watches = () =>
+  watchV2Request("POST", "/admin/watch/restamp");
+
 // The Privacy landing feed: every exchange, newest first, across conversations.
 export const listPrivacyExchangeFeed = ({ limit = 50, cursor } = {}) =>
   privacyRequest("GET", "/admin/privacy/exchanges", { query: { limit, cursor } });
@@ -1743,6 +1842,14 @@ export const removeHttpBackend = (key) =>
 export const probeBackend = (key) =>
   request("POST", `/admin/inference/backends/${encodeURIComponent(key)}/probe`);
 
+/**
+ * A confidential backend's enclave evidence: what the gateway verified and
+ * the provider's own verification document. `fresh` verifies the enclave
+ * again first.
+ */
+export const getBackendAttestation = (key, { fresh = false } = {}) =>
+  request(fresh ? "POST" : "GET", `/admin/inference/backends/${encodeURIComponent(key)}/attestation`);
+
 // Behavioral check that `model` on backend `key` can serve `role` — the
 // gateway issues one minimal call for the role (a transcription of a
 // one-second clip for the transcriber) and caches the verdict.
@@ -1838,3 +1945,119 @@ export const refreshStorage = () => request("POST", "/admin/storage/refresh", { 
 export const getStorageCleanupJobs = () => request("GET", "/admin/storage/cleanup/jobs", { cache: "no-store" });
 export const startStorageCleanup = (body) => request("POST", "/admin/storage/cleanup/jobs", { body });
 export const cancelStorageCleanup = (id) => request("POST", `/admin/storage/cleanup/jobs/${encodeURIComponent(id)}/cancel`, { body: {} });
+
+// --- Recorded conversations (experimental) ---
+// A phone on the table records a conversation and the gateway transcribes it.
+// Every route 404s when experimental mode is off.
+
+const recordingPath = (id) => `/recordings/${encodeURIComponent(id)}`;
+
+/** The most recent recordings, newest first: `{ recordings }`. */
+export const listRecordings = (limit = 100) => request("GET", "/recordings", { query: { limit } });
+
+/** One recording as the list shows it, with its chunks: `{ recording, chunks }`. */
+export const getRecordingChunks = (id) => request("GET", `${recordingPath(id)}/chunks`);
+
+/**
+ * A recording's speakers, with how long each spoke and what they said first,
+ * and the people present without a turn: `{ speakers, participants }`.
+ */
+export const getRecordingSpeakers = (id) => request("GET", `${recordingPath(id)}/speakers`);
+
+/**
+ * Say who speaker `speaker` is: `{ self: true }`, `{ personId }`, `{ name }`
+ * or `{ clear: true }`. Answers the session's speakers after the change.
+ */
+export const setRecordingSpeaker = (id, speaker, mapping) =>
+  request("PUT", `${recordingPath(id)}/speakers/${encodeURIComponent(String(speaker))}`, {
+    body: mapping,
+  });
+
+/** Add someone present without a turn: `{ personId }` or `{ name }`. Answers `{ participants }`. */
+export const addRecordingParticipant = (id, participant) =>
+  request("POST", `${recordingPath(id)}/participants`, { body: participant });
+
+/** Remove a participant by its key. Answers `{ participants }`. */
+export const removeRecordingParticipant = (id, key) =>
+  request("DELETE", `${recordingPath(id)}/participants/${encodeURIComponent(key)}`);
+
+/** Delete a recording with its chunks, any kept audio, and its document. */
+export const deleteRecording = (id) => request("DELETE", recordingPath(id));
+
+/** A chunk's kept audio as a Blob; throws with `status` 404 when none is kept. */
+export async function getRecordingChunkAudio(id, seq) {
+  const res = await request("GET", `${recordingPath(id)}/chunks/${encodeURIComponent(String(seq))}/audio`, {
+    raw: true,
+  });
+  return res.blob();
+}
+
+/**
+ * Who likely took part in a recording and what it was, from the owner's
+ * calendar and names heard in it: `{ suggestions }`. Nothing is applied. With
+ * `conversation`, for that conversation of a split all-day recording.
+ */
+export const getRecordingSuggestions = (id, conversation) =>
+  request("GET", `${recordingPath(id)}/suggestions`, {
+    ...(conversation === undefined ? {} : { query: { conversation } }),
+  });
+
+/** Stop offering one suggestion for a recording. */
+export const dismissRecordingSuggestion = (id, key) =>
+  request("POST", `${recordingPath(id)}/suggestions/dismiss`, { body: { key } });
+
+/** Give a recording the owner's title; null goes back to the date-based one. Answers its summary. */
+export const setRecordingTitle = (id, title) =>
+  request("PUT", `${recordingPath(id)}/title`, { body: { title } });
+
+/**
+ * The owner's enrolled voices: `{ setting, ready, minSpeechMs, profile, profiles }`. `profile` is
+ * the one enrolled here (null until one is); `profiles` every one, by the device that recorded it
+ * (`deviceId` null for the one enrolled here).
+ */
+export const getSelfVoice = () => request("GET", "/recordings/self-voice", { cache: "no-store" });
+
+/** Enrol the owner's voice from a clip of them reading aloud; answers the new status. */
+export function enrollSelfVoice(audio, filename = "voice") {
+  const form = new FormData();
+  form.set("audio", audio, filename);
+  return request("PUT", "/recordings/self-voice", { form });
+}
+
+/** Delete the owner's voice enrolled here, or the one enrolled on `deviceId`. */
+export const deleteSelfVoice = (deviceId) =>
+  request("DELETE", "/recordings/self-voice", deviceId ? { query: { device: deviceId } } : {});
+
+/**
+ * The voices of other people the owner enrolled:
+ * `{ setting, ready, minSpeechMs, voices }`, each voice
+ * `{ id, personId, name, enrolledAt, speechMs, current }`.
+ */
+export const getKnownVoices = () => request("GET", "/recordings/voices", { cache: "no-store" });
+
+/**
+ * Enrol someone's voice from a clip of them reading aloud, as `who` —
+ * `{ personId }` or `{ name }`; with `voiceId`, enrol that voice again.
+ * Answers the voice.
+ */
+export function enrollKnownVoice(audio, filename, who, voiceId) {
+  const form = new FormData();
+  form.set("audio", audio, filename || "voice");
+  if (who.personId) form.set("personId", who.personId);
+  else form.set("name", who.name);
+  if (voiceId) form.set("voiceId", voiceId);
+  return request("POST", "/recordings/voices", { form });
+}
+
+/** Delete one enrolled voice of someone else. */
+export const deleteKnownVoice = (id) =>
+  request("DELETE", `/recordings/voices/${encodeURIComponent(id)}`);
+
+/**
+ * Give conversation `n` of a split all-day recording the owner's title; null
+ * goes back to the time-based one. Answers the recording's summary.
+ */
+export const setRecordingConversationTitle = (id, n, title) =>
+  request("PUT", `${recordingPath(id)}/conversations/${encodeURIComponent(String(n))}/title`, {
+    body: { title },
+  });

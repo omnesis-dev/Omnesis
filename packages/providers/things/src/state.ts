@@ -17,11 +17,11 @@
  * reports every current task id as `presentExternalIds`, so a rebootstrap's
  * final page reconciles the corpus exactly as a normal cycle would.
  *
- * `cycleQueueTotal` is the only field this cursor has ever carried beyond the
- * modification watermark, and it has been optional since it was added — the
- * cursor validator this source already uses (`state?.cycleQueueTotal`, read
- * with `??`) tolerates its absence, so a page with or without it decodes the
- * same way. `version` stays at 1.
+ * Beyond the modification watermark the cursor carries two optional
+ * mid-cycle progress fields, `cycleQueueTotal` and `cycleProcessed`. A cursor
+ * without them decodes the same way. A non-numeric `cycleProcessed` is
+ * dropped rather than rejected: it only feeds the progress bar, and rejecting
+ * the cursor would force a full re-read. `version` stays at 1.
  */
 
 import type { SourceStateSpec } from "@omnesis/source-sdk";
@@ -37,6 +37,13 @@ function isThingsSyncCursor(value: unknown): value is ThingsSyncCursor {
 
 export const thingsStateSpec: SourceStateSpec<ThingsSyncCursor> = {
   version: 1,
-  decode: (value) => (isThingsSyncCursor(value) ? value : null),
+  decode: (value) => {
+    if (!isThingsSyncCursor(value)) return null;
+    if (value.cycleProcessed === undefined || typeof value.cycleProcessed === "number") {
+      return value;
+    }
+    const { cycleProcessed: _invalid, ...rest } = value;
+    return rest;
+  },
   onUnreadable: "rebootstrap",
 };

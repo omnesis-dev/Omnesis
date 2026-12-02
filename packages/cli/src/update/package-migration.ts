@@ -44,6 +44,7 @@ import {
   throwMigrationCommandFailure,
   type MigrationPlan,
 } from "./package-migration-plan.js";
+import { runThroughNpmPublishLag } from "./npm-publish-lag.js";
 import type { ServiceComponent } from "@omnesis/core";
 import type {
   MigrationRunControl,
@@ -311,13 +312,14 @@ export async function migrateSourceToPackage(
           : "installing exact package release",
       );
       if (!plan.packagePreexisting) {
-        const install = await deps.run(
+        const install = await runThroughNpmPublishLag(
           packageInstallSpec(plan.version, plan.prefix, opts.registry),
-          "inherit",
-          {
-            signal: controller.signal,
-            onProcessGroup: (pid) => deps.updateLock?.setProcessGroup(pid),
-          },
+          (spec) =>
+            deps.run(spec, "inherit", {
+              signal: controller.signal,
+              onProcessGroup: (pid) => deps.updateLock?.setProcessGroup(pid),
+            }),
+          { signal: controller.signal, sleep: deps.sleep, notice: deps.log },
         );
         throwIfInterrupted(interrupted);
         if (install.code !== 0) throwMigrationCommandFailure("Package install", install);

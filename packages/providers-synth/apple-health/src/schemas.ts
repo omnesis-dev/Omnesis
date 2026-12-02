@@ -284,6 +284,7 @@ export const HEALTH_BODY: AnalyticsTableSchema = {
   description: "Body mass, body fat, lean mass, BMI, height, waist circumference.",
   columns: rowPerSampleColumns("body"),
   primaryKey: ["id"],
+  sharedDiscriminatorColumn: "account_id",
   semanticTimeColumn: "start_time",
   record: {
     titleColumns: ["metric_slug"],
@@ -301,6 +302,7 @@ export const HEALTH_ACTIVITY: AnalyticsTableSchema = {
   description: "Steps, distance, calories, exercise minutes, stand time, flights climbed, VO2 max.",
   columns: rowPerSampleColumns("activity"),
   primaryKey: ["id"],
+  sharedDiscriminatorColumn: "account_id",
   semanticTimeColumn: "start_time",
   record: {
     titleColumns: ["metric_slug"],
@@ -317,6 +319,7 @@ export const HEALTH_VITALS: AnalyticsTableSchema = {
   description: "Heart rate, HRV, blood pressure, SpO2, glucose, temperature, respiratory rate.",
   columns: rowPerSampleColumns("vitals"),
   primaryKey: ["id"],
+  sharedDiscriminatorColumn: "account_id",
   semanticTimeColumn: "start_time",
   record: {
     titleColumns: ["metric_slug"],
@@ -333,6 +336,7 @@ export const HEALTH_NUTRITION: AnalyticsTableSchema = {
   description: "Macros, water, caffeine.",
   columns: rowPerSampleColumns("nutrition"),
   primaryKey: ["id"],
+  sharedDiscriminatorColumn: "account_id",
   semanticTimeColumn: "start_time",
   record: {
     titleColumns: ["metric_slug"],
@@ -349,6 +353,7 @@ export const HEALTH_ENVIRONMENT: AnalyticsTableSchema = {
   description: "Ambient / headphone audio exposure.",
   columns: rowPerSampleColumns("environment"),
   primaryKey: ["id"],
+  sharedDiscriminatorColumn: "account_id",
   semanticTimeColumn: "start_time",
   record: {
     titleColumns: ["metric_slug"],
@@ -397,6 +402,7 @@ export const HEALTH_SLEEP: AnalyticsTableSchema = {
     { name: "metadata", type: "JSON", description: "Raw HealthKit metadata", nullable: true },
   ],
   primaryKey: ["id"],
+  sharedDiscriminatorColumn: "account_id",
   semanticTimeColumn: "start_time",
   record: { titleColumns: ["stage"], keyColumns: ["stage", "start_time", "end_time"] },
   exampleQueries: [
@@ -424,6 +430,7 @@ export const HEALTH_MINDFUL: AnalyticsTableSchema = {
     { name: "metadata", type: "JSON", description: "Raw HealthKit metadata", nullable: true },
   ],
   primaryKey: ["id"],
+  sharedDiscriminatorColumn: "account_id",
   semanticTimeColumn: "start_time",
   record: {
     titleColumns: ["start_time"],
@@ -486,6 +493,7 @@ export const HEALTH_WORKOUTS: AnalyticsTableSchema = {
     { name: "metadata", type: "JSON", description: "Raw HealthKit metadata", nullable: true },
   ],
   primaryKey: ["id"],
+  sharedDiscriminatorColumn: "account_id",
   semanticTimeColumn: "start_time",
   record: {
     titleColumns: ["workout_type"],
@@ -538,6 +546,7 @@ export const HEALTH_MOOD: AnalyticsTableSchema = {
     },
   ],
   primaryKey: ["id"],
+  sharedDiscriminatorColumn: "account_id",
   exampleQueries: [
     "SELECT date_trunc('day', start_time) AS day, ROUND(AVG(valence),2) AS avg_valence FROM health_mood GROUP BY day ORDER BY day DESC LIMIT 30",
   ],

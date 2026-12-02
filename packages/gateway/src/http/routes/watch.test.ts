@@ -25,12 +25,19 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { SCOPE_ADMIN, SCOPE_READ, type Scope } from "@omnesis/types";
-import { createDatabase } from "../../db.js";
+import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { createServer } from "../../server.js";
 import { createToken } from "../../data/repositories/TokenRepository.js";
 import { createDevice } from "../../data/repositories/DeviceRepository.js";
 import { directWriteGate } from "../../write-gate.js";
-import { ANCHOR_UNMINTED_NOTE, layerHealth } from "../../watch/health.js";
+import {
+  ANCHOR_UNMINTED_NOTE,
+  driftNote,
+  layerHealth,
+  SURFACE_MOVED,
+  SURFACE_UNRECORDED,
+  surfaceNote,
+} from "../../watch/health.js";
 import { WatchDefinitionStore } from "../../watch/definitions.js";
 import { DEFAULT_RETAINED as MAX_TRACE_LIMIT, WatchTraceStore } from "../../watch/traces.js";
 import { WatchJournalStore } from "../../watch/store.js";
@@ -189,7 +196,7 @@ async function addWatch(name = "every-email"): Promise<string> {
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "omnesis-wv2-routes-"));
   dbPath = join(dir, `omnesis-${randomUUID()}.db`);
-  db = createDatabase(dbPath);
+  db = createFreshTestDatabase(dbPath);
   db.prepare(
     `INSERT INTO source_document_profiles (source_type, profile_json, published_at)
      VALUES ('gmail', ?, 0)`,
@@ -2037,6 +2044,196 @@ describe("re-stamping after the ontology moves", () => {
     expect(after.name).toBe(before.name);
     expect(after.fromSeq).toBe(before.fromSeq);
     expect(after.addedAt).toBe(before.addedAt);
+  });
+});
+
+describe("re-stamping one watch at a time", () => {
+  async function addPausedDrifted(
+    name: string,
+    note = surfaceNote(SURFACE_MOVED),
+  ): Promise<string> {
+    const id = await addWatch(name);
+    const stored = definitions.get(id)!;
+    const dsl = JSON.parse(JSON.stringify(stored.dsl)) as { watch: Record<string, unknown> };
+    dsl.watch["ontology_fingerprint"] = "a-fingerprint-from-before";
+    definitions.put({ ...stored, dsl, status: "paused", note });
+    return id;
+  }
+
+  test("re-stamps and resumes only the requested watch, leaving sibling watches untouched", async () => {
+    const approved = await addPausedDrifted("approved-watch");
+    const untouched = await addPausedDrifted("other-watch");
+
+    const res = await req(`/admin/watch/watches/${approved}/restamp`, { method: "POST" });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      fingerprint: string;
+      resumed: boolean;
+      watch: {
+        id: string;
+        status: string;
+        note: string | null;
+        stoppedCause: string | null;
+        drift: unknown;
+        dsl: { watch: { ontology_fingerprint: string } };
+      };
+    };
+
+    expect(body.resumed).toBe(true);
+    expect(body.watch.id).toBe(approved);
+    expect(body.watch.status).toBe("active");
+    expect(body.watch.note).toBeNull();
+    expect(body.watch.stoppedCause).toBeNull();
+    expect(body.watch.drift).toBeNull();
+    expect(body.watch.dsl.watch.ontology_fingerprint).toBe(body.fingerprint);
+
+    const savedApproved = definitions.get(approved)!;
+    expect(savedApproved.status).toBe("active");
+    expect(savedApproved.referenceDigest).not.toBeNull();
+    expect(savedApproved.referenceEntries?.length).toBeGreaterThan(0);
+    expect(reactivated).toContain(approved);
+
+    const savedOther = definitions.get(untouched)!;
+    expect(savedOther.status).toBe("paused");
+    expect(savedOther.note).toBe(surfaceNote(SURFACE_MOVED));
+    expect(reactivated).not.toContain(untouched);
+  });
+
+  test("returns 400 with validation diagnostics when the watch no longer validates", async () => {
+    const id = await addPausedDrifted("broken-watch", driftNote("UNKNOWN_SOURCE"));
+    const stored = definitions.get(id)!;
+    const dsl = JSON.parse(JSON.stringify(stored.dsl)) as {
+      watch: { nodes: { filter: { source: string } }[] };
+    };
+    dsl.watch.nodes[0]!.filter.source = "a-source-this-install-does-not-have";
+    definitions.put({ ...stored, dsl });
+
+    const res = await req(`/admin/watch/watches/${id}/restamp`, { method: "POST" });
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as {
+      error: string;
+      fingerprint: string;
+      diagnostics: { code: string; message: string }[];
+    };
+    expect(body.error).toContain("does not validate");
+    expect(body.fingerprint).toBeTruthy();
+    expect(body.diagnostics.length).toBeGreaterThan(0);
+
+    const after = definitions.get(id)!;
+    expect(after.status).toBe("paused");
+    expect(
+      (after.dsl as { watch: { ontology_fingerprint: string } }).watch.ontology_fingerprint,
+    ).toBe("a-fingerprint-from-before");
+    expect(reactivated).not.toContain(id);
+  });
+
+  test("404s an unknown watch id and refuses a retired watch", async () => {
+    expect((await req("/admin/watch/watches/nope/restamp", { method: "POST" })).status).toBe(404);
+
+    const id = await addWatch("finished-one");
+    definitions.setStatus(id, "retired", "once_ever fired");
+    const retired = await req(`/admin/watch/watches/${id}/restamp`, { method: "POST" });
+    expect(retired.status).toBe(400);
+    expect(definitions.get(id)!.status).toBe("retired");
+  });
+
+  test("re-arms an unarmed watch and reports resumed=false when arming still fails", async () => {
+    const id = await addPausedDrifted("unarmed-one", ANCHOR_UNMINTED_NOTE);
+    const stored = definitions.get(id)!;
+    const dsl = JSON.parse(JSON.stringify(stored.dsl)) as { watch: Record<string, unknown> };
+    dsl.watch["delivery"] = {
+      kind: "agent-wake",
+      integration: "example-harness",
+      instruction: "summarise it and file the thread.",
+    };
+    definitions.put({ ...stored, dsl, status: "paused", note: ANCHOR_UNMINTED_NOTE });
+
+    const res = await req(`/admin/watch/watches/${id}/restamp`, { method: "POST" });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      resumed: boolean;
+      watch: { status: string; note: string };
+    };
+    expect(body.resumed).toBe(false);
+    expect(body.watch.status).toBe("paused");
+    expect(body.watch.note).toBe(ANCHOR_UNMINTED_NOTE);
+  });
+
+  test("writes through the write lease and requires admin scope", async () => {
+    const id = await addPausedDrifted("scoped-watch");
+    const forbidden = await req(
+      `/admin/watch/watches/${id}/restamp`,
+      { method: "POST" },
+      READ_TOKEN,
+    );
+    expect(forbidden.status).toBe(403);
+
+    const before = leaseTurns;
+    const ok = await req(`/admin/watch/watches/${id}/restamp`, { method: "POST" });
+    expect(ok.status).toBe(200);
+    expect(leaseTurns).toBeGreaterThan(before);
+  });
+
+  test("surfaces stoppedCause on the list and drift entry context on the detail", async () => {
+    const movedId = await addPausedDrifted("moved-surface", surfaceNote(SURFACE_MOVED));
+    definitions.recordReferenceDigest(movedId, "stale-digest", [
+      { key: "source:gmail", kind: "source", target: "gmail", digest: "old-gmail-digest" },
+    ]);
+    const unrecordedId = await addPausedDrifted(
+      "unrecorded-surface",
+      surfaceNote(SURFACE_UNRECORDED),
+    );
+    const activeId = await addWatch("running-watch");
+
+    const listRes = await req("/admin/watch/watches");
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as {
+      watches: { id: string; stoppedCause: string | null }[];
+    };
+    expect(listBody.watches.find((w) => w.id === movedId)?.stoppedCause).toBe("drifted");
+    expect(listBody.watches.find((w) => w.id === unrecordedId)?.stoppedCause).toBe("drifted");
+    expect(listBody.watches.find((w) => w.id === activeId)?.stoppedCause).toBeNull();
+
+    const movedDetail = (await (await req(`/admin/watch/watches/${movedId}`)).json()) as {
+      watch: {
+        stoppedCause: string | null;
+        drift: {
+          reason: string;
+          validates: boolean;
+          diagnostics: unknown[];
+          changedEntries: { kind: string; target: string; label: string }[] | null;
+        } | null;
+      };
+    };
+    expect(movedDetail.watch.stoppedCause).toBe("drifted");
+    expect(movedDetail.watch.drift).toMatchObject({
+      reason: "surface-moved",
+      validates: true,
+      diagnostics: [],
+    });
+    expect(movedDetail.watch.drift?.changedEntries).toContainEqual({
+      kind: "source",
+      target: "gmail",
+      change: "changed",
+      label: "Source profile gmail",
+    });
+
+    const unrecordedDetail = (await (await req(`/admin/watch/watches/${unrecordedId}`)).json()) as {
+      watch: {
+        drift: { reason: string; validates: boolean; changedEntries: unknown } | null;
+      };
+    };
+    expect(unrecordedDetail.watch.drift).toMatchObject({
+      reason: "surface-unrecorded",
+      validates: true,
+      changedEntries: null,
+    });
+
+    const activeDetail = (await (await req(`/admin/watch/watches/${activeId}`)).json()) as {
+      watch: { stoppedCause: string | null; drift: unknown };
+    };
+    expect(activeDetail.watch.stoppedCause).toBeNull();
+    expect(activeDetail.watch.drift).toBeNull();
   });
 });
 

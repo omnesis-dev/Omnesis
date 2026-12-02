@@ -8,7 +8,14 @@ import { SCOPE_ADMIN, SCOPE_READ } from "@omnesis/types";
 import { mountLabRoutes } from "../http/routes/lab.js";
 import { HttpError, errorResponse } from "../http/errors.js";
 import { MIGRATIONS } from "../data/migrations.js";
-import { createLabTable, initializeLabFlags, labFlags, labOptIns, setLabFlag } from "./store.js";
+import {
+  addRecordingsLabFeature,
+  createLabTable,
+  initializeLabFlags,
+  labFlags,
+  labOptIns,
+  setLabFlag,
+} from "./store.js";
 import { LabService } from "./service.js";
 import type { AppEnv } from "../http/routes/types.js";
 
@@ -30,17 +37,32 @@ describe("Omnesis Lab opt-ins", () => {
       brain: false,
       tasks: false,
       watches: false,
+      recordings: false,
       realtimeCalling: false,
     });
   });
   test("feature choices persist independently; restart initialization preserves explicit opt-outs", () => {
-    initializeLabFlags(db, { brain: true, tasks: true, watches: true });
+    initializeLabFlags(db, {
+      brain: true,
+      tasks: true,
+      watches: true,
+      recordings: true,
+      realtimeCalling: false,
+    });
     setLabFlag(db, "tasks", false);
-    initializeLabFlags(db, { brain: false, tasks: true, watches: false, realtimeCalling: false });
+    setLabFlag(db, "recordings", false);
+    initializeLabFlags(db, {
+      brain: false,
+      tasks: true,
+      watches: false,
+      recordings: true,
+      realtimeCalling: false,
+    });
     expect(labFlags(db)).toEqual({
       brain: true,
       tasks: false,
       watches: true,
+      recordings: false,
       realtimeCalling: false,
     });
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
@@ -49,14 +71,48 @@ describe("Omnesis Lab opt-ins", () => {
       brain: false,
       tasks: false,
       watches: false,
+      recordings: false,
       realtimeCalling: false,
     });
     expect(labOptIns(db)).toEqual({
       brain: true,
       tasks: false,
       watches: true,
+      recordings: false,
       realtimeCalling: false,
     });
+  });
+  test.each([false, true])(
+    "upgrade admits Recordings, on where one was recorded: %s",
+    (recorded) => {
+      db.exec("DROP TABLE lab_features");
+      db.exec(`CREATE TABLE lab_features (
+      id TEXT PRIMARY KEY CHECK (id IN ('brain', 'tasks', 'watches')),
+      enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
+    )`);
+      db.exec("INSERT INTO lab_features VALUES ('tasks', 1), ('watches', 0)");
+      db.exec("CREATE TABLE recording_sessions (id TEXT)");
+      if (recorded) db.exec("INSERT INTO recording_sessions VALUES ('earlier-session')");
+      const migration = MIGRATIONS.find((m) => m.version === 221)!;
+      migration.up(db);
+      migration.up(db);
+      expect(labOptIns(db)).toEqual({
+        brain: false,
+        tasks: true,
+        watches: false,
+        recordings: recorded,
+        realtimeCalling: false,
+      });
+      setLabFlag(db, "recordings", !recorded);
+      expect(labOptIns(db).recordings).toBe(!recorded);
+    },
+  );
+  test("an upgrade keeps an explicit Recordings opt-out", () => {
+    db.exec("CREATE TABLE recording_sessions (id TEXT)");
+    db.exec("INSERT INTO recording_sessions VALUES ('earlier-session')");
+    setLabFlag(db, "recordings", false);
+    addRecordingsLabFeature(db);
+    expect(labOptIns(db).recordings).toBe(false);
   });
   test("calling requires its own saved choice and survives environment changes", () => {
     initializeLabFlags(db, { brain: true, tasks: true, watches: true });
@@ -74,15 +130,16 @@ describe("Omnesis Lab opt-ins", () => {
   test("upgrade widens the feature contract without opting callers in or losing choices", () => {
     db.exec(`DROP TABLE lab_features;
       CREATE TABLE lab_features (
-        id TEXT PRIMARY KEY CHECK (id IN ('brain', 'tasks', 'watches')),
+        id TEXT PRIMARY KEY CHECK (id IN ('brain', 'tasks', 'watches', 'recordings')),
         enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
-      ); INSERT INTO lab_features VALUES ('brain', 1), ('tasks', 0), ('watches', 1);`);
-    const migration = MIGRATIONS.find((m) => m.version === 221)!;
+      ); INSERT INTO lab_features VALUES ('brain', 1), ('tasks', 0), ('watches', 1), ('recordings', 1);`);
+    const migration = MIGRATIONS.find((m) => m.version === 226)!;
     migration.up(db);
     expect(labOptIns(db)).toEqual({
       brain: true,
       tasks: false,
       watches: true,
+      recordings: true,
       realtimeCalling: false,
     });
     setLabFlag(db, "realtimeCalling", true);
@@ -91,6 +148,7 @@ describe("Omnesis Lab opt-ins", () => {
       brain: true,
       tasks: false,
       watches: true,
+      recordings: true,
       realtimeCalling: true,
     });
   });
@@ -112,6 +170,7 @@ describe("Omnesis Lab opt-ins", () => {
       ["brain", false],
       ["tasks", true],
       ["watches", false],
+      ["recordings", false],
       ["realtimeCalling", false],
     ]);
     for (const feature of state.features) {
@@ -173,6 +232,7 @@ describe("Lab HTTP boundary", () => {
         brain: false,
         tasks: false,
         watches: false,
+        recordings: false,
         realtimeCalling: enabled,
       });
     }
@@ -209,6 +269,7 @@ describe("Lab HTTP boundary", () => {
       brain: false,
       tasks: true,
       watches: false,
+      recordings: false,
       realtimeCalling: false,
     });
   });

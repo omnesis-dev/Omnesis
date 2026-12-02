@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   embeddingServer,
+  exitWithoutModelTeardown,
   fetchModel,
   REFERENCE_MODEL,
   runWithEmbeddingRuntime,
@@ -118,6 +119,43 @@ test.each([
   expect(writeStderr.mock.calls).toEqual(lines);
 });
 
+test("a runtime that leaves the model to process exit still closes its server and context", async () => {
+  const runtime = fakeRuntime();
+  let url;
+  const result = await runWithEmbeddingRuntime(
+    ["invented.mjs"],
+    { modelPath: "invented.gguf", port: 0, llama: runtime.llama, disposeModel: false },
+    async (_command, _args, options) => {
+      url = options.env.OMNESIS_TEST_EMBEDDER_URL;
+      return 0;
+    },
+  );
+  expect(result).toBe(0);
+  expect(runtime.disposed).toEqual(["context"]);
+  expect(runtime.loaded.dispose).not.toHaveBeenCalled();
+  expect(runtime.llama.dispose).not.toHaveBeenCalled();
+  await expect(fetch(`${url}/v1/models`)).rejects.toThrow();
+});
+
+test("the process exits with its status only after its output streams drain", async () => {
+  const pending = [];
+  const stream = () => ({
+    write: vi.fn((_chunk, callback) => {
+      pending.push(callback);
+      return false;
+    }),
+  });
+  const streams = [stream(), stream()];
+  const exit = vi.fn();
+  const exiting = exitWithoutModelTeardown(3, { exit, streams });
+  await Promise.resolve();
+  expect(pending).toHaveLength(2);
+  expect(exit).not.toHaveBeenCalled();
+  pending.splice(0).forEach((callback) => callback());
+  await exiting;
+  expect(exit).toHaveBeenCalledExactlyOnceWith(3);
+});
+
 test("ordinary joined command failure still disposes every independent embedding resource", async () => {
   const runtime = fakeRuntime();
   const primary = Error("invented joined command failure");
@@ -213,6 +251,72 @@ test("repairs a corrupted cache and rejects an unverified replacement", async ()
   expect(await readdir(root)).toEqual([model.file]);
   await fetchModel(root, { model, fetchImpl: async () => new Response(binary) });
   expect(await readFile(join(root, model.file))).toEqual(binary);
+});
+
+/** A response that sends the first half of the model and then goes silent. */
+function stalledResponse() {
+  return new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(binary.subarray(0, 20));
+      },
+    }),
+  );
+}
+
+/** A request whose response headers never arrive; it settles only when aborted. */
+function silentRequest(_url, { signal }) {
+  return new Promise((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+}
+
+const fastRetry = { stallMs: 50, retryDelayMs: 0 };
+
+test("abandons a transfer that stops delivering bytes and downloads it again", async () => {
+  const root = await scratch();
+  const writeStderr = vi.fn();
+  const fetchImpl = vi
+    .fn()
+    .mockImplementationOnce(silentRequest)
+    .mockImplementationOnce(async () => stalledResponse())
+    .mockImplementationOnce(async () => new Response(binary));
+  const path = await fetchModel(root, { model, fetchImpl, writeStderr, ...fastRetry });
+  expect(await readFile(path)).toEqual(binary);
+  expect(fetchImpl).toHaveBeenCalledTimes(3);
+  const lines = writeStderr.mock.calls.map(([line]) => line);
+  expect(lines[0]).toContain(`/resolve/${model.revision}/${model.file}, attempt 1 of 3`);
+  expect(lines[0]).toContain("no response within 50 ms; retrying");
+  expect(lines[1]).toContain("attempt 2 of 3: no data for 50 ms after 20 bytes; retrying");
+  expect(lines[2]).toMatch(/^\[embedder\] downloaded fixture\.gguf: 42 bytes in \d+ ms\n$/);
+  expect(await readdir(root)).toEqual([model.file]);
+});
+
+test("a download that keeps stalling fails naming its URL, limit and attempts", async () => {
+  const root = await scratch();
+  const fetchImpl = vi.fn(async () => stalledResponse());
+  const failure = fetchModel(root, { model, fetchImpl, writeStderr: () => {}, ...fastRetry });
+  await expect(failure).rejects.toThrow(
+    `Reference model download from https://huggingface.co/${model.repository}/resolve/${model.revision}/${model.file}, attempt 3 of 3: no data for 50 ms after 20 bytes`,
+  );
+  expect(fetchImpl).toHaveBeenCalledTimes(3);
+  expect(await readdir(root)).toEqual([]);
+});
+
+test("retries a server error but not a missing file", async () => {
+  const root = await scratch();
+  const flaky = vi
+    .fn()
+    .mockResolvedValueOnce(new Response("busy", { status: 503 }))
+    .mockResolvedValueOnce(new Response(binary));
+  await fetchModel(root, { model, fetchImpl: flaky, writeStderr: () => {}, ...fastRetry });
+  expect(flaky).toHaveBeenCalledTimes(2);
+
+  const missing = vi.fn(async () => new Response("missing", { status: 404 }));
+  await expect(
+    fetchModel(await scratch(), { model, fetchImpl: missing, ...fastRetry }),
+  ).rejects.toThrow("attempt 1 of 3: HTTP 404");
+  expect(missing).toHaveBeenCalledTimes(1);
 });
 
 test("rejects failed downloads without publishing a partial model", async () => {

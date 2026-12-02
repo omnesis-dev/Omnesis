@@ -2,13 +2,14 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createServer, type Server } from "node:https";
+import { serve, type HttpBindings, type Http2Bindings } from "@hono/node-server";
+import { GatewayHttpShutdown } from "../gateway-http-shutdown.js";
+import { attachClientErrorResponses } from "../http/client-error.js";
+import { renderStartupPage, startupPageCsp } from "./page.js";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { SecureContext } from "node:tls";
-import { serve, type HttpBindings, type Http2Bindings } from "@hono/node-server";
-import { GatewayHttpShutdown } from "../gateway-http-shutdown.js";
 import type { StartupManager } from "./manager.js";
-import { renderStartupPage, startupPageCsp } from "./page.js";
 
 export const STARTUP_STATUS_PATH = "/.well-known/omnesis-startup";
 export type GatewayFetch = (
@@ -67,6 +68,9 @@ export class StartupServer {
       ) as Server;
       this.nodeServer = server;
       this.shutdown.attach(server);
+      // A body cut off by the client closing its side is answered 408, as the
+      // app answers one that stopped arriving; Node alone would say 400.
+      attachClientErrorResponses(server);
       server.on("upgrade", this.rejectUpgrade);
       server.once("error", reject);
     });
@@ -104,7 +108,8 @@ export class StartupServer {
       accept();
       return true;
     });
-    if (admission instanceof Response) this.rejectUpgrade(request, socket);
+    // Adapters can wrap Response while its static factories return native instances.
+    if (admission !== true) this.rejectUpgrade(request, socket);
   }
 
   /** Alternate trusted listeners use this same readiness and shutdown gate. */

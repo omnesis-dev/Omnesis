@@ -234,6 +234,12 @@ export interface CommandSpec {
    * why the second attempt is worth making.
    */
   retry?: { reset?: CommandSpec; why: string };
+  /**
+   * A global npm install that can meet a version the registry lists but does
+   * not serve yet, for a few minutes after it is published; it runs again
+   * after a pause while npm says so (see npm-publish-lag.ts).
+   */
+  retriesNpmPublishLag?: true;
 }
 
 /** `npm view omnesis@<tag> version` — resolve the channel's target version. */
@@ -252,7 +258,7 @@ export function npmViewVersionSpec(distTag: string, registry?: string): CommandS
 export function npmGlobalInstallSpec(versionOrTag: string, registry?: string): CommandSpec {
   const args = ["install", "-g", `${CLI_PACKAGE}@${versionOrTag}`];
   if (registry) args.push("--registry", registry);
-  return { command: "npm", args };
+  return { command: "npm", args, retriesNpmPublishLag: true };
 }
 
 // ── Docker command lines ────────────────────────────────────────────────
@@ -782,9 +788,11 @@ export function sourceTargetVersionSpec(rootDir: string, target: string): Comman
 }
 
 /**
- * `git log <target>..<baseline>` — the commits a checkout on `baseline` has
- * that `target` does not, newest first, as `<short sha> <subject>` lines.
- * What an update from `baseline` to `target` leaves behind.
+ * The commits a checkout on `baseline` has that `target` does not, newest
+ * first, as `<short sha> <subject>` lines: what an update from `baseline` to
+ * `target` leaves behind. A commit whose change `target` carries under another
+ * commit — a fix cherry-picked onto a patch release from the branch `target`
+ * was cut from — is not left behind, so `--cherry-pick` omits it.
  */
 export function sourceLeftBehindSpec(
   rootDir: string,
@@ -794,7 +802,14 @@ export function sourceLeftBehindSpec(
 ): CommandSpec {
   return {
     command: "git",
-    args: ["log", "--format=%h %s", `--max-count=${limit}`, `${target}..${baseline}`],
+    args: [
+      "log",
+      "--format=%h %s",
+      "--cherry-pick",
+      "--right-only",
+      `--max-count=${limit}`,
+      `${target}...${baseline}`,
+    ],
     cwd: rootDir,
   };
 }

@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   listWatchV2Watches: vi.fn(),
   getWatchV2Watch: vi.fn(),
   getPrivacySubscription: vi.fn(),
+  restampWatchV2Watches: vi.fn(),
 }));
 const signals = vi.hoisted(() => ({ emit: (_topic: string | null) => {}, setHealthy: (_healthy: boolean) => {} }));
 vi.mock("../api.js", () => api);
@@ -42,6 +43,7 @@ beforeEach(() => {
   host = parsed.document.querySelector("main") as unknown as HTMLElement;
   api.listWatchV2Watches.mockReset().mockResolvedValue({ watches: [] });
   api.listSubscriptionApprovals.mockReset().mockResolvedValue({ approvals: [], nextCursor: null, totalCount: 0 });
+  api.restampWatchV2Watches.mockReset();
 });
 afterEach(() => {
   render(null, host);
@@ -73,4 +75,48 @@ test("a watch request signalled by the gateway is pinned without a reload, and l
   signals.emit(null);
   await settle();
   expect(host.querySelectorAll(".privacy-approval-row")).toHaveLength(0);
+});
+
+test("re-stamps all drifted watches from the list banner and refreshes the list", async () => {
+  const drifted = {
+    id: "watch-drifted-example",
+    name: "drifted-example",
+    status: "paused",
+    stoppedCause: "drifted",
+    note: "the ontology it reads has changed: re-stamp it to accept the surface it now reads",
+    request: "notify me when an invoice arrives",
+    firings: 0,
+    addedAt: "2026-05-01T09:00:00.000Z",
+    fromSeq: 10,
+  };
+  api.listWatchV2Watches
+    .mockResolvedValueOnce({ watches: [drifted] })
+    .mockResolvedValueOnce({
+      watches: [{ ...drifted, status: "active", stoppedCause: null, note: null }],
+    });
+  api.restampWatchV2Watches.mockResolvedValue({
+    fingerprint: "next-fingerprint",
+    restamped: [{ id: drifted.id, name: drifted.name, resumed: true }],
+    refused: [],
+    skipped: [],
+  });
+
+  await act(async () => render(h(WatchesView, {}), host));
+  await settle();
+
+  expect(host.textContent).toContain("1 watch is paused because the ontology it reads changed.");
+  const button = [...host.querySelectorAll("button")].find(
+    (node) => node.textContent?.trim() === "Re-stamp all",
+  ) as HTMLButtonElement | undefined;
+  expect(button).toBeDefined();
+
+  await act(async () => {
+    button!.click();
+  });
+  await settle();
+
+  expect(api.restampWatchV2Watches).toHaveBeenCalledTimes(1);
+  expect(api.listWatchV2Watches).toHaveBeenCalledTimes(2);
+  expect(host.textContent).toContain("Re-stamped 1 watch (1 resumed).");
+  expect(host.textContent).not.toContain("Re-stamp all");
 });

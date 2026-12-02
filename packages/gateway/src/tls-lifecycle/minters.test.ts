@@ -164,22 +164,46 @@ describe("createHostMinter", () => {
       // Cache preparation is a fixture prerequisite, outside the issuer's measured budget.
       if (process.platform === "win32") core.windowsJobInvocation();
       vi.stubEnv("NODE_OPTIONS", `--require ${JSON.stringify(preload)}`);
-      const cli = process.execPath;
+      // The test fires the bound itself, once the child has provably hung, so
+      // how long Node takes to start on a loaded host cannot decide the outcome.
+      // The configured bound stays far away so it never fires first.
+      const deadline = new AbortController();
+      const bounds: number[] = [];
       const minter = createHostMinter({
-        tailscaleStatusTimeoutMs: 200,
-        tailscaleCandidates: [{ file: cli, bundledApp: false }],
+        tailscaleStatusTimeoutMs: 600_000,
+        tailscaleStatusDeadline: (timeoutMs) => {
+          bounds.push(timeoutMs);
+          return deadline.signal;
+        },
+        tailscaleCandidates: [{ file: process.execPath, bundledApp: false }],
       });
-      const started = Date.now();
-      await expect(minter.mint("tailscale", ["gw.tail.example"], signal())).rejects.toThrow(
-        `\`${process.execPath} status\` did not answer in time`,
+      let settled = false;
+      const outcome = minter.mint("tailscale", ["gw.tail.example"], signal()).then(
+        () => {
+          settled = true;
+          return new Error("the hung CLI's renewal resolved");
+        },
+        (error: Error) => {
+          settled = true;
+          return error;
+        },
       );
+      await vi.waitFor(() => expect(existsSync(ready)).toBe(true), {
+        timeout: 20_000,
+        interval: 20,
+      });
       expect(readFileSync(ready, "utf8")).toBe("ready");
-      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(settled).toBe(false);
+      expect(bounds).toEqual([600_000]);
+      const fired = Date.now();
+      deadline.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+      expect((await outcome).message).toBe(`\`${process.execPath} status\` did not answer in time`);
+      expect(Date.now() - fired).toBeLessThan(5_000);
     } finally {
       vi.unstubAllEnvs();
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 
   test("the mkcert tier re-issues for every name the certificate carries", async () => {
     const calls: string[][] = [];

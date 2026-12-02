@@ -359,17 +359,21 @@ input:focus {
   color: var(--accent-hover);
 }
 
-.capture-disclosure .consent {
+/* A checkbox with its label text beside it, box aligned to the first line. */
+.consent {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  margin: 12px 0 0;
 }
 
-.capture-disclosure input[type="checkbox"] {
+.consent input[type="checkbox"] {
   flex: none;
   width: auto;
-  margin-top: 2px;
+  margin: 2px 0 0;
+}
+
+.capture-disclosure .consent {
+  margin: 12px 0 0;
 }
 
 .hint {

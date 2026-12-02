@@ -14,6 +14,8 @@ import org.junit.Test
 class SourceRemovalReconcilerTest {
     private class OptIn(override val sourceId: String) : HostedSourceOptIn {
         override fun forget() {}
+        override fun stopCollection() {}
+        override fun restartCollection() {}
         var withdrawals = 0
         override fun withdraw() { withdrawals++ }
     }

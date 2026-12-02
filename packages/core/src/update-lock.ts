@@ -197,6 +197,7 @@ export function acquireUpdateLock(configDir: string, opts: UpdateLockOptions): U
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       mkdirSync(lockDir, { mode: 0o700 });
+      const created = lockGeneration(lockDir);
       const stamp = now().toISOString();
       const owner: UpdateLockOwner = {
         version: 1,
@@ -211,11 +212,14 @@ export function acquireUpdateLock(configDir: string, opts: UpdateLockOptions): U
       const claim = claimGuard(lockDir);
       if (!claim) throw new UpdateLockBusyError(null);
       try {
+        // Under the guard nobody can retire this directory, so the owner is
+        // written into the one this call created or not at all.
+        if (!sameGeneration(lockGeneration(lockDir), created)) throw new UpdateLockBusyError(null);
         writeOwner(lockDir, owner, claim);
       } catch (err) {
         if (!ownedProcessCleanupReceipt(err)) {
           releaseGuard(claim);
-          retireLock(lockDir);
+          if (created) retireLock(lockDir, undefined, undefined, created);
         }
         throw err;
       } finally {
@@ -225,8 +229,12 @@ export function acquireUpdateLock(configDir: string, opts: UpdateLockOptions): U
     } catch (err) {
       if (ownedProcessCleanupReceipt(err) || (err as NodeJS.ErrnoException).code !== "EEXIST")
         throw err;
+      const generation = lockGeneration(lockDir);
       const holder = readOwner(lockDir);
-      const updated = holder ? Date.parse(holder.updatedAt) : lockMtime(lockDir);
+      // Another process retired the lock between the two reads above: contend
+      // again rather than judge a directory that is no longer there.
+      if (!generation) continue;
+      const updated = holder ? Date.parse(holder.updatedAt) : generation.mtimeMs;
       const age = now().getTime() - updated;
       // A timestamp in the future may be a live lease observed after the
       // wall clock moved backwards. Treat it as fresh: a PID namespace can
@@ -236,13 +244,18 @@ export function acquireUpdateLock(configDir: string, opts: UpdateLockOptions): U
         throw new UpdateLockBusyError(holder);
       }
       if (
-        retireLock(lockDir, holder?.id, (current) => {
-          if (holder ? current?.id !== holder.id : current !== null) return false;
-          const currentUpdated = current ? Date.parse(current.updatedAt) : updated;
-          const currentAge = now().getTime() - currentUpdated;
-          const currentFresh = Number.isFinite(currentUpdated) && currentAge < staleMs;
-          return !currentFresh && !(current && updateWorkMayBeActive(current));
-        }) !== "retired"
+        retireLock(
+          lockDir,
+          holder?.id,
+          (current) => {
+            if (holder ? current?.id !== holder.id : current !== null) return false;
+            const currentUpdated = current ? Date.parse(current.updatedAt) : updated;
+            const currentAge = now().getTime() - currentUpdated;
+            const currentFresh = Number.isFinite(currentUpdated) && currentAge < staleMs;
+            return !currentFresh && !(current && updateWorkMayBeActive(current));
+          },
+          generation,
+        ) !== "retired"
       ) {
         continue;
       }
@@ -601,13 +614,27 @@ function isReturnOwner(value: unknown, depth = 1): value is UpdateLockReturnOwne
   );
 }
 
-function lockMtime(lockDir: string): number {
+/** One lock directory, as distinct from a later one created at the same path. */
+interface LockGeneration {
+  dev: number;
+  ino: number;
+  birthtimeMs: number;
+  mtimeMs: number;
+}
+
+function lockGeneration(lockDir: string): LockGeneration | null {
   try {
     const stat = lstatSync(lockDir);
-    return stat.isDirectory() ? stat.mtimeMs : Number.POSITIVE_INFINITY;
+    return stat.isDirectory()
+      ? { dev: stat.dev, ino: stat.ino, birthtimeMs: stat.birthtimeMs, mtimeMs: stat.mtimeMs }
+      : null;
   } catch {
-    return Number.POSITIVE_INFINITY;
+    return null;
   }
+}
+
+function sameGeneration(a: LockGeneration | null, b: LockGeneration | null): boolean {
+  return !!a && !!b && a.dev === b.dev && a.ino === b.ino && a.birthtimeMs === b.birthtimeMs;
 }
 
 /** A winning unique claim fences this directory generation against ABA replacement. */
@@ -617,6 +644,7 @@ function retireLock(
   lockDir: string,
   expectedId?: string,
   canRetire: (owner: UpdateLockOwner | null) => boolean = () => true,
+  generation?: LockGeneration,
 ): RetireResult {
   const claim = claimGuard(lockDir);
   if (!claim) {
@@ -630,6 +658,12 @@ function retireLock(
   if (expectedId && current?.id !== expectedId) {
     releaseGuard(claim);
     return "not-owner";
+  }
+  // A caller that judged one directory retires that one only, never a
+  // successor created at the same path since.
+  if (generation && !sameGeneration(lockGeneration(lockDir), generation)) {
+    releaseGuard(claim);
+    return "busy";
   }
   if (!canRetire(current)) {
     releaseGuard(claim);

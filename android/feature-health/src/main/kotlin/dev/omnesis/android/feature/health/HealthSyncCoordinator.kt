@@ -8,9 +8,12 @@ import dev.omnesis.android.feature.health.di.HealthConnectAvailability
 import dev.omnesis.android.transport.DeliveryEvidence
 import dev.omnesis.android.transport.DeliveryReporter
 import dev.omnesis.android.transport.GatewayFailureKind
+import dev.omnesis.android.transport.LiveSyncPass
+import dev.omnesis.android.transport.SyncPassReporter
 import dev.omnesis.android.transport.gatewayConnectionAdvice
 import dev.omnesis.android.transport.RetryOutcome
 import dev.omnesis.android.transport.classifyGatewayFailure
+import dev.omnesis.android.transport.gatewayRefusalMessage
 import dev.omnesis.android.transport.client.AnalyticsClient
 import dev.omnesis.android.transport.dto.AnalyticsIngestBody
 import dev.omnesis.android.transport.dto.SourceFamilyBody
@@ -19,10 +22,6 @@ import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonObjectBuilder
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 
 /**
  * Orchestrates one device-hosted Health Connect source against the gateway —
@@ -32,9 +31,12 @@ import kotlinx.serialization.json.putJsonObject
  * Explicit source registration is owned by the membership coordinator.
  * [syncNow] drains [HealthConnectSource] page-by-page into
  *     `POST /analytics/ingest`, persisting the Changes-API cursor on
- *     `/sync-state/health-connect:local` and broadcasting `sync.status` device
- *     events (same payload shape as the iOS `forwardLifecycle` emitter) so the
- *     fleet sees the sync live.
+ *     `/sync-state/health-connect:local` and reporting the pass through a
+ *     [SyncPassReporter]: `sync.status` device events (same payload shape as
+ *     the iOS `forwardLifecycle` emitter) so the fleet sees the sync live, and
+ *     [livePass] for this phone's own screens. Every pass that starts ends
+ *     with a terminal status, whether it succeeds, fails, is paused or
+ *     removed by the gateway, or is cancelled.
  *
  * A page the gateway answers and refuses reproduces its refusal on every pass,
  * and the catalog is walked in order — so an undeliverable page aborts the
@@ -56,6 +58,7 @@ class HealthSyncCoordinator(
     private val availability: () -> HealthConnectAvailability,
     private val sendEvent: (String, JsonObject) -> Unit,
     private val clock: () -> Instant = Instant::now,
+    private val livePass: LiveSyncPass = LiveSyncPass(),
 ) : DeliveryReporter {
     enum class FailureOrigin { GATEWAY, SOURCE_READ }
 
@@ -107,9 +110,7 @@ class HealthSyncCoordinator(
 
     private val inFlightLock = Any()
     private var inFlight: CompletableDeferred<SyncResult>? = null
-
-
-
+    private val reporter = SyncPassReporter(SOURCE_ID, sendEvent, livePass, clock)
 
     /**
      * Runs one full sync pass, serialized: the first caller owns the drain and
@@ -199,17 +200,13 @@ class HealthSyncCoordinator(
             return SyncResult.Skipped("Health Connect is not available: $avail")
         }
 
-        emitStatus {
-            put("state", "syncing")
-            put("startedAt", clock().toEpochMilli())
-        }
-
+        reporter.begin()
         var processed = 0
         try {
             val existing = analytics.getSyncState(SOURCE_ID)
             val loaded = HealthCursor.fromJsonElement(existing?.cursor)
 
-            val outcome = sourceFactory().sync(loaded) { page ->
+            val outcome = sourceFactory().sync(loaded, reporter) { page ->
                 val resp = try {
                     analytics.ingest(
                         AnalyticsIngestBody(
@@ -250,19 +247,11 @@ class HealthSyncCoordinator(
             if (outcome.failed.isNotEmpty()) {
                 val message = "Health Connect could not read: ${outcome.failed.joinToString()}. " +
                     "Successfully read data was saved. Try syncing again."
-                emitStatus {
-                    put("state", "error")
-                    put("errorMessage", message)
-                    putJsonObject("progress") { put("processed", processed) }
-                }
+                reporter.failed(message, processed)
                 return SyncResult.Failed(message, retryable = true, origin = FailureOrigin.SOURCE_READ)
             }
 
-            emitStatus {
-                put("state", "completed")
-                put("completedAt", clock().toEpochMilli())
-                putJsonObject("progress") { put("processed", processed) }
-            }
+            reporter.completed(processed)
             return SyncResult.Success(processed)
         } catch (e: CancellationException) {
             throw e
@@ -287,6 +276,8 @@ class HealthSyncCoordinator(
             emitError(e)
             noteAuthorityRefusal(e)
             return classify(e)
+        } finally {
+            reporter.end()
         }
     }
 
@@ -353,23 +344,12 @@ class HealthSyncCoordinator(
         )
     }
 
-    /** Field names mirror the iOS `forwardLifecycle` emitter exactly. */
-    private fun emitStatus(build: JsonObjectBuilder.() -> Unit) {
-        sendEvent(
-            "sync.status",
-            buildJsonObject {
-                put("sourceId", SOURCE_ID)
-                build()
-            },
-        )
-    }
-
     private fun emitError(e: Exception) {
         val failure = if (e is HealthSyncException) e.cause ?: e else e
-        emitStatus {
-            put("state", "error")
-            put("errorMessage", gatewayConnectionAdvice(failure) ?: e.message ?: "Health Connect sync failed")
-        }
+        reporter.failed(
+            gatewayConnectionAdvice(failure) ?: gatewayRefusalMessage(failure) ?: e.message
+                ?: "Health Connect sync failed",
+        )
     }
 
     /**

@@ -65,6 +65,7 @@ import dev.omnesis.android.designsystem.components.NoticeUi
 import dev.omnesis.android.designsystem.components.OmnesisStatePill
 import dev.omnesis.android.designsystem.components.SourceIcon
 import dev.omnesis.android.designsystem.components.SourceIconModel
+import dev.omnesis.android.designsystem.components.SyncProgressIndicator
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
@@ -354,9 +355,14 @@ private fun SourceRow(
             )
             // Metadata row, with the notice icon beside the host device
             MetadataRow(row, onOpenNotices)
-            // Sync progress bar
-            if (row.syncState == "syncing" && row.progressPercent != null) {
-                OmProgressBar(row.progressPercent, row.progressMessage)
+            if (row.syncState == "syncing" && row.hasProgress()) {
+                SyncProgressIndicator(
+                    label = row.progressMessage,
+                    processed = row.progressDone ?: 0,
+                    total = row.progressTotal,
+                    fraction = row.progressPercent?.let { (it / 100.0).toFloat() },
+                    dense = true,
+                )
             }
             // Latest-activity line
             if (row.lastActivity != null) {
@@ -365,6 +371,10 @@ private fun SourceRow(
         }
     }
 }
+
+/** Whether the running sync has said anything a progress bar can show. */
+internal fun SourceRowUi.hasProgress(): Boolean =
+    progressPercent != null || progressDone != null || progressMessage != null
 
 /** Whether the metadata line shows anything before the host device, which a `·` then separates it from. */
 internal fun SourceRowUi.hostFollowsMetadata(): Boolean =
@@ -422,33 +432,6 @@ private fun MetadataRow(row: SourceRowUi, onOpenNotices: () -> Unit) {
         }
         // One icon at the worst level across every device; the sheet names each device.
         NoticeButton(notices, target = row.label, onOpen = onOpenNotices, worstOnly = true)
-    }
-}
-
-/** 4dp-tall rounded track ([OmTheme.colors.bgTertiary]) overlaid by an [accent] fill. */
-@Composable
-internal fun OmProgressBar(percent: Double, message: String? = null, modifier: Modifier = Modifier) {
-    val c = OmTheme.colors
-    val frac = (percent / 100.0).toFloat().coerceIn(0f, 1f)
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(c.bgTertiary),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxWidth(frac)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(c.accent),
-            )
-        }
-        message?.let {
-            Text(it, fontSize = 10.sp, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
     }
 }
 

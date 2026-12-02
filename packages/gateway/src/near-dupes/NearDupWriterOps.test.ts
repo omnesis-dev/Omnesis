@@ -1145,11 +1145,11 @@ describe("applyNearDupDfFromStaging", () => {
  */
 describe("algoSweepStep — retiring a stale algo", () => {
   /**
-   * The pass skips its table read when a primary-key seek shows no rows for
-   * another algo. The seek has to look both ways: `algo_version` is a
-   * string, and a stale version can sort either side of the active one, so
-   * a guard that checked one direction would leave the other's rows on disk
-   * forever while reporting nothing to do.
+   * The pass finds stale rows by seeking the version on each side of the
+   * active one. It has to look both ways: `algo_version` is a string, and a
+   * stale version can sort either side of the active one, so a pass that
+   * checked one direction would leave the other's rows on disk forever while
+   * reporting nothing to do.
    */
   for (const [label, staleAlgo] of [
     ["sorting before the active version", "aaa-older-algo"],

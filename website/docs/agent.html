@@ -347,6 +347,13 @@
           recall what you discussed with it before.
         </p>
         <p>
+          On the portal, the search field above the conversation list finds past conversations by
+          their title or by words said in them, and shows the passage that matched under each title.
+          A conversation can be found by what was said in it a short while after its turn ends, once
+          the <code>omnesis-chat</code> source has indexed it; before that its title alone matches.
+          Clearing the field returns to the full list.
+        </p>
+        <p>
           Omnesis never compacts, summarizes, prunes, or silently truncates a conversation to fit a
           model's context window. When a conversation reaches the model's limit, Omnesis keeps the
           failed turn and any partial answer, makes the conversation read-only, and asks you to
@@ -557,7 +564,14 @@
           the session the CLI reports and fails the turn if any tool outside Omnesis is offered or
           attempted, or if any skill, sub-agent, slash command or plugin from outside the CLI itself
           was loaded, or if Claude Code runs a hook, a background task or any tool Omnesis did not
-          call. Each turn replays the conversation from Omnesis' own transcript store.
+          call. A call to an Omnesis tool by its bare name, without the <code>mcp__omnesis__</code>
+          prefix the session offers it under, cannot run: Claude Code answers it with an error and
+          the model can retry with the offered name, and after three such calls the turn fails.
+          Omnesis hands Claude Code at most 45,000 characters of each tool result, so the CLI never
+          sets a result aside in a file the session cannot read: a batch over that keeps its leading
+          entries and marks the rest as not returned, naming the entries to call again, and any
+          other oversized result is cut with a note saying how to narrow the call. Each turn replays
+          the conversation from Omnesis' own transcript store.
         </p>
         <p>
           Managed policy settings that an administrator installs for Claude Code on the gateway host

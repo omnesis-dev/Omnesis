@@ -2,8 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { isSnapshotLedger, makeCursorValidator } from "@omnesis/source-sdk";
+import { isCommitSelection } from "./commit-selection.js";
 import type { SnapshotLedger, SyncCursor } from "@omnesis/source-sdk";
 import type { GithubClient } from "./client.js";
+import type { CommitQuery, CommitSelection } from "./commit-selection.js";
 
 /** Shared per-account context handed to both sources. */
 export interface GithubContext {
@@ -176,13 +178,43 @@ export interface RepoCommitState {
    * commits whose dates predate the watermark.
    */
   knownShas?: string[];
+  /**
+   * Max committer date seen per branch (ISO), when every branch is read.
+   * Pruned to the branches that still exist each time the repository is read.
+   */
+  branchWm?: Record<string, string>;
 }
 
 export interface GithubCommitsCursor extends SyncCursor {
   renderVersion?: number;
   repos?: Record<string, RepoCommitState>;
-  /** The repo listing currently mid-walk. */
-  lane?: { repo: string; page?: number; since?: string; newWm?: string; dropped?: boolean };
+  /**
+   * The commit selection this cycle reads under, frozen at cycle start so
+   * every repository of one cycle — and so one snapshot — is read the same
+   * way. A cycle that finds the configured selection changed is a snapshot.
+   */
+  selection?: CommitSelection;
+  /**
+   * The repo listing currently mid-walk. `queries` are its listings (branch ×
+   * author, branch by branch), resolved on the lane's first step; `query`
+   * indexes the one in progress and `listingPage` is that listing's page.
+   * `page` is the default-branch listing's page in a lane begun before
+   * listings existed, read once on resume. The two are kept apart so a build
+   * that knows only `page` resumes a lane this one began from its first page,
+   * never part-way into a listing it would take for its own.
+   */
+  lane?: {
+    repo: string;
+    page?: number;
+    since?: string;
+    newWm?: string;
+    dropped?: boolean;
+    queries?: CommitQuery[];
+    query?: number;
+    listingPage?: number;
+    /** Max committer date seen on the branch being read, for its watermark. */
+    branchNewWm?: string;
+  };
   /** Full shas awaiting a detail fetch, as `owner/repo@sha`. */
   pending?: string[];
   discoveryQueue?: string[];
@@ -222,6 +254,22 @@ function isRecordOfObjects(v: unknown): v is Record<string, Record<string, unkno
   );
 }
 
+function isQueryList(v: unknown): boolean {
+  return (
+    Array.isArray(v) &&
+    v.every(
+      (q) =>
+        typeof q === "object" &&
+        q !== null &&
+        ["branch", "author"].every(
+          (k) =>
+            (q as Record<string, unknown>)[k] === undefined ||
+            typeof (q as Record<string, unknown>)[k] === "string",
+        ),
+    )
+  );
+}
+
 /**
  * Shape-check a stored cursor. The pending queue and the snapshot's enumeration
  * decide what gets materialized and what survives a reconcile, so a malformed
@@ -249,6 +297,20 @@ export function isValidCursorShape(v: unknown): boolean {
   // refused here rather than resumed from — the state migration turns it into
   // a cursor with no snapshot in flight, and the next cycle starts a fresh one.
   if (c.snapshotIds !== undefined) return false;
+  if (c.selection !== undefined && !isCommitSelection(c.selection)) return false;
+  const lane = c.lane as Record<string, unknown> | undefined;
+  if (lane?.queries !== undefined && !isQueryList(lane.queries)) return false;
+  for (const k of ["query", "listingPage"]) {
+    const n = lane?.[k];
+    if (n !== undefined && !(Number.isInteger(n) && (n as number) >= 0)) return false;
+  }
+  if (
+    typeof lane?.query === "number" &&
+    Array.isArray(lane.queries) &&
+    lane.query >= Math.max(lane.queries.length, 1)
+  ) {
+    return false;
+  }
   return true;
 }
 
@@ -278,6 +340,11 @@ export interface RestCommentRow {
 
 export interface RestRepoRow {
   full_name: string;
+  fork?: boolean;
+}
+
+export interface RestBranchRow {
+  name: string;
 }
 
 export interface RestCommitListRow {
@@ -311,6 +378,7 @@ export interface GqlActor {
 }
 
 export interface GqlComment {
+  id?: string;
   author?: GqlActor | null;
   body: string;
   createdAt: string;
@@ -327,6 +395,7 @@ export interface GqlCommentPage {
 }
 
 export interface GqlReview {
+  id?: string;
   author?: GqlActor | null;
   state: string;
   body?: string;
@@ -334,6 +403,7 @@ export interface GqlReview {
   comments?: {
     pageInfo?: { hasNextPage: boolean };
     nodes?: Array<{
+      id?: string;
       author?: GqlActor | null;
       body: string;
       path?: string | null;
@@ -345,6 +415,8 @@ export interface GqlReview {
 
 export interface GqlThreadBase {
   __typename: "Issue" | "PullRequest";
+  /** GraphQL global node id. */
+  id?: string;
   number: number;
   title: string;
   body?: string | null;
@@ -371,6 +443,15 @@ export interface GqlPullRequest extends GqlThreadBase {
   merged?: boolean;
   mergedAt?: string | null;
   mergedBy?: GqlActor | null;
+  /** Head commit sha of the pull request branch. */
+  headRefOid?: string;
+  reviewRequests?: {
+    nodes?: Array<{
+      /** A user's login; a team request selects nothing, so it comes back empty. */
+      requestedReviewer?: { login?: string } | null;
+    } | null> | null;
+  } | null;
+  reviewThreads?: { nodes?: Array<{ id?: string } | null> | null } | null;
   baseRefName?: string;
   headRefName?: string;
   additions?: number;

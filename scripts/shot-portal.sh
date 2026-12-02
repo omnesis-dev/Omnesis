@@ -21,13 +21,14 @@
 # Examples:
 #   scripts/shot-portal.sh people                       # /portal/people
 #   scripts/shot-portal.sh ""                           # /portal/ (the Ask landing)
-#   scripts/shot-portal.sh sources --click .sources-add-btn --wait .add-source-modal
+#   scripts/shot-portal.sh sources/add --wait .add-source-tile
 #   scripts/shot-portal.sh settings/devices --click .devices-pair-btn \
 #     --click '#pair-kind=collector' --click '.devices-pair-actions .btn-primary'
 #   scripts/shot-portal.sh settings --keep              # leave the gateway up for more shots
 #
 # Routes are the portal's nav routes: "" and agent (both the Ask landing),
-# search, people, sources, capture, privacy, watches, debug, and settings.
+# search, people, sources (with sources/add and sources/add/<type> for the Add a
+# source page), capture, privacy, watches, debug, and settings.
 # The last two are tabbed pages, whose tabs are addressed as debug/data,
 # debug/sql, debug/graph, debug/metrics, debug/background-jobs,
 # debug/calendar, debug/cognition, debug/doctor, and settings/config, settings/models,

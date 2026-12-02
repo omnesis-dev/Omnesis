@@ -35,6 +35,7 @@ import { readScanProgressView } from "../../indexer/scan-progress.js";
 import { resolveSearchSettings } from "../../search/search-config.js";
 import { scope } from "../scope.js";
 import { readTestInstance } from "../services/test-instance.js";
+import { telemetryStatus } from "../services/telemetry.js";
 import { GATEWAY_VERSION } from "../../version.js";
 import { GATEWAY_COMPAT } from "../../compat.js";
 import { BadRequestError, ValidationError } from "../errors.js";
@@ -48,6 +49,7 @@ import type { ConfigStore } from "../../config-store.js";
 import type { StatusCache } from "../services/StatusCache.js";
 import type { RouteApp } from "./types.js";
 import type Database from "better-sqlite3";
+import type { LabFlags } from "../../lab/store.js";
 
 type Db = Database.Database;
 
@@ -56,12 +58,7 @@ const log = createLogger("gateway:http").child("routes:status");
 export interface StatusRoutesDeps {
   /** Whether this installation has the gateway's own Tailscale device (its helper program). */
   tailscaleEmbed?: boolean;
-  getLabStatus?: () => {
-    brain: boolean;
-    tasks: boolean;
-    watches: boolean;
-    realtimeCalling?: boolean;
-  };
+  getLabStatus?: () => LabFlags;
   db: Db;
   dbPath?: string;
   config?: OmnesisConfig;
@@ -124,11 +121,40 @@ export interface StatusRoutesDeps {
  * `/health` and `/status` so a client shows an action only where it works.
  * `taskConversations`: `POST /tasks/:id/conversation` ("Chat about this").
  * `taskNoteCapture`: text and voice captures accept their originating task ID.
+ * `deviceKeyBinding`: `POST /devices/key/challenge` and `/devices/key/bind`,
+ * which a paired app calls only when this is advertised.
+ * `phoneWebCapture`: a phone may capture web pages into the gateway-hosted web
+ * source with a token for its own device that writes web pages only. The
+ * gateway keeps that token to its one scope and refuses a resync of a source it
+ * hosts, which no capturing client can replay. An app asks for the token only
+ * when this is advertised.
+ * `appStepUp`: an app refused with 428 `STEP_UP_REQUIRED` can confirm the request with the
+ * owner's passkey on the gateway's own page (`POST /admin/step-up/page`, see step-up-page.ts).
+ * An app offers that confirmation only when this is advertised.
  */
 const GENERAL_CAPABILITIES = {
   taskConversations: { min: 1, max: 1 },
   taskNoteCapture: { min: 1, max: 1 },
+  phoneWebCapture: { min: 1, max: 1 },
+  deviceKeyBinding: { min: 1, max: 1 },
+  appStepUp: { min: 1, max: 1 },
 } as const;
+
+/**
+ * The general capabilities plus the experimental wire features an
+ * authenticated app decides about. `recordings`: the chunked
+ * conversation-recording routes, served once Recordings is on in Omnesis Lab
+ * and a transcriber is wired.
+ */
+function appCapabilities(
+  transcriberWired: boolean,
+  lab: LabFlags,
+): Record<string, { min: number; max: number }> {
+  return {
+    ...GENERAL_CAPABILITIES,
+    ...(lab.recordings && transcriberWired ? { recordings: { min: 1, max: 1 } } : {}),
+  };
+}
 
 /**
  * Health/config/status/db-size routes. Mirrors the original blocks at
@@ -153,6 +179,14 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
     getDiskUsage,
     vetAssignment,
   } = deps;
+  const labStatus = (): LabFlags =>
+    deps.getLabStatus?.() ?? {
+      brain: false,
+      tasks: false,
+      watches: false,
+      recordings: false,
+      realtimeCalling: false,
+    };
 
   /**
    * Refuse a config write whose capability assignments include one the
@@ -198,7 +232,7 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
       ...(deps.tailscaleEmbed ? { tailscaleEmbed: true } : {}),
       capabilities: {
         sourceContract: SOURCE_CONTRACT_WIRE_RANGE,
-        ...GENERAL_CAPABILITIES,
+        ...appCapabilities(getDictationStatus !== undefined, labStatus()),
         ...(experimentalEnabled()
           ? {
               browserFeatures: { min: 1, max: 1 },
@@ -214,14 +248,7 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
         // integration — transcript ingestion and Answer through /mcp — is
         // generally available, so this is the seam that keeps a default
         // gateway's integration honest instead of half-installed.
-        subscriptions: (
-          deps.getLabStatus?.() ?? {
-            brain: false,
-            tasks: false,
-            watches: false,
-            realtimeCalling: false,
-          }
-        ).watches,
+        subscriptions: labStatus().watches,
       },
       compat: {
         schema: GATEWAY_COMPAT.stores.mainDb.version,
@@ -280,6 +307,8 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
   // is wired in. Mirrors the conditional block at server.ts:739-793.
   if (configStore) {
     const store = configStore;
+
+    app.get("/admin/telemetry", scope.admin(), (c) => c.json(telemetryStatus(store.get())));
 
     app.get("/admin/config", scope.admin(), (c) => {
       return c.json({
@@ -542,12 +571,7 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
       ? getConfigHealth()
       : { degradedRoles: [], lastConfigError: null };
 
-    const lab = deps.getLabStatus?.() ?? {
-      brain: false,
-      tasks: false,
-      watches: false,
-      realtimeCalling: false,
-    };
+    const lab = labStatus();
     const brainGate = getBriefsStatus
       ? getBriefsStatus()
       : {
@@ -625,7 +649,7 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
       noteAgent,
       // The optional wire features an authenticated client decides about,
       // the same entries `/health` names.
-      capabilities: GENERAL_CAPABILITIES,
+      capabilities: appCapabilities(getDictationStatus !== undefined, lab),
       transcriptionVocabulary: getTranscriptionVocabularyEnabled?.() ?? false,
       // How long the gateway believes a client's "I am showing this
       // conversation" mark without a refresh. Clients pace their own refresh

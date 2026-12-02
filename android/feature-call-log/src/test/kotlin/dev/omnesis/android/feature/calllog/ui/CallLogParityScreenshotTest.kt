@@ -22,6 +22,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import dev.omnesis.android.transport.SyncPassProgress
 
 /**
  * Render-review screenshots for the Call Log settings section across its
@@ -161,5 +162,11 @@ class CallLogParityScreenshotTest {
                     lastResult = CallLogSyncCoordinator.SyncResult.NeedsAttention("authentication failed — re-pair this device"),
                 ),
             )()
+        }
+
+    @Test
+    fun settings_progress_determinate_light() =
+        capture("call_log_settings_progress_determinate_light", dark = false) {
+            section(enabledState().copy(lastResult = null, pass = SyncPassProgress("checking-history", "Checking your call history", processed = 812, total = 1_460)))()
         }
 }

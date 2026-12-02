@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createInterface, type Interface } from "node:readline";
+import { z } from "zod";
 import { isAuthErrorCode, type AuthErrorCode } from "@omnesis/core";
 import { CliError, EXIT_USER_ERROR } from "@omnesis/cli-shared";
 import { parseAuthCodeInput } from "./auth-code-input.js";
@@ -341,6 +342,75 @@ async function refuseTypedAnswer(flowId: string, title: string): Promise<never> 
   throw new CliError(typedAnswerRefusal(title), EXIT_USER_ERROR);
 }
 
+/** How long, and how often, to read a flow's record once its stream is gone. */
+const RECORD_POLL_DEADLINE_MS = 120_000;
+const RECORD_POLL_INTERVAL_MS = 2_000;
+
+/** The fields of `GET /admin/auth-flows/:id` this reads; the rest are ignored. */
+const flowRecordSchema = z.object({
+  state: z.string(),
+  resolvedAccountId: z.string().optional(),
+  resolvedNotices: z
+    .array(z.object({ title: z.string(), detail: z.string().optional() }))
+    .optional(),
+  errorMessage: z.string().optional(),
+  errorDetail: z.record(z.string(), z.unknown()).optional(),
+});
+type FlowRecord = z.infer<typeof flowRecordSchema>;
+
+/**
+ * Read how a flow ended from the gateway's record of it, for when its event
+ * stream is gone before the terminal event arrived.
+ *
+ * Polls until the record is `completed` or `error`, riding out a gateway that
+ * is briefly unreachable or failing, and reports the result the way the live
+ * event would have. Gives up quietly at the deadline, or at once when the
+ * gateway no longer knows the flow, serves a record this cannot read, or
+ * reads it completed without an account (it will not gain one later),
+ * leaving the caller's own "finished without an account" outcome.
+ */
+async function settleFromFlowRecord(flowId: string): Promise<
+  | {
+      accountId?: string;
+      errorMessage?: string;
+      missingCredentials?: { fileKey: string; providerName: string };
+    }
+  | undefined
+> {
+  const deadline = Date.now() + RECORD_POLL_DEADLINE_MS;
+  while (true) {
+    let record: FlowRecord | undefined;
+    let res: Response | undefined;
+    try {
+      res = await gatewayFetch(`/admin/auth-flows/${encodeURIComponent(flowId)}`);
+    } catch {
+      res = undefined; // unreachable for now: a stalled or restarting gateway
+    }
+    // A flow the gateway no longer knows, or will not show, will not settle.
+    if (res && res.status >= 400 && res.status < 500) return undefined;
+    if (res?.ok) {
+      const parsed = flowRecordSchema.safeParse(await res.json().catch(() => undefined));
+      if (!parsed.success) return undefined;
+      record = parsed.data;
+    }
+    if (record?.state === "completed") {
+      if (record.resolvedAccountId === undefined) return undefined;
+      printNotices({ notices: record.resolvedNotices ?? [] });
+      return { accountId: record.resolvedAccountId };
+    }
+    if (record?.state === "error") {
+      const errorMessage = record.errorMessage ?? "Unknown";
+      const missingCredentials = reportFailure(
+        { ...(record.errorDetail ?? {}), error: errorMessage },
+        errorMessage,
+      );
+      return { errorMessage, missingCredentials };
+    }
+    if (Date.now() + RECORD_POLL_INTERVAL_MS > deadline) return undefined;
+    await new Promise((resolve) => setTimeout(resolve, RECORD_POLL_INTERVAL_MS));
+  }
+}
+
 export async function runAuthFlow(
   ctx: { deviceId: string },
   sourceType: string,
@@ -501,7 +571,11 @@ export async function runAuthFlowDetailed(
     );
   };
 
+  // Whether the stream delivered the flow's terminal event, as opposed to
+  // ending or breaking before it.
+  let terminalEventSeen = false;
   const onTerminal = (): void => {
+    terminalEventSeen = true;
     terminalSeen = true;
     if (promptShown && !codeDelivered && resolvedAccountId) {
       console.log(`${c.dim}Completed in browser.${c.reset}`);
@@ -510,7 +584,13 @@ export async function runAuthFlowDetailed(
   };
 
   while (true) {
-    const { done, value } = await reader.read();
+    let chunk: ReadableStreamReadResult<Uint8Array>;
+    try {
+      chunk = await reader.read();
+    } catch {
+      break;
+    }
+    const { done, value } = chunk;
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
 
@@ -599,6 +679,20 @@ export async function runAuthFlowDetailed(
   // prompt is gone even if the stream ended without one (gateway restart).
   terminalSeen = true;
   closePrompt();
+
+  // The flow runs on the collector whether or not anyone is listening, so a
+  // stream that broke or ended before its terminal event (a gateway stalled
+  // long enough to drop the connection, or restarted) is not a failed flow:
+  // the gateway's record of it says how it ended.
+  if (!terminalEventSeen) {
+    console.log(`${c.dim}Lost the gateway's event stream; checking the flow…${c.reset}`);
+    const settled = await settleFromFlowRecord(flowId);
+    if (settled) {
+      resolvedAccountId = settled.accountId;
+      errorMessage = settled.errorMessage;
+      missingCredentials = settled.missingCredentials;
+    }
+  }
 
   if (resolvedAccountId) return { accountId: resolvedAccountId };
   if (missingCredentials) return { missingCredentials, errorMessage };

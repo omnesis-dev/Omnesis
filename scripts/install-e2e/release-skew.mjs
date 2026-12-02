@@ -75,19 +75,32 @@ function tags(cwd) {
 
 /**
  * Which surface `released-cli-surface.json` must record: the newest
- * release's, or — on a release commit before its tag exists — this tree's, at
- * this tree's version. Returns the problem, or null.
+ * release's; on a release commit before its tag exists, this tree's, at this
+ * tree's version; or, on a release branch that does not contain the newest
+ * release, its own line's latest release (`branchRelease`), which that
+ * release recorded from its own tree. Returns the problem, or null.
  */
-export function storedSurfaceProblem({ stored, newest, tree, tagExists }) {
+export function storedSurfaceProblem({ stored, newest, tree, tagExists, branchRelease = null }) {
   if (sameSurface(stored, newest)) return null;
   const pending = stored.version === tree.version && !tagExists(`v${stored.version}`);
   if (pending && sameSurface(stored, tree)) return null;
+  if (branchRelease !== null && stored.version === branchRelease) return null;
   return (
     `scripts/release/released-cli-surface.json records v${stored.version}, which is neither ` +
     `the CLI surface of the newest release v${newest.version} nor that of this tree's pending ` +
     `release. Regenerate it from a checkout of v${newest.version}: node ` +
     `scripts/release/cli-surface.mjs --tree <checkout> --write ${RELEASED_SURFACE_FILE}`
   );
+}
+
+/**
+ * The version of the newest release HEAD contains, when HEAD is on a release
+ * branch that does not contain `newestTag`; null on a line that does.
+ */
+function branchReleaseOf(newestTag) {
+  const contained = git(["tag", "--merged", "HEAD", "--list", "v*"]).split("\n").filter(Boolean);
+  if (contained.includes(newestTag)) return null;
+  return newestStableTag(contained)?.slice(1) ?? null;
 }
 
 async function contract({ work }) {
@@ -121,6 +134,7 @@ async function contract({ work }) {
       newest,
       tree: current,
       tagExists: (tag) => tags(repoRoot).includes(tag),
+      branchRelease: branchReleaseOf(newestTag),
     });
     if (problem) console.error(`::error::${problem}`);
     if (violations.length || problem) return false;

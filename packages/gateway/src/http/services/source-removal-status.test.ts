@@ -13,13 +13,18 @@
 
 import { existsSync, rmSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { join as fixtureJoin } from "node:path";
+import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { AccountId, SourceId, SourceType, type DeviceId } from "@omnesis/types";
-import { createDatabase } from "../../db.js";
+import { AccountId, SourceId, SourceType, writeScope, type DeviceId } from "@omnesis/types";
+import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { createDevice } from "../../data/repositories/DeviceRepository.js";
 import {
+  addSourceMember,
   isSourceCleanupPending,
+  isSourceRemoved,
   listPendingSourceRemovals,
+  listRemovedSourceHosts,
   markSourceRemoved,
 } from "../../data/repositories/SourceRepository.js";
 import { directWriteGate } from "../../write-gate.js";
@@ -31,8 +36,6 @@ import {
 import { SourceService } from "./SourceService.js";
 import { StatusCache } from "./StatusCache.js";
 import type Database from "better-sqlite3";
-import { join as fixtureJoin } from "node:path";
-import { tmpdir as fixtureTmpdir } from "node:os";
 
 let DEVICE: DeviceId;
 const SOURCE = SourceId("gmail:maya.reeves@example.com");
@@ -98,7 +101,7 @@ async function seedSource(service: SourceService): Promise<void> {
 
 beforeEach(() => {
   dbPath = fixtureJoin(fixtureTmpdir(), `omnesis-test-${randomUUID()}.db`);
-  db = createDatabase(dbPath);
+  db = createFreshTestDatabase(dbPath);
   DEVICE = createDevice(db, { name: "test-host", kind: "collector" }).id;
 });
 
@@ -328,7 +331,7 @@ describe("re-adding a source whose purge is still draining", () => {
       }),
     ).rejects.toMatchObject({ status: 409, code: "SOURCE_REMOVAL_IN_PROGRESS" });
     expect(isSourceCleanupPending(db, SOURCE)).toBe(true);
-    await service.clearRemovedForDeviceTypes(["gmail"]);
+    await service.clearRemovedForPairedDevice(DEVICE, ["gmail"]);
     expect(isSourceCleanupPending(db, SOURCE)).toBe(true);
 
     held.release();
@@ -379,5 +382,41 @@ describe("re-adding a source whose purge is still draining", () => {
     ).toEqual({ n: 1 });
 
     held.release();
+  });
+});
+
+describe("pairing a device again after a removal", () => {
+  test("only a device that hosted the removed source lifts its tombstone", async () => {
+    const service = buildService();
+    await seedSource(service);
+    await service.deleteSource(SOURCE);
+    await vi.waitFor(() => expect(isSourceCleanupPending(db, SOURCE)).toBe(false));
+    expect(listRemovedSourceHosts(db, SOURCE)).toEqual([DEVICE]);
+
+    // Another device that may write the same type pairs: the removed source
+    // stays removed, and its pushes stay refused.
+    const other = createDevice(db, { name: "other-host", kind: "collector" }).id;
+    await service.clearRemovedForPairedDevice(other, ["gmail"]);
+    expect(isSourceRemoved(db, SOURCE)).toBe(true);
+    expect(
+      service.gatePush([SOURCE], { scopes: [writeScope(SourceType("gmail"))] }).rejected,
+    ).toEqual([{ sourceId: SOURCE, reason: "removed" }]);
+
+    // The device that hosted it pairs again: that is its resume.
+    await service.clearRemovedForPairedDevice(DEVICE, ["gmail"]);
+    expect(isSourceRemoved(db, SOURCE)).toBe(false);
+  });
+
+  test("every member of a shared source is recorded as a host", async () => {
+    const service = buildService();
+    await seedSource(service);
+    const member = createDevice(db, { name: "member-host", kind: "collector" }).id;
+    addSourceMember(db, SOURCE, member);
+    await service.deleteSource(SOURCE);
+    await vi.waitFor(() => expect(isSourceCleanupPending(db, SOURCE)).toBe(false));
+
+    expect(listRemovedSourceHosts(db, SOURCE)).toEqual([DEVICE, member].sort());
+    await service.clearRemovedForPairedDevice(member, ["gmail"]);
+    expect(isSourceRemoved(db, SOURCE)).toBe(false);
   });
 });

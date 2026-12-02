@@ -74,6 +74,8 @@ enum ModelManagement {
         /// Short qualifier line ("Local · downloaded", "Cloud", the backend URL).
         let detail: String
         let apply: PickerApply
+        /// True when the model runs on a confidential backend.
+        var confidential = false
     }
 
     /// The models the gateway already knows about that can serve `capabilityRole`,
@@ -149,7 +151,8 @@ enum ModelManagement {
                     providerId: key,
                     label: model,
                     detail: backend.url ?? key,
-                    apply: .assign(value: "\(key)/\(model)")
+                    apply: .assign(value: "\(key)/\(model)"),
+                    confidential: backend.isConfidential
                 ))
             }
         }
@@ -174,6 +177,8 @@ enum ModelManagement {
         let optionCount: Int
         /// True for a user-managed HTTP backend (enables the typed custom model id).
         let isHttp: Bool
+        /// True for a confidential HTTP backend.
+        var confidential = false
         var id: String {
             providerId
         }
@@ -232,7 +237,8 @@ enum ModelManagement {
                 title: backend.key,
                 url: backend.status.url,
                 optionCount: counts[backend.key] ?? 0,
-                isHttp: true
+                isHttp: true,
+                confidential: backend.status.isConfidential
             ))
         }
         return out
@@ -316,7 +322,8 @@ enum ModelManagement {
                     catalogId: catalogId,
                     catalogRole: catalogRole,
                     capabilityRole: capabilityRole
-                )
+                ),
+                confidential: entry.isConfidential
             )
         case "assign":
             guard let value = entry.apply.value else { return nil }
@@ -325,7 +332,8 @@ enum ModelManagement {
                 providerId: entry.providerId,
                 label: label,
                 detail: entry.providerLabel,
-                apply: .assign(value: value)
+                apply: .assign(value: value),
+                confidential: entry.isConfidential
             )
         default:
             return nil

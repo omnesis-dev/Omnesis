@@ -37,6 +37,25 @@ Independent scheduler pools start in bounded pairs after the writer; failed or
 cancelled initialization awaits siblings before disposing their resources.
 Keep the people-repair chain sequential and model new dependencies explicitly.
 
+### Installation telemetry requires explicit production authority
+
+The default installation census setting never grants network authority. Its
+transport factory checks explicit runtime mode and independently vetoes test,
+CI and synthetic runtimes. Direct source launches default to development;
+installed launchers declare production. Test harnesses and container fixtures
+must explicitly declare test mode and disable reporting, including when they
+launch a production image or installed CLI. Telemetry-specific E2E may inject
+only the isolated loopback test transport, never the production endpoint.
+
+The census owns a dedicated random local secret and monthly HMAC identifier.
+No gateway, account, pairing or source identity participates. Keep payload and
+retention changes consistent with `TELEMETRY.md` and the independent ingestion
+service; never add product events or correlate rotation periods.
+
+- Runtime policy: `packages/gateway/src/telemetry/policy.ts`
+- Lifecycle: `packages/gateway/src/telemetry/service.ts`
+- Independent ingestion: `packages/telemetry/src/`
+
 ### Nx selects logical work; host dispatchers admit physical work
 
 Nx is the repository authority for workspace dependencies, affected projects,
@@ -84,9 +103,35 @@ reclamation remain runnable while growth is paused.
 - Atomic deletion: `packages/gateway/src/storage/retention-store.ts`
 - Index coordination: `packages/gateway/src/indexer/index-write-gate.ts`
 
+### Forgetting a device retires its sync authority
+
+The forget preview lists each source's deletion scope and a fingerprint of its
+stable ownership, membership, retained origins and credential authority. The
+writer revalidates that fingerprint in the same transaction that revokes access,
+retires membership and records cleanup obligations. Ordinary sync progress must
+not make a reviewed choice stale.
+
+Keeping history preserves stream keys and a minimal forgotten-device provenance
+record behind existing foreign keys. Archived origins have no active membership,
+repairable identity, credentials or sync-health duties. A source with no active
+host remains historical until a new device explicitly takes it on. Deletion uses
+the existing durable source or partition cleanup journal, and preserves other
+devices' contributions and previously retained history. Delayed error reports
+must revalidate the reporting device's authority on the writer.
+
+- Retirement and impact: `packages/gateway/src/data/repositories/DeviceRetirementRepository.ts`
+- Orchestration and operational filtering: `packages/gateway/src/http/services/SourceService.ts`
+
 ### `defineSource()` over `class … implements Source`
 
 Source providers expose a `defineSource<Cursor>({...})` factory call rather than implementing a `Source` interface — there is no such interface; structural typing on the descriptor object is the contract. Compact providers (Things, Browser History) live in a single `index.ts`; larger providers (Apple, Google) compose sub-modules behind the descriptor.
+
+Sibling sources that share an account but use distinct credential kinds may
+override `authType`, `credentials`, `authenticate`, and `cleanupCredentials`
+on their `ProviderSourceEntry`. The collector resolves each override before
+constructing its descriptor; omitted fields inherit the provider default.
+`createContext` stays account-scoped and must not eagerly load one sibling's
+secret when another sibling uses a different connection.
 
 - Helper: `packages/source-sdk/src/define-source.ts`
 
