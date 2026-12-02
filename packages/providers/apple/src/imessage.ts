@@ -1674,7 +1674,12 @@ export class AppleIMessageSource {
       changedAt !== undefined && now - changedAt <= RELIST_WINDOW_MS
         ? RELIST_INTERVAL_MS
         : QUIET_RELIST_INTERVAL_MS;
-    const relist = changed || now - (coverage?.listedAt ?? 0) >= relistInterval;
+    const previouslyListedAt = coverage?.listedAt;
+    const relist =
+      changed ||
+      previouslyListedAt === undefined ||
+      now < previouslyListedAt ||
+      now - previouslyListedAt >= relistInterval;
     let inventory: Map<string, IMessageAttachmentEntry[]> | undefined;
     const readInventory = () => (inventory ??= this.attachmentInventory(db, cutoffNs));
 

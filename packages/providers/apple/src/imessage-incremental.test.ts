@@ -785,6 +785,39 @@ describe("AppleIMessageSource incremental snapshot", () => {
       expect((await source.sync(later.cursor)).presentExternalIds).toBeUndefined();
     }, 120_000);
 
+    test.each(["missing timestamp", "clock rollback"] as const)(
+      "snapshot confirmation recovers from %s",
+      async (scenario) => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(NOW);
+        const chat = fx.chat(PEERS[0]!, [PEERS[0]!]);
+        fx.message({
+          chats: [chat],
+          date: imessageNs(new Date(NOW - 120 * DAY_MS)),
+          fromMe: true,
+          text: "An unchanged historical item",
+        });
+        provider = await fx.provider();
+        const settled = await syncUntilQuiet(newSource(), null);
+        const cursor = structuredClone(settled.cursor) as AppleIMessageSyncCursor;
+        const coverage = (cursor.dayIndex as IMessageDayIndexData).coverage!;
+        if (scenario === "missing timestamp") delete coverage.listedAt;
+        else vi.setSystemTime(NOW - DAY_MS);
+        const source = newSource();
+        const result = await source.sync(cursor);
+        expect(result.documents).toEqual([]);
+        expect(result.presentExternalIds).toEqual(
+          settled.gateway.sorted().map((document) => document.externalId),
+        );
+        expect(
+          ((result.cursor as AppleIMessageSyncCursor).dayIndex as IMessageDayIndexData).coverage
+            ?.listedAt,
+        ).toBe(Date.now());
+        vi.setSystemTime(Date.now() + 30 * 60_000);
+        expect((await source.sync(result.cursor)).presentExternalIds).toBeUndefined();
+      },
+    );
+
     test("an offline gap cannot strand deletion evidence after the initial relisting window", async () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(NOW);
