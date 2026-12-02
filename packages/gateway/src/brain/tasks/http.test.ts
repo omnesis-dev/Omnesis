@@ -598,7 +598,12 @@ describe("Tasks Lab boundary", () => {
     await addTask("Pack a telescope cover");
     const status = await call("GET", "/status", undefined, reader);
     expect(status.status).toBe(200);
-    expect(status.json.lab).toEqual({ brain: false, tasks: true, watches: false });
+    expect(status.json.lab).toEqual({
+      brain: false,
+      tasks: true,
+      watches: false,
+      realtimeCalling: false,
+    });
     expect(status.json.labAvailable).toBe(true);
     expect(status.json.tasks.available).toBe(true);
   });
@@ -612,7 +617,12 @@ describe("Tasks Lab boundary", () => {
     const status = await call("GET", "/status", undefined, reader);
     expect(status.status).toBe(200);
     expect(status.json.tasks.available).toBe(false);
-    expect(status.json.lab).toEqual({ brain: true, tasks: false, watches: false });
+    expect(status.json.lab).toEqual({
+      brain: true,
+      tasks: false,
+      watches: false,
+      realtimeCalling: false,
+    });
     setLabFlag(db, "tasks", true);
     expect((await call("GET", `/tasks/${saved.task.id}`)).status).toBe(200);
   });
