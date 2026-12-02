@@ -11,7 +11,7 @@
       <img class="brand-logo" src="icons/icon-128.png" alt="" />
       <div>
         <div class="brand-title">Omnesis</div>
-        <div class="brand-sub">Browser Capture</div>
+        <div class="brand-sub">Browser capture</div>
       </div>
       <div class="brand-actions">
         <button
@@ -43,6 +43,11 @@
       <span id="state">…</span>
     </div>
 
+    <p class="popup-connect-intro">
+      Save the pages you read to your private index. Connect with your Omnesis account or a pairing
+      code.
+    </p>
+
     <p id="warn" class="warn-banner" role="alert"></p>
     <button id="ack-warning" class="secondary" type="button" hidden>
       Dismiss past-loss notice
@@ -57,13 +62,19 @@
       <dd id="current-page">checking…</dd>
       <dt>Last page synced</dt>
       <dd id="last-sync">—</dd>
-      <dt>Gateway checked</dt>
-      <dd id="last-checked">—</dd>
-      <dt>Paired</dt>
-      <dd id="paired-since">—</dd>
-      <dt>Can index pages</dt>
-      <dd id="scope">—</dd>
     </dl>
+
+    <details class="connection-details">
+      <summary>Connection details</summary>
+      <dl class="kv diagnostics">
+        <dt>Gateway checked</dt>
+        <dd id="last-checked">—</dd>
+        <dt>Paired</dt>
+        <dd id="paired-since">—</dd>
+        <dt>Can index pages</dt>
+        <dd id="scope">—</dd>
+      </dl>
+    </details>
 
     <!-- Exclude the active tab's site everywhere; shown for a page being watched. -->
     <div id="exclude-wrap" class="controls" hidden>
@@ -83,7 +94,11 @@
       <ul id="recent-list" class="recent-list"></ul>
     </details>
 
-    <button id="open-options" class="secondary" type="button">Pairing settings</button>
+    <button id="open-options" class="secondary" type="button">
+      <span class="popup-unpaired-label">Connect browser</span>
+      <span class="popup-paired-label">Settings</span>
+      <span class="popup-recovery-label">Review connection</span>
+    </button>
     <div id="notes-entry" class="controls" hidden>
       <p id="notes-entry-hint" class="hint" role="status"></p>
     </div>

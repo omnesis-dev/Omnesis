@@ -90,6 +90,7 @@ export class FakePageChrome {
   readonly openOptionsPage = { calls: 0 };
   readonly permissionRequests: chrome.permissions.Permissions[] = [];
   hostPermission = true;
+  readonly connectionOrigins = new Set<string>();
   contentScriptRegistered = true;
   activeTab: chrome.tabs.Tab | undefined = { id: 7, url: "https://news.example.com/story" };
   tabStatus: unknown = { state: "watching" };
@@ -145,12 +146,15 @@ export class FakePageChrome {
     permissions: {
       getAll: (): Promise<chrome.permissions.Permissions> =>
         Promise.resolve({
-          origins: this.hostPermission ? ["https://*/*"] : [],
+          origins: this.hostPermission
+            ? ["https://*/*", ...this.connectionOrigins]
+            : [...this.connectionOrigins],
           permissions: ["storage", "alarms"],
         }),
       request: (permissions: chrome.permissions.Permissions): Promise<boolean> => {
         this.permissionRequests.push(permissions);
-        this.hostPermission = true;
+        if (permissions.origins?.includes("https://*/*")) this.hostPermission = true;
+        else for (const origin of permissions.origins ?? []) this.connectionOrigins.add(origin);
         return Promise.resolve(true);
       },
     },

@@ -1134,7 +1134,8 @@ omnesis.example.com {
         </p>
         <div class="callout warn">
           <p>
-            The extension needs a certificate the browser trusts: Tailscale or mkcert, from
+            The extension needs a certificate the browser trusts: the public certificate on its
+            Omnesis address, Tailscale or mkcert, from
             <a href="#certificates">Certificates</a>. Its background worker cannot click through a
             certificate warning the way a tab can, so against the self-signed certificate, pairing
             and uploads fail; the popup reports the gateway as unreachable and keeps captures
@@ -1149,7 +1150,17 @@ omnesis.example.com {
           >
           (Chrome 130 or newer). In the portal, the Sources page links to the listing until the Web
           Pages source exists. Choosing <strong>Web Pages</strong> in <strong>Add a source</strong>
-          also opens the extension installation and pairing guide. Then mint a code under
+          also opens the extension installation and pairing guide. In the extension's Options,
+          choose
+          <strong>Sign in to Omnesis</strong>. Use Google or a passkey already linked to your
+          Omnesis account and choose your gateway. On a device you already use, approve the browser
+          only if its code matches, then confirm the comparison in the extension. The next screen
+          sets up capture: enter your Chrome profile name, read and accept the capture disclosure,
+          then choose <strong>Start capturing</strong> and grant Chrome access to HTTPS pages. Keep
+          the Options tab open until connected. Closing or reloading it cancels unfinished setup.
+        </p>
+        <p>
+          You can also connect without account sign-in. Mint a code under
           <strong>Settings → Devices → Pair device → Browser extension</strong>, or from the CLI:
         </p>
         <div class="term">
@@ -1174,11 +1185,13 @@ omnesis.example.com {
           <code>unknown</code> otherwise.
         </p>
         <p>
-          On the extension's Options page, enter the Chrome profile name shown in Chrome's profile
-          menu, the gateway URL and the code. Chrome does not tell extensions its profile name, so
-          this label marks every visit from this browser; you can change it later on the same page.
-          Pairing asks Chrome for access to HTTPS pages, which the capture needs; if you decline,
-          pairing stops and says why. The extension stores a token scoped to
+          For the pairing-code option, enter the gateway URL and code on the extension's Options
+          page and continue to capture setup. Enter the Chrome profile name shown in Chrome's
+          profile menu. Chrome does not tell extensions its profile name, so this label marks every
+          visit from this browser; you can change it later in settings. Signing in requests access
+          only to the account and gateway hosts; capture setup asks Chrome for access to HTTPS
+          pages, which the capture needs; if you decline, pairing stops and says why. The extension
+          stores a token scoped to
           <code>write:web</code> only.
         </p>
         <p>

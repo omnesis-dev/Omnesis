@@ -1,28 +1,24 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Copyright (c) 2026 Adrien Conrath */
 
-/*
- * Dark theme mirroring the Omnesis portal (packages/gateway/portal/css/style.css):
- * the same GitHub-dark palette, Inter type, and blue accent, so the extension
- * feels like part of the product rather than a bare browser dialog.
- */
+/* A single quiet surface, restrained separators and a shared blue action accent. */
 :root {
-  --bg: #0d1117;
-  --bg-card: #161b22;
-  --bg-inset: #010409;
-  --bg-hover: #30363d;
-  --border: #30363d;
-  --border-light: #21262d;
-  --text: #e6edf3;
-  --text-secondary: #8b949e;
-  --text-muted: #6e7681;
-  --accent: #58a6ff;
-  --accent-hover: #79c0ff;
-  --on-accent: #ffffff;
-  --success: #3fb950;
-  --danger: #f85149;
-  --warning: #d29922;
-  --radius: 10px;
+  --bg: #17191d;
+  --bg-card: #17191d;
+  --bg-inset: #17191d;
+  --bg-hover: #24272d;
+  --border: #3c414b;
+  --border-light: #2d3139;
+  --text: #edf0f5;
+  --text-secondary: #b1b7c2;
+  --text-muted: #8f98a7;
+  --accent: #8ab4ff;
+  --accent-hover: #a7c6ff;
+  --on-accent: #14213a;
+  --success: #8dcea4;
+  --danger: #ff9b95;
+  --warning: #eac77b;
+  --radius: 6px;
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
   --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
@@ -38,8 +34,27 @@ body {
   margin: 0;
   padding: 20px;
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
+}
+
+.account-gateway-list {
+  display: grid;
+  gap: 8px;
+}
+
+.account-gateway {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.account-verification-code {
+  color: var(--text);
+  font-family: ui-monospace, monospace;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  margin: 12px 0;
 }
 
 /* ── Brand header ─────────────────────────────────────────── */
@@ -123,7 +138,7 @@ code {
  * the popup by a scrollbar's width, but the fixed-width body does not reflow
  * into it, so a blank strip appears on the right. Capping the body at that
  * ceiling keeps the document inside the popup, and the body scrolls within its
- * own 288px instead. The viewport's overflow is set on <html> so the body's
+ * own 320px instead. The viewport's overflow is set on <html> so the body's
  * overflow applies to the body itself rather than propagating to the viewport.
  */
 html:has(> .popup) {
@@ -131,10 +146,10 @@ html:has(> .popup) {
 }
 
 .popup {
-  width: 288px;
+  width: 320px;
   max-height: 600px;
   overflow-y: auto;
-  padding: 16px;
+  padding: 20px;
 }
 
 .popup .brand {
@@ -144,14 +159,10 @@ html:has(> .popup) {
 .status-pill {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 5px 11px;
-  font-size: 12.5px;
-  font-weight: 550;
-  margin-bottom: 12px;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  margin: 4px 0 18px;
 }
 
 .status-dot {
@@ -164,7 +175,6 @@ html:has(> .popup) {
 
 body[data-paired="true"] .status-dot {
   background: var(--success);
-  box-shadow: 0 0 0 3px rgba(63, 185, 80, 0.18);
 }
 
 /* Fail-loud banner: hidden unless the popup flags a server-side rejection. */
@@ -193,13 +203,10 @@ body[data-notice="true"] .warn-banner {
 .kv {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 8px 14px;
-  margin: 0 0 14px;
-  font-size: 12.5px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 12px 14px;
+  gap: 10px 16px;
+  margin: 0 0 16px;
+  font-size: 12px;
+  padding: 0;
 }
 
 .kv dt {
@@ -209,23 +216,21 @@ body[data-notice="true"] .warn-banner {
 .kv dd {
   margin: 0;
   text-align: right;
-  word-break: break-all;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 
-/* When paused, tint the status dot amber so the pill reads "paused" at a glance. */
+/* When paused, tint the status dot amber so the status reads "paused" at a glance. */
 body[data-paused="true"] .status-dot {
   background: var(--warning, #d29922);
-  box-shadow: 0 0 0 3px rgba(210, 153, 34, 0.18);
 }
 
 /* A warning (bad token/scope, removed/paused source, offline) turns the dot red
-   so the pill can't read as a healthy green "Capturing" next to the error
+   so the status can't read as a healthy green "Capturing" next to the error
    banner. Declared last so it wins over the paired-green and paused-amber
    rules above. */
 body[data-warn="true"] .status-dot {
   background: var(--danger, #f85149);
-  box-shadow: 0 0 0 3px rgba(248, 81, 73, 0.18);
 }
 
 /* ── Capture controls (pause) ─────────────────────────────── */
@@ -301,18 +306,99 @@ button.chip {
   font-variant-numeric: tabular-nums;
 }
 
-/* ── Card (options page) ──────────────────────────────────── */
+/* ── Settings page ────────────────────────────────────────── */
+.options-page {
+  padding: 40px 24px 64px;
+}
+
 .card {
-  max-width: 30rem;
-  margin: 8px auto;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 24px;
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 0;
+}
+
+.options-page > .card + .card {
+  margin-top: 36px;
+  padding-top: 28px;
+  border-top: 1px solid var(--border-light);
 }
 
 .card .brand {
-  margin-bottom: 16px;
+  margin-bottom: 30px;
+}
+
+.options-page .brand-logo {
+  width: 28px;
+  height: 28px;
+}
+
+.page-title {
+  font-size: 25px;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+  margin: 0 0 10px;
+}
+
+.page-description {
+  color: var(--text-secondary);
+  margin: 0 0 28px;
+  max-width: 38rem;
+}
+
+h2 {
+  font-size: 15px;
+  line-height: 1.4;
+  font-weight: 600;
+  margin: 0 0 12px;
+  letter-spacing: -0.01em;
+}
+
+.settings-section,
+#pair-form {
+  border-top: 1px solid var(--border-light);
+  padding-top: 24px;
+  margin-top: 28px;
+}
+
+#profile-label {
+  max-width: 23rem;
+}
+
+#pair-form input {
+  max-width: 29rem;
+}
+
+.pairing-help {
+  margin-bottom: 18px;
+}
+
+summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+summary:hover {
+  color: var(--text);
+}
+
+.connection-details {
+  border-top: 1px solid var(--border-light);
+  padding-top: 12px;
+  margin: 0 0 18px;
+}
+
+.connection-details .kv {
+  margin-top: 14px;
+}
+
+@media (max-width: 600px) {
+  .options-page {
+    padding: 28px 20px 48px;
+  }
+  .page-title {
+    font-size: 23px;
+  }
 }
 
 label {
@@ -322,13 +408,13 @@ label {
   font-size: 12.5px;
 }
 
-input {
+input:not([type="checkbox"]) {
   width: 100%;
   padding: 9px 11px;
   background: var(--bg-inset);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius);
   font-size: 13px;
   font-family: inherit;
 }
@@ -344,32 +430,50 @@ input:focus {
 }
 
 .capture-disclosure {
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.capture-disclosure h2 {
   color: var(--text);
-  padding: 12px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius);
-  background: rgba(88, 166, 255, 0.08);
 }
 
 .capture-disclosure p {
-  margin: 0;
+  margin: 0 0 10px;
 }
 
 .capture-disclosure a {
-  color: var(--accent-hover);
+  color: var(--accent);
+}
+
+.capture-details {
+  margin-top: 12px;
+}
+.capture-details p {
+  margin: 10px 0 0;
+}
+
+.consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  color: var(--text);
+  font-weight: 500;
+  font-size: 12px;
+  line-height: 1.55;
 }
 
 .capture-disclosure .consent {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 12px 0 0;
+  margin: 18px 0 0;
 }
 
-.capture-disclosure input[type="checkbox"] {
+input[type="checkbox"] {
   flex: none;
-  width: auto;
-  margin-top: 2px;
+  width: 14px;
+  height: 14px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
 }
 
 .hint {
@@ -381,12 +485,12 @@ input:focus {
 /* ── Buttons ──────────────────────────────────────────────── */
 button {
   margin-top: 18px;
-  width: 100%;
+  width: auto;
   background: var(--accent);
   color: var(--on-accent);
-  border: none;
-  border-radius: 8px;
-  padding: 9px 16px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  padding: 8px 14px;
   font-size: 13px;
   font-weight: 600;
   font-family: inherit;
@@ -396,6 +500,16 @@ button {
 
 button:hover {
   background: var(--accent-hover);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button:focus-visible,
+summary:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }
 
 button.secondary {
@@ -408,16 +522,11 @@ button.secondary:hover {
   background: var(--bg-hover);
 }
 
-.options-page .controls button {
-  width: fit-content;
-}
-
 /* ── Paired block ─────────────────────────────────────────── */
 .paired {
-  background: var(--bg-inset);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 14px 16px;
+  border-top: 1px solid var(--border-light);
+  padding: 24px 0 0;
+  margin-top: 28px;
 }
 
 .paired p {
@@ -425,7 +534,17 @@ button.secondary:hover {
 }
 
 .paired .ok-line {
-  font-weight: 600;
+  font-weight: 500;
+}
+
+.paired .ok-line::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+  margin-right: 8px;
 }
 
 /* ── Shared exclusions (options page) ──────────────────────────────── */
@@ -505,7 +624,7 @@ button.secondary:hover {
   color: inherit;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
 .notes-panel blockquote {
   margin: 12px 0;
@@ -529,7 +648,7 @@ button.secondary:hover {
   align-items: center;
   gap: 8px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius);
   padding: 3px 10px;
   background: var(--bg-card);
 }
@@ -588,7 +707,7 @@ button.secondary:hover {
   border-radius: 12px;
 }
 .find-result.selected {
-  background: rgba(88, 166, 255, 0.07);
+  background: var(--bg-hover);
   border-color: rgba(88, 166, 255, 0.22);
 }
 .find-result-open {
@@ -613,7 +732,7 @@ button.secondary:hover {
   outline: none;
 }
 .find-result:focus-within {
-  background: rgba(88, 166, 255, 0.07);
+  background: var(--bg-hover);
   border-color: rgba(88, 166, 255, 0.22);
 }
 .find-icon {
@@ -773,7 +892,7 @@ button.secondary:hover {
 }
 .saved-note-item[aria-current="true"] {
   border-color: var(--accent);
-  background: rgba(88, 166, 255, 0.07);
+  background: var(--bg-hover);
 }
 
 .find-brand-mark,
@@ -791,21 +910,180 @@ button.secondary:hover {
   flex-shrink: 0;
   width: 32px;
   height: 32px;
-  background-color: #58a6ff;
+  background-color: var(--accent);
   -webkit-mask: url(icons/omnesis-mark.svg) no-repeat center / contain;
   mask: url(icons/omnesis-mark.svg) no-repeat center / contain;
 }
 .find-page .brand-title {
   font-size: 14px;
   font-weight: 700;
-  letter-spacing: 1px;
+  letter-spacing: -0.01em;
   color: var(--text);
 }
 .find-page .find-brand-sub {
   display: block;
   font-size: 10px;
   color: var(--text-muted);
-  letter-spacing: 0.5px;
+  letter-spacing: 0;
   margin-top: 2px;
-  text-transform: uppercase;
+}
+
+/* Keep setup actions distinct from the compact capture controls. */
+#account-pairing {
+  margin-top: 6px;
+}
+#account-pairing > .hint {
+  margin-top: 8px;
+}
+#account-status:empty,
+#status:empty {
+  display: none;
+}
+#account-verification {
+  padding-left: 16px;
+  border-left: 2px solid var(--accent);
+}
+#account-gateways {
+  margin-top: 22px;
+}
+.account-gateway {
+  margin-top: 0;
+}
+.popup #open-options {
+  margin-top: 4px;
+}
+.popup .btn-row {
+  gap: 6px;
+}
+.popup .controls {
+  margin-bottom: 18px;
+}
+.popup .brand-logo {
+  width: 30px;
+  height: 30px;
+}
+.popup #exclude-site {
+  white-space: normal;
+  text-align: left;
+}
+.notes-panel .brand {
+  margin-bottom: 24px;
+}
+.notes-panel .btn-row {
+  flex-wrap: wrap;
+}
+.notes-panel .btn-row button {
+  margin-top: 8px;
+}
+
+#pair-submit {
+  display: block;
+}
+.popup-connect-intro {
+  color: var(--text-secondary);
+  font-size: 12px;
+  margin: 0 0 18px;
+}
+.popup[data-paired="false"] .kv,
+.popup[data-paired="false"] .connection-details,
+.popup[data-paired="false"] .popup-paired-label,
+.popup[data-paired="true"] .popup-connect-intro,
+.popup[data-paired="true"] .popup-unpaired-label,
+.find-page .notes-brand-sub {
+  display: none;
+}
+.popup[data-paired="false"] #open-options {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: transparent;
+}
+.popup[data-paired="false"] .status-pill {
+  margin-bottom: 8px;
+}
+
+/* The destination gets a full line; secondary status values stay easy to scan. */
+.popup > .kv > dt:first-child,
+.popup > .kv > dd:first-of-type {
+  grid-column: 1 / -1;
+}
+.popup > .kv > dd:first-of-type {
+  text-align: left;
+  margin-top: -7px;
+  margin-bottom: 3px;
+  color: var(--text);
+}
+.note-context strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.notes-panel blockquote {
+  color: var(--text-secondary);
+  border-left-color: var(--accent);
+}
+
+/* Setup is a sequence: connect first, choose capture settings second. */
+.options-page:has(#onboarding-connect:not([hidden])) .card,
+.options-page:has(#capture-setup-actions:not([hidden])) .card {
+  max-width: 32rem;
+}
+.manual-connection {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border-light);
+}
+.manual-connection > summary {
+  font-size: 13px;
+  font-weight: 500;
+}
+.manual-connection #pair-form {
+  border: 0;
+  margin-top: 16px;
+  padding-top: 0;
+}
+#capture-setup-form > label:first-child {
+  margin-top: 24px;
+}
+.setup-actions {
+  margin-top: 20px;
+  gap: 8px;
+}
+.setup-actions button {
+  margin-top: 0;
+}
+[hidden] {
+  display: none !important;
+}
+
+.setup-destination {
+  color: var(--text-secondary);
+  font-size: 12px;
+  margin: -10px 0 28px;
+  overflow-wrap: anywhere;
+}
+
+.paired strong,
+.exclusion-item span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.connection-permissions {
+  margin: 12px 0 0;
+}
+.connection-permissions > .hint {
+  margin-top: 10px;
+}
+.popup-recovery-label {
+  display: none;
+}
+.popup[data-paired="true"][data-warn="true"] .popup-recovery-label {
+  display: inline;
+}
+.popup[data-paired="true"][data-warn="true"] .popup-paired-label {
+  display: none;
+}
+.popup[data-paired="true"][data-warn="true"] #open-options {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: transparent;
 }

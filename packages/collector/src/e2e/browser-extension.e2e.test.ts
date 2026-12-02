@@ -214,6 +214,29 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
     return page;
   }
 
+  async function connectManually(
+    options: Page,
+    gatewayUrl: string,
+    pairingCode: string,
+    profileLabel: string,
+  ): Promise<void> {
+    await options.locator("#onboarding-connect").waitFor({ state: "visible" });
+    expect(await options.locator("#capture-setup-form").isVisible()).toBe(false);
+    if (!(await options.locator("#pair-form").isVisible()))
+      await options.locator(".manual-connection > summary").click();
+    await options.fill("#gateway-url", gatewayUrl);
+    await options.fill("#pairing-code", pairingCode);
+    await options.click("#pair-submit");
+    await options.locator("#capture-setup-form").waitFor({ state: "visible" });
+    const beforeCapture = await extensionStorage();
+    expect(beforeCapture["omnesis.pairing.v1"]).toBeUndefined();
+    expect(beforeCapture["omnesis.token.v1"]).toBeUndefined();
+    await options.fill("#profile-label", profileLabel);
+    await options.check("#capture-consent");
+    await options.click("#capture-start");
+    await options.locator("#paired").waitFor({ state: "visible", timeout: 30_000 });
+  }
+
   test("the test build pins the extension id and pre-grants site access", async () => {
     expect(new URL(worker.url()).host).toBe(TEST_EXTENSION_ID);
     const granted = await worker.evaluate(() => chrome.permissions.getAll());
@@ -228,12 +251,7 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
     expect(minted.pairingCode).toBeTruthy();
 
     const options = await openPage(optionsUrl);
-    await options.fill("#profile-label", "Personal");
-    await options.fill("#gateway-url", harness.gatewayUrl);
-    await options.fill("#pairing-code", minted.pairingCode);
-    await options.check("#capture-consent");
-    await options.click("#pair-submit");
-    await options.locator("#paired").waitFor({ state: "visible", timeout: 30_000 });
+    await connectManually(options, harness.gatewayUrl, minted.pairingCode, "Personal");
     expect(await options.locator("#paired-scopes").textContent()).toContain("write:web");
     await options.close();
 
@@ -905,7 +923,7 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
   test("unpair clears the credential, the queue and every staged capture", async () => {
     const options = await openPage(optionsUrl);
     await options.click("#unpair");
-    await options.locator("#pair-form").waitFor({ state: "visible", timeout: 30_000 });
+    await options.locator("#onboarding-connect").waitFor({ state: "visible", timeout: 30_000 });
     await options.close();
 
     const storage = await extensionStorage();
@@ -955,13 +973,7 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
       const options = await openPage(optionsUrl);
       // This also supports running the stable regression after only selected feature tests.
       if (await options.locator("#unpair").isVisible()) await options.locator("#unpair").click();
-      await options.locator("#pair-form").waitFor({ state: "visible" });
-      await options.fill("#profile-label", "Stable browser");
-      await options.fill("#gateway-url", stable.gatewayUrl);
-      await options.fill("#pairing-code", minted.pairingCode);
-      await options.check("#capture-consent");
-      await options.click("#pair-submit");
-      await options.locator("#paired").waitFor({ state: "visible", timeout: 30_000 });
+      await connectManually(options, stable.gatewayUrl, minted.pairingCode, "Stable browser");
       const notes = await options.evaluate(() =>
         chrome.runtime.sendMessage({ type: "notes-status" }),
       );

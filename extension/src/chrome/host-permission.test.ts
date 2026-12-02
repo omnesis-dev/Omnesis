@@ -8,11 +8,34 @@ import {
   hasCapturePermission,
   needsCapturePermissionRepair,
   requestCapturePermission,
+  requestAccountPermission,
   revokeCapturePermission,
 } from "./host-permission.js";
 import { CAPTURE_CONTENT_SCRIPT } from "./content-registration.js";
 
 describe("capture host permission", () => {
+  it("grants only the connection host before capture setup, without broad HTTPS access", async () => {
+    const request = vi.fn(() => Promise.resolve(true));
+    await requestAccountPermission("https://gateway.example.test:7443", request);
+    expect(request).toHaveBeenCalledExactlyOnceWith({
+      origins: ["https://gateway.example.test/*"],
+    });
+    await expect(
+      hasCapturePermission(() => Promise.resolve({ origins: ["https://gateway.example.test/*"] })),
+    ).resolves.toBe(false);
+  });
+
+  it("refuses wildcard connection grants and reports a declined connection permission", async () => {
+    const request = vi.fn(() => Promise.resolve(false));
+    await expect(requestAccountPermission("https://*.example.test", request)).rejects.toThrow(
+      /requires/,
+    );
+    expect(request).not.toHaveBeenCalled();
+    await expect(requestAccountPermission("https://gateway.example.test", request)).rejects.toThrow(
+      /not granted/,
+    );
+  });
+
   it("requests exactly the configured HTTPS origins", async () => {
     const request = vi.fn(() => Promise.resolve(true));
 
