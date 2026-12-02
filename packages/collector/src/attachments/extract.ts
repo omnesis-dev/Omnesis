@@ -106,16 +106,14 @@ export function createAttachmentExtractor(deps: AttachmentExtractorDeps = {}) {
         // scanned / image-only PDFs when an `ocr` fn is available.
         return extractPdfText(data, { ...opts, ocr });
 
-      // Office documents
+      // Office, OpenDocument and structured text formats
       case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
       case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
       case "application/vnd.openxmlformats-officedocument.presentationml.presentation":
-      // Legacy Office documents
       case "application/msword":
       case "application/vnd.ms-excel":
       case "application/x-msexcel":
       case "application/vnd.ms-powerpoint":
-      // OpenDocument documents
       case "application/vnd.oasis.opendocument.text":
       case "application/vnd.oasis.opendocument.spreadsheet":
       case "application/vnd.oasis.opendocument.presentation":
