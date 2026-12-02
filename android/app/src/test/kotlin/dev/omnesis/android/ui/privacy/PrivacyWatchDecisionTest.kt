@@ -30,11 +30,33 @@ class PrivacyWatchDecisionTest {
         assertEquals(PrivacyWatchDecision.POLICY_REFUSED, decision("denied", review, policy))
         assertEquals(PrivacyWatchDecision.OWNER_APPROVED, decision("approved", review, owner))
         assertEquals(PrivacyWatchDecision.OWNER_APPROVED, decision("approved", null, PrivacySubscriptionResolver.OPERATOR))
-        assertEquals(PrivacyWatchDecision.OWNER_APPROVED, decision("approved", null, null))
+        assertEquals(PrivacyWatchDecision.APPROVED, decision("approved", review, null))
         assertEquals(PrivacyWatchDecision.OWNER_DECLINED, decision("denied", null, owner))
-        assertEquals(PrivacyWatchDecision.OWNER_DECLINED, decision("denied", null, null))
+        assertEquals(PrivacyWatchDecision.OWNER_DECLINED, decision("denied", null, PrivacySubscriptionResolver.OPERATOR))
+        assertEquals(PrivacyWatchDecision.NOT_ALLOWED, decision("denied", review, null))
         assertEquals(PrivacyWatchDecision.WAITING, decision("pending", null, null))
         assertEquals(PrivacyWatchDecision.EXPIRED, decision("expired", review, null))
+    }
+
+    @Test
+    fun onlyPendingWaitsAndAnUnknownStatusSaysSo() {
+        for (status in listOf("a-future-status", "", "active")) {
+            assertEquals(status, PrivacyWatchDecision.UNKNOWN, decision(status, review(), null))
+        }
+        assertEquals(
+            "This gateway reported a status this app can't read.",
+            privacyWatchDecisionNote(PrivacyWatchDecision.UNKNOWN),
+        )
+        PrivacyWatchDecision.entries.filter { it != PrivacyWatchDecision.UNKNOWN }.forEach {
+            assertEquals(null, privacyWatchDecisionNote(it))
+        }
+    }
+
+    @Test
+    fun aLaterRevisionAsksToChangeAWatch() {
+        val agent = approval().integration
+        assertEquals("Stellar Assistant asked for a watch", privacyWatchRequestTitle(agent, 1))
+        assertEquals("Stellar Assistant asked to change a watch", privacyWatchRequestTitle(agent, 2))
     }
 
     @Test
@@ -45,8 +67,11 @@ class PrivacyWatchDecisionTest {
             PrivacyWatchDecision.POLICY_REFUSED to PrivacyOutcomeDisplay(PrivacyTone.KEPT, "Refused by your privacy policy"),
             PrivacyWatchDecision.OWNER_APPROVED to PrivacyOutcomeDisplay(PrivacyTone.RELEASED, "You approved"),
             PrivacyWatchDecision.OWNER_DECLINED to PrivacyOutcomeDisplay(PrivacyTone.KEPT, "You declined"),
+            PrivacyWatchDecision.APPROVED to PrivacyOutcomeDisplay(PrivacyTone.RELEASED, "Approved"),
+            PrivacyWatchDecision.NOT_ALLOWED to PrivacyOutcomeDisplay(PrivacyTone.KEPT, "Not allowed"),
             PrivacyWatchDecision.WAITING to PrivacyOutcomeDisplay(PrivacyTone.REVIEW, "Waiting for you"),
             PrivacyWatchDecision.EXPIRED to PrivacyOutcomeDisplay(PrivacyTone.WAITING, "Expired without a decision"),
+            PrivacyWatchDecision.UNKNOWN to PrivacyOutcomeDisplay(PrivacyTone.WAITING, "Status not recognised"),
         )
         assertEquals(PrivacyWatchDecision.entries.toSet(), expected.keys)
         expected.forEach { (decision, display) -> assertEquals(display, privacyWatchDecisionDisplay(decision)) }
@@ -61,6 +86,8 @@ class PrivacyWatchDecisionTest {
             PrivacyWatchDecision.POLICY_REFUSED,
             privacyWatchDecision(row.copy(status = "denied", resolvedBy = PrivacySubscriptionResolver.POLICY, reviewed = true)),
         )
+        assertEquals(PrivacyWatchDecision.APPROVED, privacyWatchDecision(row.copy(status = "approved")))
+        assertEquals(PrivacyWatchDecision.UNKNOWN, privacyWatchDecision(row.copy(status = "a-future-status")))
     }
 
     @Test

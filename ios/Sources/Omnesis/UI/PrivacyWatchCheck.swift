@@ -16,12 +16,13 @@ struct PrivacyWatchRequestHeader: View {
     let detail: PrivacySubscriptionApprovalDetail
 
     var body: some View {
-        let display = privacyWatchDecisionDisplay(privacyWatchDecision(detail))
+        let decision = privacyWatchDecision(detail)
+        let display = privacyWatchDecisionDisplay(decision)
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             HStack(alignment: .firstTextBaseline) {
                 PrivacyActorLine(
                     kind: .external,
-                    label: "\(externalAgentNarrativeName(detail.integration)) asked for a watch"
+                    label: privacyWatchRequestTitle(integration: detail.integration, revision: detail.revision)
                 )
                 Spacer(minLength: Theme.Spacing.sm)
                 Text(privacyRelativeDate(detail.createdAt))
@@ -30,6 +31,12 @@ struct PrivacyWatchRequestHeader: View {
             }
             PrivacyChip(text: display.label, tone: display.tone)
                 .accessibilityIdentifier("privacy-watch-decision")
+            if let note = privacyWatchDecisionNote(decision) {
+                Text(note)
+                    .scaledFont(size: 12)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }

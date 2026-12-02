@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
+import dev.omnesis.android.transport.dto.PrivacyExternalAgentIdentity
 import dev.omnesis.android.transport.dto.PrivacyReviewRecord
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalDetail
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalSummary
@@ -31,39 +32,50 @@ import dev.omnesis.android.ui.common.TimeFormat
 // reviewed under. A watch is reviewed for whether its existence signal may leave Omnesis, so the
 // record is the same one an exchange carries.
 
-/** What became of a watch request, as its detail screen states it. */
+/** What became of a watch request, as its detail screen and list row state it. */
 internal enum class PrivacyWatchDecision {
     POLICY_ALLOWED,
     POLICY_ASKED,
     POLICY_REFUSED,
     OWNER_APPROVED,
     OWNER_DECLINED,
+
+    /**
+     * Approved or denied with no recorded decider: the outcome is known, who made it is not, so
+     * neither the owner nor the policy is named.
+     */
+    APPROVED,
+    NOT_ALLOWED,
     WAITING,
     EXPIRED,
+
+    /** A status this app does not know how to read. */
+    UNKNOWN,
 }
 
 /**
  * Who decided a watch request, and which way. A pending request the privacy policy reviewed is
- * one it brought to the owner; one with no review waits on the owner alone. A decision with no
- * recorded decider comes from a gateway whose only decider was the owner.
+ * one it brought to the owner; one with no review waits on the owner alone. The owner and the
+ * operator are the same person to the app, so either reads as "you".
  */
 internal fun privacyWatchDecision(
     status: String,
     resolvedBy: PrivacySubscriptionResolver?,
     reviewed: Boolean,
 ): PrivacyWatchDecision = when (status) {
-    "approved" -> if (resolvedBy == PrivacySubscriptionResolver.POLICY) {
-        PrivacyWatchDecision.POLICY_ALLOWED
-    } else {
-        PrivacyWatchDecision.OWNER_APPROVED
+    "pending" -> if (reviewed) PrivacyWatchDecision.POLICY_ASKED else PrivacyWatchDecision.WAITING
+    "approved" -> when (resolvedBy) {
+        PrivacySubscriptionResolver.POLICY -> PrivacyWatchDecision.POLICY_ALLOWED
+        PrivacySubscriptionResolver.OWNER, PrivacySubscriptionResolver.OPERATOR -> PrivacyWatchDecision.OWNER_APPROVED
+        null -> PrivacyWatchDecision.APPROVED
     }
-    "denied" -> if (resolvedBy == PrivacySubscriptionResolver.POLICY) {
-        PrivacyWatchDecision.POLICY_REFUSED
-    } else {
-        PrivacyWatchDecision.OWNER_DECLINED
+    "denied" -> when (resolvedBy) {
+        PrivacySubscriptionResolver.POLICY -> PrivacyWatchDecision.POLICY_REFUSED
+        PrivacySubscriptionResolver.OWNER, PrivacySubscriptionResolver.OPERATOR -> PrivacyWatchDecision.OWNER_DECLINED
+        null -> PrivacyWatchDecision.NOT_ALLOWED
     }
     "expired" -> PrivacyWatchDecision.EXPIRED
-    else -> if (reviewed) PrivacyWatchDecision.POLICY_ASKED else PrivacyWatchDecision.WAITING
+    else -> PrivacyWatchDecision.UNKNOWN
 }
 
 internal fun privacyWatchDecision(detail: PrivacySubscriptionApprovalDetail): PrivacyWatchDecision =
@@ -75,7 +87,7 @@ internal fun privacyWatchDecision(summary: PrivacySubscriptionApprovalSummary): 
 
 /**
  * The outcome line's words and tone. Green when the watch may run, amber when it waits on the
- * owner or was refused, grey once it lapsed.
+ * owner or was refused, grey once it lapsed or when the status cannot be read.
  */
 internal fun privacyWatchDecisionDisplay(decision: PrivacyWatchDecision): PrivacyOutcomeDisplay = when (decision) {
     PrivacyWatchDecision.POLICY_ALLOWED -> PrivacyOutcomeDisplay(PrivacyTone.RELEASED, "Allowed by your privacy policy")
@@ -83,8 +95,27 @@ internal fun privacyWatchDecisionDisplay(decision: PrivacyWatchDecision): Privac
     PrivacyWatchDecision.POLICY_REFUSED -> PrivacyOutcomeDisplay(PrivacyTone.KEPT, "Refused by your privacy policy")
     PrivacyWatchDecision.OWNER_APPROVED -> PrivacyOutcomeDisplay(PrivacyTone.RELEASED, "You approved")
     PrivacyWatchDecision.OWNER_DECLINED -> PrivacyOutcomeDisplay(PrivacyTone.KEPT, "You declined")
+    PrivacyWatchDecision.APPROVED -> PrivacyOutcomeDisplay(PrivacyTone.RELEASED, "Approved")
+    PrivacyWatchDecision.NOT_ALLOWED -> PrivacyOutcomeDisplay(PrivacyTone.KEPT, "Not allowed")
     PrivacyWatchDecision.WAITING -> PrivacyOutcomeDisplay(PrivacyTone.REVIEW, "Waiting for you")
     PrivacyWatchDecision.EXPIRED -> PrivacyOutcomeDisplay(PrivacyTone.WAITING, "Expired without a decision")
+    PrivacyWatchDecision.UNKNOWN -> PrivacyOutcomeDisplay(PrivacyTone.WAITING, "Status not recognised")
+}
+
+/**
+ * The sentence beneath the outcome when the outcome alone does not explain itself: a status this
+ * app cannot read.
+ */
+internal fun privacyWatchDecisionNote(decision: PrivacyWatchDecision): String? =
+    if (decision == PrivacyWatchDecision.UNKNOWN) "This gateway reported a status this app can't read." else null
+
+/**
+ * The request's headline. A revision past the first is the agent asking to change a watch it
+ * already has, not asking for a new one.
+ */
+internal fun privacyWatchRequestTitle(integration: PrivacyExternalAgentIdentity, revision: Int): String {
+    val name = externalAgentNarrativeName(integration)
+    return if (revision > 1) "$name asked to change a watch" else "$name asked for a watch"
 }
 
 /** Who asked for the watch, and what became of the request. */
@@ -98,7 +129,7 @@ internal fun PrivacyWatchRequestHead(detail: PrivacySubscriptionApprovalDetail) 
         ) {
             PrivacyActor(
                 PrivacyActorKind.EXTERNAL,
-                "${externalAgentNarrativeName(detail.integration)} asked for a watch",
+                privacyWatchRequestTitle(detail.integration, detail.revision),
                 Modifier.weight(1f),
             )
             if (detail.createdAt > 0) {
@@ -110,7 +141,11 @@ internal fun PrivacyWatchRequestHead(detail: PrivacySubscriptionApprovalDetail) 
                 )
             }
         }
-        PrivacyChip(privacyWatchDecisionDisplay(privacyWatchDecision(detail)))
+        val decision = privacyWatchDecision(detail)
+        PrivacyChip(privacyWatchDecisionDisplay(decision))
+        privacyWatchDecisionNote(decision)?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = OmTheme.colors.textSecondary)
+        }
     }
 }
 

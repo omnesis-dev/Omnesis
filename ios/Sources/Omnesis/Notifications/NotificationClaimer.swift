@@ -151,7 +151,7 @@ public struct ClaimedNotification: Decodable, Equatable, Sendable {
             // lands on the firing's line of the watch's ledger.
             if let conversationId, !conversationId.isEmpty {
                 ["kind": "agent-answer", "targetId": conversationId]
-            } else if let firingKey {
+            } else if let firingKey, !firingKey.isEmpty {
                 ["kind": "watch-firing", "watchId": watchId, "firingKey": firingKey]
             } else {
                 ["kind": "watch", "targetId": watchId]

@@ -1160,8 +1160,17 @@ class PrivacyScreenshotTest {
                     sharedAt = sharedExchange.sharedAt?.minus(86_400_000),
                 ),
             ),
-            subscriptionApprovals = listOf(watchRequest),
-            subscriptionApprovalsTotalCount = 1,
+            subscriptionApprovals = listOf(
+                watchRequest,
+                watchRequest.copy(
+                    id = "subscription-approval-clinic",
+                    interpretedCondition = PrivacyInterpretedCondition(
+                        summary = "A clinic appointment reminder arrives",
+                    ),
+                    reviewed = true,
+                ),
+            ),
+            subscriptionApprovalsTotalCount = 2,
             reviewerHealth = PrivacyReviewerHealth(
                 status = "attention",
                 recentOperationalFailureCount = 3,

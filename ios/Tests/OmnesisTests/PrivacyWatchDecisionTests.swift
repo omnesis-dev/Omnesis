@@ -53,7 +53,7 @@ final class PrivacyWatchDecisionTests: XCTestCase {
         let detail = try decode(extra: "")
         XCTAssertNil(detail.privacyReview)
         XCTAssertNil(detail.resolvedBy)
-        XCTAssertEqual(privacyWatchDecision(detail), .ownerApproved)
+        XCTAssertEqual(privacyWatchDecision(detail), .approved)
     }
 
     func testNullsAndAnUnknownDeciderReadAsNone() throws {
@@ -92,9 +92,38 @@ final class PrivacyWatchDecisionTests: XCTestCase {
         XCTAssertEqual(try decision("approved", reviewed: true, resolvedBy: "owner"), .ownerApproved)
         XCTAssertEqual(try decision("approved", resolvedBy: "operator"), .ownerApproved)
         XCTAssertEqual(try decision("denied", resolvedBy: "owner"), .ownerDeclined)
-        XCTAssertEqual(try decision("denied"), .ownerDeclined)
+        XCTAssertEqual(try decision("denied", resolvedBy: "operator"), .ownerDeclined)
+        XCTAssertEqual(try decision("approved", reviewed: true), .approved)
+        XCTAssertEqual(try decision("denied", reviewed: true), .notAllowed)
         XCTAssertEqual(try decision("pending"), .waiting)
         XCTAssertEqual(try decision("expired", reviewed: true), .expired)
+    }
+
+    func testOnlyPendingWaitsAndAnUnknownStatusSaysSo() throws {
+        for status in ["a-future-status", "", "active"] {
+            let detail = try decode(status: status, extra: #","privacyReview":"# + Self.reviewJSON)
+            XCTAssertEqual(privacyWatchDecision(detail), .unknown, status)
+        }
+        XCTAssertEqual(
+            privacyWatchDecisionNote(.unknown),
+            "This gateway reported a status this app can't read."
+        )
+        let known: [PrivacyWatchDecision] = [
+            .policyAllowed, .policyAsked, .policyRefused, .ownerApproved, .ownerDeclined,
+            .approved, .notAllowed, .waiting, .expired,
+        ]
+        for decision in known {
+            XCTAssertNil(privacyWatchDecisionNote(decision), "\(decision)")
+        }
+    }
+
+    func testALaterRevisionAsksToChangeAWatch() throws {
+        let agent = try decode(extra: "").integration
+        XCTAssertEqual(privacyWatchRequestTitle(integration: agent, revision: 1), "Stellar Assistant asked for a watch")
+        XCTAssertEqual(
+            privacyWatchRequestTitle(integration: agent, revision: 2),
+            "Stellar Assistant asked to change a watch"
+        )
     }
 
     private func summary(_ extra: String) throws -> PrivacySubscriptionApprovalSummary {
@@ -126,6 +155,39 @@ final class PrivacyWatchDecisionTests: XCTestCase {
         XCTAssertFalse(unknown.reviewed)
     }
 
+    func testAListRowReadsItsOutcome() throws {
+        let asked = try summary(#","reviewed":true"#)
+        XCTAssertEqual(privacyWatchDecision(asked), .policyAsked)
+        let row = PrivacySubscriptionApprovalSummary(
+            id: "watch-approval",
+            subscriptionId: "subscription-example",
+            workflowHandle: "workflow-example",
+            integration: asked.integration,
+            status: "approved",
+            interpretedCondition: asked.interpretedCondition,
+            revisionId: "revision-example",
+            revision: 1,
+            createdAt: 100,
+            expiresAt: 200,
+            resolvedAt: 150
+        )
+        XCTAssertEqual(privacyWatchDecision(row), .approved)
+        let unknown = PrivacySubscriptionApprovalSummary(
+            id: row.id,
+            subscriptionId: row.subscriptionId,
+            workflowHandle: row.workflowHandle,
+            integration: row.integration,
+            status: "a-future-status",
+            interpretedCondition: row.interpretedCondition,
+            revisionId: row.revisionId,
+            revision: 1,
+            createdAt: 100,
+            expiresAt: 200,
+            resolvedAt: nil
+        )
+        XCTAssertEqual(privacyWatchDecision(unknown), .unknown)
+    }
+
     func testEachDecisionReadsInWordsAndTone() {
         let expected: [(PrivacyWatchDecision, PrivacyOutcomeDisplay)] = [
             (.policyAllowed, PrivacyOutcomeDisplay(tone: .released, label: "Allowed by your privacy policy")),
@@ -133,8 +195,11 @@ final class PrivacyWatchDecisionTests: XCTestCase {
             (.policyRefused, PrivacyOutcomeDisplay(tone: .kept, label: "Refused by your privacy policy")),
             (.ownerApproved, PrivacyOutcomeDisplay(tone: .released, label: "You approved")),
             (.ownerDeclined, PrivacyOutcomeDisplay(tone: .kept, label: "You declined")),
+            (.approved, PrivacyOutcomeDisplay(tone: .released, label: "Approved")),
+            (.notAllowed, PrivacyOutcomeDisplay(tone: .kept, label: "Not allowed")),
             (.waiting, PrivacyOutcomeDisplay(tone: .review, label: "Waiting for you")),
             (.expired, PrivacyOutcomeDisplay(tone: .waiting, label: "Expired without a decision")),
+            (.unknown, PrivacyOutcomeDisplay(tone: .waiting, label: "Status not recognised")),
         ]
         for (decision, display) in expected {
             XCTAssertEqual(privacyWatchDecisionDisplay(decision), display, "\(decision)")

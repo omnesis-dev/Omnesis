@@ -5711,6 +5711,25 @@ extension PreviewMocks {
         resolvedAt: nil
     )
 
+    /// A request the privacy policy reviewed and brought to the owner, as the
+    /// list carries it.
+    static let subscriptionApprovalReviewed = PrivacySubscriptionApprovalSummary(
+        id: "subscription-approval-clinic",
+        subscriptionId: "subscription-clinic",
+        workflowHandle: "workflow-clinic",
+        integration: privacyExternalAgent,
+        status: "pending",
+        interpretedCondition: PrivacyInterpretedCondition(
+            summary: "A clinic appointment reminder arrives"
+        ),
+        revisionId: "subscription-revision-clinic-001",
+        revision: 1,
+        createdAt: 1_790_000_000_000,
+        expiresAt: 1_901_209_600_000,
+        resolvedAt: nil,
+        reviewed: true
+    )
+
     static let subscriptionApprovalDetail = PrivacySubscriptionApprovalDetail(
         id: subscriptionApproval.id,
         subscriptionId: subscriptionApproval.subscriptionId,

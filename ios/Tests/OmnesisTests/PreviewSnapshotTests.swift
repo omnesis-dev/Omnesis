@@ -8194,7 +8194,7 @@ final class PreviewSnapshotTests: XCTestCase {
             menuOpen: .constant(false),
             previewExchanges: PreviewMocks.privacyExchangeFeed,
             previewNextCursor: "activity-next",
-            previewSubscriptionApprovals: [PreviewMocks.subscriptionApproval],
+            previewSubscriptionApprovals: [PreviewMocks.subscriptionApproval, PreviewMocks.subscriptionApprovalReviewed],
             previewReviewerHealth: PreviewMocks.privacyReviewerHealthAttention
         )
         .environment(AppStore.preview())

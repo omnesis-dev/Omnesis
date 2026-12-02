@@ -469,21 +469,27 @@ func canRevokePrivacySubscription(_ status: String) -> Bool {
 
 // MARK: - How a record reads
 
-/// What became of a watch request, as its detail screen states it.
+/// What became of a watch request, as its detail screen and list row state it.
 enum PrivacyWatchDecision: Equatable, Sendable {
     case policyAllowed
     case policyAsked
     case policyRefused
     case ownerApproved
     case ownerDeclined
+    /// Approved or denied with no recorded decider: the outcome is known, who
+    /// made it is not, so neither the owner nor the policy is named.
+    case approved
+    case notAllowed
     case waiting
     case expired
+    /// A status this app does not know how to read.
+    case unknown
 }
 
 /// Who decided a watch request, and which way. A pending request the privacy
 /// policy reviewed is one it brought to the owner; one with no review waits
-/// on the owner alone. A decision with no recorded decider comes from a
-/// gateway whose only decider was the owner.
+/// on the owner alone. The owner and the operator are the same person to the
+/// app, so either reads as "you".
 func privacyWatchDecision(
     status: String,
     resolvedBy: PrivacySubscriptionResolver?,
@@ -491,14 +497,24 @@ func privacyWatchDecision(
 )
     -> PrivacyWatchDecision {
     switch status {
+    case "pending":
+        reviewed ? .policyAsked : .waiting
     case "approved":
-        resolvedBy == .policy ? .policyAllowed : .ownerApproved
+        switch resolvedBy {
+        case .policy: .policyAllowed
+        case .owner, .operator: .ownerApproved
+        case nil: .approved
+        }
     case "denied":
-        resolvedBy == .policy ? .policyRefused : .ownerDeclined
+        switch resolvedBy {
+        case .policy: .policyRefused
+        case .owner, .operator: .ownerDeclined
+        case nil: .notAllowed
+        }
     case "expired":
         .expired
     default:
-        reviewed ? .policyAsked : .waiting
+        .unknown
     }
 }
 
@@ -517,7 +533,8 @@ func privacyWatchDecision(_ summary: PrivacySubscriptionApprovalSummary) -> Priv
 }
 
 /// The outcome line's words and tone. Green when the watch may run, amber
-/// when it waits on the owner or was refused, grey once it lapsed.
+/// when it waits on the owner or was refused, grey once it lapsed or when the
+/// status cannot be read.
 func privacyWatchDecisionDisplay(_ decision: PrivacyWatchDecision) -> PrivacyOutcomeDisplay {
     switch decision {
     case .policyAllowed: PrivacyOutcomeDisplay(tone: .released, label: "Allowed by your privacy policy")
@@ -525,9 +542,25 @@ func privacyWatchDecisionDisplay(_ decision: PrivacyWatchDecision) -> PrivacyOut
     case .policyRefused: PrivacyOutcomeDisplay(tone: .kept, label: "Refused by your privacy policy")
     case .ownerApproved: PrivacyOutcomeDisplay(tone: .released, label: "You approved")
     case .ownerDeclined: PrivacyOutcomeDisplay(tone: .kept, label: "You declined")
+    case .approved: PrivacyOutcomeDisplay(tone: .released, label: "Approved")
+    case .notAllowed: PrivacyOutcomeDisplay(tone: .kept, label: "Not allowed")
     case .waiting: PrivacyOutcomeDisplay(tone: .review, label: "Waiting for you")
     case .expired: PrivacyOutcomeDisplay(tone: .waiting, label: "Expired without a decision")
+    case .unknown: PrivacyOutcomeDisplay(tone: .waiting, label: "Status not recognised")
     }
+}
+
+/// The sentence beneath the outcome when the outcome alone does not explain
+/// itself: a status this app cannot read.
+func privacyWatchDecisionNote(_ decision: PrivacyWatchDecision) -> String? {
+    decision == .unknown ? "This gateway reported a status this app can't read." : nil
+}
+
+/// The request's headline. A revision past the first is the agent asking to
+/// change a watch it already has, not asking for a new one.
+func privacyWatchRequestTitle(integration: PrivacyExternalAgent, revision: Int) -> String {
+    let name = externalAgentNarrativeName(integration)
+    return revision > 1 ? "\(name) asked to change a watch" : "\(name) asked for a watch"
 }
 
 /// Where a subscription record stands, as a person reads it.
