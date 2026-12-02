@@ -13,6 +13,7 @@ type Db = Database.Database;
 import { DERIVED_INDEX_FILE_PATTERN, createLogger } from "@omnesis/core";
 import { openEncryptedSqlite } from "../sqlite-encryption.js";
 import { useImmediateTransactions } from "../sqlite-transactions.js";
+import { migrationGeneration } from "../data/keyed-migrations.js";
 import { ensureLexicalIndex, registerLexicalFunctions } from "./lexical-index-store.js";
 import { buildEmbeddingPreamble } from "./embedding-input.js";
 import { withScanPageCache } from "./scan-page-cache.js";
@@ -1260,7 +1261,8 @@ const GATEWAY_SCHEMA_RECONCILE_KEY = "gateway_schema_version_reconciled";
 
 export interface GatewaySchemaIndexReconcileResult {
   ran: boolean;
-  gatewaySchemaVersion: number;
+  /** The main store's migration generation the index is reconciled against. */
+  gatewaySchema: string;
   removedDocuments: number;
   removedChunks: number;
 }
@@ -1271,7 +1273,9 @@ export interface GatewaySchemaIndexReconcileResult {
  * whether an embedder/indexer worker is configured, so stale BM25 content is
  * never served after an upgrade.
  *
- * Deletions commit in bounded batches. The version marker lands only after
+ * It runs whenever the main store's migration generation differs from the one
+ * the index last reconciled against, which is after any migration was applied.
+ * Deletions commit in bounded batches. The generation marker lands only after
  * every batch succeeds; an interrupted boot safely resumes the idempotent
  * reconciliation next time.
  */
@@ -1283,17 +1287,14 @@ export function reconcileIndexForGatewaySchema(
   if (!Number.isInteger(batchSize) || batchSize <= 0) {
     throw new Error("Index reconciliation batch size must be a positive integer");
   }
-  const gatewaySchemaVersion =
-    gatewayDb.prepare<[], { user_version: number }>("PRAGMA user_version").get()?.user_version ?? 0;
-  const reconciledSchemaVersion = Number(
-    indexDb
-      .prepare<[string], { value: string }>("SELECT value FROM index_meta WHERE key = ?")
-      .get(GATEWAY_SCHEMA_RECONCILE_KEY)?.value ?? 0,
-  );
-  if (gatewaySchemaVersion <= reconciledSchemaVersion) {
+  const gatewaySchema = migrationGeneration(gatewayDb);
+  const reconciledSchema = indexDb
+    .prepare<[string], { value: string }>("SELECT value FROM index_meta WHERE key = ?")
+    .get(GATEWAY_SCHEMA_RECONCILE_KEY)?.value;
+  if (gatewaySchema === reconciledSchema) {
     return {
       ran: false,
-      gatewaySchemaVersion,
+      gatewaySchema,
       removedDocuments: 0,
       removedChunks: 0,
     };
@@ -1340,8 +1341,8 @@ export function reconcileIndexForGatewaySchema(
          value = excluded.value,
          updated_at = excluded.updated_at`,
     )
-    .run(GATEWAY_SCHEMA_RECONCILE_KEY, String(gatewaySchemaVersion), new Date().toISOString());
-  return { ran: true, gatewaySchemaVersion, removedDocuments, removedChunks };
+    .run(GATEWAY_SCHEMA_RECONCILE_KEY, gatewaySchema, new Date().toISOString());
+  return { ran: true, gatewaySchema, removedDocuments, removedChunks };
 }
 
 // ---------------------------------------------------------------------------

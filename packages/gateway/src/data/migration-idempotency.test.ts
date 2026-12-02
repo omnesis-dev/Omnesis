@@ -17,7 +17,7 @@ import { randomUUID } from "node:crypto";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { createDatabase } from "../db.js";
-import { LATEST_SCHEMA_VERSION } from "./migrations.js";
+import { KEYED_MIGRATIONS, LATEST_SCHEMA_VERSION, LEGACY_SCHEMA_HEAD } from "./migrations.js";
 import {
   buildSeedDatabase,
   SEEDED_SCHEMA_VERSION,
@@ -64,8 +64,8 @@ function indexNames(db: Db): Set<string> {
 
 describe("migration-idempotency standing fixture", () => {
   test("the seed remains several versions behind head", () => {
-    expect(SEEDED_SCHEMA_VERSION).toBeLessThan(LATEST_SCHEMA_VERSION);
-    expect(LATEST_SCHEMA_VERSION - SEEDED_SCHEMA_VERSION).toBeGreaterThanOrEqual(3);
+    expect(SEEDED_SCHEMA_VERSION).toBeLessThan(LEGACY_SCHEMA_HEAD);
+    expect(LEGACY_SCHEMA_HEAD - SEEDED_SCHEMA_VERSION).toBeGreaterThanOrEqual(3);
   });
 
   test("first boot upgrades seeded data and installs the current migration tail", () => {
@@ -85,8 +85,15 @@ describe("migration-idempotency standing fixture", () => {
       // else — derived rather than listed, so the assertion is about the tail
       // being complete rather than about which version happens to be head.
       const tail = new Set<number>();
-      for (let v = SEEDED_SCHEMA_VERSION; v <= LATEST_SCHEMA_VERSION; v += 1) tail.add(v);
+      for (let v = SEEDED_SCHEMA_VERSION; v <= LEGACY_SCHEMA_HEAD; v += 1) tail.add(v);
       expect(recorded).toEqual(tail);
+      // Then every keyed migration, each recorded once by key.
+      expect(
+        db
+          .prepare<[], { key: string }>("SELECT key FROM applied_migrations ORDER BY key")
+          .all()
+          .map((row) => row.key),
+      ).toEqual(KEYED_MIGRATIONS.map((m) => m.key).sort());
 
       expect(
         db
@@ -239,6 +246,7 @@ describe("migration-idempotency standing fixture", () => {
     const first = createDatabase(dbPath) as unknown as Db;
     let firstLoops: Array<Record<string, unknown>>;
     let firstMigrationCount: number;
+    let firstApplied: unknown[];
     try {
       firstLoops = first
         .prepare<[], Record<string, unknown>>(
@@ -248,6 +256,7 @@ describe("migration-idempotency standing fixture", () => {
       firstMigrationCount = first
         .prepare<[], { count: number }>("SELECT COUNT(*) AS count FROM schema_migrations")
         .get()!.count;
+      firstApplied = first.prepare("SELECT * FROM applied_migrations ORDER BY key").all();
     } finally {
       first.close();
     }
@@ -260,6 +269,9 @@ describe("migration-idempotency standing fixture", () => {
           .prepare<[], { count: number }>("SELECT COUNT(*) AS count FROM schema_migrations")
           .get()!.count,
       ).toBe(firstMigrationCount);
+      expect(second.prepare("SELECT * FROM applied_migrations ORDER BY key").all()).toEqual(
+        firstApplied,
+      );
       expect(
         second
           .prepare<[], Record<string, unknown>>(

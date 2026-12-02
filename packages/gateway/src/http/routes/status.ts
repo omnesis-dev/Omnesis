@@ -252,6 +252,7 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
       },
       compat: {
         schema: GATEWAY_COMPAT.stores.mainDb.version,
+        schemaHead: GATEWAY_COMPAT.stores.mainDb.migrations?.head ?? null,
         ws: GATEWAY_COMPAT.protocols.ws,
         pairing: GATEWAY_COMPAT.protocols.pairing,
         watchPrivacyPolicy: 1,

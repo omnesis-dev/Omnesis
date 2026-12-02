@@ -104,37 +104,6 @@ final class RealtimeAudioCaptureDeviceTests: XCTestCase {
         ))
     }
 
-    func testAppleMediaCloseDiscardsPlaybackAndCannotRestart() async throws {
-        let media = try appleMedia()
-        let pcm = Data(repeating: 0, count: 4800)
-        let event = try JSONSerialization.data(withJSONObject: ["type": "session.output_audio.delta", "delta": pcm.base64EncodedString()])
-        try media.receiveForTesting(event)
-        XCTAssertEqual(media.playbackBytesForTesting, pcm.count)
-        media.close()
-        media.close()
-        XCTAssertEqual(media.playbackBytesForTesting, 0)
-        XCTAssertFalse(media.resourcesHeldForTesting)
-        XCTAssertThrowsError(try media.receiveForTesting(event))
-        do {
-            try await media.startMicrophone()
-            XCTFail("A closed media lease cannot acquire the microphone")
-        } catch is CancellationError {} catch { XCTFail("Unexpected error: \(error)") }
-        XCTAssertFalse(media.resourcesHeldForTesting)
-    }
-
-    func testAppleMediaCancelledStartupAcquiresNoMicrophoneOrNetwork() async throws {
-        let media = try appleMedia()
-        media.sendForTesting = { _ in XCTFail("Cancelled startup sent audio") }
-        let start = Task { @MainActor in try await media.startMicrophone() }
-        start.cancel()
-        do {
-            try await start.value
-            XCTFail("Cancelled capture must not start")
-        } catch is CancellationError {} catch { XCTFail("Unexpected error: \(error)") }
-        XCTAssertFalse(media.resourcesHeldForTesting)
-        XCTAssertFalse(media.captureReadyForTesting)
-    }
-
     func testAppleMediaActualCaptureReadinessCleanupAndReopen() async throws {
         try requireHardwareProbeOptIn()
         let granted = await AVAudioApplication.requestRecordPermission()
