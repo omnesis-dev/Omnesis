@@ -334,7 +334,10 @@ export interface FireSubscriptionMutation {
   indexEventKey: string;
   evidenceDocumentIds: string[];
   policyRevision: string;
+  /** When the event that met the condition happened, which can be long past. */
   firedAt: number;
+  /** When Omnesis recorded the firing; an agent's time to ask about it counts from here. */
+  recordedAt: number;
   /**
    * What the plan recorded as satisfying the condition, for a firing that
    * carries no documents. Captured now because a query run when the agent

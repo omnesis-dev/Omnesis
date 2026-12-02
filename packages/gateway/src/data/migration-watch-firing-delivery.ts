@@ -12,6 +12,9 @@ import type { Db } from "./types.js";
  * - `delivery_route`: the route the firing took when it fired: `webhook`,
  *   `plugin` (a paired agent's inbox) or `none`. Null on a firing from before
  *   delivery was tracked.
+ * - `routed_at`: when Omnesis sent the firing down that route, by the
+ *   gateway's clock. `fired_at` is the event's own time, which can be long
+ *   past, so the follow-up's 30 minutes count from here.
  * - `delivered_at`: when a receiver accepted it.
  * - `handled_at`: when an agent first got an answer about it from Omnesis.
  * - `gave_up_at`: when every try to deliver it had failed.
@@ -30,6 +33,7 @@ export function addFiringDeliveryColumns(db: Db): void {
       "delivery_route",
       "TEXT CHECK (delivery_route IS NULL OR delivery_route IN ('webhook', 'plugin', 'none'))",
     ],
+    ["routed_at", "INTEGER"],
     ["delivered_at", "INTEGER"],
     ["handled_at", "INTEGER"],
     ["gave_up_at", "INTEGER"],
@@ -47,8 +51,8 @@ export function addFiringDeliveryColumns(db: Db): void {
     // has not finished with. Small, because one of the two fills in within the
     // hour.
     db.exec(`
-      CREATE INDEX IF NOT EXISTS idx_subscription_firings_follow_up
-        ON subscription_firings(fired_at, id)
+      CREATE INDEX IF NOT EXISTS idx_subscription_firings_follow_up_due
+        ON subscription_firings(routed_at, id)
         WHERE handled_at IS NULL AND followed_up_at IS NULL
     `);
   }

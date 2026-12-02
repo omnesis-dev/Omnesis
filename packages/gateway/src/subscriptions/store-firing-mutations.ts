@@ -252,6 +252,7 @@ function fireSubscriptionInTransaction(
       firingId: input.firingId,
       subscriptionId: input.subscriptionId,
       firedAt: input.firedAt,
+      recordedAt: input.recordedAt,
       condition: parseStoredSubscriptionJson(
         subscriptionConditionCodec,
         row.condition_json,
@@ -278,7 +279,7 @@ function fireSubscriptionInTransaction(
       input.firedAt,
       input.firedAt,
     );
-    stampFiringRoute(db, input.firingId, "plugin");
+    stampFiringRoute(db, input.firingId, "plugin", input.recordedAt);
     deliveryPayload = { firingId: input.firingId, deliveryId };
   }
   db.prepare(
@@ -342,6 +343,7 @@ function writeConnectionEvent(
     firingId: string;
     subscriptionId: string;
     firedAt: number;
+    recordedAt: number;
     condition: string;
     label: string | null;
     matchCount: number;
@@ -420,7 +422,7 @@ function writeConnectionEvent(
       input.firedAt,
     );
   }
-  stampFiringRoute(db, input.firingId, endpoints.length > 0 ? "webhook" : "none");
+  stampFiringRoute(db, input.firingId, endpoints.length > 0 ? "webhook" : "none", input.recordedAt);
   return eventId;
 }
 

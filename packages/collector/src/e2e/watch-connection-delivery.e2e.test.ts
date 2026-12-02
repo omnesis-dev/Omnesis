@@ -334,6 +334,19 @@ describe("a connection's watches under the privacy policy, and their firings", (
     return watch;
   }
 
+  /** The firings the receiver has been sent, oldest first; Send tests left out. */
+  function firingIdsPosted(): string[] {
+    return receiver.posts
+      .filter((post) => post.json["name"] === EVENT)
+      .map((post) => post.json["data"] as { firingId?: string; test?: boolean })
+      .filter((data) => !data.test && typeof data.firingId === "string")
+      .map((data) => data.firingId as string);
+  }
+
+  async function firingView(watchId: string, id: string) {
+    return (await watchDetail(watchId)).delivery?.firings.find((firing) => firing.firingId === id);
+  }
+
   async function pushMail(title: string): Promise<void> {
     const sourceId = harness.getSourceIds().find((id) => id.startsWith("gmail:"))!;
     await harness.pushDocument({
@@ -597,21 +610,20 @@ describe("a connection's watches under the privacy policy, and their firings", (
   }, 120_000);
 
   test("a firing is delivered, then handled once the app asks about it", async () => {
+    // The watch also fires on mail the corpus already holds, so the test
+    // follows a firing it had not seen before its own mail arrived.
+    const seen = new Set(firingIdsPosted());
     await pushMail("Your order has shipped");
-    const event = await waitFor(
-      "the firing's event",
-      () =>
-        receiver.posts.find(
-          (post) => post.json["name"] === EVENT && !(post.json["data"] as { test?: boolean }).test,
-        ),
+    firingId = await waitFor(
+      "a new firing's event",
+      () => firingIdsPosted().find((id) => !seen.has(id)),
       180_000,
     );
-    firingId = (event.json["data"] as { firingId: string }).firingId;
 
     const delivered = await waitFor(
       "the firing recorded as delivered",
       async () => {
-        const firing = (await watchDetail(allowedId)).delivery?.firings[0];
+        const firing = await firingView(allowedId, firingId);
         return firing?.state === "delivered" ? firing : undefined;
       },
       60_000,
@@ -630,7 +642,7 @@ describe("a connection's watches under the privacy policy, and their firings", (
     await waitFor(
       "the firing recorded as handled",
       async () => {
-        const firing = (await watchDetail(allowedId)).delivery?.firings[0];
+        const firing = await firingView(allowedId, firingId);
         return firing?.state === "handled" ? firing : undefined;
       },
       60_000,
@@ -654,12 +666,15 @@ describe("a connection's watches under the privacy policy, and their firings", (
     });
     expect(removed.error, JSON.stringify(removed)).toBeUndefined();
 
+    const seen = new Set(
+      ((await watchDetail(allowedId)).delivery?.firings ?? []).map((firing) => firing.firingId),
+    );
     await pushMail("Your weekly newsletter");
     const unrouted = await waitFor(
-      "a firing with no route",
+      "a new firing with no route",
       async () => {
         const firings = (await watchDetail(allowedId)).delivery?.firings ?? [];
-        return firings.find((firing) => firing.state === "no_route");
+        return firings.find((firing) => !seen.has(firing.firingId) && firing.state === "no_route");
       },
       180_000,
     );

@@ -143,6 +143,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: [],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }).outcome,
     ).toBe("fired");
     expect(
@@ -431,6 +432,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: [documentId],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }).outcome,
     ).toBe("fired");
     const [delivery] = claimSubscriptionDeliveries(db, {
@@ -759,6 +761,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: [],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }),
     ).toMatchObject({ outcome: "fired" });
     const [delivery] = claimSubscriptionDeliveries(db, {
@@ -832,6 +835,7 @@ describe("subscription store", () => {
         observation: { crates: 42, depot: "Northgate" },
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }),
     ).toMatchObject({ outcome: "fired" });
     const [delivery] = claimSubscriptionDeliveries(db, {
@@ -891,6 +895,7 @@ describe("subscription store", () => {
         observation: { crates: 42 },
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }),
     ).toMatchObject({ outcome: "fired" });
     const stored = db
@@ -945,6 +950,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_corrupt_plan"],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }),
     ).toThrow(SubscriptionStorageCorruptionError);
   });
@@ -1044,6 +1050,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_exact_reaction"],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }).outcome,
     ).toBe("fired");
 
@@ -1143,6 +1150,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_operator_policy"],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }).outcome,
     ).toBe("fired");
 
@@ -1174,6 +1182,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_operator_settle"],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }).outcome,
     ).toBe("fired");
     const [delivery] = claimSubscriptionDeliveries(db, {
@@ -1232,6 +1241,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_policy"],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }).outcome,
     ).toBe("fired");
 
@@ -1272,6 +1282,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_policy"],
         policyRevision: "policy-a",
         firedAt: 410,
+        recordedAt: 410,
       }).outcome,
     ).toBe("stale_revision");
     expect(
@@ -1460,6 +1471,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_private_fictional"],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }).outcome,
     ).toBe("fired");
     const [first] = claimSubscriptionDeliveries(db, {
@@ -1589,6 +1601,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_cell_a"],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       });
       const second = fireSubscription(db, {
         firingId: "sfiring_cell_b",
@@ -1598,6 +1611,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_cell_b"],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       });
 
       expect(first.outcome).toBe("fired");
@@ -1629,6 +1643,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_repeat"],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       });
       // The runtime re-reporting a firing it already reported — a retry after
       // a crash, not a second cell. This must not wake anyone twice.
@@ -1640,6 +1655,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_repeat"],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       });
 
       expect(first.outcome).toBe("fired");

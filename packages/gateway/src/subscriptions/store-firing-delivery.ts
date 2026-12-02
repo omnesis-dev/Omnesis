@@ -25,11 +25,21 @@ export const UNHANDLED_AFTER_MS = 30 * 60_000;
 
 export type FiringDeliveryRoute = "webhook" | "plugin" | "none";
 
-/** Where a firing went when it fired. Written in the firing's own transaction. */
-export function stampFiringRoute(db: Db, firingId: string, route: FiringDeliveryRoute): void {
+/**
+ * Where a firing went, and when Omnesis sent it there. Written in the firing's
+ * own transaction. The time is the gateway's clock, not the firing's event
+ * time, which can be long past for data that synced late.
+ */
+export function stampFiringRoute(
+  db: Db,
+  firingId: string,
+  route: FiringDeliveryRoute,
+  routedAt: number,
+): void {
   db.prepare(
-    "UPDATE subscription_firings SET delivery_route = ? WHERE id = ? AND delivery_route IS NULL",
-  ).run(route, firingId);
+    `UPDATE subscription_firings SET delivery_route = ?, routed_at = ?
+      WHERE id = ? AND delivery_route IS NULL`,
+  ).run(route, routedAt, firingId);
 }
 
 /** A receiver accepted the firing. The first acceptance counts. */
@@ -159,8 +169,8 @@ export function claimFiringFollowUps(
            FROM subscription_firings
           WHERE handled_at IS NULL AND followed_up_at IS NULL
             AND (status IN ('blocked', 'failed') OR delivery_route = 'none'
-                 OR gave_up_at IS NOT NULL OR fired_at <= ?)
-          ORDER BY fired_at, id
+                 OR gave_up_at IS NOT NULL OR routed_at <= ?)
+          ORDER BY routed_at, id
           LIMIT ?`,
       )
       .all(input.now - UNHANDLED_AFTER_MS, input.limit);
@@ -272,7 +282,9 @@ export function recentConnectionFiringDeliveries(
          FROM mcp_events ev
          JOIN subscription_firings f ON f.id = ev.firing_id
         WHERE ev.access_grant_id = ? AND ev.watch_id = ?
-        ORDER BY ev.occurred_at DESC, ev.sequence DESC
+        -- Newest sent first: the log's order, not the events' own times, which
+        -- can be long past for data that synced late.
+        ORDER BY ev.sequence DESC
         LIMIT ?`,
     )
     .all(input.grantId, input.watchId, input.limit)

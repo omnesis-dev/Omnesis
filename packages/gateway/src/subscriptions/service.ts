@@ -839,6 +839,7 @@ export class SubscriptionService {
       ...(input.label === undefined ? {} : { label: input.label }),
       policyRevision: policy.revision,
       firedAt: input.firedAt,
+      recordedAt: this.now(),
     });
     if (result.outcome === "fired") return { fired: true };
     if (result.outcome === "duplicate") return { fired: false };

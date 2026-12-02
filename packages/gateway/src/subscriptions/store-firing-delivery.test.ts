@@ -31,14 +31,14 @@ let db: Db;
 function firing(
   id: string,
   firedAt: number,
-  input: { status?: string; route?: "webhook" | "plugin" | "none" } = {},
+  input: { status?: string; route?: "webhook" | "plugin" | "none"; routedAt?: number } = {},
 ): void {
   db.prepare(
     `INSERT INTO subscription_firings
        (id, subscription_id, revision, workflow_id, index_event_key, status, fired_at)
      VALUES (?, 'sub-1', 1, 'workflow-1', ?, ?, ?)`,
   ).run(id, `watch-1:${id}`, input.status ?? "delivered", firedAt);
-  if (input.route) stampFiringRoute(db, id, input.route);
+  if (input.route) stampFiringRoute(db, id, input.route, input.routedAt ?? firedAt);
 }
 
 function row(id: string) {
@@ -107,7 +107,7 @@ afterEach(() => db.close());
 describe("a firing's delivery record", () => {
   it("stamps its route once, at firing", () => {
     firing("f1", NOW, { route: "webhook" });
-    stampFiringRoute(db, "f1", "none");
+    stampFiringRoute(db, "f1", "none", NOW + 1);
     expect(row("f1")?.delivery_route).toBe("webhook");
   });
 
@@ -231,6 +231,16 @@ describe("following up firings nobody handled", () => {
         subscriptionId: "sub-1",
         indexEventKey: "watch-1:f1",
       }),
+    ]);
+  });
+
+  it("counts the half hour from when the firing was sent, not from its event's time", () => {
+    // Data that synced late fires about an event long past.
+    firing("late", NOW - 7 * 24 * 60 * 60_000, { route: "webhook", routedAt: NOW });
+    recordFiringDelivered(db, "late", NOW + 1);
+    expect(claimFiringFollowUps(db, { now: NOW + UNHANDLED_AFTER_MS - 1, limit: 10 })).toEqual([]);
+    expect(claimFiringFollowUps(db, { now: NOW + UNHANDLED_AFTER_MS, limit: 10 })).toEqual([
+      expect.objectContaining({ firingId: "late", reason: "unhandled" }),
     ]);
   });
 

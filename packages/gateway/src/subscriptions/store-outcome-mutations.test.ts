@@ -94,6 +94,7 @@ describe("workflow outcome reporting", () => {
         observation: { shortfall: 12 },
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }),
     ).toMatchObject({ outcome: "fired" });
     const [delivery] = claimSubscriptionDeliveries(db, {
@@ -238,6 +239,7 @@ describe("workflow outcome reporting", () => {
       evidenceDocumentIds: [],
       policyRevision: "policy-a",
       firedAt: 300,
+      recordedAt: 300,
     });
     const [delivery] = claimSubscriptionDeliveries(db, {
       claimedAt: 400,

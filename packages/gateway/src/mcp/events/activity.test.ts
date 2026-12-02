@@ -105,9 +105,11 @@ describe("agent watch activity", () => {
   it("shows an agent handling a firing and the owner being told about one nobody handled", () => {
     for (const id of ["firing-h", "firing-u"]) {
       db.prepare(
-        `INSERT INTO subscription_firings (id, subscription_id, revision, workflow_id, index_event_key, status, fired_at)
-         VALUES (?, 'sub-anchor', 1, 'workflow-1', ?, 'delivered', ?)`,
-      ).run(id, id, NOW);
+        `INSERT INTO subscription_firings
+           (id, subscription_id, revision, workflow_id, index_event_key, status, fired_at,
+            delivery_route, routed_at)
+         VALUES (?, 'sub-anchor', 1, 'workflow-1', ?, 'delivered', ?, 'webhook', ?)`,
+      ).run(id, id, NOW, NOW);
       db.prepare(
         `INSERT INTO mcp_events (access_grant_id, event_name, event_id, subscription_id, firing_id, watch_id, data_json, occurred_at, created_at)
          VALUES ('grant-a', ?, ?, 'sub-anchor', ?, 'watch-1', '{}', ?, ?)`,
