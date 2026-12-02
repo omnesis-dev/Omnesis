@@ -62,7 +62,7 @@ struct RealtimePlaybackBuffer {
     }
 
     /// Reserve the float32 scheduling window and bounded chunk/item bookkeeping.
-    private var maximumPCMBytes: Int {
+    var maximumPCMBytes: Int {
         max(0, maximumBytes - Int(windowFrames * 4) - 256 * 1024)
     }
 

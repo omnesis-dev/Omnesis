@@ -3,7 +3,11 @@
 
 import { z } from "zod";
 import { callError, RealtimeAdmissionError, type RealtimeCallError } from "./call-error.js";
-import type { LiveProviderCommand, LiveProviderEvent } from "./live-provider.js";
+import {
+  MAX_LIVE_MESSAGE_BYTES,
+  type LiveProviderCommand,
+  type LiveProviderEvent,
+} from "./live-provider.js";
 
 export interface LiveMediaPeer {
   send(data: string): void;
@@ -21,7 +25,10 @@ const input = z
   })
   .strict();
 const output = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("session.output_audio.delta"), delta: z.string().max(128 * 1024) }),
+  z.object({
+    type: z.literal("session.output_audio.delta"),
+    delta: z.string().max(MAX_LIVE_MESSAGE_BYTES),
+  }),
   z.object({
     type: z.literal("session.input_transcript.delta"),
     delta: z.string().max(64 * 1024),

@@ -22,7 +22,7 @@ final class LiveAppleMedia: LiveVoiceMedia {
     private var observers: [NSObjectProtocol] = []
     private var pending: [Data] = []
     private var pendingBytes = 0
-    private var playback = RealtimePlaybackBuffer(maximumBytes: 2 * 1024 * 1024)
+    private var playback = RealtimePlaybackBuffer(maximumBytes: LiveAudioProtocol.maximumPlaybackBytes)
     private var muted = true
     private var closed = false
     private var captureWaiter: CheckedContinuation<Void, Error>?
@@ -53,7 +53,7 @@ final class LiveAppleMedia: LiveVoiceMedia {
         guard !closed, socket == nil else { throw CancellationError() }
         let socket = OmnesisURLSession.shared.webSocketTask(with: try LiveAudioProtocol.mediaRequest(pairing: pairing, path: path))
         self.socket = socket
-        socket.maximumMessageSize = 256 * 1024
+        socket.maximumMessageSize = LiveAudioProtocol.maximumPlaybackBytes
         socket.resume()
         receiver = Task { [weak self] in
             do {

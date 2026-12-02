@@ -12,6 +12,21 @@ function fixture() {
 }
 
 describe("Live device audio boundary", () => {
+  it("accepts multi-second PCM deltas without widening the early-audio buffer", () => {
+    const audio = {
+      type: "session.output_audio.delta",
+      delta: Buffer.alloc(3 * 24000 * 2).toString("base64"),
+    };
+    const attached = fixture();
+    attached.media.attach(attached.peer);
+    attached.media.publish(audio);
+    expect(attached.peer.send).toHaveBeenLastCalledWith(JSON.stringify(audio));
+    expect(attached.fail).not.toHaveBeenCalled();
+    const early = fixture();
+    for (let index = 0; index < 3; index++) early.media.publish(audio);
+    expect(early.fail).toHaveBeenCalledWith(expect.objectContaining({ code: "connection_error" }));
+  });
+
   it("relays only media/captions and preserves transcript ordering and timestamps", () => {
     const f = fixture();
     f.media.publish({

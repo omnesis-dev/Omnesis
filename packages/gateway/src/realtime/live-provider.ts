@@ -15,6 +15,7 @@ import { readHandshakeError } from "./handshake-error.js";
 export const LIVE_MODEL = SPEECH_TO_SPEECH_MODEL;
 const API = "wss://api.openai.com/v1/live/sessions";
 const MAX_BODY = 128 * 1024;
+export const MAX_LIVE_MESSAGE_BYTES = 2 * 1024 * 1024;
 const DEADLINE_MS = 15_000;
 const eventSchema = z.object({ type: z.string().max(128) }).passthrough();
 const inputSchema = z
@@ -116,7 +117,7 @@ export class OpenAILiveProvider implements LiveProvider {
     return new Promise<LiveProviderSession>((resolve, reject) => {
       const socket = this.connect(API, {
         headers: { Authorization: `Bearer ${this.options.apiKey}` },
-        maxPayload: MAX_BODY,
+        maxPayload: MAX_LIVE_MESSAGE_BYTES,
         handshakeTimeout: this.timeout,
       });
       let opened = false;

@@ -18,6 +18,9 @@ protocol LiveVoiceMedia: AnyObject {
 
 /// Authenticated media connections never accept a provider URL or arbitrary gateway path.
 enum LiveAudioProtocol {
+    static let maximumPlaybackBytes = 2 * 1024 * 1024
+    static let maximumRetainedPCMBytes = RealtimePlaybackBuffer(maximumBytes: maximumPlaybackBytes).maximumPCMBytes
+
     static func mediaRequest(pairing: Pairing, path: String) throws -> URLRequest {
         guard pairing.url.scheme == "https", path.hasPrefix("/agent/realtime/sessions/"),
               path.hasSuffix("/media"),
@@ -39,7 +42,9 @@ enum LiveAudioProtocol {
 
     static func outputPCM(_ event: [String: Any], retainedBytes: Int) throws -> Data {
         guard let encoded = event["delta"] as? String, let pcm = Data(base64Encoded: encoded),
-              !pcm.isEmpty, pcm.count.isMultiple(of: 2), pcm.count <= 48000 - retainedBytes else {
+              !pcm.isEmpty, pcm.count.isMultiple(of: 2),
+              retainedBytes >= 0, retainedBytes <= maximumRetainedPCMBytes,
+              pcm.count <= maximumRetainedPCMBytes - retainedBytes else {
             throw RealtimeCallFailure(code: "playback_failed", fatal: true, retryable: true)
         }
         return pcm

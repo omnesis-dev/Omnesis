@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { EventEmitter } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import Ws from "ws";
-import { OpenAILiveProvider } from "./live-provider.js";
+import Ws, { WebSocketServer } from "ws";
+import { MAX_LIVE_MESSAGE_BYTES, OpenAILiveProvider } from "./live-provider.js";
+import { LiveMedia } from "./live-media.js";
 
 class Socket extends EventEmitter {
   readyState = Ws.CONNECTING as number;
@@ -52,6 +53,49 @@ function fixture(options: { timeoutMs?: number; manualOpen?: boolean } = {}) {
 }
 
 describe("OpenAILiveProvider primary WebSocket", () => {
+  it("relays multi-second PCM chunks through the provider socket and device media boundary", async () => {
+    const pcm = Buffer.alloc(3 * 24000 * 2);
+    const audio = { type: "session.output_audio.delta", delta: pcm.toString("base64") };
+    const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Missing fixture listener");
+    server.on("connection", (socket) => {
+      socket.on("message", (raw) => {
+        const event = JSON.parse(raw.toString()) as { type: string };
+        if (event.type === "session.start") {
+          socket.send(JSON.stringify({ type: "session.started", session: { id: "fixture-live" } }));
+          socket.send(JSON.stringify(audio));
+        } else if (event.type === "session.close") {
+          socket.send(JSON.stringify({ type: "session.closed", usage: { seconds: 3 } }));
+        }
+      });
+    });
+    const fail = vi.fn();
+    const media = new LiveMedia(fail);
+    const peer = { send: vi.fn(), close: vi.fn(), bufferedAmount: 0 };
+    media.attach(peer);
+    const provider = new OpenAILiveProvider({
+      apiKey: "fixture-key",
+      connect: (_url, options) => new Ws(`ws://127.0.0.1:${address.port}`, options),
+    });
+    try {
+      const session = await provider.create(
+        { instructions: "" },
+        { onEvent: (event) => media.publish(event), onFailure: fail },
+      );
+      await vi.waitFor(() => expect(peer.send).toHaveBeenCalledWith(JSON.stringify(audio)));
+      expect(fail).not.toHaveBeenCalled();
+      await expect(session.close()).resolves.toEqual({ usageConfirmed: true, seconds: 3 });
+    } finally {
+      media.close();
+      for (const socket of server.clients) socket.terminate();
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
+  });
+
   it("starts server-owned PCM client delegation and waits for session.started", async () => {
     const f = fixture({ manualOpen: true });
     const pending = f.start();
@@ -64,7 +108,7 @@ describe("OpenAILiveProvider primary WebSocket", () => {
     expect(resolved).toBe(false);
     expect(f.connect.mock.calls[0]).toMatchObject([
       "wss://api.openai.com/v1/live/sessions",
-      { headers: { Authorization: "Bearer test-secret" }, maxPayload: 128 * 1024 },
+      { headers: { Authorization: "Bearer test-secret" }, maxPayload: MAX_LIVE_MESSAGE_BYTES },
     ]);
     expect(f.socket.sent).toEqual([
       {

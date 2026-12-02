@@ -519,12 +519,30 @@ extension LiveVoiceTests {
         }
     }
 
-    func testOutputAudioRejectsMalformedFramesAndStalePlaybackBacklogs() throws {
+    func testOutputAudioAcceptsMultiSecondChunksAndTransientBurstsWithinMemoryBudget() throws {
+        let chunk = Data(repeating: 0, count: 3 * 24000 * 2)
+        let event: [String: Any] = ["delta": chunk.base64EncodedString()]
+        var playback = RealtimePlaybackBuffer(maximumBytes: LiveAudioProtocol.maximumPlaybackBytes)
+        // Primary WebSocket output has arbitrary boundaries and may arrive
+        // faster than playback. Admission is a memory budget, not a time limit.
+        for _ in 0 ..< 3 {
+            let accepted = try LiveAudioProtocol.outputPCM(event, retainedBytes: playback.retainedPCMBytes)
+            XCTAssertEqual(accepted, chunk)
+            XCTAssertTrue(playback.append(accepted, itemID: nil))
+        }
+        XCTAssertEqual(playback.retainedPCMBytes, 3 * chunk.count)
+        playback.reset()
+        XCTAssertEqual(playback.retainedPCMBytes, 0)
+    }
+
+    func testOutputAudioRejectsMemoryBudgetOverflowAndMalformedFrames() throws {
         let frame = Data(repeating: 0, count: 4800)
         let event: [String: Any] = ["delta": frame.base64EncodedString()]
-        XCTAssertEqual(try LiveAudioProtocol.outputPCM(event, retainedBytes: 0), frame)
-        XCTAssertEqual(try LiveAudioProtocol.outputPCM(event, retainedBytes: 43200), frame)
-        XCTAssertThrowsError(try LiveAudioProtocol.outputPCM(event, retainedBytes: 43202))
+        let maximum = LiveAudioProtocol.maximumRetainedPCMBytes
+        XCTAssertEqual(try LiveAudioProtocol.outputPCM(event, retainedBytes: maximum - frame.count), frame)
+        XCTAssertThrowsError(try LiveAudioProtocol.outputPCM(event, retainedBytes: maximum - frame.count + 2))
+        XCTAssertThrowsError(try LiveAudioProtocol.outputPCM(event, retainedBytes: -1))
+        XCTAssertThrowsError(try LiveAudioProtocol.outputPCM(event, retainedBytes: Int.max))
         for encoded in ["not-base64", "", Data([1]).base64EncodedString()] {
             XCTAssertThrowsError(try LiveAudioProtocol.outputPCM(["delta": encoded], retainedBytes: 0))
         }
