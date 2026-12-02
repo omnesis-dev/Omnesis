@@ -9,3 +9,7 @@ Shared attachment parsers handle long whitespace runs and malformed PowerPoint a
 Transcriber status checks the runtime as well as installed model weights, reports why it cannot run, and retries unavailable runtime loads. The CLI also uses the runtime verdict offered by older gateways, and existing source transcription retry state remains intact.
 
 Fresh deletion confirmations continue on quiet syncs for affected Apple sources and OneDrive, so a collector restart or an unchanged source cannot leave confirmed deletions permanently indexed. Transient and authentication failures while downloading Google and Microsoft attachments retain the page for retry instead of silently advancing past it.
+
+Snapshot-based deletion respects import-only age limits, including pending and replicated deletion evidence. Narrowing an import window keeps existing history, and configuration changes revoke stale queued deletion work. Membership projection stays off the gateway writer.
+
+Android Health Connect recovers deletions missed after expired change tokens through complete authorized table inventories, with daily then weekly confirmation. Incomplete permissions, reads or oversized inventories preserve existing rows. Interrupted ordinary history pagination keeps its checkpoint, and health sync and membership encoding run off the UI thread.

@@ -413,6 +413,10 @@ This section owns the deletion contract; § 13 and § 15 refer back to it.
   may maintain an inventory, but an expired token or a legacy cursor without
   a certified inventory must complete a fresh enumeration first. Never replay
   cached IDs without a successful read that establishes their freshness.
+  An expired change token needs the same recovery proof: adopting a new token
+  and upserting history cannot discover missed deletions. Health or other
+  permission-limited stores must cover every record type in a shared table
+  and all accessible history before asserting whole-table absence.
 - A source with several backing stores may narrow the assertion instead of
   withholding it: `presentClaims` (from `SnapshotEnumeration.claims()`) names
   each store read in full and what it holds, and every document carries the
