@@ -1421,7 +1421,8 @@ warn_if_ffmpeg_missing() {
 # minutes, with npm's own error. packages/cli/src/update/npm-publish-lag.ts
 # waits the same pauses for `omnesis update`.
 NPM_PUBLISH_LAG_WAITS="30 60 120 120"
-NPM_PUBLISH_LAG_ATTEMPTS=$(($(printf '%s\n' "$NPM_PUBLISH_LAG_WAITS" | awk '{ print NF }') + 1))
+# One attempt more than there are pauses.
+NPM_PUBLISH_LAG_ATTEMPTS=5
 
 # The pause in seconds after failed attempt $1, or nothing after the last.
 npm_publish_lag_wait() {
