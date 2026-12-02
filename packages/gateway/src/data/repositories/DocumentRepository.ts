@@ -2000,6 +2000,9 @@ export function applyReplicaVerdicts(db: Db, a: ReplicaVerdictArgs): ReplicaVerd
           a.now,
         )
       : [];
+  // Even an omission that has not matured mutates deletion evidence. Revoke
+  // that evidence with the page cursor if its import authority changed.
+  assertImportWindowAuthority(a.restorerSnapshot?.importWindow);
   const tombstones = [...a.tombstones, ...matured];
   if (tombstones.length === 0) return { deletedDocumentIds: [], disputed: [], newlyDisputed: 0 };
   const verdict = judgeTombstones(db, a.providerId, a.sourceId, a.deviceId, tombstones, a.now);
@@ -2034,7 +2037,7 @@ export function applyReplicaVerdicts(db: Db, a: ReplicaVerdictArgs): ReplicaVerd
     a.streamId,
   );
   pruneUncontestedClaims(db, a.sourceId, a.now);
-  if (matured.length > 0) assertImportWindowAuthority(a.restorerSnapshot?.importWindow);
+  assertImportWindowAuthority(a.restorerSnapshot?.importWindow);
   return {
     deletedDocumentIds: [...freshDeletedIds, ...settledDeletedIds],
     disputed: verdict.disputed,

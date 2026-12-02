@@ -17,7 +17,11 @@ import {
   recordPresenceClaims,
   recordRestorerOmissions,
 } from "../data/repositories/ReplicaDeletionClaimRepository.js";
-import { applyReplicaOmissions } from "../data/repositories/DocumentRepository.js";
+import {
+  applyReplicaOmissions,
+  upsertWithCursor,
+} from "../data/repositories/DocumentRepository.js";
+import { getSyncState } from "../data/repositories/SyncStateRepository.js";
 import { SourceType, AccountId, type DocumentInput } from "@omnesis/types";
 import {
   IMPORT_PROTECTED_IDS_SQL,
@@ -397,4 +401,46 @@ test("snapshot protection reads dates and contact types through covering indexes
   expect(plan).toContain("COVERING INDEX idx_documents_source_created_revision");
   expect(plan).toContain("idx_documents_id_document_type");
   expect(plan).not.toMatch(/SCAN (?:d|t)(?:$|\s)/m);
+});
+
+test("a revision change during a non-maturing restorer omission rolls back evidence and cursor", () => {
+  upsertDocuments(db, [doc("old")]);
+  recordDeletionClaims(db, PROVIDER, SOURCE, "member-a", ["old"], NOW);
+  recordPresenceClaims(db, PROVIDER, SOURCE, "member-b", ["old"], NOW + 1);
+  upsertWithCursor(db, {
+    providerId: PROVIDER,
+    sourceId: SOURCE,
+    cursor: { page: 1 },
+    hasMore: false,
+  });
+  const priorCursor = getSyncState(db, SOURCE);
+  const revision = new Int32Array(new SharedArrayBuffer(4));
+  const importWindow = resolveAbsenceImportWindow(db, SOURCE, {
+    config: {},
+    authority: { buffer: revision.buffer, revision: 0 },
+  });
+  db.function("revoke_restorer_import_authority", () => Atomics.store(revision, 0, 1));
+  db.exec(
+    "CREATE TEMP TRIGGER revoke_restorer_import AFTER UPDATE OF omissions ON replica_deletion_claims BEGIN SELECT revoke_restorer_import_authority(); END",
+  );
+  expect(() =>
+    upsertWithCursor(db, {
+      providerId: PROVIDER,
+      sourceId: SOURCE,
+      cursor: { page: 2 },
+      hasMore: false,
+      replicaClaimDeviceId: "member-b",
+      absencePolicy: POLICY,
+      restorerSnapshot: { named: [], omitted: ["old"], importWindow },
+    }),
+  ).toThrow("Import window changed");
+  expect(
+    db
+      .prepare(
+        "SELECT omissions, first_omitted_at, last_omitted_at FROM replica_deletion_claims WHERE device_id = 'member-b'",
+      )
+      .get(),
+  ).toEqual({ omissions: 0, first_omitted_at: null, last_omitted_at: null });
+  expect(getSyncState(db, SOURCE)).toEqual(priorCursor);
+  expect(remaining()).toEqual([{ external_id: "old" }]);
 });
