@@ -39,26 +39,24 @@ Instead, this package declares a plain **library** target that compiles on macOS
 
 Use the generated `Omnesis.xcodeproj` to build the iOS app. Opening the Swift package alone builds the library and tests, not the signed app and its embedded targets.
 
-Running the app in the iOS Simulator requires an Apple Silicon Mac. The pinned WebRTC framework,
-which the Omnesis Demo app links for realtime voice, contains arm64 slices for iOS devices and the iOS Simulator, so the XcodeGen spec
-selects arm64 consistently for iOS simulator apps, hosted tests and embedded iOS
-targets. Intel simulator builds are unsupported. Physical-device architectures
-retain Xcode's defaults; the platform-independent SwiftPM logic tests do not
-link WebRTC and remain separate from this simulator requirement.
+Simulator app targets use arm64 consistently across apps, hosted tests and embedded
+targets. Physical-device architectures retain Xcode's defaults; platform-independent
+SwiftPM logic tests remain separate from the simulator lane.
 
-## Realtime voice in the demo app
+## Real-time calling
 
-Realtime voice is available only in the Omnesis Demo app for now. Its WebRTC
-transport bundles BoringSSL, which is not Apple's encryption, so the production
-Omnesis app leaves the feature out and keeps an exempt export-compliance answer
-(see [TESTFLIGHT.md](TESTFLIGHT.md) § "Export compliance"). The `OmnesisDemo`
-target sets the `OMNESIS_REALTIME_VOICE` compilation condition and links WebRTC;
-`Omnesis` does neither. Code that offers a voice call asks
-`RealtimeCapability.offered`, which is always false without that condition, and
-WebRTC-backed code is compiled under `#if OMNESIS_REALTIME_VOICE` rather than
-`canImport(WebRTC)`, which a shared DerivedData can satisfy for the production
-target too. The tests that drive WebRTC live in the demo-hosted
-`OmnesisDemoTests` target (`-scheme OmnesisDemo test`).
+Both Omnesis and Omnesis Demo use Apple's `AVAudioEngine` and
+`URLSessionWebSocketTask` for real-time calling, with no bundled WebRTC or
+third-party encryption. The phone sends mono PCM16 audio at 24 kHz to its paired
+gateway, which owns the speech provider connection and canonical agent conversation.
+Audio remains in memory. Capture uses Apple's voice processing; bounded input and
+playback queues interrupt the call rather than accumulate stale audio.
+
+Start the gateway with experimental mode, enable **Real-time calling** in
+**Settings → Omnesis Lab**, then assign a **Speech-to-speech** model in
+**Settings → Models**. Experimental mode alone never enables calling. The call
+button appears only when the Lab opt-in and a compatible gateway capability are
+present. Turning the opt-in off hides the model card and ends active calls.
 
 ## Task widgets
 
@@ -97,20 +95,6 @@ demo app carries no extension and publishes nothing.
 Safari runs the extension only after the person allows it in Safari's settings
 and on the websites it may read, so capture can only be checked end to end in
 Safari on a simulator or device.
-
-## WebRTC microphone initialization
-
-The pinned WebRTC vendor deliberately disables microphone input until
-`RTCAudioSession.initializeInput` is requested for each connection. Configure
-`RTCAudioSessionConfiguration` with a microphone-capable category first, then
-queue input initialization before AudioUnit creation. Enabling a track or
-`isAudioEnabled` alone does not initialize microphone input in this build.
-
-Keep the manual audio gate closed during signaling. The input callback completes
-when the SDK initializes the unit after the gate opens; do not await it before
-negotiation. A call becomes ready only after that callback succeeds and captured
-sample duration advances. Teardown must discard pending initialization before a
-replacement connection acquires audio ownership.
 
 ## Running tests locally
 

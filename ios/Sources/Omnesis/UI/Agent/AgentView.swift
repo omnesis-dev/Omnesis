@@ -227,10 +227,22 @@ public struct AgentView: View {
         // risk of perturbing it — and the side-panel branch only engages
         // once the probe reports an iPad-landscape size.
         .background(sizeProbe)
-        .task(id: "\(store.pairing?.url.absoluteString ?? "")-\(store.pairing?.pairingGeneration ?? "")-\(store.experimentalEnabled)") {
+        .task(
+            id: [
+                store.pairing?.url.absoluteString ?? "",
+                store.pairing?.pairingGeneration ?? "",
+                String(store.experimentalEnabled),
+                String(store.realtimeCallingEnabled),
+                store.gatewayCapabilityRevision.uuidString,
+            ]
+        ) {
             realtimeAvailable = false
             guard let pairing = store.pairing else { return }
-            let available = await RealtimeCapability.offered(pairing: pairing, experimental: store.experimentalEnabled)
+            let available = await RealtimeCapability.offered(
+                pairing: pairing,
+                experimental: store.experimentalEnabled,
+                enabled: store.realtimeCallingEnabled
+            )
             guard !Task.isCancelled else { return }
             realtimeAvailable = available
         }
@@ -668,7 +680,7 @@ public struct AgentView: View {
                         experimentalEnabled: store.experimentalEnabled,
                         idlePrompt: DailyBriefCopy.composerPrompt(for: store.agent.conversationOrigin),
                         speech: speechRecognizer,
-                        onRealtime: realtimeAvailable && store.experimentalEnabled ? {
+                        onRealtime: realtimeAvailable && store.realtimeCallingEnabled ? {
                             speechRecognizer.cancel()
                             composerFocused = false
                             realtimePresented = true

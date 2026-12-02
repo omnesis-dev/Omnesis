@@ -67,9 +67,7 @@ final class LiveVoiceSession {
             let granted = await permission()
             try check(epoch)
             guard granted else { throw RealtimeCallFailure(code: "microphone_permission", fatal: true, retryable: false) }
-            let offer = try await media.offer()
-            try check(epoch)
-            let created = try await api.create(sdp: offer, conversationID: conversationID, clientSessionID: epoch.uuidString)
+            let created = try await api.create(conversationID: conversationID, clientSessionID: epoch.uuidString)
             // A cancelled creation still owns an orphan that must be detached.
             guard generation == epoch, !Task.isCancelled else {
                 Task { _ = try? await api.end(id: created.id) }
@@ -78,7 +76,7 @@ final class LiveVoiceSession {
             call = created
             observeStatus(id: created.id, generation: epoch)
             state.conversationID = created.conversationId
-            try await media.connect(answer: created.transport.sdp)
+            try await media.connect(path: created.transport.path)
             try check(epoch)
             try await waitForStarted()
             try check(epoch)

@@ -156,18 +156,18 @@ ordinary queue slot. Each append advances the admission revision checked before
 mutations. Citation tools decorate the canonical answer, so speech preserves answer
 text around citations while discarding preambles before further research.
 
-Live media uses WebRTC to the provider, with gateway-owned authenticated signaling
-and sideband control. On iOS the WebRTC transport and every realtime voice entry point build only
-into the `OmnesisDemo` app (the `OMNESIS_REALTIME_VOICE` compilation condition, read
-through `RealtimeCapability.includedInBuild`), so the production app links no
-non-Apple encryption. A separate versioned optional capability preserves the legacy
-Realtime transport. The lifecycle stream carries safe call status and errors, not
-a second conversation protocol. Provider duration accounting stays separate from
-the configured agent's token accounting.
+On iOS, both app targets capture and play PCM audio with Apple's audio APIs and
+stream it through `URLSessionWebSocketTask` to the gateway. The gateway owns the
+provider connection and canonical agent delegation; neither iOS target links
+WebRTC or third-party encryption. The lifecycle stream carries safe call status
+and errors, not a second conversation protocol. Provider duration accounting
+stays separate from the configured agent's token accounting.
 
 The experimental `speech-to-speech` inference assignment selects the speech
-provider independently from `agent`. Unassigned means disabled; merely configuring
-a backend never opts an operator into calls. Capability discovery and admission
+provider independently from `agent`. Calls require experimental mode and the persisted `realtimeCalling` Lab opt-in,
+which defaults off even with an existing assignment. The speech model capability
+is offered only while that opt-in is effective. Unassigned means disabled;
+merely configuring a backend never opts an operator into calls. Capability discovery and admission
 share the assignment eligibility policy and enforce remote-inference consent and
 credentials. Removing or changing that authority ends its existing media leases.
 
@@ -1681,7 +1681,7 @@ normal Knowledge source invalidation; its value alone does not grant authority.
 
 ### Omnesis Lab is runtime state, separate from configuration
 
-Brain, Tasks and Watches read their live opt-ins through `labFeatureEnabled(db, id)`.
+Brain, Tasks, Watches and Real-time calling read their live opt-ins through `labFeatureEnabled(db, id)`.
 Persisted choices use the single writer and are advertised by `/status`; settings only
 control feature behavior. Agent tool discovery, prompts, context reads, invocation admission,
 and background producers must all respect the matching feature flag. Task automation

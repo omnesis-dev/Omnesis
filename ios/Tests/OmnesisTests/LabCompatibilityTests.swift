@@ -39,10 +39,17 @@ final class LabCompatibilityTests: XCTestCase {
         XCTAssertFalse(empty.brain)
         XCTAssertFalse(empty.tasks)
         XCTAssertFalse(empty.watches)
+        XCTAssertFalse(empty.realtimeCalling)
         let partial = try JSONDecoder().decode(LabFlags.self, from: Data(#"{"tasks":true,"future":true}"#.utf8))
         XCTAssertFalse(partial.brain)
         XCTAssertTrue(partial.tasks)
         XCTAssertFalse(partial.watches)
+        XCTAssertFalse(partial.realtimeCalling)
+    }
+
+    func testCallingRequiresAnExplicitPersistedFlag() throws {
+        let enabled = try JSONDecoder().decode(LabFlags.self, from: Data(#"{"realtimeCalling":true}"#.utf8))
+        XCTAssertTrue(enabled.realtimeCalling)
     }
 
     private func status(_ fields: [String: Any] = [:]) throws -> StatusSnapshot {

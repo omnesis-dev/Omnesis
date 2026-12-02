@@ -7,7 +7,7 @@ import { Hono } from "hono";
 import { SCOPE_ADMIN, SCOPE_READ } from "@omnesis/types";
 import { mountLabRoutes } from "../http/routes/lab.js";
 import { HttpError, errorResponse } from "../http/errors.js";
-import { MIGRATIONS } from "../data/migrations.js";
+import { KEYED_MIGRATIONS, MIGRATIONS } from "../data/migrations.js";
 import {
   addRecordingsLabFeature,
   createLabTable,
@@ -33,18 +33,54 @@ afterEach(() => {
 
 describe("Omnesis Lab opt-ins", () => {
   test("experimental mode alone enables no feature", () => {
-    expect(labFlags(db)).toEqual({ brain: false, tasks: false, watches: false, recordings: false });
+    expect(labFlags(db)).toEqual({
+      brain: false,
+      tasks: false,
+      watches: false,
+      recordings: false,
+      realtimeCalling: false,
+    });
   });
   test("feature choices persist independently; restart initialization preserves explicit opt-outs", () => {
-    initializeLabFlags(db, { brain: true, tasks: true, watches: true, recordings: true });
+    initializeLabFlags(db, {
+      brain: true,
+      tasks: true,
+      watches: true,
+      recordings: true,
+      realtimeCalling: false,
+    });
     setLabFlag(db, "tasks", false);
     setLabFlag(db, "recordings", false);
-    initializeLabFlags(db, { brain: false, tasks: true, watches: false, recordings: true });
-    expect(labFlags(db)).toEqual({ brain: true, tasks: false, watches: true, recordings: false });
+    initializeLabFlags(db, {
+      brain: false,
+      tasks: true,
+      watches: false,
+      recordings: true,
+      realtimeCalling: false,
+    });
+    expect(labFlags(db)).toEqual({
+      brain: true,
+      tasks: false,
+      watches: true,
+      recordings: false,
+      realtimeCalling: false,
+    });
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
     vi.stubEnv("OMNESIS_SYNTHETIC", "1");
-    expect(labFlags(db)).toEqual({ brain: false, tasks: false, watches: false, recordings: false });
-    expect(labOptIns(db)).toEqual({ brain: true, tasks: false, watches: true, recordings: false });
+    expect(labFlags(db)).toEqual({
+      brain: false,
+      tasks: false,
+      watches: false,
+      recordings: false,
+      realtimeCalling: false,
+    });
+    expect(labOptIns(db)).toEqual({
+      brain: true,
+      tasks: false,
+      watches: true,
+      recordings: false,
+      realtimeCalling: false,
+    });
   });
   test.each([false, true])(
     "upgrade admits Recordings, on where one was recorded: %s",
@@ -65,6 +101,7 @@ describe("Omnesis Lab opt-ins", () => {
         tasks: true,
         watches: false,
         recordings: recorded,
+        realtimeCalling: false,
       });
       setLabFlag(db, "recordings", !recorded);
       expect(labOptIns(db).recordings).toBe(!recorded);
@@ -76,6 +113,93 @@ describe("Omnesis Lab opt-ins", () => {
     setLabFlag(db, "recordings", false);
     addRecordingsLabFeature(db);
     expect(labOptIns(db).recordings).toBe(false);
+  });
+  test("calling requires its own saved choice and survives environment changes", () => {
+    initializeLabFlags(db, { brain: true, tasks: true, watches: true });
+    expect(labFlags(db).realtimeCalling).toBe(false);
+    setLabFlag(db, "realtimeCalling", true);
+    expect(labFlags(db).realtimeCalling).toBe(true);
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
+    expect(labFlags(db).realtimeCalling).toBe(false);
+    expect(labOptIns(db).realtimeCalling).toBe(true);
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+    expect(labFlags(db).realtimeCalling).toBe(true);
+    setLabFlag(db, "realtimeCalling", false);
+    expect(labFlags(db).realtimeCalling).toBe(false);
+  });
+  test("upgrade widens the feature contract without opting callers in or losing choices", () => {
+    db.exec(`DROP TABLE lab_features;
+      CREATE TABLE lab_features (
+        id TEXT PRIMARY KEY CHECK (id IN ('brain', 'tasks', 'watches', 'recordings')),
+        enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
+      ); INSERT INTO lab_features VALUES ('brain', 1), ('tasks', 0), ('watches', 1), ('recordings', 1);`);
+    const migration = KEYED_MIGRATIONS.find((m) => m.key === "2026-12-02-realtime-calling-lab")!;
+    migration.up(db);
+    expect(labOptIns(db)).toEqual({
+      brain: true,
+      tasks: false,
+      watches: true,
+      recordings: true,
+      realtimeCalling: false,
+    });
+    setLabFlag(db, "realtimeCalling", true);
+    migration.up(db);
+    expect(labOptIns(db)).toEqual({
+      brain: true,
+      tasks: false,
+      watches: true,
+      recordings: true,
+      realtimeCalling: true,
+    });
+  });
+  test("calling migration preserves columns, other feature IDs, indexes and triggers from another migration", () => {
+    db.exec(`DROP TABLE lab_features;
+      CREATE TABLE lab_features (
+        id TEXT PRIMARY KEY CHECK (id IN ('brain', 'tasks', 'watches', 'recordings', 'futureFeature')),
+        enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+        "future note" TEXT NOT NULL DEFAULT 'retained' CHECK (length("future note") > 0),
+        derived TEXT GENERATED ALWAYS AS (id || ':' || "future note") STORED
+      );
+      CREATE INDEX lab_future_note ON lab_features ("future note");
+      CREATE TABLE lab_update_audit (id TEXT);
+      CREATE TRIGGER lab_future_update AFTER UPDATE ON lab_features
+        BEGIN INSERT INTO lab_update_audit VALUES (NEW.id); END;
+      INSERT INTO lab_features (id, enabled, "future note")
+        VALUES ('tasks', 0, 'keep this value'), ('futureFeature', 1, 'another value');`);
+    const migration = KEYED_MIGRATIONS.find((m) => m.key === "2026-12-02-realtime-calling-lab")!;
+    migration.up(db);
+    migration.up(db);
+    expect(db.prepare("SELECT * FROM lab_features ORDER BY id").all()).toEqual([
+      {
+        id: "futureFeature",
+        enabled: 1,
+        "future note": "another value",
+        derived: "futureFeature:another value",
+      },
+      {
+        id: "tasks",
+        enabled: 0,
+        "future note": "keep this value",
+        derived: "tasks:keep this value",
+      },
+    ]);
+    expect(db.prepare("SELECT id FROM lab_update_audit").all()).toEqual([]);
+    expect(
+      db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE name IN ('lab_future_note', 'lab_future_update') ORDER BY name",
+        )
+        .all(),
+    ).toEqual([{ name: "lab_future_note" }, { name: "lab_future_update" }]);
+    setLabFlag(db, "realtimeCalling", true);
+    expect(
+      db.prepare("SELECT enabled, derived FROM lab_features WHERE id = 'realtimeCalling'").get(),
+    ).toEqual({ enabled: 1, derived: "realtimeCalling:retained" });
+    setLabFlag(db, "tasks", true);
+    expect(db.prepare("SELECT id FROM lab_update_audit").all()).toEqual([{ id: "tasks" }]);
+    expect(() =>
+      db.prepare('UPDATE lab_features SET "future note" = ? WHERE id = ?').run("", "tasks"),
+    ).toThrow();
   });
   test.each([false, true])("upgrade recognizes task history: %s", (history) => {
     db.exec("CREATE TABLE open_loops (id TEXT); CREATE TABLE open_loop_ledger (id TEXT)");
@@ -96,6 +220,7 @@ describe("Omnesis Lab opt-ins", () => {
       ["tasks", true],
       ["watches", false],
       ["recordings", false],
+      ["realtimeCalling", false],
     ]);
     for (const feature of state.features) {
       expect(feature.description.length).toBeGreaterThan(30);
@@ -139,6 +264,28 @@ describe("Lab HTTP boundary", () => {
     ).toBe(403);
     expect(labOptIns(db).tasks).toBe(false);
   });
+  test("calling can be independently enabled and disabled through the Lab API", async () => {
+    const app = appFor();
+    for (const enabled of [true, false]) {
+      const response = await app.request("/admin/lab/realtimeCalling", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      expect(response.status).toBe(200);
+      const snapshot = await response.json();
+      expect(
+        snapshot.features.find((feature: { id: string }) => feature.id === "realtimeCalling"),
+      ).toMatchObject({ name: "Real-time calling", enabled });
+      expect(labFlags(db)).toEqual({
+        brain: false,
+        tasks: false,
+        watches: false,
+        recordings: false,
+        realtimeCalling: enabled,
+      });
+    }
+  });
   test("strict validation rejects malformed writes and unknown features", async () => {
     const app = appFor();
     for (const body of [{ enabled: "yes" }, { enabled: true, extra: 1 }, {}])
@@ -167,7 +314,13 @@ describe("Lab HTTP boundary", () => {
     });
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(labFlags(db)).toEqual({ brain: false, tasks: true, watches: false, recordings: false });
+    expect(labFlags(db)).toEqual({
+      brain: false,
+      tasks: true,
+      watches: false,
+      recordings: false,
+      realtimeCalling: false,
+    });
   });
   test("experimental env gates the complete surface, including previously saved choices", async () => {
     setLabFlag(db, "tasks", true);

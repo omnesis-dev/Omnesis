@@ -97,6 +97,68 @@ final class RealtimeAudioCaptureDeviceTests: XCTestCase {
         XCTAssertEqual(session.captureCountersForTesting.restarts, initialRestarts + 1, session.microphoneStartupDiagnostic)
     }
 
+    private func appleMedia() throws -> LiveAppleMedia {
+        let pairing = try Pairing(
+            url: XCTUnwrap(URL(string: "https://gateway.example.com")),
+            token: "test-token",
+            accountId: "test-account",
+            deviceId: "test-device",
+            gatewayName: "Example gateway"
+        )
+        return LiveAppleMedia(pairing: pairing)
+    }
+
+    func testAppleMediaActualCaptureReadinessCleanupAndReopen() async throws {
+        try requireHardwareProbeOptIn()
+        let granted = await AVAudioApplication.requestRecordPermission()
+        XCTAssertTrue(granted)
+        guard granted else { return }
+        // Two consecutive real audio engines prove that the first call released
+        // its process-wide lease and that the next one gets fresh microphone frames.
+        for _ in 0 ..< 2 {
+            let media = try appleMedia()
+            defer { media.close() }
+            XCTAssertFalse(media.captureReadyForTesting)
+            let sent = expectation(description: "Apple microphone reaches the production serialized sender")
+            sent.assertForOverFulfill = false
+            var packets = 0
+            var failure: Error?
+            media.onFailure = { failure = $0 }
+            media.sendForTesting = { message in
+                let event = try XCTUnwrap(RealtimeProtocol.event(Data(message.utf8)))
+                XCTAssertEqual(event["type"] as? String, "session.input_audio.append")
+                let encoded = try XCTUnwrap(event["audio"] as? String)
+                let pcm = try XCTUnwrap(Data(base64Encoded: encoded))
+                XCTAssertGreaterThan(pcm.count, 0)
+                XCTAssertTrue(pcm.count.isMultiple(of: 2))
+                packets += 1
+                sent.fulfill()
+            }
+            try await media.startMicrophone()
+            await fulfillment(of: [sent], timeout: 10)
+            XCTAssertTrue(media.captureReadyForTesting)
+            XCTAssertGreaterThan(packets, 0)
+            XCTAssertNil(failure)
+            XCTAssertTrue(media.resourcesHeldForTesting)
+            let drained = expectation(description: "Apple audio player renders the queued PCM")
+            drained.assertForOverFulfill = false
+            let output = try JSONSerialization.data(withJSONObject: [
+                "type": "session.output_audio.delta", "delta": Data(repeating: 0, count: 4800).base64EncodedString(),
+            ])
+            try media.receiveForTesting(output)
+            XCTAssertEqual(media.playbackBytesForTesting, 4800)
+            media.onLevels = { [weak media] _, _ in
+                if media?.playbackBytesForTesting == 0 { drained.fulfill() }
+            }
+            await fulfillment(of: [drained], timeout: 10)
+            XCTAssertEqual(media.playbackBytesForTesting, 0)
+            media.onLevels = nil
+            media.close()
+            XCTAssertFalse(media.resourcesHeldForTesting)
+            XCTAssertEqual(media.playbackBytesForTesting, 0)
+        }
+    }
+
     private func requireHardwareProbeOptIn() throws {
         struct Configuration: Decodable { let enabled: Bool }
         let file = URL(fileURLWithPath: "/tmp/omnesis-ios-audio-capture-test.json")

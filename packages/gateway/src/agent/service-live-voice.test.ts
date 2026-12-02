@@ -626,7 +626,6 @@ describe("configured agent voice lease", () => {
         callbacks = hooks;
         return {
           id: "private-fixture-provider-id",
-          sdp: "fixture-sdp-answer",
           send: (command) => {
             sent.push(command);
             if (command.type === "session.commentary.append") commentary.resolve();
@@ -648,7 +647,7 @@ describe("configured agent voice lease", () => {
       await live.dispose();
     });
     const liveAnswer = await live.create("token:fixture", "fixture-token", {
-      sdp: "fixture-offer",
+      transport: "websocket",
       clientSessionId: "22222222-2222-4222-8222-222222222222",
       conversationId: initial.sessionId,
     });
@@ -656,6 +655,11 @@ describe("configured agent voice lease", () => {
       conversationId: initial.sessionId,
       model: "configured-model",
       backend: "configured-backend",
+    });
+    live.attachMedia("token:fixture", "fixture-token", liveAnswer.id, {
+      send: vi.fn(),
+      close: vi.fn(),
+      bufferedAmount: 0,
     });
     live.ready("token:fixture", "fixture-token", liveAnswer.id);
     callbacks?.onEvent({
