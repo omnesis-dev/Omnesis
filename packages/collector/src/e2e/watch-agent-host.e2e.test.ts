@@ -276,12 +276,15 @@ describe("watches kept by the agents of an agent host", () => {
     );
   }
 
-  /** One `events/*` call as one agent of the host, as a client declaring the Events extension makes it. */
+  /**
+   * One `events/*` call as one agent of the host, as a client declaring the
+   * Events extension makes it; with no agent, it carries no identity at all.
+   */
   async function eventsRpc(
-    agent: string,
+    agent: string | null,
     method: string,
     params: Record<string, unknown>,
-  ): Promise<{ result?: unknown; error?: { message: string } }> {
+  ): Promise<{ result?: unknown; error?: { code: number; message: string } }> {
     const token = authorized.provider.savedTokens?.access_token;
     if (!token) throw new Error("The connection holds no access token.");
     const response = await fetch(`${harness.gatewayUrl}/mcp`, {
@@ -293,7 +296,7 @@ describe("watches kept by the agents of an agent host", () => {
         "MCP-Protocol-Version": "2026-07-28",
         "Mcp-Method": method,
         "Mcp-Name": String(params["name"] ?? ""),
-        "X-Agent-Host-Identity": session.mint(agent),
+        ...(agent ? { "X-Agent-Host-Identity": session.mint(agent) } : {}),
       },
       body: JSON.stringify({
         jsonrpc: "2.0",
@@ -494,6 +497,24 @@ describe("watches kept by the agents of an agent host", () => {
     expect(remove.isError).toBe(true);
     expect(await watchStatus(watchA)).toBe("active");
   }, 300_000);
+
+  test("refuses an event subscription that carries no identity from the host", async () => {
+    const refused = await eventsRpc(null, "events/subscribe", {
+      name: EVENT,
+      arguments: {},
+      delivery: {
+        mode: "webhook",
+        url: `${receiver.origin}/hooks/unidentified`,
+        secret: agentSecret,
+      },
+    });
+    expect(refused.result).toBeUndefined();
+    expect(refused.error).toMatchObject({
+      code: -32024,
+      message: expect.stringContaining("needs the host's identity assertion"),
+    });
+    expect(receiver.posts.some((post) => post.path === "/hooks/unidentified")).toBe(false);
+  });
 
   test("each firing reaches only its own agent's receiver, naming the person, agent and thread", async () => {
     const subscribed = await eventsRpc(AGENT_A, "events/subscribe", {

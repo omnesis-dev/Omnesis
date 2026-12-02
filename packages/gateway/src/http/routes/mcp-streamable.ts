@@ -4,6 +4,7 @@
 import {
   createMcpHandler,
   McpServer,
+  ProtocolError,
   type AuthInfo,
   type McpHttpHandler,
 } from "@modelcontextprotocol/server";
@@ -55,6 +56,7 @@ import {
 import { eventsCapabilities, registerMcpEventsHandlers } from "../../mcp/events/server.js";
 import {
   envelopeCapabilities,
+  EVENTS_ERROR,
   TEST_FIRING_PREFIX,
   requestEventsDialect,
   type EventsDialect,
@@ -803,19 +805,29 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
           transport: events.transport,
           admitVerification: (credentialId, host) => events.admitVerification(credentialId, host),
           // Registering or removing an outbound destination is recorded on the
-          // access ledger like a tool call.
-          audited: (method, run, subjectOf) =>
-            auditedInvocation(
-              deps,
-              auth,
-              "watches",
-              method,
-              undefined,
-              run,
-              () => "ok",
-              false,
-              subjectOf,
-            ),
+          // access ledger like a tool call, and refused like one when a bound
+          // connection's call carries no identity from its agent host. Listing
+          // the event types, like listing tools, needs none.
+          audited: async (method, run, subjectOf) => {
+            try {
+              return await auditedInvocation(
+                deps,
+                auth,
+                "watches",
+                method,
+                undefined,
+                run,
+                () => "ok",
+                false,
+                subjectOf,
+              );
+            } catch (error) {
+              if (error instanceof HostIdentityRequiredError) {
+                throw new ProtocolError(EVENTS_ERROR.forbidden, error.message);
+              }
+              throw error;
+            }
+          },
         });
       }
       if (notesAvailable) {

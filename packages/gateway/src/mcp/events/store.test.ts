@@ -45,23 +45,30 @@ function grant(id: string, revoked = false): void {
 }
 
 let firingCounter = 0;
-function logEvent(grantId: string, watchId: string, createdAt = NOW, blocked = false): number {
+function logEvent(
+  grantId: string,
+  watchId: string,
+  createdAt = NOW,
+  blocked = false,
+  subscriptionId = "sub-anchor",
+): number {
   firingCounter += 1;
   const firingId = `firing-${firingCounter}`;
   db.prepare(
     `INSERT INTO subscription_firings (id, subscription_id, revision, workflow_id, index_event_key, status, fired_at)
-     VALUES (?, 'sub-anchor', 1, 'workflow-1', ?, ?, ?)`,
-  ).run(firingId, firingId, blocked ? "blocked" : "pending", createdAt);
+     VALUES (?, ?, 1, 'workflow-1', ?, ?, ?)`,
+  ).run(firingId, subscriptionId, firingId, blocked ? "blocked" : "pending", createdAt);
   return Number(
     db
       .prepare(
         `INSERT INTO mcp_events (access_grant_id, event_name, event_id, subscription_id, firing_id, watch_id, data_json, occurred_at, created_at)
-         VALUES (?, ?, ?, 'sub-anchor', ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         grantId,
         WATCH_FIRED_EVENT,
         `evt_${firingId}`,
+        subscriptionId,
         firingId,
         watchId,
         JSON.stringify({ watchId, firingId, condition: "A flight change email arrives" }),
@@ -69,6 +76,18 @@ function logEvent(grantId: string, watchId: string, createdAt = NOW, blocked = f
         createdAt,
       ).lastInsertRowid,
   );
+}
+
+/** Plant a watch kept by one agent of an agent host. */
+function watchKeptBy(subscriptionId: string, agent: string): void {
+  db.prepare(
+    `INSERT INTO subscriptions
+       (id, integration_device_id, owner_id, workflow_id, client_request_id,
+        request_fingerprint, status, created_at, updated_at,
+        host_issuer, host_person, host_agent)
+     VALUES (?, 'device-host', 'owner-host', 'workflow-1', ?, ?, 'active', ?, ?,
+             'https://host.example.com', 'person:maya', ?)`,
+  ).run(subscriptionId, subscriptionId, subscriptionId, NOW, NOW, agent);
 }
 
 function enqueueFor(subscriptionId: string, sequence: number): void {
@@ -170,6 +189,30 @@ describe("webhook subscriptions", () => {
       .get();
     // ChatGPT expects the webhook-id to be the event id.
     expect(delivery?.webhook_id).toBe("evt_firing-1");
+  });
+
+  it("replays to an agent's webhook only the events of the watches that agent keeps", () => {
+    watchKeptBy("sub-planner", "instance:planner");
+    watchKeptBy("sub-scribe", "instance:scribe");
+    const own = logEvent("grant-a", "watch-planner", NOW, false, "sub-planner");
+    logEvent("grant-a", "watch-scribe", NOW, false, "sub-scribe");
+    logEvent("grant-a", "watch-unkept");
+
+    subscribe({
+      id: "sub_planner",
+      agent: {
+        issuer: "https://host.example.com",
+        person: "person:maya",
+        agent: "instance:planner",
+      },
+      cursor: { sequence: 0, issuedAt: NOW },
+    });
+    const replayed = db
+      .prepare<[], { event_sequence: number }>(
+        "SELECT event_sequence FROM mcp_event_deliveries WHERE event_subscription_id = 'sub_planner'",
+      )
+      .all();
+    expect(replayed).toEqual([{ event_sequence: own }]);
   });
 
   it("refreshes in place, rotates the secret and reactivates suspended delivery", () => {

@@ -24,7 +24,7 @@ import {
   ConnectionWatchError,
   type ConnectionWatchService,
 } from "../../subscriptions/connection-watches.js";
-import { mountMcpStreamableRoutes } from "./mcp-streamable.js";
+import { mountMcpStreamableRoutes, type McpStreamableRoutesDeps } from "./mcp-streamable.js";
 import type { Db } from "../../data/types.js";
 import type { AppEnv, PrincipalOAuthAuthContext } from "./types.js";
 import type { DeviceId, Scope, TokenId } from "@omnesis/types";
@@ -180,6 +180,8 @@ function appFixture(
     connectionWatches?: ConnectionWatchService;
     /** Whether the watches Lab feature is on; on unless a test turns it off. */
     watchesEnabled?: boolean;
+    /** How each call's agent host identity resolves; unbound when absent. */
+    hostCalls?: McpStreamableRoutesDeps["hostCalls"];
   } = {},
 ) {
   const app = strictRoute(new Hono<AppEnv>());
@@ -305,6 +307,7 @@ function appFixture(
     publicAddress: fixedPublicAddress("https://omnesis.test", options.mcpResourceUrls),
     recordMcpToolInvocation,
     recordDirectAuditEvent,
+    ...(options.hostCalls ? { hostCalls: options.hostCalls } : {}),
     ...(options.connectionWatches
       ? {
           connectionWatches: () => options.connectionWatches,
@@ -908,6 +911,67 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
       });
       expect(tools).not.toEqual(expect.arrayContaining(["create_watch"]));
       expect(capabilities?.["extensions"]).toBeUndefined();
+    });
+
+    it("refuses an event subscription a bound connection's host sent without an identity, as it refuses a tool call", async () => {
+      const built = appFixture(service(), {
+        connectionWatches: anyWatchService,
+        hostCalls: { authorize: async () => ({ kind: "unidentified" }) },
+      });
+      closeables.push(built.runtime);
+      const send = async (method: string, params: Record<string, unknown>) => {
+        const response = await built.app.request("https://omnesis.test/mcp", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${watchesToken}`,
+            "Content-Type": "application/json",
+            Accept: "application/json, text/event-stream",
+            "MCP-Protocol-Version": "2026-07-28",
+            "Mcp-Method": method,
+            ...(typeof params["name"] === "string" ? { "Mcp-Name": params["name"] } : {}),
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method,
+            params: {
+              ...params,
+              _meta: {
+                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                "io.modelcontextprotocol/clientInfo": { name: "fixture-host", version: "1" },
+                "io.modelcontextprotocol/clientCapabilities": DECLARES_EVENTS,
+              },
+            },
+          }),
+        });
+        const text = await response.text();
+        const line = text.split("\n").find((entry) => entry.startsWith("data:"));
+        return JSON.parse(line ? line.slice(5) : text) as {
+          result?: Record<string, unknown>;
+          error?: { code: number; message: string };
+        };
+      };
+
+      const refusal =
+        "This connection is bound to an agent host, so every tool call needs the host's identity assertion.";
+      const subscribed = await send("events/subscribe", {
+        name: "omnesis.watch.fired",
+        arguments: {},
+        delivery: { mode: "webhook", url: "https://agents.example.com/hook" },
+      });
+      expect(subscribed.error).toMatchObject({ code: -32024, message: refusal });
+      const unsubscribed = await send("events/unsubscribe", {
+        name: "omnesis.watch.fired",
+        arguments: {},
+        delivery: { mode: "webhook", url: "https://agents.example.com/hook" },
+      });
+      expect(unsubscribed.error).toMatchObject({ code: -32024, message: refusal });
+      // The refusal is on the access ledger like a refused tool call.
+      expect(built.recordMcpToolInvocation).toHaveBeenCalledWith(
+        expect.objectContaining({ tool: "events/subscribe", outcome: "refused" }),
+      );
+      // Naming the event types, like listing tools, needs no identity.
+      expect((await send("events/list", {})).result?.["events"]).toHaveLength(1);
     });
 
     it("offers neither to a connection whose Answer rule has watches off", async () => {
