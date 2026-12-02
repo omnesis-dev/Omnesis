@@ -259,7 +259,7 @@ describe("corpus authorization", () => {
       releaseMode: null,
       policyFamilyId: null,
       policyRevision: null,
-      watches: "off",
+      watches: "off" as const,
       privacyPolicy: null,
     };
     expect(createCorpusAuthorization(identity, [notes], "answer")).toBeNull();
