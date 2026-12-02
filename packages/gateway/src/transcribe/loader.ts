@@ -6,7 +6,7 @@
  * the transcription analog of `loadCompletionFromResolved`.
  *
  * Backends:
- *   - `local`  → in-process whisper.cpp (`smart-whisper`).
+ *   - `local`  → whisper.cpp (`smart-whisper`) in an isolated subprocess.
  *   - `http`   → a backend declared in `inference.backends`, through its
  *                OpenAI-compatible transcription endpoint (a GPU whisper
  *                server, speaches, vLLM, llama-server, Ollama, a hosted API)
