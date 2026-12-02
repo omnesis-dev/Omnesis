@@ -3,7 +3,6 @@
 
 import { spawnSync } from "node:child_process";
 
-// See #1502 — a smoke stop must allow the gateway its supported drain budget.
 // Match the installer-generated standalone gateway's Compose grace. Docker
 // returns as soon as the process exits; this is a ceiling, not a fixed wait.
 export const GATEWAY_STOP_GRACE_SECONDS = 90;
