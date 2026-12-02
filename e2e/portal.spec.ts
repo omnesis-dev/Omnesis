@@ -170,7 +170,7 @@ test.describe("Portal", () => {
     const errors = trackConsoleErrors(page);
 
     await loginToPortal(page);
-    await expect(page).toHaveTitle("Omnesis");
+    await expect(page).toHaveTitle("Ask · Omnesis");
 
     const app = page.locator("#app");
     await expect(app).not.toBeEmpty();
@@ -556,7 +556,7 @@ test.describe("Portal", () => {
 
     // SPA fallback serves index.html and the router resolves the deep path
     // client-side: the app shell (sidebar) mounts, proving no hard 404.
-    await expect(page).toHaveTitle("Omnesis");
+    await expect(page).toHaveTitle("Document · Omnesis");
     await page.locator("nav.sidebar-nav").waitFor({ state: "visible", timeout: 15000 });
   });
 
@@ -587,7 +587,7 @@ test.describe("Portal", () => {
   test("SQL tab loads and runs SQLite query", async ({ page }) => {
     await loginToPortal(page);
     await page.goto("/portal/debug/sql");
-    await expect(page).toHaveTitle("Omnesis");
+    await expect(page).toHaveTitle("SQL · Debug · Omnesis");
 
     await typeSqlQuery(page, "SELECT COUNT(*) as cnt FROM documents");
 
@@ -715,9 +715,12 @@ test.describe("Portal", () => {
     // The tab bar is rendered from the route itself, so an active Models tab
     // proves the alias resolved without waiting on the Models tab's own
     // overview fetch against a bare test gateway.
-    await expect(page.locator("button.config-tab.active")).toHaveText("Models", {
-      timeout: 15000,
-    });
+    await expect(page.locator('.settings-view > .config-tabs a[aria-current="page"]')).toHaveText(
+      "Models",
+      {
+        timeout: 15000,
+      },
+    );
     await expect(page).toHaveURL(/\/portal\/settings\/models$/);
   });
 
@@ -758,27 +761,34 @@ test.describe("Portal", () => {
     await expect(page.locator(".devices-header")).toBeVisible();
   });
 
-  test("picking a Settings tab moves the URL with it", async ({ page }) => {
+  test("Settings tabs push destinations and Back returns to Config", async ({ page }) => {
     await loginToPortal(page);
     await page.goto("/portal/settings");
 
-    // The default tab is Config — the structured/raw mode switch proves it
-    // rendered. Generous: the tab lazy-loads its module and fetches the
-    // config schema.
-    await expect(page.locator(".config-toolbar-mode")).toBeVisible({ timeout: 45000 });
+    await expect(page.locator(".config-toolbar-mode")).toBeVisible();
+    await expect(page.locator('.settings-view > .config-tabs a[aria-current="page"]')).toHaveText(
+      "Config",
+    );
     await expect(page).toHaveURL(/\/portal\/settings$/);
 
-    await page.locator("button.config-tab", { hasText: "Devices" }).click();
+    await page
+      .locator(".settings-view > .config-tabs")
+      .getByRole("link", { name: "Devices", exact: true })
+      .click();
     await expect(page.locator(".devices-header")).toBeVisible({ timeout: 30000 });
     await expect(page).toHaveURL(/\/portal\/settings\/devices$/);
 
     // The sidebar names the whole page, so it stays lit on a tab sub-path.
     await expect(page.locator(".sidebar-item.active .sidebar-label")).toHaveText("Settings");
 
-    // Tab switches replace the history entry rather than pushing one, so Back
-    // leaves the page instead of walking back through the tabs.
+    // Settings destinations are ordinary history entries: Back returns to
+    // Config, rather than skipping the page the owner just visited.
     await page.goBack();
-    await expect(page).not.toHaveURL(/\/portal\/settings/);
+    await expect(page).toHaveURL(/\/portal\/settings$/);
+    await expect(page.locator(".config-toolbar-mode")).toBeVisible();
+    await expect(page.locator('.settings-view > .config-tabs a[aria-current="page"]')).toHaveText(
+      "Config",
+    );
   });
 
   test("opening a capability's model picker renders the modal", async ({ page }) => {

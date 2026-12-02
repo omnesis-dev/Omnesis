@@ -69,6 +69,9 @@ import {
   KeywordMigrationBar,
 } from "../components/index-hero.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
+import { useDialogFocus } from "../components/dialog-focus.js";
+import { RowActionMenu } from "../components/row-action-menu.js";
+import { Loading } from "../components/loading.js";
 import { ResyncModal } from "../components/resync-modal.js";
 import { RESYNC_WHOLE_SOURCE, resyncChoices, resyncOptions } from "../lib/resync-options.js";
 import { MemberPickerModal } from "../components/member-picker-modal.js";
@@ -591,6 +594,13 @@ export function sourceMetaRefresh(rows, coveredSynced, resolves = sourceIconReso
 
 export function SourcesView({ demo = false } = {}) {
   const [sources, setSources] = useState([]);
+  const [collectionOptionsHidden, setCollectionOptionsHidden] = useState(() => {
+    try { return localStorage.getItem("omnesis.collection-options-hidden") === "1"; } catch { return false; }
+  });
+  const hideCollectionOptions = (hidden) => {
+    setCollectionOptionsHidden(hidden);
+    try { localStorage.setItem("omnesis.collection-options-hidden", hidden ? "1" : "0"); } catch { /* Preference is optional. */ }
+  };
   const [loading, setLoading] = useState(true);
   const agentPromoVisible = useAgentPromoVisible();
   const [errors, dispatchError] = useReducer(sourcesErrorReducer, {
@@ -1069,13 +1079,6 @@ export function SourcesView({ demo = false } = {}) {
       ${indexStats && html`<${MigrationBar} versions=${indexStats.indexVersions} />`}
       ${indexStats && html`<${KeywordMigrationBar} lexical=${indexStats.lexicalIndex} />`}
 
-      ${!loading && demo === false
-        && (shouldShowExtensionPromo({ sources }) || shouldShowMobilePromos({ sources }) || agentPromoVisible)
-        && html`<div class="sources-promo-row">
-          ${shouldShowExtensionPromo({ sources }) && html`<${ExtensionPromoCard} />`}
-          ${shouldShowMobilePromos({ sources }) && html`<${IosPromoCard} /><${AndroidPromoCard} />`}
-          ${agentPromoVisible && html`<${AgentPromoCard} />`}
-        </div>`}
 
       ${showLegacyMigrationBanner(overall, sources) && html`
         <div class="sources-banner-v2 info">
@@ -1088,7 +1091,7 @@ export function SourcesView({ demo = false } = {}) {
 
 
       ${loading
-        ? html`<div class="sources-empty-v2">Loading…</div>`
+        ? html`<${Loading} label="Loading sources…" />`
         : sources.length === 0
           ? html`<div class="sources-empty-v2">
               <p>No sources yet.</p>
@@ -1134,6 +1137,19 @@ export function SourcesView({ demo = false } = {}) {
               </table>
             </div>
           `}
+
+      ${!loading && demo === false
+        && (shouldShowExtensionPromo({ sources }) || shouldShowMobilePromos({ sources }) || agentPromoVisible)
+        && html`<section class="sources-collection-options" aria-label="More ways to collect">
+          ${collectionOptionsHidden
+            ? html`<button class="btn-secondary" onClick=${() => hideCollectionOptions(false)}>More ways to collect</button>`
+            : html`<div class="sources-collection-options-head"><div><h2>More ways to collect</h2><p>Add another way to bring your data together.</p></div><button class="btn-tiny" onClick=${() => hideCollectionOptions(true)}>Hide suggestions</button></div>
+              <div class="sources-promo-row">
+                ${shouldShowExtensionPromo({ sources }) && html`<${ExtensionPromoCard} />`}
+                ${shouldShowMobilePromos({ sources }) && html`<${IosPromoCard} /><${AndroidPromoCard} />`}
+                ${agentPromoVisible && html`<${AgentPromoCard} />`}
+              </div>`}
+        </section>`}
 
       ${drawer && html`<${DebugDrawer} drawer=${drawer} onClose=${() => setDrawer(null)} />`}
 
@@ -1631,39 +1647,6 @@ function ActivityCell({ activity }) {
   `;
 }
 
-/**
- * ARIA menu keyboard navigation. Wired on the `role="menu"` container —
- * arrow keys cycle focus across visible `role="menuitem"` buttons,
- * Home/End jump to the first/last, Escape closes the popover. Mirrors
- * the helper in `views/devices.js`.
- */
-function handleMenuKeyNav(event, onClose) {
-  const items = Array.from(event.currentTarget.querySelectorAll('[role="menuitem"]'));
-  if (items.length === 0) return;
-  const idx = items.indexOf(document.activeElement);
-  if (event.key === "ArrowDown") {
-    event.preventDefault();
-    items[(idx + 1 + items.length) % items.length]?.focus();
-  } else if (event.key === "ArrowUp") {
-    event.preventDefault();
-    items[(idx - 1 + items.length) % items.length]?.focus();
-  } else if (event.key === "Home") {
-    event.preventDefault();
-    items[0]?.focus();
-  } else if (event.key === "End") {
-    event.preventDefault();
-    items[items.length - 1]?.focus();
-  } else if (event.key === "Escape" && onClose) {
-    event.preventDefault();
-    onClose();
-  }
-}
-
-/**
- * Kebab (⋯) popover menu for per-row actions. Uses fixed positioning so
- * the popover escapes the table wrapper's overflow clipping, and flips
- * above the trigger when there isn't room below.
- */
 function SourceActionMenu({
   paused,
   canManualSync = true,
@@ -1686,10 +1669,6 @@ function SourceActionMenu({
   onImportHistory,
   onRemove,
 }) {
-  const [open, setOpen] = useState(false);
-  const [style, setStyle] = useState(null);
-  const triggerRef = useRef(null);
-  const menuRef = useRef(null);
   const handlers = {
     recent: onRecent,
     sync: onSync,
@@ -1715,75 +1694,21 @@ function SourceActionMenu({
     hasSettings,
   });
 
-  function toggle() {
-    if (open) { setOpen(false); return; }
-    const rect = triggerRef.current.getBoundingClientRect();
-    const menuH = items.length * 36; // approximate item height × count
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const flipped = spaceBelow < menuH && rect.top > menuH;
-    const right = window.innerWidth - rect.right;
-    setStyle(flipped
-      ? { bottom: (window.innerHeight - rect.top + 4) + "px", right: right + "px" }
-      : { top: (rect.bottom + 4) + "px", right: right + "px" });
-    setOpen(true);
-  }
-
-  useEffect(() => {
-    if (!open) return;
-    const onDocMouse = (e) => {
-      if (menuRef.current?.contains(e.target)) return;
-      if (triggerRef.current?.contains(e.target)) return;
-      setOpen(false);
-    };
-    const onKey = (e) => { if (e.key === "Escape") setOpen(false); };
-    const onScroll = () => setOpen(false);
-    document.addEventListener("mousedown", onDocMouse);
-    document.addEventListener("keydown", onKey);
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", onScroll);
-    return () => {
-      document.removeEventListener("mousedown", onDocMouse);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", onScroll);
-    };
-  }, [open]);
-
-  const run = (fn) => () => { setOpen(false); fn(); };
-  const styleStr = style ? Object.entries(style).map(([k, v]) => `${k}:${v}`).join(";") : "";
-
-  return html`
-    <div class="source-action-menu">
-      <button
-        ref=${triggerRef}
-        class="btn-tiny source-action-trigger"
-        title="Actions"
-        aria-label="Actions"
-        aria-haspopup="menu"
-        aria-expanded=${open}
-        onClick=${toggle}
-      >⋯</button>
-      ${open && html`
-        <div ref=${menuRef} class="source-action-popover" role="menu" style=${styleStr}
-          onKeyDown=${(e) => handleMenuKeyNav(e, () => setOpen(false))}>
-          ${items.map((item) => html`
-            <button
-              class=${`source-action-item${item.danger ? " danger" : ""}`}
-              role="menuitem"
-              onClick=${run(handlers[item.action])}
-              disabled=${item.disabled}
-            >${item.label}</button>
-          `)}
-        </div>
-      `}
-    </div>
-  `;
+  return html`<${RowActionMenu}
+    className="source-action-menu"
+    triggerClass="source-action-trigger"
+    popoverClass="source-action-popover"
+    itemClass="source-action-item"
+    items=${items.map((item) => ({ ...item, onSelect: handlers[item.action] }))}
+  />`;
 }
 
 function DebugDrawer({ drawer, onClose }) {
+  const panelRef = useRef(null);
+  useDialogFocus({ panelRef, onClose });
   return html`
     <div class="sources-drawer-backdrop" onClick=${onClose}>
-      <div class="sources-drawer" onClick=${(e) => e.stopPropagation()}>
+      <div class="sources-drawer" ref=${panelRef} tabindex="-1" role="dialog" aria-modal="true" aria-label="Source diagnostics" onClick=${(e) => e.stopPropagation()}>
         <div class="sources-drawer-header">
           <h3>Debug — <code>${drawer.sourceId}</code></h3>
           <button class="btn-tiny" onClick=${onClose}>close</button>

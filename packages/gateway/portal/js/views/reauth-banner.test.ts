@@ -66,4 +66,27 @@ describe("ReauthBanner", () => {
     expect(document.body.textContent).toContain("The collector hosting this source is offline");
     expect(document.body.textContent).not.toContain("Loading…");
   });
+
+  it("reauthentication owns keyboard focus and returns to its banner", async () => {
+    union.getSourceDescriptorsUnion.mockReturnValue(new Promise(() => {}));
+    let active: Element | null = null;
+    const focus = vi.spyOn(window.HTMLElement.prototype, "focus").mockImplementation(function (this: Element) { active = this; });
+    Object.defineProperty(document, "activeElement", { configurable: true, get: () => active });
+    try {
+      await act(async () => { render(h(ReauthBanner, { sources: lapsed, onReauthed: vi.fn() }), host); });
+      const trigger = host.querySelector<HTMLElement>(".reauth-banner-btn")!;
+      trigger.focus();
+      await act(async () => { trigger.dispatchEvent(new window.Event("click")); });
+      const dialog = host.querySelector('[role="dialog"]')!;
+      expect(dialog).not.toBeNull();
+      expect(document.getElementById(dialog.getAttribute("aria-labelledby")!)?.textContent).toContain("Re-authenticate");
+      expect(dialog.contains(active)).toBe(true);
+      const escape = new window.Event("keydown", { bubbles: true, cancelable: true });
+      Object.assign(escape, { key: "Escape" });
+      await act(async () => { window.dispatchEvent(escape); });
+      expect(host.querySelector('[role="dialog"]')).toBeNull();
+      expect(active).toBe(trigger);
+    } finally { focus.mockRestore(); }
+  });
+
 });

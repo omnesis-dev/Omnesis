@@ -1,3 +1,4 @@
+@import url("tokens.css");
 @import url("storage.css");
 @import url("telemetry.css");
 @import url("knowledge-connections.css");
@@ -10,7 +11,7 @@
 @import url("brief-thread.css");
 @import url("../js/shared/agent-ui/styles.css");
 
-/* Omnesis Portal — Dark Theme Design System */
+/* Omnesis portal — shared component styles. Theme roles live in tokens.css. */
 
 /* Inter — used for assistant prose in the agent transcript so it
    visually contrasts with the user message (which keeps the system
@@ -34,161 +35,6 @@
    editors and the SVG graph — resolves these custom properties at use time,
    flipping the attribute re-themes the whole portal live, with no reload.
    ──────────────────────────────────────────────────────────────────────── */
-:root {
-  color-scheme: dark;
-
-  /* The mark every key on the Watch debug page wears. A token because it is
-     used as a mask in several rules and the shape must not drift between
-     them. */
-  --key-glyph: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='%23000'%20stroke-width='1.8'%20stroke-linecap='round'%3E%3Ccircle%20cx='4.9'%20cy='8'%20r='3'/%3E%3Cpath%20d='M7.9%208H14.6'/%3E%3Cpath%20d='M11.6%208v2.7'/%3E%3Cpath%20d='M14.2%208v2'/%3E%3C/svg%3E");
-
-  --bg-primary: #0d1117;
-  --bg-secondary: #161b22;
-  --bg-tertiary: #21262d;
-  --bg-hover: #30363d;
-  --border: #30363d;
-  --border-light: #21262d;
-
-  --text-primary: #e6edf3;
-  --text-secondary: #8b949e;
-  --text-muted: #6e7681;
-  --text-link: #58a6ff;
-
-  --accent: #58a6ff;
-  --accent-hover: #79c0ff;
-  /* Text/icons that sit on top of an --accent fill (active tabs, pills). */
-  --on-accent: #ffffff;
-  --highlight: rgba(210, 153, 34, 0.3);
-  --highlight-border: rgba(210, 153, 34, 0.6);
-
-  --type-email: #f78166;
-  --type-note: #7ee787;
-  --type-event: #d2a8ff;
-  --type-conversation: #79c0ff;
-  --type-bookmark: #ffa657;
-  --type-task: #ff7b72;
-  --type-file: #8b949e;
-  --type-default: #58a6ff;
-
-  /* Semantic state colours — status pills, badges, model/sync state, the
-     editor diagnostic underline, debug SLA gauges. Solid (non-tinted) so
-     they read as text/borders on either background. */
-  --success: #3fb950;
-  --danger: #f85149;
-  --warning: #d29922;
-
-  /* Translucent surface washes that must invert between themes: a white
-     wash reads on dark, a black wash on light. Used for hover tints and
-     inline code chips that sit on already-tinted surfaces. */
-  --overlay-subtle: rgba(255, 255, 255, 0.06);
-  --overlay-hover: rgba(255, 255, 255, 0.04);
-  --overlay-strong: rgba(255, 255, 255, 0.08);
-
-  /* Syntax-highlight palette — the SQL CodeMirror editor + the static
-     `.cm-tok-*` highlighter both read these (GitHub-dark here). */
-  --cm-keyword: #ff7b72;
-  --cm-string: #a5d6ff;
-  --cm-number: #79c0ff;
-  --cm-atom: #79c0ff;
-  --cm-comment: #8b949e;
-  --cm-func: #d2a8ff;
-  --cm-type: #ffa657;
-  --cm-selection: rgba(88, 166, 255, 0.25);
-  --cm-active-line: rgba(88, 166, 255, 0.06);
-  --cm-active-line-gutter: rgba(88, 166, 255, 0.08);
-  --cm-search-match: rgba(210, 153, 34, 0.25);
-  --cm-search-match-border: rgba(210, 153, 34, 0.5);
-
-  /* Force-directed graph (debug + document graph) node/edge palette. The
-     renderer applies these via inline `style` so they resolve live. */
-  --graph-person-fill: #1f2d3a;
-  --graph-person-self-fill: #2a3e1f;
-  --graph-doc-fill: #161b22;
-  --graph-person-outline: #8b949e;
-  --graph-doc-outline: #30363d;
-  --graph-edge: #3a4350;
-  --graph-edge-near-dup: #6a8a4a;
-  --graph-edge-people: #5a4a78;
-  --graph-pill-text: #0d1117;
-
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-
-  --shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  --shadow-lg: 0 4px 12px rgba(0, 0, 0, 0.4);
-}
-
-/* Light theme — GitHub-light palette, mirroring the iOS app's Theme.swift so
-   the two clients read as the same product. Only colour tokens change; radii,
-   fonts, and layout are shared with `:root`. */
-:root[data-theme="light"] {
-  color-scheme: light;
-
-  --bg-primary: #ffffff;
-  --bg-secondary: #f6f8fa;
-  --bg-tertiary: #eaeef2;
-  --bg-hover: #dfe3e8;
-  --border: #d0d7de;
-  --border-light: #e4e8ec;
-
-  --text-primary: #1f2328;
-  --text-secondary: #59636e;
-  --text-muted: #656d76;
-  --text-link: #0969da;
-
-  --accent: #0969da;
-  --accent-hover: #0860ca;
-  --on-accent: #ffffff;
-  --highlight: rgba(255, 223, 93, 0.55);
-  --highlight-border: rgba(154, 103, 0, 0.45);
-
-  --type-email: #bc4c00;
-  --type-note: #1a7f37;
-  --type-event: #8250df;
-  --type-conversation: #0969da;
-  --type-bookmark: #9a6700;
-  --type-task: #cf222e;
-  --type-file: #59636e;
-  --type-default: #0969da;
-
-  --success: #1a7f37;
-  --danger: #cf222e;
-  --warning: #9a6700;
-
-  --overlay-subtle: rgba(27, 31, 35, 0.05);
-  --overlay-hover: rgba(27, 31, 35, 0.04);
-  --overlay-strong: rgba(27, 31, 35, 0.07);
-
-  --cm-keyword: #cf222e;
-  --cm-string: #0a3069;
-  --cm-number: #0550ae;
-  --cm-atom: #0550ae;
-  --cm-comment: #6e7781;
-  --cm-func: #8250df;
-  --cm-type: #953800;
-  --cm-selection: rgba(9, 105, 218, 0.18);
-  --cm-active-line: rgba(9, 105, 218, 0.06);
-  --cm-active-line-gutter: rgba(9, 105, 218, 0.08);
-  --cm-search-match: rgba(244, 201, 16, 0.45);
-  --cm-search-match-border: rgba(154, 103, 0, 0.5);
-
-  --graph-person-fill: #ddf4ff;
-  --graph-person-self-fill: #dafbe1;
-  --graph-doc-fill: #f6f8fa;
-  --graph-person-outline: #59636e;
-  --graph-doc-outline: #d0d7de;
-  --graph-edge: #afb8c1;
-  --graph-edge-near-dup: #2da44e;
-  --graph-edge-people: #8250df;
-  --graph-pill-text: #ffffff;
-
-  --shadow: 0 1px 3px rgba(31, 35, 40, 0.12);
-  --shadow-lg: 0 8px 24px rgba(31, 35, 40, 0.12);
-}
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -201,11 +47,11 @@
   margin: 80px auto;
   padding: 24px;
   background: var(--bg-secondary);
-  border: 1px solid #fca5a5;
+  border: 1px solid var(--danger-border);
   border-radius: var(--radius-lg);
   text-align: center;
 }
-.error-card h2 { color: #fca5a5; margin-bottom: 8px; }
+.error-card h2 { color: var(--danger); margin-bottom: 8px; }
 .error-card p {
   color: var(--text-secondary);
   margin-bottom: 16px;
@@ -671,7 +517,7 @@ a:hover { text-decoration: underline; }
   outline: none;
 }
 .sidebar-convo-menu-item.destructive {
-  color: var(--text-danger, #ff6961);
+  color: var(--danger);
 }
 .sidebar-convo-menu-item.destructive:hover,
 .sidebar-convo-menu-item.destructive:focus-visible {
@@ -874,7 +720,7 @@ a:hover { text-decoration: underline; }
   border: 1px solid var(--accent);
   border-radius: 50%;
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   font-size: 10px;
   font-weight: 600;
 }
@@ -1483,14 +1329,7 @@ a:hover { text-decoration: underline; }
   background: transparent;
   color: var(--text-secondary);
 }
-.access-level-group .row-action-trigger::after {
-  content: "";
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: currentColor;
-  box-shadow: -5px 0 currentColor, 5px 0 currentColor;
-}
+
 .access-connection-row .row-action-trigger { width: 26px; height: 26px; border-color: transparent; }
 .access-level-group .row-action-trigger:hover,
 .access-level-group .row-action-trigger:focus-visible {
@@ -1647,7 +1486,7 @@ a:hover { text-decoration: underline; }
   font-size: 10px;
 }
 .access-wizard-steps button.is-current { background: var(--bg-tertiary); color: var(--text-primary); font-weight: 600; }
-.access-wizard-steps button.is-current span { border-color: var(--accent); background: var(--accent); color: white; }
+.access-wizard-steps button.is-current span { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 .access-wizard-steps button.is-complete { color: var(--text-secondary); cursor: pointer; }
 .access-wizard-steps button.is-complete span { border-color: var(--success); color: var(--success); }
 .access-wizard-panel { display: grid; gap: 18px; }
@@ -1992,7 +1831,7 @@ a:hover { text-decoration: underline; }
    outlined in the warning colour every other mention of it uses. Danger stays
    with Direct, which is the capability that returns raw records. */
 .grant-builder-risk { border-color: color-mix(in srgb, var(--warning) 55%, var(--border)); }
-.access-risk-action { border-color: var(--danger) !important; background: var(--danger) !important; }
+.access-risk-action { border-color: var(--danger) !important; background: var(--action-danger) !important; }
 /* A review is the last thing read before access is granted, so it is set on
    the page's own background with a border rather than in a tinted panel, and
    in the body colour rather than the muted one: the wash plus muted text put
@@ -2154,7 +1993,7 @@ a:hover { text-decoration: underline; }
 .search-submit {
   padding: 0 20px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   border: 1px solid var(--accent);
   border-radius: var(--radius-lg);
   font-size: 15px;
@@ -2315,7 +2154,7 @@ a:hover { text-decoration: underline; }
 }
 .segmented button.active {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 .segmented .segmented-count {
   opacity: 0.65;
@@ -2586,8 +2425,8 @@ a:hover { text-decoration: underline; }
   border-color: rgba(248, 81, 73, 0.4);
 }
 .doc-toolbar-btn.danger:hover {
-  color: #fff;
-  background: var(--danger);
+  color: var(--on-danger);
+  background: var(--action-danger);
   border-color: var(--danger);
 }
 
@@ -3742,7 +3581,7 @@ kbd {
 .sql-run-btn {
   padding: 6px 20px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   border: none;
   border-radius: var(--radius-md);
   font-size: 13px;
@@ -3902,7 +3741,7 @@ kbd {
   padding: 10px;
   margin-top: 16px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   border: none;
   border-radius: 6px;
   font-size: 14px;
@@ -4327,7 +4166,7 @@ kbd {
   display: inline-block;
   margin-left: 6px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 9px;
   padding: 1px 5px;
   border-radius: 3px;
@@ -4373,7 +4212,7 @@ kbd {
 
 .btn-primary {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   border: none;
   border-radius: 6px;
   padding: 8px 16px;
@@ -4395,7 +4234,7 @@ kbd {
   cursor: pointer;
   white-space: nowrap;
 }
-.btn-tiny:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+.btn-tiny:hover { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 
 .sparkline {
   display: flex;
@@ -4489,7 +4328,7 @@ kbd {
   min-width: 0;
 }
 .schema-rail-item:hover { background: var(--bg-hover); }
-.schema-rail-item.active { background: var(--accent); color: #fff; }
+.schema-rail-item.active { background: var(--accent); color: var(--on-accent); }
 .schema-rail-item.active .schema-rail-end { color: rgba(255, 255, 255, 0.9); }
 .schema-rail-caret {
   width: 10px;
@@ -4518,7 +4357,7 @@ kbd {
   padding: 0 6px;
   border-radius: 3px;
 }
-.schema-rail-insert:hover { background: var(--accent); color: #fff; }
+.schema-rail-insert:hover { background: var(--accent); color: var(--on-accent); }
 .schema-rail-cols {
   list-style: none;
   padding: 2px 6px 6px 22px;
@@ -4587,7 +4426,7 @@ kbd {
 }
 .sql-run-btn {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   border: none;
   border-radius: 6px;
   padding: 6px 18px;
@@ -4879,7 +4718,7 @@ pre.sql-static {
   letter-spacing: 0.5px;
 }
 .source-chip.state-idle { background: var(--bg-tertiary); color: var(--text-secondary); }
-.source-chip.state-syncing { background: rgba(88, 166, 255, 0.15); color: #79c0ff; }
+.source-chip.state-syncing { background: rgba(88, 166, 255, 0.15); color: var(--accent); }
 .source-chip.state-error { background: rgba(248, 81, 73, 0.15); color: var(--danger); }
 .source-chip.state-paused { background: var(--bg-tertiary); color: var(--text-muted); }
 
@@ -4988,7 +4827,7 @@ pre.sql-static {
   justify-content: flex-end;
 }
 .btn-primary.danger { background: #da3633; }
-.btn-primary.danger:hover { background: var(--danger); }
+.btn-primary.danger:hover { background: var(--action-danger); }
 
 /* Toast */
 .toast {
@@ -5813,8 +5652,8 @@ p.devices-pair-expiry {
   border-color: rgba(248, 81, 73, 0.4);
 }
 .devices-token-revoke:hover {
-  background: var(--danger);
-  color: #fff !important;
+  background: var(--action-danger);
+  color: var(--on-danger) !important;
   border-color: var(--danger);
 }
 
@@ -5830,9 +5669,9 @@ p.devices-pair-expiry {
   border: 1px solid var(--border);
   color: var(--text-primary);
 }
-.devices-scope.scope-admin { color: #d2a8ff; border-color: rgba(210, 168, 255, 0.4); }
-.devices-scope.scope-read { color: #79c0ff; border-color: rgba(121, 192, 255, 0.4); }
-.devices-scope.scope-write { color: #7ee787; border-color: rgba(126, 231, 135, 0.4); }
+.devices-scope.scope-admin { color: var(--type-event); border-color: color-mix(in srgb, var(--type-event) 40%, transparent); }
+.devices-scope.scope-read { color: var(--accent); border-color: rgba(121, 192, 255, 0.4); }
+.devices-scope.scope-write { color: var(--success); border-color: rgba(126, 231, 135, 0.4); }
 
 .devices-kind-icon {
   flex-shrink: 0;
@@ -6010,7 +5849,7 @@ p.devices-pair-expiry {
 .btn-tiny.active {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 /* =====================================================
@@ -6130,7 +5969,7 @@ p.devices-pair-expiry {
 .config-banner.success {
   background: rgba(126, 231, 135, 0.08);
   border: 1px solid rgba(126, 231, 135, 0.35);
-  color: #7ee787;
+  color: var(--success);
 }
 .config-banner.error {
   background: rgba(248, 81, 73, 0.08);
@@ -6404,7 +6243,7 @@ p.devices-pair-expiry {
 .config-tristate-seg:hover:not(:disabled) { background: var(--bg-secondary); color: var(--text-primary); }
 .config-tristate-seg.active {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 .config-tristate-seg:disabled { opacity: 0.5; cursor: default; }
 .config-tristate-def { opacity: 0.75; font-size: 11px; }
@@ -6538,7 +6377,7 @@ p.devices-pair-expiry {
 }
 .config-raw-status.good {
   background: rgba(126, 231, 135, 0.1);
-  color: #7ee787;
+  color: var(--success);
   border: 1px solid rgba(126, 231, 135, 0.35);
 }
 .config-raw-status.bad {
@@ -9630,9 +9469,9 @@ a.ext-promo-open { text-decoration: none; }
   letter-spacing: 0.5px;
 }
 .source-discovered-tag {
-  background: rgba(255, 166, 87, 0.15);
-  color: #ffa657;
-  border: 1px solid rgba(255, 166, 87, 0.3);
+  background: var(--warning-soft);
+  color: var(--warning);
+  border: 1px solid var(--warning-border);
 }
 .source-paused-tag {
   background: var(--bg-tertiary);
@@ -9658,7 +9497,7 @@ a.ext-promo-open { text-decoration: none; }
 /* The member line of a multi-device row reads "syncing now" in this colour
    too, so the pill and the line always agree. */
 .sources-state.state-syncing,
-.source-device-member-status.tone-syncing { color: #58a6ff; }
+.source-device-member-status.tone-syncing { color: var(--accent); }
 .sources-state.state-syncing::before {
   content: "";
   width: 6px;
@@ -9668,18 +9507,18 @@ a.ext-promo-open { text-decoration: none; }
   box-shadow: 0 0 6px rgba(88, 166, 255, 0.7);
   animation: overview-pulse 1.6s ease-in-out infinite;
 }
-.sources-state.state-error { color: var(--text-danger, var(--danger)); }
+.sources-state.state-error { color: var(--danger); }
 .sources-state.state-paused { color: var(--text-muted); opacity: 0.6; }
 /* removing: the source is gone but its data is still draining. Same pulsing
    dot as `syncing` — work is genuinely in flight — in the danger colour, so it
    never reads as a source that is still collecting. */
-.sources-state.state-removing { color: var(--text-danger, var(--danger)); }
+.sources-state.state-removing { color: var(--danger); }
 .sources-state.state-removing::before {
   content: "";
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--text-danger, var(--danger));
+  background: var(--danger);
   animation: overview-pulse 1.6s ease-in-out infinite;
 }
 /* The line under a removing source's state pill that says what it is waiting
@@ -9831,7 +9670,7 @@ a.ext-promo-open { text-decoration: none; }
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
 }
-.source-progress-popover-value.error { color: var(--text-danger, #ff6961); }
+.source-progress-popover-value.error { color: var(--danger); }
 .source-progress-popover-note {
   color: var(--text-secondary);
   line-height: 1.4;
@@ -9918,7 +9757,7 @@ a.ext-promo-open { text-decoration: none; }
   border: 1px solid rgba(52, 199, 89, 0.3);
 }
 .source-activity-popover-label.updated {
-  color: #58a6ff;
+  color: var(--accent);
   background: rgba(88, 166, 255, 0.12);
   border: 1px solid rgba(88, 166, 255, 0.3);
 }
@@ -10257,8 +10096,8 @@ div.source-activity-popover-link:hover {
   border-color: rgba(248, 81, 73, 0.4);
 }
 .sources-actions-v2 .btn-tiny.danger:hover {
-  background: var(--danger);
-  color: #fff;
+  background: var(--action-danger);
+  color: var(--on-danger);
   border-color: var(--danger);
 }
 
@@ -10270,7 +10109,7 @@ div.source-activity-popover-link:hover {
 /* Destructive work in progress — matches the `removing` state pill so the
    row reads as one thing rather than two. */
 .source-busy.danger {
-  color: var(--text-danger, var(--danger));
+  color: var(--danger);
 }
 
 /* Kebab (⋯) per-row actions menu */
@@ -10896,8 +10735,8 @@ div.source-activity-popover-link:hover {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.overview-stat-syncing { color: #58a6ff; }
-.overview-stat-syncing strong { color: #58a6ff; }
+.overview-stat-syncing { color: var(--accent); }
+.overview-stat-syncing strong { color: var(--accent); }
 .overview-stat-syncing .overview-stat-dot {
   width: 6px;
   height: 6px;
@@ -10906,8 +10745,8 @@ div.source-activity-popover-link:hover {
   box-shadow: 0 0 6px rgba(88, 166, 255, 0.7);
   animation: overview-pulse 1.6s ease-in-out infinite;
 }
-.overview-stat-error { color: var(--text-danger, #ff6961); }
-.overview-stat-error strong { color: var(--text-danger, #ff6961); }
+.overview-stat-error { color: var(--danger); }
+.overview-stat-error strong { color: var(--danger); }
 .overview-stat-muted { color: var(--text-muted); }
 .overview-stat-muted strong { color: var(--text-secondary); font-weight: 500; }
 .overview-stat-sub { color: var(--text-muted); font-size: 12px; }
@@ -11089,7 +10928,7 @@ div.source-activity-popover-link:hover {
   color: var(--text-muted);
   border: 1px solid var(--border);
 }
-.index-hero-state.missing .index-hero-state-pill { color: var(--text-danger, #ff6961); border-color: rgba(255, 105, 97, 0.4); }
+.index-hero-state.missing .index-hero-state-pill { color: var(--danger); border-color: rgba(255, 105, 97, 0.4); }
 .index-hero-body p { margin: 8px 0; color: var(--text-secondary); line-height: 1.5; font-size: 13px; }
 .index-install-cmd-wrap {
   position: relative;
@@ -11133,7 +10972,7 @@ div.source-activity-popover-link:hover {
 .index-pctbar.ok .index-pctbar-fill { background: var(--text-success, #34c759); }
 .index-pctbar.partial .index-pctbar-fill { background: var(--text-warning, #ff9f0a); }
 .index-pctbar.zero .index-pctbar-fill { background: var(--text-muted); }
-.index-pctbar-label {
+.index-pctbar-label, .index-pctbar-fill-label {
   position: absolute;
   inset: 0;
   display: flex;
@@ -11143,7 +10982,7 @@ div.source-activity-popover-link:hover {
   font-weight: 500;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 0 3px var(--bg-secondary);
+  text-shadow: none;
 }
 /* The catalogue: one grid across the page's width. */
 .add-source-grid {
@@ -11482,7 +11321,7 @@ div.source-activity-popover-link:hover {
 }
 .confirm-modal-actions .btn-primary {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 .confirm-modal-actions .btn-primary:hover { filter: brightness(1.1); }
 .confirm-modal-actions .btn-primary.danger {
@@ -11919,8 +11758,8 @@ div.source-activity-popover-link:hover {
 .source-recent-item-manage:hover { text-decoration: underline; }
 .source-recent-item-delete:hover {
   opacity: 1;
-  color: #fff;
-  background: var(--danger);
+  color: var(--on-danger);
+  background: var(--action-danger);
 }
 .source-recent-item-delete:focus-visible { opacity: 1; outline: 2px solid var(--danger); }
 
@@ -12000,7 +11839,7 @@ div.source-activity-popover-link:hover {
   margin-bottom: 16px;
   padding: 10px 14px;
   background: rgba(239, 68, 68, 0.12);
-  color: #fca5a5;
+  color: var(--danger);
   border-left: 3px solid #ef4444;
   border-radius: 4px;
   font-size: 13px;
@@ -12117,7 +11956,7 @@ div.source-activity-popover-link:hover {
   font-weight: 500;
   letter-spacing: 0.02em;
 }
-.debug-err { color: #fca5a5; }
+.debug-err { color: var(--danger); }
 .debug-empty { padding: 16px; color: var(--text-secondary); font-size: 13px; }
 .debug-footer {
   margin-top: 24px;
@@ -12512,7 +12351,7 @@ div.source-activity-popover-link:hover {
 .calendar-month-day:nth-child(7n) { border-right: 0; }
 .calendar-month-day.outside { opacity: .35; }
 .calendar-month-day.selected { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-.calendar-month-day.today .calendar-month-number { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: white; }
+.calendar-month-day.today .calendar-month-number { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
 .calendar-month-marks { display: flex; align-items: center; gap: 3px; margin-top: 0; }
 .calendar-month-marks > span { width: 8px; height: 8px; border-radius: 50%; background: var(--calendar-kind); }
 .calendar-month-marks small { color: var(--text-muted); }
@@ -12522,7 +12361,7 @@ div.source-activity-popover-link:hover {
 .calendar-upcoming-empty strong { color: var(--text-primary); font-size: 16px; }
 .calendar-upcoming-empty p { margin: 0; }
 .calendar-agent-quote { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--text-primary); line-height: 1.5; }
-.calendar-agent-quote-icon { flex: 0 0 auto; color: #a78bfa; }
+.calendar-agent-quote-icon { flex: 0 0 auto; color: var(--type-event); }
 .calendar-detail { display: grid; gap: 18px; }
 .calendar-detail-close { margin-left: auto; }
 .calendar-detail-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12px; }
@@ -12558,7 +12397,7 @@ div.source-activity-popover-link:hover {
 .calendar-origin-pill { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; padding: 1px 6px; background: color-mix(in srgb, currentColor 12%, transparent); font-weight: 650; border-radius: 999px; }
 .calendar-origin-pill--projection { color: #60a5fa; }
 .calendar-origin-pill--mention { color: var(--text-muted); }
-.calendar-origin-pill--annotation { color: #a78bfa; }
+.calendar-origin-pill--annotation { color: var(--type-event); }
 .calendar-mentions { margin-top: 6px; padding-top: 9px; }
 .calendar-mentions > summary { cursor: pointer; font-size: 12px; color: var(--text-secondary); }
 .calendar-mentions > summary > span { margin-left: 6px; color: var(--text-muted); font-size: 11px; }
@@ -13228,7 +13067,7 @@ div.source-activity-popover-link:hover {
   border-radius: var(--radius-md);
   border: none;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
@@ -13403,7 +13242,7 @@ div.source-activity-popover-link:hover {
   border-radius: var(--radius-sm);
   border: none;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
@@ -14346,14 +14185,14 @@ div.source-activity-popover-link:hover {
 .creds-wizard-field-error {
   margin-top: 4px;
   font-size: 11px;
-  color: #ef4444;
+  color: var(--danger);
 }
 .creds-wizard-submit-error {
   padding: 10px 12px;
   background: rgba(239, 68, 68, 0.1);
   border: 1px solid #ef4444;
   border-radius: var(--radius-sm, 6px);
-  color: #ef4444;
+  color: var(--danger);
   font-size: 12px;
   margin-top: 12px;
 }
@@ -14367,7 +14206,7 @@ div.source-activity-popover-link:hover {
 }
 .creds-wizard-btn-primary {
   background: var(--accent, #4f46e5);
-  color: white;
+  color: var(--on-accent);
   border: 1px solid var(--accent, #4f46e5);
 }
 .creds-wizard-btn-primary:hover { background: var(--accent-hover, #4338ca); }
@@ -14472,7 +14311,7 @@ div.source-activity-popover-link:hover {
   height: 24px;
   border-radius: 50%;
   background: var(--success);
-  color: #fff;
+  color: var(--on-success);
   font-size: 14px;
   font-weight: 700;
   flex-shrink: 0;
@@ -14569,7 +14408,7 @@ div.source-activity-popover-link:hover {
   height: 28px;
   border-radius: 50%;
   background: var(--success);
-  color: #fff;
+  color: var(--on-success);
   font-size: 16px;
   font-weight: 700;
   flex-shrink: 0;
@@ -16222,7 +16061,7 @@ details[open] > .agent-tool-error-summary .agent-tool-error-chevron { transform:
   border: none;
   border-radius: 6px;
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   cursor: pointer;
 }
 .agent-composer-send:hover { opacity: 0.9; }
@@ -16981,7 +16820,7 @@ details[open] > .agent-tool-error-summary .agent-tool-error-chevron { transform:
   border-radius: 8px;
   padding: 8px 12px;
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -17226,7 +17065,7 @@ details[open] > .agent-tool-error-summary .agent-tool-error-chevron { transform:
 
 .graph-debug-run {
   background: var(--accent);
-  color: #0d1117;
+  color: var(--on-accent);
   border: none;
   border-radius: var(--radius-sm);
   padding: 7px 16px;
@@ -17262,7 +17101,7 @@ details[open] > .agent-tool-error-summary .agent-tool-error-chevron { transform:
 }
 
 .graph-debug-warn strong {
-  color: #fbbf24;
+  color: var(--warning);
   font-weight: 600;
 }
 
@@ -17750,7 +17589,7 @@ details[open] > .agent-tool-error-summary .agent-tool-error-chevron { transform:
   max-width: 280px;
   max-height: 220px;
   overflow-y: auto;
-  background: #161b22;
+  background: var(--surface-popup);
   border: 1px solid #30363d;
   border-radius: var(--radius-md);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
@@ -17967,7 +17806,7 @@ details[open] > .agent-tool-error-summary .agent-tool-error-chevron { transform:
   max-width: 320px;
   max-height: 320px;
   overflow-y: auto;
-  background: #161b22;
+  background: var(--surface-popup);
   border: 1px solid #30363d;
   border-radius: var(--radius-md);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
@@ -20352,7 +20191,7 @@ summary.decision-card-head {
 
 .agent-composer-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .agent-composer-actions button, .agent-clarification button { border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; color: var(--text-primary); background: var(--bg-secondary); cursor: pointer; }
-.agent-composer-actions .agent-composer-submit { background: var(--accent); color: white; }
+.agent-composer-actions .agent-composer-submit { background: var(--accent); color: var(--on-accent); }
 .agent-composer:has(.agent-composer-actions) { padding-bottom: 10px; }
 .agent-clarification { margin: 12px 0; }
 .agent-clarification p { margin: 0 0 8px; }
@@ -20503,8 +20342,8 @@ summary.decision-card-head {
 .remote-access-checks li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; font-size: 12.5px; line-height: 1.5; color: var(--text-secondary); overflow-wrap: anywhere; }
 .remote-access-checks strong { margin-right: 4px; font-weight: 600; color: var(--text-primary); }
 .remote-access-check-mark { display: grid; width: 18px; height: 18px; place-items: center; border: 1px solid var(--border); border-radius: 50%; font-size: 10px; font-weight: 700; color: var(--text-muted); }
-.remote-access-checks .is-ok .remote-access-check-mark { border-color: var(--success); background: var(--success); color: #fff; }
-.remote-access-checks .is-failed .remote-access-check-mark { border-color: var(--danger); background: var(--danger); color: #fff; }
+.remote-access-checks .is-ok .remote-access-check-mark { border-color: var(--success); background: var(--success); color: var(--on-success); }
+.remote-access-checks .is-failed .remote-access-check-mark { border-color: var(--danger); background: var(--action-danger); color: var(--on-danger); }
 .remote-access-command { display: grid; gap: 8px; min-width: 0; font-size: 13px; line-height: 1.55; }
 
 /* The summary once setup is done. */
