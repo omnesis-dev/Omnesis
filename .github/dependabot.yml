@@ -37,6 +37,10 @@ updates:
       # creating the schema; retain the working cipher binding and its patch.
       - dependency-name: "better-sqlite3-multiple-ciphers"
         versions: ["13.2.0"]
+      # @types/node follows the oldest Node major in package.json engines, so
+      # code cannot reach an API that release lacks. Move it with engines.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       # All @types/* travel together — bumping one rarely makes sense in
       # isolation and they almost never conflict with each other.

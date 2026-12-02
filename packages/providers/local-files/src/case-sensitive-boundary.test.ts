@@ -155,7 +155,7 @@ test("a post-read root replacement is refused by the filesystem or detected by t
     nativeRead = fs.readFileSync,
     rootIdentity = exactFileIdentity(fs.lstatSync(declared, { bigint: true }));
   let renameRefused = false;
-  const read = vi.spyOn(fs, "readFileSync").mockImplementationOnce(((...args) => {
+  const read = vi.spyOn(fs, "readFileSync").mockImplementationOnce(((...args: unknown[]) => {
     const bytes = Reflect.apply(nativeRead, fs, args);
     expect(bytes.toString()).toBe("Fictional allowed original note");
     try {
