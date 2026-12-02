@@ -14,6 +14,7 @@ import {
   policyFamilyName,
   sourceId,
   keepsWatches,
+  watchesApprovalPhrase,
 } from "../../components/grant-builder-state.js";
 import { policyEditorPath } from "../../lib/policy-path.js";
 import { navigate } from "../../lib/router.js";
@@ -120,7 +121,7 @@ function readingDetails(capability, rule, overview) {
         ? html`<span class="access-unreviewed">No privacy review</span>`
         : policySummary(rule.release.policyFamilyId, overviewPolicies(overview))}
     ${" · "}${rule.sources.mode === "allowlist" ? "New sources blocked" : "New sources allowed"}
-    ${capability === "answer" && keepsWatches({ answer: rule }) ? " · Keeps watches you approve" : null}
+    ${capability === "answer" && keepsWatches({ answer: rule }) ? ` · ${watchesApprovalPhrase(rule)}` : null}
     ${retained.length > 0
       ? ` · Retained: ${retainedAllowed} allowed, ${retained.length - retainedAllowed} blocked`
       : null}`;

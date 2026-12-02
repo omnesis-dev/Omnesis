@@ -25,6 +25,7 @@ import type {
   SubscriptionIosPushReaction,
   SubscriptionSummary,
 } from "@omnesis/types";
+import type { PrivacyReviewRecord } from "@omnesis/types/privacy";
 import type { Db } from "../data/types.js";
 import type {
   StoredSubscriptionApprovalRow,
@@ -480,6 +481,31 @@ function projectSubscriptionDetail(
   };
 }
 
+/** What one approval's decision read adds to its row. */
+interface ApprovalDecisionColumns {
+  privacy_review_json: string | null;
+  resolved_by: string | null;
+}
+
+/**
+ * The reviewer's record as stored. A record this build cannot read is shown
+ * as no review rather than failing the whole approval: the decision it led to
+ * is on the approval itself.
+ */
+function parseApprovalReview(json: string | null): PrivacyReviewRecord | null {
+  if (json === null) return null;
+  try {
+    const parsed: unknown = JSON.parse(json);
+    return parsed !== null &&
+      typeof parsed === "object" &&
+      Array.isArray((parsed as { findings?: unknown }).findings)
+      ? (parsed as PrivacyReviewRecord)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The owner half of a detail: exactly one of a device and a connection. */
 function projectOwner(
   row: Pick<
@@ -633,8 +659,18 @@ export function getSubscriptionApproval(
   now = Number.NEGATIVE_INFINITY,
 ): SubscriptionApprovalDetail | null {
   const row = db
-    .prepare<[string], StoredSubscriptionApprovalRow>(`${APPROVAL_SELECT} WHERE a.id = ?`)
-    .get(approvalId);
+    .prepare<[string, string], StoredSubscriptionApprovalRow & ApprovalDecisionColumns>(
+      `SELECT * FROM (${APPROVAL_SELECT} WHERE a.id = ?) base,
+         (SELECT privacy_review_json,
+                 (SELECT json_extract(e.payload_json, '$.resolvedBy')
+                    FROM subscription_audit_events e
+                   WHERE e.subscription_id = sa.subscription_id
+                     AND e.event_type = 'approval_resolved'
+                     AND json_extract(e.payload_json, '$.approvalId') = sa.id
+                   ORDER BY e.sequence DESC LIMIT 1) AS resolved_by
+            FROM subscription_approvals sa WHERE sa.id = ?) decision`,
+    )
+    .get(approvalId, approvalId);
   if (!row) return null;
   return {
     ...projectApprovalSummary(row, now),
@@ -673,6 +709,13 @@ export function getSubscriptionApproval(
       name: row.workflow_name,
       purpose: row.workflow_purpose,
     },
+    privacyReview: parseApprovalReview(row.privacy_review_json),
+    resolvedBy:
+      row.resolved_by === "policy" || row.resolved_by === "operator"
+        ? row.resolved_by
+        : row.resolved_by === "device"
+          ? "owner"
+          : null,
   };
 }
 

@@ -11,6 +11,7 @@ import { runSchemaSetup } from "../data/schema.js";
 import { PRIVACY_POLICY_FILENAME, PrivacyPolicyStore } from "../privacy/policy-store.js";
 import { directWriteGate, type WriteGate } from "../write-gate.js";
 import { SubscriptionService, SubscriptionServiceError } from "./service.js";
+import { getSubscriptionApproval } from "./store-queries.js";
 
 describe("SubscriptionService watch privacy policy", () => {
   let db: SqliteDatabase.Database;
@@ -460,6 +461,13 @@ describe("SubscriptionService watch privacy policy", () => {
     );
     expect(review).toHaveBeenCalledTimes(1);
     expect(created.status).toBe("active");
+    // The review the policy made is on the approval, as an Answer exchange carries its own.
+    const approval = getSubscriptionApproval(db, created.approval!.id);
+    expect(approval?.resolvedBy).toBe("policy");
+    expect(approval?.privacyReview).toMatchObject({
+      rationale: "Synthetic policy decision.",
+      findings: [expect.objectContaining({ disposition: "allow" })],
+    });
   });
 
   it("brings every watch of a connection that asks for each one to the owner", async () => {
@@ -473,6 +481,10 @@ describe("SubscriptionService watch privacy policy", () => {
     );
     expect(review).not.toHaveBeenCalled();
     expect(created.status).toBe("pending_approval");
+    expect(getSubscriptionApproval(db, created.approval!.id)).toMatchObject({
+      resolvedBy: null,
+      privacyReview: null,
+    });
     await expect(service.reevaluatePendingWatchPolicies()).resolves.toBe(0);
     expect(review).not.toHaveBeenCalled();
   });

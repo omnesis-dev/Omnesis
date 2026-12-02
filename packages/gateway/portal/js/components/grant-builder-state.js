@@ -180,6 +180,21 @@ export function keepsWatches(state) {
   return ruleWatches(state?.answer) !== "off";
 }
 
+/**
+ * How a profile's watch approval reads in one phrase: who decides each watch
+ * its connections create. Null when watches are off.
+ */
+export function watchesApprovalPhrase(rule) {
+  switch (ruleWatches(rule)) {
+    case "policy":
+      return "Keeps watches your privacy policy allows";
+    case "ask":
+      return "Keeps watches you approve";
+    default:
+      return null;
+  }
+}
+
 /** The Answer rule with its watches option set; `off` removes it. */
 export function withWatches(rule, mode) {
   const { watches: _previous, ...rest } = rule;

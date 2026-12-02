@@ -10,6 +10,8 @@ import {
   defaultPolicyFamilyId,
   isSourceAllowed,
   keepsWatches,
+  ruleWatches,
+  watchesApprovalPhrase,
   NO_CAPABILITY_MESSAGE,
   newGrantRule,
   policyFamilyId,
@@ -191,14 +193,16 @@ export function AnswerRelease({ rule, policies, disabled, onChange, idPrefix }) 
 
 /**
  * Whether Answer's connections may keep watches: ask Omnesis to tell them when
- * something happens. Each watch an agent creates waits for the owner's
- * approval. Offered only where `offerWatches` says the gateway has Omnesis
+ * something happens. Turned on, each watch an agent creates is decided by the
+ * privacy policy, or brought to the owner when they ask to approve every one
+ * themselves. Offered only where `offerWatches` says the gateway has Omnesis
  * Lab's Watches on, and kept wherever watches are already on so they can be
  * turned off. Watches need Answer over every source, so the box is disabled,
  * with the reason, while Answer is narrower.
  */
 export function AnswerWatches({ rule, everySource, disabled, onChange, idPrefix }) {
   const on = keepsWatches({ answer: rule });
+  const mode = ruleWatches(rule);
   const blocked = !everySource && !on;
   const helpId = `${idPrefix}-watches-help`;
   return html`<fieldset class="grant-builder-watches" disabled=${disabled}>
@@ -206,11 +210,23 @@ export function AnswerWatches({ rule, everySource, disabled, onChange, idPrefix 
     <label class="grant-builder-release-choice" for=${`${idPrefix}-watches`}>
       <input id=${`${idPrefix}-watches`} type="checkbox" checked=${on} disabled=${blocked}
         aria-describedby=${helpId}
-        onChange=${(event) => onChange(withWatches(rule, event.currentTarget.checked ? "ask" : "off"))} />
+        onChange=${(event) => onChange(withWatches(rule, event.currentTarget.checked ? "policy" : "off"))} />
       <span><strong>Let agents keep watches</strong><small id=${helpId}>${blocked
         ? `${WATCHES_NEED_ANSWER_MESSAGE} Allow every source above and choose “Allow it automatically” for new sources.`
-        : "An agent can ask Omnesis to tell it when something happens. You approve each watch."}</small></span>
+        : "An agent can ask Omnesis to tell it when something happens."}</small></span>
     </label>
+    ${on && html`<div class="grant-builder-watch-approval" role="radiogroup" aria-label="Who approves each watch">
+      <label>
+        <input type="radio" name=${`${idPrefix}-watch-approval`} checked=${mode === "policy"}
+          onChange=${() => onChange(withWatches(rule, "policy"))} />
+        <span><strong>Follow the privacy policy</strong><small>Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you.</small></span>
+      </label>
+      <label>
+        <input type="radio" name=${`${idPrefix}-watch-approval`} checked=${mode === "ask"}
+          onChange=${() => onChange(withWatches(rule, "ask"))} />
+        <span><strong>Ask me for every watch</strong><small>Nothing an agent creates starts watching until you approve it.</small></span>
+      </label>
+    </div>`}
   </fieldset>`;
 }
 
@@ -383,7 +399,7 @@ export function EffectiveAccessSummary({ rules, sources, policies, heading = "Ef
         <span>${detail.allowed.length} of ${detail.total} connected source${detail.total === 1 ? "" : "s"}. <span class=${detail.privacyRisk ? "grant-review-risk" : undefined}>${detail.privacy}</span></span>
         <small>${detail.future}</small>
         ${capability === "answer" && keepsWatches(rules)
-          ? html`<small class="grant-review-watches">Keeps watches; you approve each one.</small>`
+          ? html`<small class="grant-review-watches">${watchesApprovalPhrase(rules.answer)}.</small>`
           : null}
       </div>`];
     })}

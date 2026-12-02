@@ -82,12 +82,28 @@ describe("GrantBuilder", () => {
     await act(async () => render(h(GrantBuilder, { value: { answer }, onChange, offerWatches: true }), host));
     expect(names()).toEqual(["Answer", "Direct", "Notes"]);
     expect(host.querySelector(".grant-builder-watches")?.textContent).toContain("Let agents keep watches");
-    expect(host.querySelector(".grant-builder-watches")?.textContent).toContain("You approve each watch.");
+    expect(host.querySelector(".grant-builder-watches")?.textContent).toContain(
+      "An agent can ask Omnesis to tell it when something happens.",
+    );
     const box = watchesBox()!;
     expect(isChecked(box)).toBe(false);
     expect(box.disabled).toBe(false);
     box.checked = true;
     await act(async () => { box.dispatchEvent(new window.Event("change", { bubbles: true })); });
+    // On means the privacy policy decides each watch, unless the owner asks for every one.
+    expect(onChange).toHaveBeenLastCalledWith({ answer: { ...answer, watches: "policy" } });
+    await act(async () =>
+      render(h(GrantBuilder, { value: { answer: { ...answer, watches: "policy" } }, onChange, offerWatches: true }), host),
+    );
+    const radios = [...host.querySelectorAll<HTMLInputElement>(".grant-builder-watch-approval input")];
+    expect(radios.map((radio) => radio.parentElement?.querySelector("strong")?.textContent)).toEqual([
+      "Follow the privacy policy",
+      "Ask me for every watch",
+    ]);
+    expect(radios.map((radio) => isChecked(radio))).toEqual([true, false]);
+    expect(host.textContent).toContain("Keeps watches your privacy policy allows.");
+    radios[1]!.checked = true;
+    await act(async () => { radios[1]!.dispatchEvent(new window.Event("change", { bubbles: true })); });
     expect(onChange).toHaveBeenLastCalledWith({ answer: { ...answer, watches: "ask" } });
 
     // On without the feature on: still offered, so it can be turned off.
@@ -95,7 +111,7 @@ describe("GrantBuilder", () => {
     await act(async () => render(null, host));
     await act(async () => render(h(GrantBuilder, { value: { answer: { ...answer, watches: "ask" } }, onChange: off }), host));
     expect(host.querySelector(".grant-builder")?.getAttribute("data-valid")).toBe("true");
-    expect(host.textContent).toContain("Keeps watches; you approve each one.");
+    expect(host.textContent).toContain("Keeps watches you approve.");
     expect(isChecked(watchesBox()!)).toBe(true);
     watchesBox()!.checked = false;
     await act(async () => { watchesBox()!.dispatchEvent(new window.Event("change", { bubbles: true })); });

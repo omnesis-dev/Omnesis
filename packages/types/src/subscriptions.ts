@@ -9,7 +9,7 @@
  * behind the trusted gateway boundary.
  */
 
-import type { PrivacyExternalAgentIdentity } from "./privacy.js";
+import type { PrivacyExternalAgentIdentity, PrivacyReviewRecord } from "./privacy.js";
 
 /** Largest positive epoch-millisecond value accepted by JavaScript Date. */
 export const MAX_SUBSCRIPTION_EXPIRY_MS = 8_640_000_000_000_000;
@@ -311,6 +311,18 @@ export interface SubscriptionApprovalDetail extends SubscriptionApprovalSummary 
   workflow: { id: string; name: string; purpose: string };
   /** Null when the compiled plan watches documents, or when nothing was measured. */
   grounding: SubscriptionWatchGrounding | null;
+  /**
+   * The privacy policy's review of this watch's existence signal, the same
+   * record an Answer exchange carries. Null when no review ran: a watch the
+   * owner approves without one, or one whose review failed.
+   */
+  privacyReview: PrivacyReviewRecord | null;
+  /**
+   * Who decided the request: the privacy `policy`, the `owner` from a paired
+   * device or the portal, or `operator` for a watch the owner wrote. Null while
+   * it waits, and once it expired undecided.
+   */
+  resolvedBy: "policy" | "owner" | "operator" | null;
 }
 
 export interface SubscriptionFiringSummary {
