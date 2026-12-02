@@ -964,6 +964,9 @@ requests and live streams use separate connections. Interrupted transfers are
 discarded without replaying their bodies. Route changes discard idle connections
 and prevent connections from the old route from returning to the pool; identity
 refusals close active connections too. Closing the adapter releases its pool.
+An HTTP request borrowing an established home connection can be interrupted when
+that route disappears. It returns a failure rather than being replayed; once
+route loss is confirmed, new requests use the relay.
 
 The adapter remembers whether it is on the gateway's network. It looks once
 before it accepts its first connection, asking every saved LAN hint at the same
