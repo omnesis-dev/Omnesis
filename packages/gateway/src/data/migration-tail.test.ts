@@ -92,6 +92,8 @@ const WOUND_BACK = [
   219,
   // 220 stores background cleanup jobs, dropped by windBack.
   220,
+  // 221 widens Lab feature IDs; windBack drops the Lab table before replay.
+  221,
 ];
 
 let dir: string;
