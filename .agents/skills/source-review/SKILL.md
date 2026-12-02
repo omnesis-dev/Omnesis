@@ -444,6 +444,10 @@ This section owns the deletion contract; § 13 and § 15 refer back to it.
 - Attachments go through `resolveAttachmentConfig(sourceConfig, {
 includeAudioTypes })` and the injected `extractAttachment`; no bespoke
   allow-list.
+- Attachment download limits count actual bytes, including base64 decoding,
+  chunked responses and files that grow after a stat. Metadata size checks
+  alone are insufficient. Use the SDK's bounded stream/response readers and
+  base64 decoder; test an understated size and an exact-limit payload.
 - **Preview images.** A source that makes them declares `documentPreviews`
   and offers each through `host.previews`; it never uploads one itself. It
   does not await an offer inside `sync()` (the offer waits for that sync's

@@ -346,13 +346,18 @@ describe("AppleIMessageSource incremental snapshot", () => {
     test("with a data cutoff", async () => {
       seedHistory(fx, random(77), 400, { crossLinked: true });
       provider = await fx.provider();
-      const cutoff = new Date(NOW - 300 * DAY_MS).toISOString();
+      const cutoff = `${new Date(NOW - 300 * DAY_MS).toISOString().slice(0, 10)}T00:00:00.000Z`;
       const source = newSource({ cutoff });
       const cutoffNs = imessageNs(new Date(cutoff));
-      const reference = legacySnapshot(source, provider.getIMessageDb()!, cutoffNs);
-      expect(Object.fromEntries(await signDays(source, "all", cutoffNs))).toEqual(
-        reference.daySignatures,
+      // Keep the signing reference frozen; eligibility uses decoded dates,
+      // including seconds-format rows the raw legacy cutoff excluded.
+      const reference = legacySnapshot(source, provider.getIMessageDb()!);
+      const expected = Object.fromEntries(
+        Object.entries(reference.daySignatures).filter(
+          ([key]) => key.slice(-10) >= cutoff.slice(0, 10),
+        ),
       );
+      expect(Object.fromEntries(await signDays(source, "all", cutoffNs))).toEqual(expected);
     }, 60_000);
 
     test("an upgraded cursor renders nothing, lists the ids an earlier release listed, and then stays quiet", async () => {

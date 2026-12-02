@@ -3,6 +3,7 @@
 
 import { createLogger } from "@omnesis/core";
 import type { ExtractionResult } from "./types.js";
+import { normalizeExtractedText as normalizeText } from "./normalize-extracted-text.js";
 
 const log = createLogger("attachments:rtf");
 
@@ -247,16 +248,6 @@ function toRtfCodePoint(value: number): number {
   const unsigned = value < 0 ? value + 65_536 : value;
   if (!Number.isFinite(unsigned) || unsigned < 0 || unsigned > 0xffff) return 0xfffd;
   return unsigned >= 0xd800 && unsigned <= 0xdfff ? 0xfffd : unsigned;
-}
-
-function normalizeText(text: string): string {
-  return text
-    .replace(/\u0000/g, "")
-    .replace(/\r\n/g, "\n")
-    .replace(/\r/g, "\n")
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
 }
 
 function appendBounded(

@@ -1598,6 +1598,7 @@ When you set out to write code that matches one of the patterns above, open the 
 | `PRAGMA user_version` migrations   | `packages/gateway/src/data/migrations.ts`                                                                             |
 | `assertNever`                      | `packages/core/src/utils.ts` (helper); `packages/gateway/src/workers/writer-worker.ts` (call site)                    |
 | Packaging & runtime duality        | `packages/core/src/worker-entry.ts` (helpers); `scripts/release/transform-manifest.mjs` (publish)                     |
+| Bounded attachment parsing         | `packages/collector/src/attachments/parser.ts` (worker); `attachments/office-zip.ts` (decompression)                  |
 | Explicit E2E gateway mode          | `packages/collector/src/e2e/synth-harness.ts`                                                                         |
 
 ---

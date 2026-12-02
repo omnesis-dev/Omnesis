@@ -76,10 +76,11 @@ export const defaultWhisperLoader: WhisperModuleLoader = () =>
  * Omnesis is installed and is left out where that build fails: on a host
  * without a C/C++ toolchain, and on Linux with GCC 14 or later, whose compiler
  * rejects the whisper.cpp source it bundles (#891). Installing again does not
- * help there, so the message points at a transcription server instead.
+ * help there, so the message also points at a transcription server. Import
+ * failures alone cannot establish whether the build or loading failed.
  */
 export const LOCAL_WHISPER_UNAVAILABLE =
-  "Local Whisper models cannot run on this gateway: their whisper.cpp engine could not be built on this machine when Omnesis was installed. Assign the transcriber to a transcription server instead.";
+  "The local Whisper runtime is missing or could not load on this gateway. Check the gateway installation's smart-whisper native dependency, or assign the transcriber to a transcription server.";
 
 /** Whether the local-transcription native module is installed and loads. */
 export async function whisperDepsAvailable(

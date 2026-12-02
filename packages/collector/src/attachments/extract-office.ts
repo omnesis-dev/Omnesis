@@ -8,6 +8,7 @@ import mammoth from "mammoth";
 import TurndownService from "turndown";
 import { createLogger } from "@omnesis/core";
 import type { ExtractionResult } from "./types.js";
+import { OfficeZipReader } from "./office-zip.js";
 
 const log = createLogger("attachments:office");
 
@@ -43,6 +44,7 @@ export async function extractOfficeText(
 }
 
 async function extractDocx(data: Uint8Array, maxLen: number): Promise<ExtractionResult | null> {
+  await new OfficeZipReader(await JSZip.loadAsync(data)).validateAll();
   try {
     const htmlResult = await mammoth.convertToHtml({ buffer: Buffer.from(data) });
     if (htmlResult.value?.trim()) {
@@ -94,16 +96,20 @@ interface XmlElementContainer {
   getElementsByTagName(tagName: string): ArrayLike<Element>;
 }
 
+/** XLSX worksheets have columns A through XFD. */
+const XLSX_MAX_COLUMNS = 16_384;
+
 async function extractXlsx(data: Uint8Array, maxLen: number): Promise<ExtractionResult | null> {
   const zip = await JSZip.loadAsync(data);
-  const workbookXml = await zip.file("xl/workbook.xml")?.async("text");
-  const workbookRelsXml = await zip.file("xl/_rels/workbook.xml.rels")?.async("text");
+  const reader = new OfficeZipReader(zip);
+  const workbookXml = await reader.text("xl/workbook.xml");
+  const workbookRelsXml = await reader.text("xl/_rels/workbook.xml.rels");
   if (!workbookXml || !workbookRelsXml) return null;
 
   const sheets = parseWorkbookSheets(workbookXml, workbookRelsXml);
   if (sheets.length === 0) return null;
 
-  const sharedStrings = await readSharedStrings(zip);
+  const sharedStrings = await readSharedStrings(reader);
 
   const parts: string[] = [];
   let nonEmptySheets = 0;
@@ -111,7 +117,7 @@ async function extractXlsx(data: Uint8Array, maxLen: number): Promise<Extraction
   let truncated = false;
 
   for (const sheet of sheets) {
-    const sheetXml = await zip.file(sheet.path)?.async("text");
+    const sheetXml = await reader.text(sheet.path);
     if (!sheetXml) continue;
 
     const csv = worksheetToCsv(sheetXml, sharedStrings);
@@ -199,8 +205,8 @@ function resolveXlsxPartPath(sourcePartPath: string, target: string): string | n
   return normalized.startsWith("xl/") ? normalized : null;
 }
 
-async function readSharedStrings(zip: JSZip): Promise<string[]> {
-  const xml = await zip.file("xl/sharedStrings.xml")?.async("text");
+async function readSharedStrings(reader: OfficeZipReader): Promise<string[]> {
+  const xml = await reader.text("xl/sharedStrings.xml");
   if (!xml) return [];
 
   const doc = parseXml(xml);
@@ -216,7 +222,9 @@ function worksheetToCsv(sheetXml: string, sharedStrings: string[]): string {
     let nextColumn = 0;
 
     for (const cell of xmlElements(row, "c")) {
-      const column = cellColumnIndex(cell.getAttribute("r")) ?? nextColumn;
+      const reference = cell.getAttribute("r");
+      const column = reference ? cellColumnIndex(reference) : nextColumn;
+      if (column === null || column >= XLSX_MAX_COLUMNS) continue;
       while (values.length < column) values.push("");
       values[column] = cellText(cell, sharedStrings);
       nextColumn = Math.max(nextColumn, column + 1);
@@ -256,6 +264,7 @@ function cellColumnIndex(cellRef: string | null): number | null {
   let index = 0;
   for (const char of letters.toUpperCase()) {
     index = index * 26 + (char.charCodeAt(0) - 64);
+    if (index > XLSX_MAX_COLUMNS) return null;
   }
   return index - 1;
 }
@@ -285,6 +294,7 @@ function xmlElements(parent: XmlElementContainer, tagName: string): Element[] {
 
 async function extractPptx(data: Uint8Array, maxLen: number): Promise<ExtractionResult | null> {
   const zip = await JSZip.loadAsync(data);
+  const reader = new OfficeZipReader(zip);
   const parts: string[] = [];
   let slideNum = 0;
   let totalLen = 0;
@@ -304,14 +314,14 @@ async function extractPptx(data: Uint8Array, maxLen: number): Promise<Extraction
 
   for (const slidePath of slideFiles) {
     slideNum++;
-    const slideXml = await zip.file(slidePath)?.async("text");
+    const slideXml = await reader.text(slidePath);
     if (!slideXml) continue;
 
     const slideText = extractXmlText(slideXml);
 
     // Try to get speaker notes
     const notesPath = `ppt/notesSlides/notesSlide${slideNum}.xml`;
-    const notesXml = await zip.file(notesPath)?.async("text");
+    const notesXml = await reader.text(notesPath);
     const notesText = notesXml ? extractXmlText(notesXml) : "";
 
     if (!slideText && !notesText) continue;
@@ -349,12 +359,19 @@ async function extractPptx(data: Uint8Array, maxLen: number): Promise<Extraction
  */
 function extractXmlText(xml: string): string {
   const texts: string[] = [];
-  // Match <a:t>...</a:t> elements, handling both self-closing and content
-  const regex = /<a:t[^>]*>([\s\S]*?)<\/a:t>/g;
-  let match;
-  while ((match = regex.exec(xml)) !== null) {
-    const text = match[1].trim();
+  let from = 0;
+  while (from < xml.length) {
+    const start = xml.indexOf("<a:t", from);
+    if (start < 0) break;
+    const contentStart = xml.indexOf(">", start + 4);
+    if (contentStart < 0) break;
+    const end = xml.indexOf("</a:t>", contentStart + 1);
+    // An incomplete run cannot contain another complete run. Stop rather
+    // than searching the same suffix again at each subsequent opening tag.
+    if (end < 0) break;
+    const text = xml.slice(contentStart + 1, end).trim();
     if (text) texts.push(text);
+    from = end + 6;
   }
   return texts.join(" ").trim();
 }

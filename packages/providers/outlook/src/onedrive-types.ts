@@ -166,6 +166,7 @@ export function fingerprintDriveItem(item: DriveItem): string {
 export interface GraphClientLike {
   get<T>(path: string, params?: Record<string, string>): Promise<T>;
   getBytes(path: string): Promise<Uint8Array>;
+  getBytes(path: string, maxBytes: number): Promise<Uint8Array | null>;
 }
 
 export interface OneDriveSourceOptions {

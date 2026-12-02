@@ -1691,6 +1691,104 @@ describe("GmailSource", () => {
       expect(parts[0].size).toBeNull();
     });
 
+    test.each(["decoded", "envelope"] as const)(
+      "bounds %s bytes despite understated attachment metadata and keeps the email",
+      async (mode) => {
+        const message = makeMessageWithAttachments("bounded-message");
+        message.payload.parts[1]!.body.size = 1;
+        gmail.users.messages.list = vi.fn(async () => ({
+          data: { messages: [{ id: message.id }] },
+        }));
+        gmail.users.messages.get = vi.fn(async () => ({ data: message }));
+        let closed = false;
+        async function* response() {
+          try {
+            yield mode === "decoded"
+              ? Buffer.from(JSON.stringify({ data: Buffer.alloc(128, 7).toString("base64url") }))
+              : Buffer.alloc(70_000, 0x61);
+          } finally {
+            closed = true;
+          }
+        }
+        gmail.users.messages.attachments.get = vi.fn(async () => ({ data: response() }));
+        const extract = vi.fn(async () => ({ text: "Unreachable", truncated: false }));
+        const bounded = createGmailSource(gmail, {
+          attachmentConfig: {
+            enabled: true,
+            maxSizeBytes: 32,
+            maxTextLength: 100,
+            allowedTypes: ["application/pdf"],
+          },
+          extractAttachment: extract,
+        });
+        const result = await bounded.sync(null);
+        expect(result.documents).toHaveLength(1);
+        expect(result.documents[0]!.externalId).toBe(message.id);
+        expect(result.documents[0]!.metadata.extra?.attachments).toContainEqual(
+          expect.objectContaining({ filename: "report.pdf", reason: "too-large" }),
+        );
+        expect(extract).not.toHaveBeenCalled();
+        expect(closed).toBe(true);
+        expect(gmail.users.messages.attachments.get).toHaveBeenCalledWith(expect.any(Object), {
+          responseType: "stream",
+        });
+      },
+    );
+
+    test("a low attachment cap does not remove a deferred message body", async () => {
+      const text = "A fictional message body that is longer than the attachment byte ceiling.";
+      const message = makeGmailMessage("deferred-body", {
+        payload: {
+          mimeType: "text/plain",
+          headers: [{ name: "Subject", value: "Deferred body" }],
+          body: { attachmentId: "body", size: Buffer.byteLength(text) },
+        },
+      });
+      gmail.users.messages.list = vi.fn(async () => ({ data: { messages: [{ id: message.id }] } }));
+      gmail.users.messages.get = vi.fn(async () => ({ data: message }));
+      async function* response() {
+        yield Buffer.from(JSON.stringify({ data: Buffer.from(text).toString("base64url") }));
+      }
+      gmail.users.messages.attachments.get = vi.fn(async () => ({ data: response() }));
+      const bounded = createGmailSource(gmail, {
+        attachmentConfig: {
+          enabled: true,
+          maxSizeBytes: 32,
+          maxTextLength: 100,
+          allowedTypes: ["application/pdf"],
+        },
+      });
+      const result = await bounded.sync(null);
+      expect(result.documents).toHaveLength(1);
+      expect(result.documents[0]!.content).toContain(text);
+    });
+
+    test("extracts a streamed attachment exactly at the decoded byte limit", async () => {
+      const message = makeMessageWithAttachments("boundary-message");
+      message.payload.parts[1]!.body.size = 1;
+      gmail.users.messages.list = vi.fn(async () => ({ data: { messages: [{ id: message.id }] } }));
+      gmail.users.messages.get = vi.fn(async () => ({ data: message }));
+      async function* response() {
+        yield Buffer.from(JSON.stringify({ data: Buffer.alloc(32, 7).toString("base64url") }));
+      }
+      gmail.users.messages.attachments.get = vi.fn(async () => ({ data: response() }));
+      const extract = vi.fn(async () => ({ text: "Read content", truncated: false }));
+      const bounded = createGmailSource(gmail, {
+        attachmentConfig: {
+          enabled: true,
+          maxSizeBytes: 32,
+          maxTextLength: 100,
+          allowedTypes: ["application/pdf"],
+        },
+        extractAttachment: extract,
+      });
+      const result = await bounded.sync(null);
+      expect(result.documents).toHaveLength(2);
+      expect(extract).toHaveBeenCalledWith(Buffer.alloc(32, 7), "application/pdf", {
+        maxTextLength: 100,
+      });
+    });
+
     test("extracts PDF attachment and creates separate document", async () => {
       const attSource = createGmailSource(gmail, {
         attachmentConfig: {

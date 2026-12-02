@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createLogger, retry } from "@omnesis/core";
+import { readBoundedResponseBytes } from "@omnesis/source-sdk";
 import { SyncError } from "@omnesis/types";
 
 const log = createLogger("provider:outlook:graph");
@@ -157,12 +158,21 @@ export class GraphClient {
    * 302-redirects to a short-lived pre-authed download URL). The first request
    * is still constrained to Graph; a cross-origin download redirect is followed
    * without the Graph bearer token attached.
+   * A byte limit applies while reading the final response, including a
+   * redirected download; exceeding it cancels the body and returns null.
    */
-  async getBytes(path: string): Promise<Uint8Array> {
+  getBytes(path: string): Promise<Uint8Array>;
+  getBytes(path: string, maxBytes: number): Promise<Uint8Array | null>;
+  async getBytes(path: string, maxBytes?: number): Promise<Uint8Array | null> {
     const urlString = resolveGraphUrl(path);
-    return this.request(urlString, async (res) => new Uint8Array(await res.arrayBuffer()), {
-      allowUnauthenticatedRedirect: true,
-    });
+    return this.request(
+      urlString,
+      async (res) =>
+        maxBytes === undefined
+          ? new Uint8Array(await res.arrayBuffer())
+          : readBoundedResponseBytes(res, maxBytes),
+      { allowUnauthenticatedRedirect: true },
+    );
   }
 
   private async request<T>(

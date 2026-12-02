@@ -2293,6 +2293,43 @@ describe("AppleIMessageSource", () => {
       expect(child.content).toBe("PDF sent by +14085550123 on 2024-03-08 at 10:00");
     });
 
+    test("bounds the real attachment file when Messages understates its byte count", async () => {
+      const filePath = join(attTmpDir, "document.rtf");
+      writeFileSync(filePath, "x".repeat(128));
+      insertMessage(testDb, 1, 1, {
+        text: "A file with stale metadata",
+        handleId: 1,
+        date: DATE_2024_03_08_10AM,
+        hasAttachments: true,
+      });
+      insertAttachment(testDb, 1, 1, {
+        filename: filePath,
+        mimeType: "application/rtf",
+        transferName: "document.rtf",
+        totalBytes: 1,
+      });
+      const extract = vi.fn(async () => ({ text: "must not read", truncated: false }));
+      const source = createSource(provider, {
+        sourceId: "apple-imessage:test@example.com",
+        providerId: "apple:test@example.com",
+        attachmentConfig: resolveAttachmentConfig({
+          extractAttachments: true,
+          attachmentMaxSizeBytes: 32,
+        }),
+        extractAttachment: extract,
+      });
+      const result = await source.sync(null);
+      expect(extract).not.toHaveBeenCalled();
+      const parent = result.documents.find((d) => d.metadata.documentType === "conversation")!;
+      expect(parent.metadata.extra?.attachments).toEqual([
+        expect.objectContaining({
+          filename: "document.rtf",
+          extracted: false,
+          reason: "too-large",
+        }),
+      ]);
+    });
+
     test("handles null mimeType", async () => {
       insertMessage(testDb, 1, 1, {
         text: "Unknown type",
@@ -3399,23 +3436,25 @@ describe("AppleIMessageSource", () => {
     ): string[] {
       const at = dateToImessageNs(new Date(Date.UTC(2024, 0, day, 10)));
       const paths: string[] = [];
-      for (let i = 0; i < count; i++) {
-        const rowId = nextRowId++;
-        const path = join(mediaDir, `FILE_${rowId}.${file.ext}`);
-        writeFileSync(path, `invented file ${rowId}`);
-        insertMessage(testDb, rowId, 3, {
-          handleId: 3,
-          date: at + i * 1e9,
-          hasAttachments: true,
-        });
-        insertAttachment(testDb, rowId, rowId, {
-          filename: path,
-          mimeType: file.mimeType,
-          transferName: `FILE_${rowId}.${file.ext}`,
-          totalBytes: 2048,
-        });
-        paths.push(path);
-      }
+      testDb.transaction(() => {
+        for (let i = 0; i < count; i++) {
+          const rowId = nextRowId++;
+          const path = join(mediaDir, `FILE_${rowId}.${file.ext}`);
+          writeFileSync(path, `invented file ${rowId}`);
+          insertMessage(testDb, rowId, 3, {
+            handleId: 3,
+            date: at + i * 1e9,
+            hasAttachments: true,
+          });
+          insertAttachment(testDb, rowId, rowId, {
+            filename: path,
+            mimeType: file.mimeType,
+            transferName: `FILE_${rowId}.${file.ext}`,
+            totalBytes: 2048,
+          });
+          paths.push(path);
+        }
+      })();
       return paths;
     }
 

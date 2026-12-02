@@ -368,10 +368,13 @@
                   without a transcript says why in its placeholder and is retried on a schedule; the
                   source's notice on the Sources page counts the clips still waiting. Transcription
                   failures are retried without reporting a missing model; an unavailable transcriber
-                  notice can also mean the assigned backend is unreachable. A clip whose audio
-                  cannot be decoded, or that is larger than the 25 MB the transcriber accepts, is
-                  counted apart and not retried until its file changes or the source is resynced. A
-                  clip whose file is empty because Messages has not downloaded it to this Mac reads
+                  notice can also mean the assigned backend is unreachable or the local
+                  transcription runtime cannot load. Check <code>omnesis model status</code> for the
+                  runtime's reason; installed model weights alone are not sufficient. A clip whose
+                  audio cannot be decoded, or that is larger than the 25 MB the transcriber accepts,
+                  is counted apart and not retried until its file changes or the source is resynced.
+                  A clip whose file is empty because Messages has not downloaded it to this Mac
+                  reads
                   <code>audio not downloaded on this device</code>
                   and is transcribed once its audio arrives. New messages and reactions, edits,
                   unsends, deleted messages and conversations, and renamed group chats are picked up
@@ -379,7 +382,11 @@
                   history a share at a time, about 5,000 messages per sync, so on a long history a
                   change to an older conversation that adds or removes no message, such as a file
                   downloaded from iCloud or an old message marked read, can take some hours to
-                  appear. A history within one share is checked in full at every sync.
+                  appear. A history within one share is checked in full at every sync. Updating a
+                  collector continues from its saved position, including positions written by older
+                  releases. An upgrade can verify the existing history once, yielding between
+                  batches, without starting a from-scratch resync. Messages imported from older
+                  macOS databases use the same date cutoff as newer messages.
                 </td>
               </tr>
               <tr>
@@ -2676,6 +2683,15 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           visits, screen-time sessions. These are queryable with plain SQL — see
           <a href="search">Search</a>. Many sources contribute both, binding a readable summary
           document to the underlying rows.
+        </p>
+        <p>
+          <strong>Attachment text.</strong> Sources that use the shared attachment extractor can
+          continue syncing when one file is unreadable. Complex non-PDF file parsing has a 30-second
+          deadline and runs separately from message sync; PDFs use their own parser budget. DOCX,
+          XLSX and PPTX archives are limited to 32 MiB per decompressed part and 128 MiB in total; a
+          file that exceeds these limits is left unextracted. These limits apply to the expanded
+          archive, even when its download is small. Attachment download limits count the bytes
+          actually read, rather than relying on a file's advertised size.
         </p>
         <p>
           <strong>People-graph identities.</strong> Contacts, email correspondents, message

@@ -67,6 +67,50 @@ describe("GraphClient.getBytes", () => {
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer test-token");
   });
 
+  it.each([false, true])(
+    "cancels a download whose actual bytes exceed the limit despite a small advertised size (redirect=%s)",
+    async (redirect) => {
+      let reads = 0;
+      const cancel = vi.fn();
+      const chunks = [new Uint8Array([1, 2]), new Uint8Array([3, 4]), new Uint8Array([5])];
+      const body = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            const chunk = chunks[reads++];
+            if (chunk) controller.enqueue(chunk);
+            else controller.close();
+          },
+          cancel,
+        },
+        { highWaterMark: 0 },
+      );
+      if (redirect) {
+        fetchMock.mockResolvedValueOnce(
+          new Response(null, {
+            status: 302,
+            headers: { Location: "https://download.example.com/content" },
+          }),
+        );
+      }
+      fetchMock.mockResolvedValueOnce(new Response(body, { headers: { "Content-Length": "1" } }));
+      const client = new GraphClient(getToken);
+      await expect(client.getBytes("/me/drive/items/oversized/content", 4)).resolves.toBeNull();
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(reads).toBe(3);
+      expect(fetchMock).toHaveBeenCalledTimes(redirect ? 2 : 1);
+      if (redirect) {
+        expect(fetchMock.mock.calls[1]![1]?.headers).toBeUndefined();
+      }
+    },
+  );
+
+  it("keeps a valid download exactly at its byte limit", async () => {
+    const payload = new Uint8Array([1, 2, 3, 4]);
+    fetchMock.mockResolvedValueOnce(new Response(payload));
+    const client = new GraphClient(getToken);
+    await expect(client.getBytes("/me/drive/items/exact/content", 4)).resolves.toEqual(payload);
+  });
+
   it("rejects arbitrary absolute URLs before fetching or resolving a token", async () => {
     const client = new GraphClient(getToken);
 

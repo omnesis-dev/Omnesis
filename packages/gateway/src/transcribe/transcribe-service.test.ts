@@ -2,7 +2,12 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, test, expect, vi } from "vitest";
-import { TranscribeService, VOCABULARY_LOOKUP_TIMEOUT_MS } from "./transcribe-service.js";
+import {
+  TranscribeService,
+  VOCABULARY_LOOKUP_TIMEOUT_MS,
+  LOCAL_RUNTIME_RETRY_MS,
+  withTranscriberReadiness,
+} from "./transcribe-service.js";
 import {
   FrameDecoder,
   type WhisperRequestHeader,
@@ -416,6 +421,111 @@ describe("TranscribeService", () => {
     await expect(svc.settledReadiness()).resolves.toEqual({ runnable: true });
     await expect(svc.settledReadiness()).resolves.toEqual({ runnable: true });
     expect(probes).toBe(1);
+  });
+
+  test("a failed runtime probe retries and model status recovers without reassignment", async () => {
+    const assignment: ResolvedAssignment = { ...localUnavailable, available: true };
+    let available = false;
+    const loadModule = vi.fn(async () => {
+      if (!available) throw new Error("optional runtime unavailable");
+      return { Whisper: class {} };
+    });
+    const svc = new TranscribeService({
+      resolveAssignment: () => assignment,
+      deps: { loadModule },
+    });
+    const now = vi.spyOn(Date, "now").mockReturnValue(100_000);
+    try {
+      const unavailable = await svc.settledReadiness();
+      expect(withTranscriberReadiness(assignment, unavailable)).toMatchObject({
+        kind: "local",
+        available: false,
+        reason: LOCAL_WHISPER_UNAVAILABLE,
+      });
+      expect(assignment.available).toBe(true);
+      available = true;
+      await svc.settledReadiness();
+      expect(loadModule).toHaveBeenCalledTimes(1);
+      now.mockReturnValue(100_000 + LOCAL_RUNTIME_RETRY_MS);
+      const recovered = await svc.settledReadiness();
+      expect(recovered).toEqual({ runnable: true });
+      expect(withTranscriberReadiness(assignment, recovered)).toBe(assignment);
+      expect(loadModule).toHaveBeenCalledTimes(2);
+    } finally {
+      now.mockRestore();
+      await svc.dispose();
+    }
+  });
+
+  test("a null capability is retried and recovers after the optional loader recovers", async () => {
+    const assignment: ResolvedAssignment = { ...localUnavailable, available: true };
+    let available = false;
+    const worker = new FakeWorker();
+    worker.onRequest = (header) => {
+      worker.emit({ type: "result", id: header.id, text: "recovered speech" });
+    };
+    const svc = new TranscribeService({
+      resolveAssignment: () => assignment,
+      deps: {
+        loadModule: async () => {
+          if (!available) throw new Error("optional runtime unavailable");
+          return { Whisper: class {} };
+        },
+        spawnWorker: () => {
+          queueMicrotask(() => worker.emitReady());
+          return worker;
+        },
+        decodeAudio: async () => new Float32Array(1600),
+      },
+    });
+    try {
+      await expect(svc.transcribeOutcome(enc("synthetic audio"), "audio/ogg")).resolves.toEqual({
+        kind: "unavailable",
+        reason: LOCAL_WHISPER_UNAVAILABLE,
+      });
+      available = true;
+      await expect(svc.transcribe(enc("synthetic audio"), "audio/ogg")).resolves.toMatchObject({
+        text: "recovered speech",
+      });
+      expect(svc.readiness()).toEqual({ runnable: true });
+    } finally {
+      await svc.dispose();
+    }
+  });
+
+  test("a delayed failed readiness probe cannot overwrite a recovered capability", async () => {
+    const stale = Promise.withResolvers<{ Whisper: unknown }>();
+    let first = true;
+    const worker = new FakeWorker();
+    worker.onRequest = (header) => worker.emit({ type: "result", id: header.id, text: "speech" });
+    const svc = new TranscribeService({
+      resolveAssignment: () => ({ ...localUnavailable, available: true }),
+      deps: {
+        loadModule: async () => {
+          if (first) {
+            first = false;
+            return stale.promise;
+          }
+          return { Whisper: class {} };
+        },
+        spawnWorker: () => {
+          queueMicrotask(() => worker.emitReady());
+          return worker;
+        },
+        decodeAudio: async () => new Float32Array(1600),
+      },
+    });
+    try {
+      const readiness = svc.settledReadiness();
+      await expect(svc.transcribe(enc("synthetic audio"), "audio/ogg")).resolves.toMatchObject({
+        text: "speech",
+      });
+      stale.reject(new Error("old import failure"));
+      await expect(readiness).resolves.toEqual({ runnable: true });
+    } finally {
+      stale.resolve({ Whisper: class {} });
+      await svc.dispose();
+    }
   });
 
   test("readiness mirrors the assignment for everything but a local model", () => {

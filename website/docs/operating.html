@@ -1315,9 +1315,12 @@ omnesis storage cancel JOB_ID --yes</pre>
           it: on a machine without a C/C++ compiler, and on Linux with GCC 14 or later, which
           rejects the whisper.cpp source. There, local Whisper models cannot run, the gateway
           reports why, and the <code>transcriber</code> role needs a transcription server, described
-          below. The <code>ocr</code> role has three local runtimes:
-          <code>apple-vision</code> (macOS, with the Swift toolchain installed),
-          <code>tesseract</code> (with the <code>tesseract</code> binary installed), and
+          below. Installed model weights alone do not make transcription ready:
+          <code>omnesis model status</code> also checks the local runtime. A missing runtime is
+          reported as unavailable and is checked again periodically. Source voice clips remain
+          pending and retry without restarting their message history. The <code>ocr</code> role has
+          three local runtimes: <code>apple-vision</code> (macOS, with the Swift toolchain
+          installed), <code>tesseract</code> (with the <code>tesseract</code> binary installed), and
           <code>gguf</code>, a llama.cpp vision model you supply, run through
           <code>llama-mtmd-cli</code> with its model and projector paths set under
           <code>inference.ocr.gguf</code>. Each image gets 120 seconds of OCR by default; for a

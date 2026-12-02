@@ -628,8 +628,8 @@ export class OneDriveSource {
     const contentPath = `/me/drive/items/${item.id}/content`;
     try {
       if (isTextMimeType(mimeType)) {
-        const bytes = await this.graph.getBytes(contentPath);
-        if (bytes.length === 0) return null;
+        const bytes = await this.graph.getBytes(contentPath, ONEDRIVE_MAX_CONTENT_SIZE);
+        if (!bytes || bytes.length === 0 || bytes.length > ONEDRIVE_MAX_CONTENT_SIZE) return null;
         return { text: new TextDecoder().decode(bytes), truncated: false };
       }
 
@@ -639,7 +639,8 @@ export class OneDriveSource {
         const check = shouldExtractAttachment(mimeType, item.size ?? null, this.attachmentConfig);
         if (!check.extract) return null;
 
-        const bytes = await this.graph.getBytes(contentPath);
+        const bytes = await this.graph.getBytes(contentPath, this.attachmentConfig.maxSizeBytes);
+        if (!bytes || bytes.length > this.attachmentConfig.maxSizeBytes) return null;
         if (bytes.length === 0) {
           log.debug(
             `OneDrive item ${item.id} (${mimeType}, advertised ${item.size} bytes) returned empty bytes — treating as failed extraction`,

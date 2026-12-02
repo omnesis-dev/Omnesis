@@ -733,10 +733,12 @@
           <p>
             Before restarting a daemon, the update rewrites its launchd plist or systemd unit to
             what the new release's <code>omnesis service install</code> would write, keeping its
-            executable, configuration directory, keyring wiring and environment. A unit it cannot
-            rewrite without losing something (a systemd drop-in, <code>EnvironmentFile=</code>, a
-            comment, or a setting <code>service install</code> does not write) is left alone and
-            reported; a hardened gateway's unit and named instances are never rewritten.
+            executable, configuration directory, keyring wiring and environment. On macOS, an
+            existing collector LaunchAgent also keeps its <code>ProcessType</code> resource class. A
+            unit it cannot rewrite without losing something (a systemd drop-in,
+            <code>EnvironmentFile=</code>, a comment, or a setting <code>service install</code> does
+            not write) is left alone and reported; a hardened gateway's unit and named instances are
+            never rewritten.
           </p>
           <p>
             A source install writes a completion record once its build succeeds, and a Docker

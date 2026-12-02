@@ -87,6 +87,11 @@ export function dayOfMessage(date: number): string {
   return formatDateKey(imessageDateToDate(date));
 }
 
+/** A configured cutoff is always nanoseconds since 2001, including zero and negative values. */
+export function dayOfCutoff(cutoffNs: number): string {
+  return formatDateKey(new Date(cutoffNs / 1e6 + APPLE_EPOCH_OFFSET_SECONDS * 1000));
+}
+
 /** A message date's UTC month (`YYYY-MM`); `UNDATED_MONTH` when it reads as no date. */
 export function monthOfMessage(date: number): string {
   const time = imessageDateToDate(date).getTime();
@@ -97,4 +102,21 @@ export function monthOfMessage(date: number): string {
 export function nextMonth(month: string): string {
   const [year, mon] = month.split("-").map(Number);
   return new Date(Date.UTC(year!, mon!, 1)).toISOString().slice(0, 7);
+}
+
+/** A stored Messages date compared with a nanosecond cutoff, in the units the decoder reads. */
+export function messageAtOrAfterCutoff(date: number, cutoffNs: number): boolean {
+  const normalized =
+    date === 0 ? -APPLE_EPOCH_OFFSET_SECONDS * 1e9 : date > 1e12 ? date : date * 1e9;
+  return normalized >= cutoffNs;
+}
+
+/** A cutoff over m.date, including seconds-format backups and the decoder's zero-date convention. */
+export function messageCutoffCondition(cutoffNs: number): { sql: string; params: number[] } {
+  const zero = messageAtOrAfterCutoff(0, cutoffNs) ? " OR m.date = 0" : "";
+  return {
+    sql: `((m.date > 1000000000000 AND m.date >= ?)
+      OR (m.date <= 1000000000000 AND m.date <> 0 AND m.date >= ?)${zero})`,
+    params: [cutoffNs, cutoffNs / 1e9],
+  };
 }

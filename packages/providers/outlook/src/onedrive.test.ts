@@ -6,7 +6,12 @@ import { SourceId, ProviderId, SyncError } from "@omnesis/types";
 import { resolveAttachmentConfig } from "@omnesis/core";
 import { OneDriveSource } from "./onedrive.js";
 import { DeltaExpiredError, AuthError } from "./graph-client.js";
-import type { DriveDeltaResponse, DriveItem, OneDriveCursor } from "./onedrive-types.js";
+import {
+  ONEDRIVE_MAX_CONTENT_SIZE,
+  type DriveDeltaResponse,
+  type DriveItem,
+  type OneDriveCursor,
+} from "./onedrive-types.js";
 import type { AttachmentExtractFn } from "@omnesis/core";
 
 // ── Test helpers ──────────────────────────────────────────────────────
@@ -56,6 +61,7 @@ function createSource(
     extractAttachment?: AttachmentExtractFn;
     /** Override the default allow-list (e.g. drop images to assert a skip). */
     attachmentTypes?: string[];
+    attachmentMaxSizeBytes?: number;
   } = {},
 ): OneDriveSource {
   const source = new OneDriveSource(
@@ -65,7 +71,12 @@ function createSource(
     opts.dataCutoff,
     {
       attachmentConfig: resolveAttachmentConfig(
-        opts.attachmentTypes ? { attachmentTypes: opts.attachmentTypes } : undefined,
+        {
+          ...(opts.attachmentTypes ? { attachmentTypes: opts.attachmentTypes } : {}),
+          ...(opts.attachmentMaxSizeBytes !== undefined
+            ? { attachmentMaxSizeBytes: opts.attachmentMaxSizeBytes }
+            : {}),
+        },
         { defaultEnabled: true },
       ),
       extractAttachment: opts.extractAttachment,
@@ -654,6 +665,52 @@ describe("OneDriveSource — content extraction", () => {
     expect(result.documents[0].content).toContain("PDF text");
   });
 
+  test.each(["transport cap", "forged metadata"])(
+    "skips an actually oversized binary file (%s) and continues with a valid sibling",
+    async (failure) => {
+      const extractAttachment = vi.fn(async (_bytes: Uint8Array) => ({
+        text: "File text",
+        truncated: false,
+      }));
+      graph.get.mockResolvedValueOnce({
+        value: [
+          makeFile("oversized", {
+            name: "large.pdf",
+            file: { mimeType: "application/pdf" },
+            size: 1,
+          }),
+          makeFile("exact", { name: "valid.pdf", file: { mimeType: "application/pdf" }, size: 1 }),
+        ],
+        "@odata.deltaLink": "delta-bounded",
+      } as DriveDeltaResponse);
+      graph.getBytes
+        .mockResolvedValueOnce(failure === "transport cap" ? null : new Uint8Array(5))
+        .mockResolvedValueOnce(new Uint8Array(4));
+      const source = createSource(graph, { extractAttachment, attachmentMaxSizeBytes: 4 });
+      const result = await source.sync(null);
+      expect(result.documents.map((document) => document.externalId)).toEqual(["exact"]);
+      expect(extractAttachment).toHaveBeenCalledTimes(1);
+      expect(extractAttachment.mock.calls[0]![0]).toHaveLength(4);
+      expect(graph.getBytes).toHaveBeenCalledWith("/me/drive/items/oversized/content", 4);
+      expect(graph.getBytes).toHaveBeenCalledWith("/me/drive/items/exact/content", 4);
+    },
+  );
+
+  test("bounds actual text-file bytes when Graph reports a smaller size", async () => {
+    graph.get.mockResolvedValueOnce({
+      value: [makeFile("oversized-text", { size: 1 })],
+      "@odata.deltaLink": "delta-bounded",
+    } as DriveDeltaResponse);
+    graph.getBytes.mockResolvedValueOnce(new Uint8Array(ONEDRIVE_MAX_CONTENT_SIZE + 1));
+    const source = createSource(graph);
+    const result = await source.sync(null);
+    expect(result.documents).toEqual([]);
+    expect(graph.getBytes).toHaveBeenCalledWith(
+      "/me/drive/items/oversized-text/content",
+      ONEDRIVE_MAX_CONTENT_SIZE,
+    );
+  });
+
   test("a transient extraction failure throws (does not silently drop the file)", async () => {
     const extractAttachment = vi.fn(async () => {
       throw new SyncError("transient", "attachment processor unavailable");
@@ -776,8 +833,14 @@ describe("OneDriveSource — the data cutoff", () => {
 
     expect(result.documents.map((d) => d.externalId)).toEqual(["recent"]);
     // The proof it was skipped rather than fetched-then-filtered.
-    expect(graph.getBytes).not.toHaveBeenCalledWith(expect.stringContaining("old"));
-    expect(graph.getBytes).toHaveBeenCalledWith(expect.stringContaining("recent"));
+    expect(graph.getBytes).not.toHaveBeenCalledWith(
+      expect.stringContaining("old"),
+      ONEDRIVE_MAX_CONTENT_SIZE,
+    );
+    expect(graph.getBytes).toHaveBeenCalledWith(
+      expect.stringContaining("recent"),
+      ONEDRIVE_MAX_CONTENT_SIZE,
+    );
   });
 
   test("a dropped file is not claimed present, so the cutoff reaches the index", async () => {

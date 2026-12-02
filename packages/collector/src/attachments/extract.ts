@@ -10,12 +10,7 @@ import {
 } from "@omnesis/core";
 import { extractPdfText } from "./extract-pdf.js";
 import { extractTextContent } from "./extract-text.js";
-import { extractOfficeText } from "./extract-office.js";
-import { extractLegacyOfficeText } from "./extract-legacy-office.js";
-import { extractOpenDocumentText } from "./extract-opendocument.js";
-import { extractRtfText } from "./extract-rtf.js";
-import { extractEmlText } from "./extract-eml.js";
-import { extractPkpassText } from "./extract-pkpass.js";
+import { parseAttachment } from "./parser.js";
 import type { ExtractionResult } from "./types.js";
 
 const log = createLogger("attachments:extract");
@@ -115,44 +110,32 @@ export function createAttachmentExtractor(deps: AttachmentExtractorDeps = {}) {
       case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
       case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
       case "application/vnd.openxmlformats-officedocument.presentationml.presentation":
-        return extractOfficeText(data, base, opts);
-
       // Legacy Office documents
       case "application/msword":
       case "application/vnd.ms-excel":
       case "application/x-msexcel":
       case "application/vnd.ms-powerpoint":
-        return extractLegacyOfficeText(data, base, opts);
-
       // OpenDocument documents
       case "application/vnd.oasis.opendocument.text":
       case "application/vnd.oasis.opendocument.spreadsheet":
       case "application/vnd.oasis.opendocument.presentation":
-        return extractOpenDocumentText(data, base, opts);
-
       case "application/rtf":
       case "text/rtf":
-        return extractRtfText(data, opts);
+      case "text/html":
+      case "text/calendar":
+      case "message/rfc822":
+      case "application/vnd.apple.pkpass":
+      case "application/vnd.apple.pkpasses":
+        // Parsing untrusted markup, archives and document structures belongs
+        // off the collector's event loop, with a terminable time/heap budget.
+        return parseAttachment(data, mimeType, opts);
 
       // Text-based formats
       case "text/plain":
       case "text/csv":
-      case "text/html":
       case "text/markdown":
       case "application/json":
-      case "text/calendar":
         return extractTextContent(data, base, opts, charsetOfContentType(mimeType));
-
-      // Email messages
-      case "message/rfc822":
-        return extractEmlText(data, opts);
-
-      // Apple Wallet passes (boarding passes, tickets, loyalty cards). A
-      // `.pkpass` is a signed zip; `.pkpasses` is a bundle of several. We parse
-      // the JSON payload into searchable text.
-      case "application/vnd.apple.pkpass":
-      case "application/vnd.apple.pkpasses":
-        return extractPkpassText(data, base, opts);
 
       // Unsupported
       case "application/vnd.ms-outlook":
