@@ -4,6 +4,7 @@
 import "./chrome-api.js";
 import { normalizeCaptureDomain } from "@omnesis/provider-web/capture-policy";
 import { normalizeGatewayUrl } from "../push/index.js";
+import { isLikelyTailscaleAddress } from "./tailscale-guidance.js";
 import { loadConfig, loadProfileLabel, normalizeProfileLabel } from "./storage.js";
 import {
   BrowserAccountSignIn,
@@ -139,6 +140,8 @@ export function initOptions(
     $("setup-gateway").hidden = !setup;
     $("setup-gateway").textContent =
       setup && pendingConnection ? `Gateway: ${pendingConnection.gatewayUrl}` : "";
+    $("tailscale-guidance").hidden =
+      !setup || !pendingConnection || !isLikelyTailscaleAddress(pendingConnection.gatewayUrl);
     form.style.display = config || setup ? "none" : "block";
     pairedBlock.style.display = config ? "block" : "none";
     if (config) {

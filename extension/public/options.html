@@ -22,6 +22,21 @@
       </p>
 
       <p id="setup-gateway" class="setup-destination" hidden></p>
+      <aside id="tailscale-guidance" class="connection-guidance" hidden>
+        <h2>Using Tailscale?</h2>
+        <p>
+          This looks like a Tailscale address. For a private gateway, install or open Tailscale on
+          this computer and connect to the same Tailscale network as your gateway. Then try again
+          with the same pairing code.
+          <a href="https://tailscale.com/download" target="_blank" rel="noreferrer"
+            >Install Tailscale</a
+          >.
+        </p>
+        <p>
+          If it still fails, check that the gateway is online and that Chrome trusts its HTTPS
+          certificate.
+        </p>
+      </aside>
 
       <div id="paired" class="paired" style="display: none">
         <p class="ok-line">Connected to <strong id="paired-gateway"></strong></p>

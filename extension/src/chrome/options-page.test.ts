@@ -533,6 +533,31 @@ describe("options — staged connection and capture setup", () => {
     expect(options.chrome.sent("pair-browser")[0]).toEqual(options.chrome.sent("pair-browser")[1]);
   });
 
+  it("offers Tailscale guidance for its hostname and keeps the code available after failure", async () => {
+    const options = openOptions({}, (chrome) => {
+      chrome.hostPermission = false;
+      chrome.respond = policyResponder([], () => ({ ok: false, reason: "Connection failed" }));
+    });
+    await vi.waitFor(() => expect(options.$("pair-form").style.display).toBe("block"));
+    expect(options.$("tailscale-guidance").hidden).toBe(true);
+    manualConnection(options, "https://gateway.tail-example.ts.net:7600");
+    await waitForStatus(options, "Choose your capture settings to finish connecting.");
+    expect(options.$("tailscale-guidance").hidden).toBe(false);
+    expect(options.$("tailscale-guidance").textContent).toContain("For a private gateway");
+    readyForCapture(options);
+    await waitForStatus(options, "Could not start capture: Connection failed");
+    expect(options.$("tailscale-guidance").hidden).toBe(false);
+    expect(options.input("pairing-code").value).toBe(approved.pairingCode);
+    await vi.waitFor(() =>
+      expect((options.$("setup-back") as HTMLButtonElement).disabled).toBe(false),
+    );
+    click(options, options.$("setup-back"));
+    await waitForStatus(options, "Connection setup cancelled. Choose how to connect again.");
+    manualConnection(options);
+    await waitForStatus(options, "Choose your capture settings to finish connecting.");
+    expect(options.$("tailscale-guidance").hidden).toBe(true);
+  });
+
   it("prevents duplicate capture submissions while the worker commits", async () => {
     let release!: (ack: unknown) => void;
     const options = openOptions({}, (chrome) => {

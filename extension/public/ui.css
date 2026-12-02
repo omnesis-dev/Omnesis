@@ -1061,6 +1061,23 @@ button.secondary:hover {
   overflow-wrap: anywhere;
 }
 
+.connection-guidance {
+  border-left: 2px solid var(--border);
+  padding-left: 14px;
+  margin: 20px 0 28px;
+  color: var(--text-secondary);
+}
+.connection-guidance h2 {
+  font-size: 13px;
+  margin: 0 0 8px;
+}
+.connection-guidance p {
+  margin: 8px 0;
+}
+.connection-guidance a {
+  color: var(--accent);
+}
+
 .paired strong,
 .exclusion-item span {
   overflow-wrap: anywhere;
