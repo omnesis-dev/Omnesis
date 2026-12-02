@@ -1372,6 +1372,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   have shared with you are not included, nor are SharePoint or Teams libraries.
                   Completed delta reads confirm the drive's inventory daily so deletions missed
                   during an expired token can settle without downloading unchanged files again.
+                  Import-age limits skip older content downloads while retaining existing documents;
+                  widening the history range triggers a bounded metadata walk.
                 </td>
               </tr>
               <tr>

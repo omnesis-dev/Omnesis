@@ -87,6 +87,10 @@ function createSource(
   return source;
 }
 
+function certifiedCursor(cursor: OneDriveCursor): OneDriveCursor {
+  return { ...cursor, memberIds: Object.keys(cursor.seen ?? {}), contentCutoff: null };
+}
+
 // ── ID & display ──────────────────────────────────────────────────────
 
 describe("OneDriveSource — error handling", () => {
@@ -136,13 +140,13 @@ describe("OneDriveSource — error handling", () => {
       const cursor: OneDriveCursor = { phase: "incremental", link: "delta-original", seen: {} };
       const before = structuredClone(cursor);
       try {
-        await expect(source.sync(cursor)).rejects.toMatchObject({
+        await expect(source.sync(certifiedCursor(cursor))).rejects.toMatchObject({
           kind: "transient",
           cause: failure,
         });
         expect(cursor).toEqual(before);
         expect(extractAttachment).not.toHaveBeenCalled();
-        const recovered = await source.sync(cursor);
+        const recovered = await source.sync(certifiedCursor(cursor));
         expect(recovered.documents.map((document) => document.externalId)).toEqual(["interrupted"]);
         expect(graph.get.mock.calls.map(([url]) => url)).toEqual([
           "delta-original",
@@ -218,10 +222,12 @@ describe("OneDriveSource — error handling", () => {
     const cursor: OneDriveCursor = { phase: "incremental", link: "delta-original", seen: {} };
     const before = structuredClone(cursor);
     try {
-      await expect(source.sync(cursor)).rejects.toMatchObject({ kind: "transient" });
+      await expect(source.sync(certifiedCursor(cursor))).rejects.toMatchObject({
+        kind: "transient",
+      });
       expect(cursor).toEqual(before);
       fetch.mockResolvedValue(new Response("valid text"));
-      const recovered = await source.sync(cursor);
+      const recovered = await source.sync(certifiedCursor(cursor));
       expect(recovered.documents.map((document) => document.externalId)).toEqual(["retryable"]);
     } finally {
       vi.unstubAllGlobals();
@@ -446,11 +452,11 @@ describe("OneDriveSource — fresh quiet inventories", () => {
     }
   });
 
-  test("a released legacy ledger resumes its delta and publishes only after the last page", async () => {
+  test("a released legacy ledger certifies raw membership without downloading unchanged content", async () => {
     const clock = vi.spyOn(Date, "now").mockReturnValue(start);
     const graph = makeMockGraph();
     graph.get
-      .mockResolvedValueOnce({ value: [], "@odata.nextLink": "delta-continuation" })
+      .mockResolvedValueOnce({ value: [makeFile("kept")], "@odata.nextLink": "delta-continuation" })
       .mockResolvedValueOnce({ value: [], "@odata.deltaLink": "delta-complete" });
     try {
       const source = createSource(graph);
@@ -467,7 +473,7 @@ describe("OneDriveSource — fresh quiet inventories", () => {
       expect(complete.cursor.inventoryComplete).toBe(true);
       expect(complete.cursor.lastSnapshotListedAt).toBe(start);
       expect(graph.get.mock.calls.map(([url]) => url)).toEqual([
-        "delta-legacy",
+        expect.stringContaining("/me/drive/root/delta"),
         "delta-continuation",
       ]);
       expect(graph.getBytes).not.toHaveBeenCalled();
@@ -502,9 +508,11 @@ describe("OneDriveSource — fresh quiet inventories", () => {
       link: "delta-old",
       seen: { kept: "fingerprint" },
       inventoryComplete: true,
+      memberIds: ["kept"],
+      contentCutoff: null,
       lastSnapshotListedAt: 0,
     };
-    const invalid = await source.sync(cursor);
+    const invalid = await source.sync(certifiedCursor(cursor));
     expect(invalid.presentExternalIds).toBeUndefined();
     expect(invalid.cursor.lastSnapshotListedAt).toBe(0);
     await expect(source.sync(invalid.cursor)).rejects.toThrow("read failed");
@@ -533,6 +541,8 @@ describe("OneDriveSource — fresh quiet inventories", () => {
         link: "delta-old",
         seen: { kept: "fingerprint" },
         inventoryComplete: true,
+        memberIds: ["kept"],
+        contentCutoff: null,
         lastSnapshotListedAt: start + day,
       });
       expect(result.presentExternalIds).toEqual(["kept"]);
@@ -561,7 +571,7 @@ describe("OneDriveSource — incremental", () => {
       link: "delta-1",
       seen: { "file-1": "12|2024-01-02T00:00:00Z|etag-file-1-v1" },
     };
-    const result = await source.sync(cursor);
+    const result = await source.sync(certifiedCursor(cursor));
 
     expect(graph.get).toHaveBeenCalledWith("delta-1");
     expect(result.documents.map((d) => d.externalId)).toEqual(["file-1"]);
@@ -584,7 +594,7 @@ describe("OneDriveSource — incremental", () => {
       link: "delta-1",
       seen: { "file-gone": "12|2024-01-02T00:00:00Z|etag-file-gone-v1" },
     };
-    const result = await source.sync(cursor);
+    const result = await source.sync(certifiedCursor(cursor));
 
     expect(result.documents).toHaveLength(0);
     expect(result.deletedExternalIds).toEqual(["file-gone"]);
@@ -604,7 +614,7 @@ describe("OneDriveSource — incremental", () => {
       link: "delta-2",
       seen: { "file-1": "12|2024-01-02T00:00:00Z|etag-file-1-v1" },
     };
-    const result = await source.sync(cursor);
+    const result = await source.sync(certifiedCursor(cursor));
 
     expect(result.documents).toHaveLength(0);
     expect(result.deletedExternalIds).toHaveLength(0);
@@ -647,7 +657,7 @@ describe("OneDriveSource — expired delta token (410) → bounded re-walk", () 
         "deleted-since": "12|2024-01-02T00:00:00Z|etag-deleted-v1",
       },
     };
-    const result = await source.sync(cursor);
+    const result = await source.sync(certifiedCursor(cursor));
 
     // Bounded: only the changed + fresh items had content downloaded.
     expect(graph.getBytes).toHaveBeenCalledTimes(2);
@@ -681,15 +691,17 @@ describe("OneDriveSource — expired delta token (410) → bounded re-walk", () 
     } as DriveDeltaResponse);
 
     const source = createSource(graph);
-    const result = await source.sync({
-      phase: "incremental",
-      link: "expired-delta-link",
-      seen: {
-        "kept-a": "12|2024-01-02T00:00:00Z|etag-kept-a-v1",
-        "kept-b": "12|2024-01-02T00:00:00Z|etag-kept-b-v1",
-        "gone-during-outage": "12|2024-01-02T00:00:00Z|etag-gone-v1",
-      },
-    });
+    const result = await source.sync(
+      certifiedCursor({
+        phase: "incremental",
+        link: "expired-delta-link",
+        seen: {
+          "kept-a": "12|2024-01-02T00:00:00Z|etag-kept-a-v1",
+          "kept-b": "12|2024-01-02T00:00:00Z|etag-kept-b-v1",
+          "gone-during-outage": "12|2024-01-02T00:00:00Z|etag-gone-v1",
+        },
+      }),
+    );
 
     expect(result.presentExternalIds?.sort()).toEqual(["kept-a", "kept-b"]);
     // The snapshot is only honored on a complete enumeration, so the walk must
@@ -707,11 +719,13 @@ describe("OneDriveSource — expired delta token (410) → bounded re-walk", () 
     } as DriveDeltaResponse);
 
     const source = createSource(graph);
-    const result = await source.sync({
-      phase: "incremental",
-      link: "expired",
-      seen: { edited: "12|2024-01-02T00:00:00Z|etag-edited-v1" },
-    });
+    const result = await source.sync(
+      certifiedCursor({
+        phase: "incremental",
+        link: "expired",
+        seen: { edited: "12|2024-01-02T00:00:00Z|etag-edited-v1" },
+      }),
+    );
 
     expect(result.presentExternalIds).toEqual(["edited"]);
     expect(result.documents.map((d) => d.externalId)).toEqual(["edited"]);
@@ -731,15 +745,17 @@ describe("OneDriveSource — expired delta token (410) → bounded re-walk", () 
     } as DriveDeltaResponse);
 
     const source = createSource(graph);
-    const result = await source.sync({
-      phase: "incremental",
-      link: "expired",
-      seen: {
-        archive: "12|2024-01-02T00:00:00Z|etag-archive-v1",
-        huge: "12|2024-01-02T00:00:00Z|etag-huge-v1",
-        normal: "12|2024-01-02T00:00:00Z|etag-normal-v1",
-      },
-    });
+    const result = await source.sync(
+      certifiedCursor({
+        phase: "incremental",
+        link: "expired",
+        seen: {
+          archive: "12|2024-01-02T00:00:00Z|etag-archive-v1",
+          huge: "12|2024-01-02T00:00:00Z|etag-huge-v1",
+          normal: "12|2024-01-02T00:00:00Z|etag-normal-v1",
+        },
+      }),
+    );
 
     expect(result.presentExternalIds?.sort()).toEqual(["archive", "huge", "normal"]);
     expect(result.documents).toHaveLength(0);
@@ -757,14 +773,16 @@ describe("OneDriveSource — expired delta token (410) → bounded re-walk", () 
     } as DriveDeltaResponse);
 
     const source = createSource(graph);
-    const result = await source.sync({
-      phase: "incremental",
-      link: "expired",
-      seen: {
-        "file-a": "12|2024-01-02T00:00:00Z|etag-a",
-        "file-b": "12|2024-01-02T00:00:00Z|etag-b",
-      },
-    });
+    const result = await source.sync(
+      certifiedCursor({
+        phase: "incremental",
+        link: "expired",
+        seen: {
+          "file-a": "12|2024-01-02T00:00:00Z|etag-a",
+          "file-b": "12|2024-01-02T00:00:00Z|etag-b",
+        },
+      }),
+    );
 
     expect(result.presentExternalIds).toEqual([]);
   });
@@ -776,7 +794,9 @@ describe("OneDriveSource — expired delta token (410) → bounded re-walk", () 
     } as DriveDeltaResponse);
 
     const source = createSource(graph);
-    const result = await source.sync({ phase: "incremental", link: "expired", seen: {} });
+    const result = await source.sync(
+      certifiedCursor({ phase: "incremental", link: "expired", seen: {} }),
+    );
 
     expect(result.presentExternalIds).toEqual([]);
   });
@@ -795,11 +815,13 @@ describe("OneDriveSource — expired delta token (410) → bounded re-walk", () 
       .mockRejectedValueOnce(new Error("Graph API error 500"));
 
     const source = createSource(graph);
-    const first = await source.sync({
-      phase: "incremental",
-      link: "expired",
-      seen: { "page1-file": "12|2024-01-02T00:00:00Z|etag-p1-v1", "page2-file": "x" },
-    });
+    const first = await source.sync(
+      certifiedCursor({
+        phase: "incremental",
+        link: "expired",
+        seen: { "page1-file": "12|2024-01-02T00:00:00Z|etag-p1-v1", "page2-file": "x" },
+      }),
+    );
 
     expect(first.hasMore).toBe(true);
     expect(first.presentExternalIds).toBeUndefined();
@@ -824,10 +846,12 @@ describe("OneDriveSource — expired delta token (410) → bounded re-walk", () 
     } as DriveDeltaResponse);
 
     const source = createSource(graph);
-    const result = await source.sync({
-      phase: "incremental",
-      seen: { "still-here": "12|2024-01-02T00:00:00Z|etag-still-here-v1" },
-    });
+    const result = await source.sync(
+      certifiedCursor({
+        phase: "incremental",
+        seen: { "still-here": "12|2024-01-02T00:00:00Z|etag-still-here-v1" },
+      }),
+    );
 
     expect(graph.get).toHaveBeenCalledTimes(1);
     expect(result.hasMore).toBe(true);
@@ -849,7 +873,7 @@ describe("OneDriveSource — expired delta token (410) → bounded re-walk", () 
       link: "expired",
       seen: { kept: "12|2024-01-02T00:00:00Z|etag-kept-v1" },
     };
-    const result = await source.sync(cursor);
+    const result = await source.sync(certifiedCursor(cursor));
 
     expect(result.deletedExternalIds).toEqual(["gone"]);
     // kept is unchanged → no content download, no document re-emitted.
@@ -873,7 +897,9 @@ describe("OneDriveSource — expired delta token (410) → bounded re-walk", () 
       } as DriveDeltaResponse);
 
     const source = createSource(graph);
-    const first = await source.sync({ phase: "incremental", link: "expired", seen: {} });
+    const first = await source.sync(
+      certifiedCursor({ phase: "incremental", link: "expired", seen: {} }),
+    );
     expect(first.documents.map((d) => d.externalId)).toEqual(["page1-file"]);
     expect(first.hasMore).toBe(true);
     // Half the drive named as the whole of it would delete the other half.
@@ -909,7 +935,9 @@ describe("OneDriveSource — expired delta token (410) → bounded re-walk", () 
       } as DriveDeltaResponse);
 
     const source = createSource(graph);
-    const first = await source.sync({ phase: "incremental", link: "expired", seen: {} });
+    const first = await source.sync(
+      certifiedCursor({ phase: "incremental", link: "expired", seen: {} }),
+    );
     expect(first.deletedExternalIds).toEqual([]);
 
     const second = await source.sync(first.cursor);
@@ -1131,10 +1159,8 @@ describe("OneDriveSource — the data cutoff", () => {
     );
   });
 
-  test("a dropped file is not claimed present, so the cutoff reaches the index", async () => {
-    // Fingerprinting it would list it in the re-walk's snapshot as a file the
-    // drive still holds, and a document indexed before the cutoff was set would
-    // then never be reconciled away.
+  test("files outside the import cutoff remain present without downloading content", async () => {
+    // Import limits do not remove documents already indexed from the drive.
     graph.get.mockRejectedValueOnce(new DeltaExpiredError()).mockResolvedValueOnce({
       value: [
         makeFile("old", { createdDateTime: "2019-05-01T00:00:00Z" }),
@@ -1144,10 +1170,140 @@ describe("OneDriveSource — the data cutoff", () => {
     } as DriveDeltaResponse);
 
     const source = createSource(graph, { dataCutoff: "2025-01-01T00:00:00Z" });
-    const result = await source.sync({ phase: "incremental", link: "expired", seen: {} });
+    const result = await source.sync(
+      certifiedCursor({ phase: "incremental", link: "expired", seen: {} }),
+    );
 
-    expect(result.presentExternalIds).toEqual(["recent"]);
+    expect(result.presentExternalIds).toEqual(["old", "recent"]);
     expect((result.cursor as OneDriveCursor).seen?.old).toBeUndefined();
+  });
+
+  test("narrowing a rolling import cutoff uses fresh deltas and retains raw membership", async () => {
+    const graph = makeMockGraph();
+    graph.get.mockResolvedValueOnce({
+      value: [makeFile("old")],
+      "@odata.deltaLink": "delta-start",
+    });
+    const initial = await createSource(graph).sync(null);
+    graph.get.mockResolvedValueOnce({
+      value: [makeFile("old")],
+      "@odata.deltaLink": "delta-narrow",
+    });
+    graph.getBytes.mockClear();
+    const narrowed = await createSource(graph, { dataCutoff: "2025-01-01" }).sync(initial.cursor);
+    expect(graph.get).toHaveBeenLastCalledWith("delta-start");
+    expect(narrowed.cursor.memberIds).toEqual(["old"]);
+    expect(narrowed.cursor.seen).toEqual(initial.cursor.seen);
+    expect(graph.getBytes).not.toHaveBeenCalled();
+    graph.get.mockResolvedValueOnce({ value: [], "@odata.deltaLink": "delta-next" });
+    await createSource(graph, { dataCutoff: "2025-02-01" }).sync(narrowed.cursor);
+    expect(graph.get).toHaveBeenLastCalledWith("delta-narrow");
+  });
+
+  test("a daily quiet snapshot retains older files under a narrowed import cutoff", async () => {
+    const graph = makeMockGraph();
+    graph.get.mockResolvedValueOnce({
+      value: [makeFile("old")],
+      "@odata.deltaLink": "delta-start",
+    });
+    const initial = await createSource(graph).sync(null);
+    graph.get.mockResolvedValueOnce({ value: [], "@odata.deltaLink": "delta-next" });
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 24 * 60 * 60_000);
+    try {
+      const daily = await createSource(graph, { dataCutoff: "2025-01-01" }).sync(initial.cursor);
+      expect(daily.presentExternalIds).toEqual(["old"]);
+      expect(daily.documents).toEqual([]);
+      expect(graph.get).toHaveBeenLastCalledWith("delta-start");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test("a partial legacy bootstrap cannot certify only its remaining pages", async () => {
+    const graph = makeMockGraph();
+    const old = makeFile("old");
+    graph.get.mockResolvedValueOnce({ value: [old], "@odata.deltaLink": "delta-whole" });
+    const result = await createSource(graph).sync({
+      phase: "bootstrap",
+      link: "legacy-tail",
+      seen: { old: fingerprintDriveItem(old) },
+    });
+    expect(graph.get).toHaveBeenLastCalledWith(expect.stringContaining("/me/drive/root/delta"));
+    expect(result.presentExternalIds).toEqual(["old"]);
+    expect(graph.getBytes).not.toHaveBeenCalled();
+  });
+
+  test("a legacy in-flight filtered walk restarts raw enumeration and reuses extracted fingerprints", async () => {
+    const graph = makeMockGraph();
+    const imported = makeFile("imported", { createdDateTime: "2026-01-01" });
+    graph.get.mockResolvedValueOnce({
+      value: [makeFile("old"), imported],
+      "@odata.deltaLink": "delta-whole",
+    });
+    const result = await createSource(graph, { dataCutoff: "2025-01-01" }).sync({
+      phase: "incremental",
+      link: "expired",
+      seen: {},
+      rewalk: { seen: { imported: fingerprintDriveItem(imported) }, link: "legacy-tail", total: 1 },
+    });
+    expect(graph.get).toHaveBeenLastCalledWith(expect.stringContaining("/me/drive/root/delta"));
+    expect(result.presentExternalIds).toEqual(["old", "imported"]);
+    expect(result.documents).toEqual([]);
+    expect(graph.getBytes).not.toHaveBeenCalled();
+  });
+
+  test("widening imports previously excluded content through a bounded metadata walk", async () => {
+    const graph = makeMockGraph();
+    const files = [makeFile("old"), makeFile("recent", { createdDateTime: "2026-01-01" })];
+    graph.get.mockResolvedValueOnce({ value: files, "@odata.deltaLink": "delta-narrow" });
+    const initial = await createSource(graph, { dataCutoff: "2025-01-01" }).sync(null);
+    expect(initial.presentExternalIds).toEqual(["old", "recent"]);
+    expect(initial.cursor.seen?.old).toBeUndefined();
+    graph.getBytes.mockClear();
+    graph.get.mockResolvedValueOnce({ value: files, "@odata.deltaLink": "delta-wide" });
+    const widened = await createSource(graph).sync(initial.cursor);
+    expect(graph.get).toHaveBeenLastCalledWith(expect.stringContaining("/me/drive/root/delta"));
+    expect(widened.documents.map((document) => document.externalId)).toEqual(["old"]);
+    expect(graph.getBytes).toHaveBeenCalledTimes(1);
+    expect(widened.presentExternalIds).toEqual(["old", "recent"]);
+    expect(widened.cursor.contentCutoff).toBeNull();
+  });
+
+  test("same or narrowing cutoff resumes an interrupted raw membership walk", async () => {
+    const graph = makeMockGraph();
+    graph.get.mockResolvedValueOnce({ value: [makeFile("old")], "@odata.nextLink": "walk-second" });
+    const first = await createSource(graph, { dataCutoff: "2025-01-01" }).sync({
+      phase: "incremental",
+      link: "legacy",
+      seen: {},
+    });
+    expect(first.presentExternalIds).toBeUndefined();
+    graph.get.mockResolvedValueOnce({ value: [], "@odata.nextLink": "walk-third" });
+    const second = await createSource(graph, { dataCutoff: "2025-01-01" }).sync(first.cursor);
+    expect(graph.get).toHaveBeenLastCalledWith("walk-second");
+    graph.get.mockResolvedValueOnce({
+      value: [makeFile("recent", { createdDateTime: "2026-01-01" })],
+      "@odata.deltaLink": "delta-final",
+    });
+    const final = await createSource(graph, { dataCutoff: "2025-02-01" }).sync(second.cursor);
+    expect(graph.get).toHaveBeenLastCalledWith("walk-third");
+    expect(final.presentExternalIds).toEqual(["old", "recent"]);
+    expect(final.cursor.contentCutoff).toBe(Date.parse("2025-02-01"));
+  });
+
+  test("widening midway restarts only metadata enumeration and imports skipped earlier files", async () => {
+    const graph = makeMockGraph();
+    graph.get.mockResolvedValueOnce({ value: [makeFile("old")], "@odata.nextLink": "walk-second" });
+    const first = await createSource(graph, { dataCutoff: "2025-01-01" }).sync({
+      phase: "incremental",
+      link: "legacy",
+      seen: {},
+    });
+    graph.get.mockResolvedValueOnce({ value: [makeFile("old")], "@odata.deltaLink": "delta-wide" });
+    const final = await createSource(graph).sync(first.cursor);
+    expect(graph.get).toHaveBeenLastCalledWith(expect.stringContaining("/me/drive/root/delta"));
+    expect(final.documents.map((document) => document.externalId)).toEqual(["old"]);
+    expect(final.presentExternalIds).toEqual(["old"]);
   });
 
   test("a file whose creation time is missing or unreadable is kept", async () => {
@@ -1220,7 +1376,9 @@ describe("OneDriveSource — a re-walk that cannot finish", () => {
       } as DriveDeltaResponse);
 
     const source = createSource(graph);
-    const first = await source.sync({ phase: "incremental", link: "expired", seen: {} });
+    const first = await source.sync(
+      certifiedCursor({ phase: "incremental", link: "expired", seen: {} }),
+    );
     expect((first.cursor as OneDriveCursor).rewalk?.link).toBe("rewalk-page-2");
 
     const restarted = await source.sync(first.cursor);
@@ -1267,7 +1425,7 @@ describe("OneDriveSource — a re-walk that cannot finish", () => {
     const totals: Array<number | undefined> = [];
     let last;
     for (let i = 0; i < 4; i++) {
-      last = await source.sync(cursor);
+      last = await source.sync(certifiedCursor(cursor));
       cursor = last.cursor as OneDriveCursor;
       totals.push(cursor.rewalk?.total);
       if (!last.hasMore) break;
@@ -1307,7 +1465,7 @@ describe("OneDriveSource — a re-walk that cannot finish", () => {
     let threw = false;
     for (let i = 0; i < 12; i++) {
       try {
-        cursor = (await source.sync(cursor)).cursor as OneDriveCursor;
+        cursor = (await source.sync(certifiedCursor(cursor))).cursor as OneDriveCursor;
       } catch (error) {
         expect(error).toBeInstanceOf(DeltaExpiredError);
         threw = true;
@@ -1333,7 +1491,9 @@ describe("OneDriveSource — a re-walk that cannot finish", () => {
     } as DriveDeltaResponse);
 
     const source = createSource(graph);
-    const result = await source.sync({ phase: "incremental", link: "expired", seen: prior });
+    const result = await source.sync(
+      certifiedCursor({ phase: "incremental", link: "expired", seen: prior }),
+    );
 
     expect(result.presentExternalIds?.sort()).toEqual(["file-0", "file-1"]);
     expect(Object.keys((result.cursor as OneDriveCursor).seen ?? {}).sort()).toEqual([
@@ -1353,7 +1513,9 @@ describe("OneDriveSource — a re-walk that cannot finish", () => {
     } as DriveDeltaResponse);
 
     const source = createSource(graph);
-    const result = await source.sync({ phase: "incremental", link: "expired", seen: prior });
+    const result = await source.sync(
+      certifiedCursor({ phase: "incremental", link: "expired", seen: prior }),
+    );
 
     expect(result.presentExternalIds?.sort()).toEqual(["file-0", "file-1", "file-2"]);
   });
@@ -1366,7 +1528,9 @@ describe("OneDriveSource — a re-walk that cannot finish", () => {
     } as DriveDeltaResponse);
 
     const source = createSource(graph);
-    const result = await source.sync({ phase: "incremental", link: "expired", seen: {} });
+    const result = await source.sync(
+      certifiedCursor({ phase: "incremental", link: "expired", seen: {} }),
+    );
     expect(result.presentExternalIds).toEqual([]);
   });
 });

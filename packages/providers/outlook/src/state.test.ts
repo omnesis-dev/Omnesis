@@ -155,6 +155,50 @@ describe("oneDriveStateSpec via the host decorator", () => {
     expect(isStateEnvelope(second.cursor)).toBe(true);
   });
 
+  it("budgets both ledgers on a large paginated drive and refuses an oversized checkpoint without mutation", async () => {
+    const ids = Array.from(
+      { length: 10_000 },
+      (_, index) => `file-${index.toString().padStart(8, "0")}`,
+    );
+    const fingerprints = Object.fromEntries(
+      ids.map((id) => [id, "12|2024-01-02T00:00:00Z|etag-version"]),
+    );
+    const cursor: OneDriveCursor = {
+      phase: "incremental",
+      link: "delta-saved",
+      seen: fingerprints,
+      memberIds: ids,
+      contentCutoff: null,
+      inventoryComplete: false,
+      rewalk: {
+        seen: fingerprints,
+        memberIds: ids,
+        contentCutoff: null,
+        total: ids.length,
+        link: "next-page",
+      },
+    };
+    const original = JSON.stringify(cursor);
+    const instance = { sync: async () => emptySync(cursor) };
+    const wrapped = withVersionedState(instance, oneDriveStateSpec, {
+      sourceId: "onedrive:tester",
+    });
+    const result = await wrapped.sync(cursor);
+    expect(result.cursor).toMatchObject({ v: 1, m: 2, state: { memberIds: ids } });
+    const bytes = Buffer.byteLength(JSON.stringify(result.cursor));
+    const bounded = withVersionedState(
+      instance,
+      { ...oneDriveStateSpec, maxBytes: bytes - 1 },
+      { sourceId: "onedrive:tester" },
+    );
+    await expect(bounded.sync(cursor)).rejects.toMatchObject({
+      name: "SourceStateTooLargeError",
+      bytes,
+      maxBytes: bytes - 1,
+    });
+    expect(JSON.stringify(cursor)).toBe(original);
+  });
+
   it("resumes a prior-minor inventory checkpoint and stamps compatible proof metadata", async () => {
     const legacy: OneDriveCursor = {
       phase: "incremental",
@@ -166,7 +210,13 @@ describe("oneDriveStateSpec via the host decorator", () => {
       {
         sync: async (cursor) => {
           seen.push(cursor);
-          return emptySync({ ...legacy, inventoryComplete: true, lastSnapshotListedAt: 1_000 });
+          return emptySync({
+            ...legacy,
+            memberIds: ["kept", "outside-cutoff"],
+            contentCutoff: null,
+            inventoryComplete: true,
+            lastSnapshotListedAt: 1_000,
+          });
         },
       },
       oneDriveStateSpec,
@@ -176,11 +226,17 @@ describe("oneDriveStateSpec via the host decorator", () => {
     expect(seen).toEqual([legacy]);
     expect(result.cursor).toMatchObject({
       v: 1,
-      m: 1,
+      m: 2,
       state: { link: "delta-saved", inventoryComplete: true },
     });
     await versioned.sync(result.cursor);
-    expect(seen[1]).toEqual({ ...legacy, inventoryComplete: true, lastSnapshotListedAt: 1_000 });
+    expect(seen[1]).toEqual({
+      ...legacy,
+      memberIds: ["kept", "outside-cutoff"],
+      contentCutoff: null,
+      inventoryComplete: true,
+      lastSnapshotListedAt: 1_000,
+    });
   });
 });
 

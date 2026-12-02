@@ -127,7 +127,11 @@ export interface OneDriveCursor extends SyncCursor {
    * (a few bytes per file); absent on a first bootstrap.
    */
   seen?: Record<string, string>;
-  /** The fingerprint ledger covers a completed enumeration, not a partial legacy delta. */
+  /** All file ids, independent of the content-import cutoff. */
+  memberIds?: string[];
+  /** Earliest content cutoff completely enumerated, or null for all history. */
+  contentCutoff?: number | null;
+  /** The membership ledger covers a completed enumeration. */
   inventoryComplete?: boolean;
   /** Unix milliseconds of the last published inventory, absent on older cursors. */
   lastSnapshotListedAt?: number;
@@ -146,6 +150,9 @@ export interface OneDriveCursor extends SyncCursor {
     link?: string;
     /** Fingerprints this walk has enumerated so far. */
     seen: Record<string, string>;
+    /** Raw membership and import context of this fresh walk. */
+    memberIds?: string[];
+    contentCutoff?: number | null;
     /** Ids the walk has been told were deleted, held until it can report them. */
     deleted?: string[];
     /** Files enumerated so far — the evidence the snapshot floor weighs. */
@@ -190,6 +197,16 @@ function isFingerprintMap(v: unknown): v is Record<string, string> {
   return Object.values(v).every((entry) => typeof entry === "string");
 }
 
+function validInventoryContext(c: Record<string, unknown>): boolean {
+  return (
+    (c.memberIds === undefined ||
+      (Array.isArray(c.memberIds) && c.memberIds.every((id) => typeof id === "string"))) &&
+    (c.contentCutoff === undefined ||
+      c.contentCutoff === null ||
+      (typeof c.contentCutoff === "number" && Number.isFinite(c.contentCutoff)))
+  );
+}
+
 export function isOneDriveCursor(v: unknown): v is OneDriveCursor {
   if (!v || typeof v !== "object") return false;
   const c = v as Record<string, unknown>;
@@ -206,6 +223,7 @@ export function isOneDriveCursor(v: unknown): v is OneDriveCursor {
   if (c.seen !== undefined) {
     if (!isFingerprintMap(c.seen)) return false;
   }
+  if (!validInventoryContext(c)) return false;
   if (c.inventoryComplete !== undefined && typeof c.inventoryComplete !== "boolean") return false;
   if (
     c.lastSnapshotListedAt !== undefined &&
@@ -220,7 +238,7 @@ export function isOneDriveCursor(v: unknown): v is OneDriveCursor {
     if (typeof c.rewalk !== "object" || c.rewalk === null || Array.isArray(c.rewalk)) return false;
     const w = c.rewalk as Record<string, unknown>;
     if (w.link !== undefined && typeof w.link !== "string") return false;
-    if (!isFingerprintMap(w.seen)) return false;
+    if (!isFingerprintMap(w.seen) || !validInventoryContext(w)) return false;
     if (w.deleted !== undefined) {
       if (!Array.isArray(w.deleted) || !w.deleted.every((id) => typeof id === "string")) {
         return false;

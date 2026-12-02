@@ -151,6 +151,13 @@ export class OneDriveSource {
       if (state.rewalk) {
         return await this.reWalkPage(state);
       }
+      if (
+        state.phase === "bootstrap" &&
+        ((state.link !== undefined && state.memberIds === undefined) ||
+          (state.memberIds !== undefined && this.cutoffWidened(state.contentCutoff)))
+      ) {
+        return await this.reWalkPage({ ...state, phase: "incremental" });
+      }
       if (state.phase === "incremental") {
         return await this.incrementalSync(state);
       }
@@ -178,13 +185,14 @@ export class OneDriveSource {
     const page = await this.graph.get<DriveDeltaResponse>(url);
 
     const seen = { ...(state.seen ?? {}) };
-    const { documents, deletedExternalIds } = await this.processPage(page.value, seen);
+    const memberIds = new Set(state.memberIds ?? []);
+    const { documents, deletedExternalIds } = await this.processPage(page.value, seen, memberIds);
 
     const nextLink = page["@odata.nextLink"];
     const deltaLink = page["@odata.deltaLink"];
     const hasMore = !!nextLink;
     const inventoryComplete = !hasMore && typeof deltaLink === "string" && deltaLink.length > 0;
-    const presentExternalIds = inventoryComplete ? Object.keys(seen) : undefined;
+    const presentExternalIds = inventoryComplete ? [...memberIds] : undefined;
 
     return syncPage<OneDriveCursor>(
       documents,
@@ -192,6 +200,8 @@ export class OneDriveSource {
         phase: hasMore ? "bootstrap" : "incremental",
         link: nextLink ?? deltaLink,
         seen,
+        memberIds: [...memberIds],
+        contentCutoff: this.currentCutoff(),
         inventoryComplete,
         lastSnapshotListedAt: inventoryComplete ? Date.now() : state.lastSnapshotListedAt,
       },
@@ -229,10 +239,14 @@ export class OneDriveSource {
       return this.bootstrapSync({ phase: "bootstrap", seen: state.seen });
     }
 
-    // An incremental cursor's ledger inherits bootstrap's complete coverage.
-    // A cursor that lacks it cannot turn its next partial delta into a complete
-    // inventory: establish that once with a bounded metadata walk instead.
-    if (state.seen === undefined || state.inventoryComplete === false) {
+    // Only a complete raw-file inventory can certify absence. Fingerprints
+    // alone may omit files outside an import cutoff. A wider import window
+    // also needs metadata enumeration to discover previously skipped content.
+    if (
+      state.memberIds === undefined ||
+      state.inventoryComplete === false ||
+      this.cutoffWidened(state.contentCutoff)
+    ) {
       return this.reWalkPage({ ...state, inventoryComplete: false });
     }
 
@@ -248,7 +262,8 @@ export class OneDriveSource {
     }
 
     const seen = { ...(state.seen ?? {}) };
-    const { documents, deletedExternalIds } = await this.processPage(page.value, seen);
+    const memberIds = new Set(state.memberIds ?? []);
+    const { documents, deletedExternalIds } = await this.processPage(page.value, seen, memberIds);
 
     const nextLink = page["@odata.nextLink"];
     const deltaLink = page["@odata.deltaLink"];
@@ -267,10 +282,12 @@ export class OneDriveSource {
         phase: "incremental",
         link: nextLink ?? deltaLink ?? url,
         seen,
+        memberIds: [...memberIds],
+        contentCutoff: state.contentCutoff,
         inventoryComplete: true,
         lastSnapshotListedAt: publish ? now : lastListedAt,
       },
-      { deletedExternalIds, hasMore, presentExternalIds: publish ? Object.keys(seen) : undefined },
+      { deletedExternalIds, hasMore, presentExternalIds: publish ? [...memberIds] : undefined },
     );
   }
 
@@ -304,8 +321,13 @@ export class OneDriveSource {
    * drive and delete the rest, which is why it waits for the last page.
    */
   private async reWalkPage(state: OneDriveCursor): Promise<SyncResult<OneDriveCursor>> {
-    const walk = state.rewalk ?? { seen: {}, total: 0 };
-    const prior = state.seen ?? {};
+    const savedWalk = state.rewalk;
+    const walk =
+      savedWalk && savedWalk.memberIds !== undefined && !this.cutoffWidened(savedWalk.contentCutoff)
+        ? { ...savedWalk, contentCutoff: this.currentCutoff() }
+        : { seen: {}, memberIds: [], contentCutoff: this.currentCutoff(), total: 0 };
+    const memberIds = new Set(walk.memberIds ?? []);
+    const prior = { ...(state.seen ?? {}), ...(savedWalk?.seen ?? {}) };
 
     let page: DriveDeltaResponse;
     try {
@@ -334,7 +356,13 @@ export class OneDriveSource {
         log.warn("Re-walk enumeration expired mid-flight — restarting it from the drive root");
         return this.emptyRewalkPage({
           ...state,
-          rewalk: { seen: {}, total: 0, restarts: (walk.restarts ?? 0) + 1 },
+          rewalk: {
+            seen: {},
+            memberIds: [],
+            contentCutoff: this.currentCutoff(),
+            total: 0,
+            restarts: (walk.restarts ?? 0) + 1,
+          },
         });
       }
       throw error;
@@ -349,10 +377,15 @@ export class OneDriveSource {
     for (const item of page.value) {
       if (item.deleted) {
         deleted.add(item.id);
+        memberIds.delete(item.id);
+        delete nextSeen[item.id];
         continue;
       }
-      if (!item.file || !item.name) continue; // folder or facet-less root
+      if (!item.file) continue; // folder or facet-less root
+      memberIds.add(item.id);
+      if (!item.name) continue;
       if (!this.withinCutoff(item)) {
+        if (prior[item.id] !== undefined) nextSeen[item.id] = prior[item.id];
         droppedByCutoff++;
         continue;
       }
@@ -382,11 +415,15 @@ export class OneDriveSource {
           phase: "incremental",
           link: state.link,
           seen: prior,
+          memberIds: state.memberIds,
+          contentCutoff: state.contentCutoff,
           inventoryComplete: false,
           lastSnapshotListedAt: state.lastSnapshotListedAt,
           rewalk: {
             link: nextLink,
             seen: nextSeen,
+            memberIds: [...memberIds],
+            contentCutoff: walk.contentCutoff,
             deleted: [...deleted],
             total,
             // Carried across pages, or a walk that is disowned once per attempt
@@ -435,12 +472,14 @@ export class OneDriveSource {
         phase: "incremental",
         link: inventoryComplete ? deltaLink : state.link,
         seen: nextSeen,
+        memberIds: [...memberIds],
+        contentCutoff: walk.contentCutoff,
         inventoryComplete,
         lastSnapshotListedAt: inventoryComplete ? Date.now() : state.lastSnapshotListedAt,
       },
       {
         deletedExternalIds: [...deleted],
-        presentExternalIds: inventoryComplete ? Object.keys(nextSeen) : undefined,
+        presentExternalIds: inventoryComplete ? [...memberIds] : undefined,
         progress: { phase: "bootstrap", processed: documents.length },
       },
     );
@@ -457,6 +496,7 @@ export class OneDriveSource {
   private async processPage(
     items: DriveItem[],
     seen: Record<string, string>,
+    memberIds: Set<string>,
   ): Promise<{ documents: DocumentInput[]; deletedExternalIds: string[] }> {
     const deletedExternalIds: string[] = [];
     const files: DriveItem[] = [];
@@ -466,16 +506,18 @@ export class OneDriveSource {
       if (item.deleted) {
         deletedExternalIds.push(item.id);
         delete seen[item.id];
+        memberIds.delete(item.id);
         continue;
       }
-      if (!item.file || !item.name) continue; // folder or facet-less root
+      if (!item.file) continue; // folder or facet-less root
+      memberIds.add(item.id);
+      if (!item.name) continue;
       if (!this.withinCutoff(item)) {
         // Decided from the delta page's own `createdDateTime`, before any
         // bytes move. The document would be dropped either way, but doing it
         // here is the difference between reading a file's metadata and
         // downloading it, OCR-ing it, and then discarding the result.
         droppedByCutoff++;
-        delete seen[item.id];
         continue;
       }
       seen[item.id] = fingerprintDriveItem(item);
@@ -500,6 +542,18 @@ export class OneDriveSource {
       hasMore: true,
       progress: { phase: "bootstrap", processed: 0 },
     });
+  }
+
+  private currentCutoff(): number | null {
+    const cutoff = this.dataCutoff?.getTime();
+    return cutoff === undefined || !Number.isFinite(cutoff) ? null : cutoff;
+  }
+
+  private cutoffWidened(previous: number | null | undefined): boolean {
+    const current = this.currentCutoff();
+    return (
+      previous === undefined || (previous !== null && (current === null || current < previous))
+    );
   }
 
   /**

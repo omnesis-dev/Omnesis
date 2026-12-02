@@ -123,19 +123,19 @@ export const outlookCalendarStateSpec: SourceStateSpec<OutlookCalendarCursor> = 
  */
 export const oneDriveStateSpec: SourceStateSpec<OneDriveCursor> = {
   version: 1,
-  minorVersion: 1,
+  minorVersion: 2,
 
   decode(value: unknown): OneDriveCursor | null {
     return isOneDriveCursor(value) ? value : null;
   },
 
   /**
-   * A runaway guard, not a capacity limit. Sized well above what even a
-   * large personal drive's fingerprint map costs (a few bytes per file), so
-   * tripping it means something stopped pruning rather than that the drive
-   * grew.
+   * Retain the fingerprint-only cursor's 64 MiB allowance and reserve another
+   * 64 MiB for raw membership, including both ledgers during a paginated walk.
+   * Import-excluded files also consume membership space, so this remains a
+   * bounded runaway guard rather than a promise of unlimited drive capacity.
    */
-  maxBytes: 64 * 1024 * 1024,
+  maxBytes: 128 * 1024 * 1024,
 
   /**
    * Graph never discards a file on its own, so a discarded cursor costs one

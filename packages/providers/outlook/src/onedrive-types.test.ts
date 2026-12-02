@@ -177,3 +177,35 @@ describe("validateOneDriveCursor — an in-flight re-walk", () => {
     }
   });
 });
+
+describe("raw membership and import context validation", () => {
+  it("accepts legacy cursors and round trips raw ids independently of fingerprints", () => {
+    const cursor = {
+      phase: "incremental",
+      seen: { imported: "fingerprint" },
+      memberIds: ["imported", "outside-cutoff"],
+      contentCutoff: null,
+    };
+    expect(validateOneDriveCursor(cursor)).toEqual(cursor);
+    expect(
+      validateOneDriveCursor({
+        ...cursor,
+        contentCutoff: 1000,
+        rewalk: { seen: {}, memberIds: ["old"], contentCutoff: 1000, total: 1 },
+      }),
+    ).not.toBeNull();
+  });
+  it("rejects malformed membership or cutoff context on both cursor and partial walk", () => {
+    for (const fields of [
+      { memberIds: "id" },
+      { memberIds: [1] },
+      { contentCutoff: "date" },
+      { contentCutoff: Number.NaN },
+    ]) {
+      expect(validateOneDriveCursor({ phase: "incremental", ...fields })).toBeNull();
+      expect(
+        validateOneDriveCursor({ phase: "incremental", rewalk: { seen: {}, total: 0, ...fields } }),
+      ).toBeNull();
+    }
+  });
+});
