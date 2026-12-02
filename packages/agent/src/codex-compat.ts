@@ -10,7 +10,7 @@
  */
 export const CODEX_RUNTIME_COMPAT = Object.freeze({
   packageName: "@openai/codex",
-  testedVersion: "0.171.0",
+  testedVersion: "0.172.0",
   supportedVersionPrefixes: [
     "0.142.",
     "0.151.",
@@ -19,6 +19,7 @@ export const CODEX_RUNTIME_COMPAT = Object.freeze({
     "0.167.",
     "0.169.",
     "0.171.",
+    "0.172.",
   ] as const,
 });
 
