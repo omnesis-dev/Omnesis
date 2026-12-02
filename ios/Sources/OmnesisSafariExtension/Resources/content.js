@@ -9860,7 +9860,7 @@ ${a.join("\n")}
   var PRIVATE_KEY_BEGIN = String.raw`\\?-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----`;
   var PRIVATE_KEY_END = String.raw`\\?-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----`;
   var KEY_SEPARATOR = String.raw`(?:[ \t]*(?:\r?\n[ \t>]*){1,2}|[ \t]+)`;
-  var KEY_CHUNK = String.raw`(?:[A-Za-z0-9+/=]{16,}|[A-Za-z0-9+/=]{1,15}(?=${KEY_SEPARATOR}(?:\\?=[A-Za-z0-9+/]{4}${KEY_SEPARATOR})?${PRIVATE_KEY_END})|\\?=[A-Za-z0-9+/]{4}(?=${KEY_SEPARATOR}${PRIVATE_KEY_END})|(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset):[^\n]{0,200})`;
+  var KEY_CHUNK = String.raw`(?:[A-Za-z0-9+/=]{16,}|[A-Za-z0-9+/=]{1,15}(?=${KEY_SEPARATOR}(?:\\?=[A-Za-z0-9+/]{4}${KEY_SEPARATOR})?${PRIVATE_KEY_END})|\\=[A-Za-z0-9+/]{4}(?=${KEY_SEPARATOR}${PRIVATE_KEY_END})|(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset):[^\n]{0,200})`;
   var PRIVATE_KEY = new RegExp(
     String.raw`${PRIVATE_KEY_BEGIN}(?:${KEY_SEPARATOR}${KEY_CHUNK}){0,1000}(?:${KEY_SEPARATOR}${PRIVATE_KEY_END})?`,
     "y"
@@ -10016,21 +10016,22 @@ ${a.join("\n")}
   var ASSIGNED_VALUE = /"[^"\n]{0,512}"|'[^'\n]{0,512}'|\S{1,512}(?!\S)/y;
   var DEFINE_CALL = /define\(\s*(["'])([A-Za-z_][A-Za-z0-9_]{0,63})\1\s*,\s*(["'][^"'\n]{1,512}["'])/dgi;
   var XML_ELEMENT = /<([A-Za-z][A-Za-z0-9_-]{0,63})>([^<\n]{1,512})<\/\1>/dg;
-  function assignedValueSpan(text, valueStart) {
+  function assignedValueSpan(text, valueStart, cut) {
     ASSIGNED_VALUE.lastIndex = valueStart;
     const value = ASSIGNED_VALUE.exec(text)?.[0];
     if (!value || value.startsWith(REDACTED_SECRET) || !looksLikeCredential(value)) return null;
+    if (cut && valueStart + value.length === text.length && !/^(["']).*\1$/.test(value)) return null;
     const trailing = /^["']/.test(value) ? "" : /[;,)\]}`*]+$/.exec(value)?.[0] ?? "";
     return [valueStart, valueStart + value.length - trailing.length];
   }
-  function assignmentSpans(text, atLineStart) {
+  function assignmentSpans(text, atLineStart, cut) {
     const spans = [];
     ASSIGNMENT.lastIndex = 0;
     for (let match = ASSIGNMENT.exec(text); match; match = ASSIGNMENT.exec(text)) {
       const valueStart = match.index + match[0].length;
       ASSIGNMENT.lastIndex = valueStart;
       if (!namesCredential(match[1])) continue;
-      const span = assignedValueSpan(text, valueStart);
+      const span = assignedValueSpan(text, valueStart, cut);
       if (span) {
         spans.push(span);
         ASSIGNMENT.lastIndex = span[1];
@@ -10039,7 +10040,7 @@ ${a.join("\n")}
     if (atLineStart) {
       const key = PROPERTIES_KEY.exec(text);
       if (key && namesCredential(key[1])) {
-        const span = assignedValueSpan(text, key[0].length);
+        const span = assignedValueSpan(text, key[0].length, cut);
         if (span) spans.push(span);
       }
     }
@@ -10100,7 +10101,8 @@ ${a.join("\n")}
       const from2 = Math.max(0, start - WINDOW_CONTEXT);
       const window2 = line.slice(from2, start + WINDOW_CHARS);
       const found = shapedSpans(window2);
-      if (withAssignments) found.push(...assignmentSpans(window2, start === 0));
+      const cut = start + WINDOW_CHARS < line.length;
+      if (withAssignments) found.push(...assignmentSpans(window2, start === 0, cut));
       for (const [a, b] of found) {
         if (from2 + a >= start || start === 0) spans.push([from2 + a, from2 + b]);
       }
