@@ -3,10 +3,11 @@
 
 import { once } from "node:events";
 import { request, type IncomingMessage } from "node:http";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { echoGateway, listen, until } from "../test/support.js";
 import { createRelayClientProxy } from "./client-proxy.js";
 import { connectOrigin } from "./network.js";
+import { HttpUpstreamPool } from "./http-upstream-pool.js";
 import { AdaptiveGatewayPath } from "./adaptive-path.js";
 import { GatewayRequestRefused } from "./google-device-pairing.js";
 import { GatewayTlsIdentityRefused } from "./pinned-key.js";
@@ -14,6 +15,7 @@ import { GatewayTlsIdentityRefused } from "./pinned-key.js";
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
+  vi.restoreAllMocks();
 });
 
 async function setup(adaptivePath?: AdaptiveGatewayPath) {
@@ -323,3 +325,42 @@ test.each(["identity", "authorization"] as const)(
     expect(f.connections()).toBe(2);
   },
 );
+
+test("cancellation while a cached acquisition returns discards the lease before forwarding a mutation", async () => {
+  const f = await setup();
+  await read(await response(`${f.url}/warm`));
+  const cached = f.upstreams[0]!;
+  expect(f.connections()).toBe(1);
+  const actualAcquire = HttpUpstreamPool.prototype.acquire;
+  let caller: ReturnType<typeof request> | undefined;
+  vi.spyOn(HttpUpstreamPool.prototype, "acquire").mockImplementation(async function (
+    this: HttpUpstreamPool,
+    signal,
+  ) {
+    const lease = await actualAcquire.call(this, signal);
+    expect(lease.stream).toBe(cached);
+    expect(lease.stream.destroyed).toBe(false);
+    // The caller leaves after the cache has handed out a lease but before the
+    // request handler resumes. Its closed response must discard that lease.
+    caller!.destroy();
+    await until(() => signal.aborted);
+    return lease;
+  });
+  const cancelled = new Promise<IncomingMessage>((resolve, reject) => {
+    caller = request(
+      `${f.url}/cancelled-mutation`,
+      {
+        method: "POST",
+        agent: false,
+        headers: { authorization: "Bearer fixture-token" },
+      },
+      resolve,
+    );
+    caller.on("error", reject);
+    caller.end("must not be forwarded");
+  });
+  await expect(cancelled).rejects.toThrow();
+  await until(() => cached.destroyed);
+  expect(f.gateway.requests.map((req) => req.path)).toEqual(["/warm"]);
+  expect(f.connections()).toBe(1);
+});
