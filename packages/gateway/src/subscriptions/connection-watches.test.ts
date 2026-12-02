@@ -15,12 +15,16 @@
  */
 
 import SqliteDatabase from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runSchemaSetup } from "../data/schema.js";
+import { createAccessLevel } from "../access/store-levels.js";
+import { setHostAgentGrant, setHostIdentityBinding } from "../access/store-host-identity.js";
+import { setLabFlag } from "../lab/store.js";
+import { setConnectionHook } from "../mcp/events/connection-hook.js";
 import { directWriteGate } from "../write-gate.js";
 import { authorWatch, retireAuthoredWatch, type AuthorWatchDeps } from "../watch/authoring.js";
-import { createWakeAnchors, type WakeAnchors } from "../watch/anchors.js";
+import { createWakeAnchors, wakeDelivery, type WakeAnchors } from "../watch/anchors.js";
 import {
   holdUnarmed,
   ANCHOR_CONNECTION_GONE_NOTE,
@@ -29,6 +33,7 @@ import {
 } from "../watch/health.js";
 import { beginAnswerTask, completeAnswerTask } from "../privacy/store.js";
 import { InFlightRequests } from "../watch/in-flight-requests.js";
+import { validateConnectionFiringAnswerAuthority } from "./connection-firing-authority.js";
 import { CONNECTION_REVOKED_REASON } from "./store-connection-mutations.js";
 import {
   ConnectionWatchError,
@@ -40,6 +45,7 @@ import {
   type ConnectionWatchView,
 } from "./connection-watches.js";
 import { SubscriptionService } from "./service.js";
+import type { HostWatchAgent } from "./host-watch-agent.js";
 import type { StoredWatch } from "../watch/definitions.js";
 import type { Ontology } from "@omnesis/watch";
 import type { PrivacyReviewRecord } from "@omnesis/types/privacy";
@@ -289,11 +295,15 @@ function setup(): Harness {
   return harness;
 }
 
-/** Fire a watch's anchor the way the wake port does. */
+/** Fire a watch's anchor the way the wake port does, with the thread its delivery block names. */
 async function fire(h: Harness, watchId: string, key: string, label?: string) {
   const anchor = h.anchors.anchorFor(watchId);
   if (!anchor) return { fired: false };
+  const definition = h.definitions.watches.get(watchId);
+  const declared = definition ? wakeDelivery(definition.dsl) : null;
+  const thread = declared?.kind === "connection" ? declared.thread : null;
   return h.subscriptions.fireWatchV2Anchor({
+    ...(thread === null ? {} : { thread }),
     subscriptionId: anchor.subscriptionId,
     revision: anchor.revision,
     eventKey: `${watchId}:${key}:sink:hash`,
@@ -832,7 +842,8 @@ describe("a connected app's watches", () => {
     });
     expect(h.service.get(maya, view.watchId)).toMatchObject({
       status: "held",
-      heldReason: "Watches are off for its connection, or it lost Answer access.",
+      heldReason:
+        "Watches are off for its connection or its agent, or it lost Answer access; it resumes once they are on again.",
     });
     await expect(h.service.setPaused(maya, view.watchId, false)).rejects.toMatchObject({
       code: "unavailable",
@@ -1182,5 +1193,250 @@ describe("a connected app's watches", () => {
         connectionFiringAnswerRequestId(base),
       );
     });
+  });
+});
+
+describe("watches kept by the agents of an agent host", () => {
+  const ISSUER = "https://agents.example.com";
+  const PERSON = "maya@example.com";
+  const agentA: HostWatchAgent = { issuer: ISSUER, person: PERSON, agent: "instance:planner" };
+  const agentB: HostWatchAgent = { issuer: ISSUER, person: PERSON, agent: "instance:scribe" };
+  let h: Harness;
+  let connection: ConnectionCaller;
+  let a: ConnectionCaller;
+  let b: ConnectionCaller;
+  let watching: string;
+
+  beforeEach(() => {
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+    h = setup();
+    setLabFlag(h.db, "watches", true);
+    connection = seedConnection(h.db, "grant-host", "Fictional agent host");
+    const level = createAccessLevel(h.db, {
+      name: "Answer with watches",
+      rules: [
+        {
+          capability: "answer",
+          sources: { mode: "all", sourceIds: [] },
+          release: { mode: "unreviewed" },
+          watches: "ask",
+        },
+      ],
+      actorTokenId: "portal-token",
+    });
+    if (!level.ok) throw new Error(`level not created: ${level.error}`);
+    watching = level.value.id;
+    const bound = setHostIdentityBinding(
+      h.db,
+      {
+        connectionId: connection.principalId,
+        issuer: ISSUER,
+        audience: "https://omnesis.example.org/mcp",
+        actorTokenId: "portal-token",
+      },
+      NOW,
+    );
+    if (!bound.ok) throw new Error(`binding failed: ${bound.error}`);
+    grantLevel(agentA, watching);
+    grantLevel(agentB, watching);
+    a = { ...connection, agent: agentA };
+    b = { ...connection, agent: agentB };
+  });
+  afterEach(() => {
+    h.db.close();
+    vi.unstubAllEnvs();
+  });
+
+  function grantLevel(agent: HostWatchAgent, levelId: string | null): void {
+    const granted = setHostAgentGrant(
+      h.db,
+      {
+        connectionId: connection.principalId,
+        person: agent.person,
+        agent: agent.agent,
+        levelId,
+        actorTokenId: "portal-token",
+      },
+      h.now,
+    );
+    if (!granted.ok) throw new Error(`grant failed: ${granted.error}`);
+  }
+
+  function firingOf(watchId: string): string {
+    const row = events(h, "grant-host").find((event) => event.watch_id === watchId);
+    if (!row) throw new Error(`no firing of ${watchId}`);
+    return row.firing_id;
+  }
+
+  it("records the agent that keeps a watch and the thread it named", async () => {
+    const view = await createApproved(h, a, {
+      condition: "A fictional invoice arrives.",
+      idempotencyKey: "invoice",
+      thread: "thread-42",
+    });
+
+    expect(view).toMatchObject({ status: "active", thread: "thread-42" });
+    expect(
+      h.db
+        .prepare<[], { host_issuer: string; host_person: string; host_agent: string }>(
+          "SELECT host_issuer, host_person, host_agent FROM subscriptions",
+        )
+        .get(),
+    ).toEqual({ host_issuer: ISSUER, host_person: PERSON, host_agent: "instance:planner" });
+  });
+
+  it("lets only the agent that keeps a watch see, pause, delete or ask about it", async () => {
+    const view = await createApproved(h, a, {
+      condition: "A fictional invoice arrives.",
+      idempotencyKey: "invoice",
+    });
+
+    expect(h.service.list(a).map((watch) => watch.watchId)).toEqual([view.watchId]);
+    expect(h.service.list(b)).toEqual([]);
+    // The connection without an agent is a keeper of its own too.
+    expect(h.service.list(connection)).toEqual([]);
+    expect(() => h.service.get(b, view.watchId)).toThrow(
+      expect.objectContaining({ code: "not_found" }),
+    );
+    await expect(h.service.setPaused(b, view.watchId, true)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await expect(h.service.delete(b, view.watchId)).rejects.toMatchObject({ code: "not_found" });
+
+    expect(await fire(h, view.watchId, "1")).toMatchObject({ fired: true });
+    const firingId = firingOf(view.watchId);
+    expect(
+      validateConnectionFiringAnswerAuthority(
+        h.db,
+        { grantId: "grant-host", agent: agentB },
+        firingId,
+        h.now,
+      ),
+    ).toEqual({ outcome: "not_found" });
+    expect(
+      validateConnectionFiringAnswerAuthority(
+        h.db,
+        { grantId: "grant-host", agent: null },
+        firingId,
+        h.now,
+      ),
+    ).toEqual({ outcome: "not_found" });
+    expect(
+      validateConnectionFiringAnswerAuthority(
+        h.db,
+        { grantId: "grant-host", agent: agentA },
+        firingId,
+        h.now,
+      ).outcome,
+    ).toBe("authorized");
+  });
+
+  it("names the person, the agent and the thread in every firing", async () => {
+    const view = await createApproved(h, a, {
+      condition: "A fictional invoice arrives.",
+      idempotencyKey: "invoice",
+      thread: "thread-42",
+    });
+    await fire(h, view.watchId, "1");
+
+    const [event] = events(h, "grant-host");
+    expect(JSON.parse(event!.data_json)).toMatchObject({
+      watchId: view.watchId,
+      person: PERSON,
+      agent: "instance:planner",
+      thread: "thread-42",
+    });
+  });
+
+  it("refuses a thread from a caller that is not an agent, or one past its bound", async () => {
+    await expect(
+      h.service.create(connection, {
+        condition: "A fictional invoice arrives.",
+        idempotencyKey: "plain",
+        thread: "thread-42",
+      }),
+    ).rejects.toMatchObject({ code: "invalid" });
+    await expect(
+      h.service.create(a, {
+        condition: "A fictional invoice arrives.",
+        idempotencyKey: "long",
+        thread: "t".repeat(201),
+      }),
+    ).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  it("holds only a denied agent's watches, and resumes them when its access returns", async () => {
+    const ofA = await createApproved(h, a, {
+      condition: "A fictional invoice arrives.",
+      idempotencyKey: "a",
+    });
+    const ofB = await createApproved(h, b, {
+      condition: "A fictional parcel ships.",
+      idempotencyKey: "b",
+    });
+
+    grantLevel(agentA, null);
+    // Refused at use, before any sweep has run; the other agent's still fires.
+    expect(await fire(h, ofA.watchId, "1")).toEqual({ fired: false });
+    expect(await fire(h, ofB.watchId, "1")).toMatchObject({ fired: true });
+
+    await h.service.sweepRevokedConnections();
+    expect(h.definitions.watches.get(ofA.watchId)).toMatchObject({
+      status: "paused",
+      note: ANCHOR_CONNECTION_GONE_NOTE,
+    });
+    expect(h.definitions.watches.get(ofB.watchId)?.status).toBe("active");
+    // A denied agent's tools are gone before it could ask; the watch reads as
+    // held all the same.
+    expect(h.service.get(a, ofA.watchId).status).toBe("held");
+
+    grantLevel(agentA, watching);
+    await h.service.sweepRevokedConnections();
+    expect(h.definitions.watches.get(ofA.watchId)).toMatchObject({ status: "active", note: null });
+    expect(await fire(h, ofA.watchId, "2")).toMatchObject({ fired: true });
+  });
+
+  it("sends each firing to its own agent's webhook, then to the connection's hook", async () => {
+    const ofA = await createApproved(h, a, {
+      condition: "A fictional invoice arrives.",
+      idempotencyKey: "a",
+    });
+    const ofB = await createApproved(h, b, {
+      condition: "A fictional parcel ships.",
+      idempotencyKey: "b",
+    });
+    seedEndpoint(h.db, { id: "ep-a", grantId: "grant-host", dialect: "mcp" });
+    h.db
+      .prepare(
+        "UPDATE mcp_event_subscriptions SET host_issuer = ?, host_person = ?, host_agent = ? WHERE id = 'ep-a'",
+      )
+      .run(ISSUER, PERSON, "instance:planner");
+
+    expect(h.service.get(a, ofA.watchId).route).toMatchObject({ kind: "webhook" });
+    expect(h.service.get(b, ofB.watchId).route).toEqual({ kind: "none" });
+
+    const hook = setConnectionHook(h.db, {
+      grantId: "grant-host",
+      url: "http://hooks.internal.example/omnesis",
+      secret: "whsec_fictional",
+      rotate: false,
+      actorTokenId: null,
+      now: h.now,
+    });
+    expect(hook.outcome).toBe("saved");
+    expect(h.service.get(a, ofA.watchId).route).toMatchObject({ kind: "webhook" });
+    expect(h.service.get(b, ofB.watchId).route).toEqual({
+      kind: "hook",
+      host: "hooks.internal.example",
+      suspended: false,
+    });
+
+    await fire(h, ofA.watchId, "1");
+    await fire(h, ofB.watchId, "1");
+    const hookId = hook.outcome === "saved" ? hook.hook.id : "";
+    const byEndpoint = deliveries(h)
+      .filter((row) => row.kind === "event")
+      .map((row) => row.event_subscription_id);
+    expect(byEndpoint.sort()).toEqual(["ep-a", hookId].sort());
   });
 });

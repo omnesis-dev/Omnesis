@@ -2745,8 +2745,13 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       sendRouteTest: async (input) => {
         const now = Date.now();
         const targets = webhookTestTargets(db, { ...input, now });
+        const agent = input.agent
+          ? { person: input.agent.person, agent: input.agent.agent, thread: input.thread }
+          : null;
         return Promise.all(
-          targets.map((target) => sendWebhookTest(mcpEventsTransport, target, { ...input, now })),
+          targets.map((target) =>
+            sendWebhookTest(mcpEventsTransport, target, { ...input, agent, now }),
+          ),
         );
       },
       onCreatedWithoutRoute: (watchId) => notifyWatchWithoutRoute(pushBroadcaster, watchId),

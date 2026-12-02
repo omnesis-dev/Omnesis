@@ -264,6 +264,18 @@ export interface SubscriptionDetail extends SubscriptionSummary {
 export interface SubscriptionConnectionOwner {
   grantId: string;
   name: string;
+  /**
+   * The agent of an agent host the record is kept for, when the connection
+   * carries many agents; absent for a record the connection keeps as a whole.
+   */
+  agent?: SubscriptionHostAgent;
+}
+
+/** One agent of an agent host: the host's issuer, the person it acts for, and the agent. */
+export interface SubscriptionHostAgent {
+  issuer: string;
+  person: string;
+  agent: string;
 }
 
 /**

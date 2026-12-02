@@ -2,7 +2,15 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { recordConnectionEventSettled } from "../../subscriptions/store-firing-delivery.js";
-import { EVENTS_ERROR, WATCH_FIRED_EVENT } from "./protocol.js";
+import {
+  hostWatchAgentColumns,
+  hostWatchAgentOfColumns,
+  hostWatchAgentSql,
+  sameHostWatchAgent,
+  type HostWatchAgent,
+} from "../../subscriptions/host-watch-agent.js";
+import { connectionWatchReceivers } from "../../subscriptions/watch-route.js";
+import { EVENTS_ERROR } from "./protocol.js";
 import { newWebhookMessageId } from "./webhook-signing.js";
 import type { Db } from "../../data/types.js";
 import type { CallbackFailure, EventsDialect } from "./protocol.js";
@@ -119,14 +127,22 @@ export function resolveStart(
   return { start, truncated };
 }
 
+/**
+ * A connection's events after a position, kept for exactly one keeper: the
+ * three host parameters name an agent host's agent, or are null for the
+ * watches no agent keeps. An event whose record is gone reads as one no
+ * agent kept.
+ */
 const EVENT_SELECT = `
   SELECT e.sequence, e.event_id, e.event_name, e.watch_id, e.occurred_at, e.data_json
     FROM mcp_events e
     JOIN subscription_firings f ON f.id = e.firing_id
+    LEFT JOIN subscriptions s ON s.id = e.subscription_id
    WHERE e.access_grant_id = ?
      AND e.event_name = ?
      AND e.sequence > ?
      AND (? IS NULL OR e.watch_id = ?)
+     AND ${hostWatchAgentSql("s")}
      AND f.status <> 'blocked'`;
 
 interface EventRow {
@@ -165,6 +181,10 @@ export function recentlyVerified(db: Db, grantId: string, url: string, now: numb
 interface SubscriptionRow {
   id: string;
   access_grant_id: string;
+  host_issuer: string | null;
+  host_person: string | null;
+  host_agent: string | null;
+  registered_by: "client" | "owner";
   event_name: string;
   arguments_json: string;
   url: string;
@@ -185,6 +205,8 @@ export interface WebhookSubscribeInput {
   grantId: string;
   principalId: string;
   credentialId: string;
+  /** The agent host's agent registering it, whose firings alone it receives. */
+  agent: HostWatchAgent | null;
   name: string;
   argumentsJson: string;
   watchId: string | null;
@@ -245,7 +267,13 @@ export function subscribeWebhook(db: Db, input: WebhookSubscribeInput): WebhookS
       .get(input.id);
     const refreshBefore = grantedExpiry(input.ttlMs, input.now);
 
-    if (existing && existing.access_grant_id === input.grantId && isLive(existing, input.now)) {
+    if (
+      existing &&
+      existing.access_grant_id === input.grantId &&
+      existing.registered_by === "client" &&
+      sameHostWatchAgent(hostWatchAgentOfColumns(existing), input.agent) &&
+      isLive(existing, input.now)
+    ) {
       const rotated = existing.secret !== input.secret;
       db.prepare(
         `UPDATE mcp_event_subscriptions
@@ -288,7 +316,7 @@ export function subscribeWebhook(db: Db, input: WebhookSubscribeInput): WebhookS
       db
         .prepare<[string, number], { count: number }>(
           `SELECT COUNT(*) AS count FROM mcp_event_subscriptions
-            WHERE access_grant_id = ? AND terminated_at IS NULL
+            WHERE access_grant_id = ? AND registered_by = 'client' AND terminated_at IS NULL
               AND (refresh_before IS NULL OR refresh_before > ?)`,
         )
         .get(input.grantId, input.now)?.count ?? 0;
@@ -298,7 +326,7 @@ export function subscribeWebhook(db: Db, input: WebhookSubscribeInput): WebhookS
     // Replay is bounded. When more events follow the cursor than one replay
     // carries, delivery starts at the newest of them and says it skipped some.
     const newest = db
-      .prepare<[string, string, number, string | null, string | null, number], EventRow>(
+      .prepare<Array<string | number | null>, EventRow>(
         `${EVENT_SELECT} ORDER BY e.sequence DESC LIMIT ?`,
       )
       .all(
@@ -307,6 +335,7 @@ export function subscribeWebhook(db: Db, input: WebhookSubscribeInput): WebhookS
         resolved.start,
         input.watchId,
         input.watchId,
+        ...hostWatchAgentColumns(input.agent),
         MAX_REPLAY_EVENTS + 1,
       );
     const overflow = newest.length > MAX_REPLAY_EVENTS;
@@ -318,15 +347,17 @@ export function subscribeWebhook(db: Db, input: WebhookSubscribeInput): WebhookS
     }
     db.prepare(
       `INSERT INTO mcp_event_subscriptions (
-         id, access_grant_id, principal_id, credential_id, event_name, arguments_json, url,
+         id, access_grant_id, principal_id, credential_id, host_issuer, host_person, host_agent,
+         event_name, arguments_json, url,
          secret, dialect, start_sequence, verified_at, refresh_before, active,
          created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
     ).run(
       input.id,
       input.grantId,
       input.principalId,
       input.credentialId,
+      ...hostWatchAgentColumns(input.agent),
       input.name,
       input.argumentsJson,
       input.url,
@@ -401,7 +432,8 @@ export function unsubscribeWebhook(
       .prepare(
         `UPDATE mcp_event_subscriptions
             SET terminated_at = ?, terminated_reason = 'unsubscribed', updated_at = ?
-          WHERE id = ? AND access_grant_id = ? AND terminated_at IS NULL`,
+          WHERE id = ? AND access_grant_id = ? AND registered_by = 'client'
+            AND terminated_at IS NULL`,
       )
       .run(input.now, input.now, input.id, input.grantId).changes;
     if (changed === 0) return false;
@@ -445,6 +477,8 @@ export interface ClaimedWebhookDelivery {
   deliveryId: string;
   subscriptionId: string;
   url: string;
+  /** Whether the owner set this address, as a connection's hook, rather than the app. */
+  ownerEntered: boolean;
   secrets: string[];
   dialect: EventsDialect;
   webhookId: string;
@@ -492,11 +526,12 @@ export function claimWebhookDeliveries(
           secret_rotated_at: number | null;
           dialect: EventsDialect;
           access_grant_id: string;
+          registered_by: "client" | "owner";
         }
       >(
         `SELECT d.id, d.event_subscription_id, d.event_sequence, d.kind, d.webhook_id,
                 d.control_json, d.attempts, s.url, s.secret, s.previous_secret,
-                s.secret_rotated_at, s.dialect, s.access_grant_id
+                s.secret_rotated_at, s.dialect, s.access_grant_id, s.registered_by
            FROM mcp_event_deliveries d
            JOIN mcp_event_subscriptions s ON s.id = d.event_subscription_id
           WHERE ((d.status = 'pending' AND d.next_attempt_at <= ?)
@@ -541,6 +576,7 @@ export function claimWebhookDeliveries(
         deliveryId: row.id,
         subscriptionId: row.event_subscription_id,
         url: row.url,
+        ownerEntered: row.registered_by === "owner",
         secrets,
         dialect: row.dialect,
         webhookId: row.webhook_id,
@@ -556,46 +592,64 @@ export function claimWebhookDeliveries(
 export interface WebhookTestTarget {
   subscriptionId: string;
   url: string;
+  /** Whether the owner set this address, as a connection's hook. */
+  ownerEntered: boolean;
   secrets: string[];
   /** The safe-to-persist position the test carries, so a receiver that stores it skips nothing. */
   cursor: number;
 }
 
 /**
- * The live, unsuspended webhooks that receive `watchId`'s firings. A read: the
- * test itself is sent off the writer and leaves no row behind.
+ * The webhooks on the route `watchId`'s firings take now that are taking
+ * deliveries: the keeper's own working webhooks, or the connection's working
+ * hook. A read: the test itself is sent off the writer and leaves no row
+ * behind.
  */
 export function webhookTestTargets(
   db: Db,
-  input: { grantId: string; watchId: string; now: number },
+  input: { grantId: string; agent: HostWatchAgent | null; watchId: string; now: number },
 ): WebhookTestTarget[] {
-  return db
+  const route = connectionWatchReceivers(db, { ...input, limit: 5 });
+  return route.endpoints
+    .filter((endpoint) => !endpoint.suspended)
+    .flatMap((endpoint) => {
+      const target = webhookTestTarget(db, endpoint.id, input.grantId, input.now);
+      return target ? [target] : [];
+    });
+}
+
+/** One live webhook read as a delivery test target, or null when it is gone. */
+export function webhookTestTarget(
+  db: Db,
+  subscriptionId: string,
+  grantId: string,
+  now: number,
+): WebhookTestTarget | null {
+  const row = db
     .prepare<
-      [string, string, number, string],
+      [string, string],
       {
         id: string;
         url: string;
         secret: string;
         previous_secret: string | null;
         secret_rotated_at: number | null;
+        registered_by: "client" | "owner";
       }
     >(
-      `SELECT id, url, secret, previous_secret, secret_rotated_at FROM mcp_event_subscriptions
-        WHERE access_grant_id = ? AND event_name = ? AND terminated_at IS NULL
-          AND active = 1 AND suspended_at IS NULL
-          AND (refresh_before IS NULL OR refresh_before > ?)
-          AND (json_extract(arguments_json, '$.watchId') IS NULL
-               OR json_extract(arguments_json, '$.watchId') = ?)
-        ORDER BY created_at, id
-        LIMIT 5`,
+      `SELECT id, url, secret, previous_secret, secret_rotated_at, registered_by
+         FROM mcp_event_subscriptions
+        WHERE id = ? AND access_grant_id = ? AND terminated_at IS NULL`,
     )
-    .all(input.grantId, WATCH_FIRED_EVENT, input.now, input.watchId)
-    .map((row) => ({
-      subscriptionId: row.id,
-      url: row.url,
-      secrets: signingSecrets(row, input.now),
-      cursor: watermarkOf(db, row.id, input.grantId),
-    }));
+    .get(subscriptionId, grantId);
+  if (!row) return null;
+  return {
+    subscriptionId: row.id,
+    url: row.url,
+    ownerEntered: row.registered_by === "owner",
+    secrets: signingSecrets(row, now),
+    cursor: watermarkOf(db, row.id, grantId),
+  };
 }
 
 /** The secrets a message is signed with: the current one, and the old one during its grace. */
@@ -643,7 +697,7 @@ function dropLongSuspended(db: Db, now: number): void {
     .prepare<[number], { id: string; dialect: EventsDialect }>(
       `SELECT id, dialect FROM mcp_event_subscriptions
         WHERE suspended_at IS NOT NULL AND suspended_at <= ? AND terminated_at IS NULL
-          AND refresh_before IS NULL
+          AND refresh_before IS NULL AND registered_by = 'client'
         LIMIT 100`,
     )
     .all(now - DROP_SUSPENDED_AFTER_MS);

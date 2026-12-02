@@ -14,6 +14,7 @@ import type {
   SubscriptionSummary,
   SubscriptionWatchGrounding,
 } from "@omnesis/types";
+import type { HostWatchAgent } from "./host-watch-agent.js";
 import type { SubscriptionCompiledPlan } from "./store-codecs.js";
 import type { PrivacyPolicyRevisionGuard, RecordedAnswerEgress } from "../privacy/store-types.js";
 import type { PrivacyReviewRecord } from "@omnesis/types/privacy";
@@ -27,7 +28,16 @@ import type { FiringAnswerEvidence } from "../privacy/firing-evidence.js";
  */
 export type SubscriptionOwner =
   | { readonly kind: "device"; readonly deviceId: string }
-  | { readonly kind: "connection"; readonly grantId: string };
+  | {
+      readonly kind: "connection";
+      readonly grantId: string;
+      /**
+       * The agent host's agent the record is kept for, when the connection
+       * carries many. A record without one belongs to the connection as a
+       * whole, and is never reached by an agent's call.
+       */
+      readonly agent?: HostWatchAgent;
+    };
 
 export interface CreateSubscriptionMutation {
   id: string;
@@ -128,6 +138,8 @@ export interface RetireConnectionSubscriptionsMutationResult {
  */
 export interface FinalizeConnectionFiringAnswerEgressMutation {
   grantId: string;
+  /** The agent host's agent asking, which may release only its own firings. */
+  agent?: HostWatchAgent;
   firingId: string;
   taskId: string;
   egressId: string;
@@ -349,6 +361,11 @@ export interface FireSubscriptionMutation {
    * connection-owned record writes. Ignored for a device-owned record.
    */
   label?: string;
+  /**
+   * The thread an agent host's agent asked from, carried into the same
+   * event. Ignored for a device-owned record.
+   */
+  thread?: string;
 }
 
 export type FireSubscriptionMutationResult =
@@ -630,6 +647,10 @@ export interface StoredSubscriptionRow {
   integration_kind: string | null;
   /** The owning connection's display name; null for a device-owned record. */
   connection_name: string | null;
+  /** The agent host's agent a connection's record is kept for; null when none. */
+  host_issuer: string | null;
+  host_person: string | null;
+  host_agent: string | null;
   workflow_name: string;
   workflow_purpose: string;
   revoked_at: number | null;
@@ -657,6 +678,9 @@ export interface StoredSubscriptionApprovalRow {
   integration_name: string | null;
   integration_kind: string | null;
   connection_name: string | null;
+  host_issuer: string | null;
+  host_person: string | null;
+  host_agent: string | null;
   workflow_name: string;
   workflow_purpose: string;
   /** 1 when a privacy review of the request is stored. */

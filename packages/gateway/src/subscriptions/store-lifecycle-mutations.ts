@@ -15,6 +15,7 @@ import {
   subscriptionReactionWorkflowPurpose,
 } from "./store-codecs.js";
 import { isWatchV2Plan } from "./watch-v2-plan.js";
+import { hostWatchAgentColumns } from "./host-watch-agent.js";
 import {
   SUBSCRIPTION_APPROVAL_LIFETIME_MS,
   audit,
@@ -249,13 +250,15 @@ export function createSubscription(
 
     db.prepare(
       `INSERT INTO subscriptions
-         (id, integration_device_id, access_grant_id, owner_id, workflow_id, client_request_id,
+         (id, integration_device_id, access_grant_id, host_issuer, host_person, host_agent,
+          owner_id, workflow_id, client_request_id,
           request_fingerprint, current_revision, status, created_at, updated_at, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'pending_approval', ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'pending_approval', ?, ?, ?)`,
     ).run(
       input.id,
       input.owner.kind === "device" ? input.owner.deviceId : null,
       input.owner.kind === "connection" ? input.owner.grantId : null,
+      ...hostWatchAgentColumns(input.owner.kind === "connection" ? input.owner.agent : null),
       input.ownerId,
       input.workflowId,
       input.clientRequestId,
@@ -482,7 +485,7 @@ export function setSubscriptionStatus(
   return db.transaction(() => {
     const current = db
       .prepare<
-        [string, string],
+        Array<string | null>,
         {
           current_revision: number;
           status: string;
@@ -495,7 +498,7 @@ export function setSubscriptionStatus(
              ON r.subscription_id = s.id AND r.revision = s.current_revision
           WHERE s.id = ? AND ${owner.sql}`,
       )
-      .get(input.subscriptionId, owner.param);
+      .get(input.subscriptionId, ...owner.params);
     if (!current) return { outcome: "not_found" } as const;
     if (current.current_revision !== input.expectedRevision) {
       return { outcome: "stale_revision" } as const;
@@ -729,11 +732,11 @@ export function revokeSubscription(
   const owner = subscriptionOwnerPredicate(input.owner);
   return db.transaction(() => {
     const current = db
-      .prepare<[string, string], { current_revision: number }>(
+      .prepare<Array<string | null>, { current_revision: number }>(
         `SELECT s.current_revision FROM subscriptions s
           WHERE s.id = ? AND ${owner.sql}`,
       )
-      .get(input.subscriptionId, owner.param);
+      .get(input.subscriptionId, ...owner.params);
     if (!current) return { outcome: "not_found" } as const;
     db.prepare(
       `UPDATE subscriptions

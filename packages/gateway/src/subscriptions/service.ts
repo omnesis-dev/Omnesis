@@ -47,7 +47,7 @@ import {
   type SubscriptionApprovalPage,
   validateSubscriptionFiringAnswerAuthority,
 } from "./store-queries.js";
-import { connectionWatchApproval } from "./connection-owner.js";
+import { watchKeeperApproval, type HostWatchAgent } from "./host-watch-agent.js";
 import {
   parseStoredSubscriptionJson,
   storedSubscriptionCompiledPlanCodec,
@@ -153,6 +153,8 @@ export interface DeviceSubscriptionCaller {
 export interface ConnectionSubscriptionCaller {
   readonly kind: "connection";
   readonly grantId: string;
+  /** The agent host's agent calling, which reaches only the records kept for it. */
+  readonly agent?: HostWatchAgent;
 }
 
 /**
@@ -167,7 +169,11 @@ export function subscriptionOwnerOf(caller: SubscriptionCaller): SubscriptionOwn
     case "device":
       return { kind: "device", deviceId: caller.deviceId };
     case "connection":
-      return { kind: "connection", grantId: caller.grantId };
+      return {
+        kind: "connection",
+        grantId: caller.grantId,
+        ...(caller.agent ? { agent: caller.agent } : {}),
+      };
     default:
       return assertNever(caller);
   }
@@ -179,7 +185,8 @@ function ownerOfDetail(subscription: SubscriptionDetail): SubscriptionOwner {
     return { kind: "device", deviceId: subscription.integrationDevice.id };
   }
   if (subscription.connection) {
-    return { kind: "connection", grantId: subscription.connection.grantId };
+    const { grantId, agent } = subscription.connection;
+    return { kind: "connection", grantId, ...(agent ? { agent } : {}) };
   }
   throw new Error(`subscription ${subscription.id} has no owner`);
 }
@@ -658,7 +665,11 @@ export class SubscriptionService {
       const owner: SubscriptionOwner | null = approval.integrationDevice
         ? { kind: "device", deviceId: approval.integrationDevice.id }
         : approval.connection
-          ? { kind: "connection", grantId: approval.connection.grantId }
+          ? {
+              kind: "connection",
+              grantId: approval.connection.grantId,
+              ...(approval.connection.agent ? { agent: approval.connection.agent } : {}),
+            }
           : null;
       if (owner === null || this.ownerApprovesConnectionWatch(owner)) continue;
       if (!this.supportsPolicyDrivenWatches(owner)) {
@@ -685,7 +696,7 @@ export class SubscriptionService {
   private ownerApprovesConnectionWatch(owner: SubscriptionOwner): boolean {
     return (
       owner.kind === "connection" &&
-      connectionWatchApproval(this.deps.db, owner.grantId) !== "policy"
+      watchKeeperApproval(this.deps.db, owner.grantId, owner.agent, this.now()) !== "policy"
     );
   }
 
@@ -696,7 +707,7 @@ export class SubscriptionService {
    */
   private supportsPolicyDrivenWatches(owner: SubscriptionOwner): boolean {
     if (owner.kind === "connection") {
-      return connectionWatchApproval(this.deps.db, owner.grantId) === "policy";
+      return watchKeeperApproval(this.deps.db, owner.grantId, owner.agent, this.now()) === "policy";
     }
     const id = tryDeviceId(owner.deviceId);
     if (!id) return false;
@@ -776,7 +787,11 @@ export class SubscriptionService {
     const detail = await this.create(
       input.owner.kind === "device"
         ? { kind: "device", deviceId: input.owner.deviceId, tokenId: null }
-        : { kind: "connection", grantId: input.owner.grantId },
+        : {
+            kind: "connection",
+            grantId: input.owner.grantId,
+            ...(input.owner.agent ? { agent: input.owner.agent } : {}),
+          },
       {
         condition: { kind: "natural-language", description: summary },
         reaction: {
@@ -826,6 +841,8 @@ export class SubscriptionService {
     observation?: Record<string, unknown>;
     /** The label a connection gave its watch, for the event a connection's record writes. */
     label?: string;
+    /** The thread an agent host's agent asked from, for the same event. */
+    thread?: string;
     firedAt: number;
   }): Promise<{ fired: boolean }> {
     const policy = await this.deps.policyStore.get();
@@ -837,6 +854,7 @@ export class SubscriptionService {
       evidenceDocumentIds: [...input.evidenceDocumentIds],
       ...(input.observation ? { observation: input.observation } : {}),
       ...(input.label === undefined ? {} : { label: input.label }),
+      ...(input.thread === undefined ? {} : { thread: input.thread }),
       policyRevision: policy.revision,
       firedAt: input.firedAt,
       recordedAt: this.now(),

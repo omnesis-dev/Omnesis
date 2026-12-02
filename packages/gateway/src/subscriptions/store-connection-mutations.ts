@@ -199,7 +199,7 @@ export function finalizeConnectionFiringAnswerEgress(
   return db.transaction((): FinalizeConnectionFiringAnswerEgressMutationResult => {
     const validated = validateConnectionFiringAnswerAuthority(
       db,
-      input.grantId,
+      { grantId: input.grantId, agent: input.agent ?? null },
       input.firingId,
       input.recordedAt,
     );

@@ -118,7 +118,7 @@ export function watchFiredEventType() {
   return {
     name: WATCH_FIRED_EVENT,
     description:
-      "A watch this connection created fired. The payload names the watch and the firing; to learn what happened, call ask_omnesis with the firingId.",
+      "One of your watches fired. The payload names the watch and the firing; to learn what happened, call ask_omnesis with the firingId.",
     delivery: ["webhook"],
     inputSchema: {
       type: "object",

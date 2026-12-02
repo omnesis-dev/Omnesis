@@ -415,11 +415,19 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
       const includeCitations = (citationsDeclared: boolean | undefined) =>
         !activeExecutionDeviceId || citationsDeclared === true;
 
+      // On a connection bound to an agent host, the verified agent keeps its
+      // own watches: every watch call, event subscription and question about
+      // a firing reaches only what that agent keeps.
+      const hostCaller = hostAnswerCallerExtra(auth);
+      const watchAgent = hostCaller
+        ? { issuer: hostCaller.issuer, person: hostCaller.person, agent: hostCaller.agent }
+        : undefined;
       const connectionCaller = {
         grantId: stringExtra(auth, "grantId"),
         principalId: stringExtra(auth, "principalId"),
         credentialId: stringExtra(auth, "credentialId"),
         connectionName: stringExtra(auth, "principalName"),
+        ...(watchAgent ? { agent: watchAgent } : {}),
       };
       /** The watch service, for a question about one of this connection's firings. */
       const firingWatches = (): ConnectionWatchService => {
@@ -745,6 +753,7 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
                   condition: input.condition,
                   ...(input.label ? { label: input.label } : {}),
                   ...(input.purpose ? { purpose: input.purpose } : {}),
+                  ...(input.thread ? { thread: input.thread } : {}),
                   idempotencyKey: input.requestId,
                 }),
               (started) =>
@@ -787,6 +796,7 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
             grantId: connectionCaller.grantId,
             principalId: connectionCaller.principalId,
             credentialId: connectionCaller.credentialId,
+            ...(watchAgent ? { agent: watchAgent } : {}),
           },
           db: events.db,
           writer: events.writer,

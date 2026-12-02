@@ -24,8 +24,14 @@ import { refusalSentence, type RefusalCode } from "@omnesis/watch";
 import { lastAnchorsOwnedBy, wakeDelivery, type AnchorRow } from "../watch/anchors.js";
 import { isSpentAnchorStatus, isStandingAnchorStatus } from "../watch/anchor-order.js";
 import { ANCHOR_CONNECTION_GONE_NOTE, isUnarmedNote, stoppedCause } from "../watch/health.js";
-import { connectionGrantLive, liveWatchConnection } from "./connection-owner.js";
+import { connectionGrantLive } from "./connection-owner.js";
 import { connectionWatchRoute, type WatchRoute } from "./watch-route.js";
+import {
+  MAX_WATCH_THREAD_CHARS,
+  sameHostWatchAgent,
+  watchKeeperLive,
+  type HostWatchAgent,
+} from "./host-watch-agent.js";
 import {
   recentConnectionFiringDeliveries,
   type FiringDeliveryView,
@@ -35,6 +41,7 @@ import {
   type ConnectionFiringAnswerAuthority,
 } from "./connection-firing-authority.js";
 import { getSubscriptionCompiledPlan, subscriptionOwnerIdForGrant } from "./store-queries.js";
+import { hostWatchAgentColumns, hostWatchAgentSql } from "./host-watch-agent.js";
 import { isWatchV2Plan } from "./watch-v2-plan.js";
 import { SubscriptionServiceError } from "./service.js";
 import type { SubscriptionService, ConnectionSubscriptionCaller } from "./service.js";
@@ -70,6 +77,36 @@ export interface ConnectionCaller {
   credentialId: string;
   /** The connection's display name. */
   connectionName: string;
+  /**
+   * The agent host's agent making the call, verified from the host's
+   * assertion, on a connection bound to an agent host. It keeps, reads and
+   * asks about only its own watches; a caller without one reaches only the
+   * watches no agent keeps.
+   */
+  agent?: HostWatchAgent;
+}
+
+/** A watch's keeper: the connection, and the agent host's agent when one keeps it. */
+interface WatchKeeper {
+  grantId: string;
+  agent: HostWatchAgent | null;
+}
+
+function keeperOfCaller(caller: ConnectionCaller): WatchKeeper {
+  return { grantId: caller.grantId, agent: caller.agent ?? null };
+}
+
+/**
+ * The prefix scoping a keeper's request keys. A connection without agents
+ * keeps the bare grant, which is what its stored watches' keys carry; each
+ * agent of an agent host has its own, so one agent reusing another's request
+ * id never collects the other's watch.
+ */
+function keeperKey(keeper: WatchKeeper): string {
+  const base = `grant:${keeper.grantId}`;
+  return keeper.agent === null
+    ? base
+    : `${base}\u0000agent:${keeper.agent.issuer}\u0000${keeper.agent.person}\u0000${keeper.agent.agent}`;
 }
 
 /** One watch as its connection reads it: its own words and the lifecycle, nothing else. */
@@ -88,6 +125,8 @@ export interface ConnectionWatchView {
   route: WatchRoute;
   /** Why the gateway stopped it, when `status` is `held`. */
   heldReason?: string;
+  /** The thread the agent named when it asked, carried in every firing. */
+  thread: string | null;
 }
 
 export type ConnectionWatchErrorCode =
@@ -154,9 +193,11 @@ export interface ConnectionWatchServiceDeps {
    */
   readonly sendRouteTest?: (input: {
     grantId: string;
+    agent: HostWatchAgent | null;
     watchId: string;
     condition: string;
     label: string | null;
+    thread: string | null;
   }) => Promise<WebhookTestResult[]>;
   /**
    * Tell the owner that a watch just created started with no route, so its
@@ -193,6 +234,16 @@ export interface ConnectionWatchDelivery {
 export interface WatchRouteTest {
   route: WatchRoute;
   results: WebhookTestResult[];
+}
+
+/** What a connection asks for when it creates a watch. */
+export interface ConnectionWatchCreateInput {
+  condition: string;
+  label?: string;
+  purpose?: string;
+  /** The host's name for the conversation an agent host's agent asks from. */
+  thread?: string;
+  idempotencyKey: string;
 }
 
 /** What `start` hands back: the watch, or word that it is still compiling. */
@@ -267,12 +318,13 @@ export class ConnectionWatchService {
    */
   async start(
     caller: ConnectionCaller,
-    input: { condition: string; label?: string; purpose?: string; idempotencyKey: string },
+    input: ConnectionWatchCreateInput,
     waitMs: number = CREATE_WAIT_MS,
   ): Promise<ConnectionWatchStart> {
     this.forgetSettledCompiles();
-    const requestKey = `grant:${caller.grantId}\u0000${input.idempotencyKey}`;
-    const conditionKey = `grant:${caller.grantId}\u0000${input.condition.trim().toLowerCase()}`;
+    const scope = keeperKey(keeperOfCaller(caller));
+    const requestKey = `${scope}\u0000${input.idempotencyKey}`;
+    const conditionKey = `${scope}\u0000${input.condition.trim().toLowerCase()}`;
     let entry =
       this.compiles.get(requestKey) ??
       this.compiles.get(this.compilesByCondition.get(conditionKey) ?? "");
@@ -361,12 +413,14 @@ export class ConnectionWatchService {
 
   async create(
     caller: ConnectionCaller,
-    input: { condition: string; label?: string; purpose?: string; idempotencyKey: string },
+    input: ConnectionWatchCreateInput,
   ): Promise<ConnectionWatchView> {
     this.requireAvailable(caller);
+    const keeper = keeperOfCaller(caller);
     const condition = input.condition.trim();
     const label = input.label?.trim();
     const purpose = input.purpose?.trim();
+    const thread = input.thread?.trim();
     if (condition.length === 0 || condition.length > MAX_CONDITION_CHARS) {
       throw new ConnectionWatchError(
         "invalid",
@@ -382,12 +436,23 @@ export class ConnectionWatchService {
         `A purpose is 1 to ${MAX_PURPOSE_CHARS} characters.`,
       );
     }
+    if (
+      thread !== undefined &&
+      (thread.length === 0 || thread.length > MAX_WATCH_THREAD_CHARS || keeper.agent === null)
+    ) {
+      throw new ConnectionWatchError(
+        "invalid",
+        keeper.agent === null
+          ? "A thread is named only by an agent host's agent."
+          : `A thread is 1 to ${MAX_WATCH_THREAD_CHARS} characters.`,
+      );
+    }
     if (input.idempotencyKey.length === 0 || input.idempotencyKey.length > 200) {
       throw new ConnectionWatchError("invalid", "An idempotency key is 1 to 200 characters.");
     }
-    // Scoped to the connection, because the key is a name the client chose and
-    // two connections can choose the same one.
-    const requestKey = `grant:${caller.grantId}\u0000${input.idempotencyKey}`;
+    // Scoped to the keeper, because the key is a name the client chose and two
+    // connections, or two agents of one host, can choose the same one.
+    const requestKey = `${keeperKey(keeper)}\u0000${input.idempotencyKey}`;
     const retried = this.deps.definitions.findByRequestKey(requestKey);
     if (retried === null) {
       const inFlight = this.creating.get(caller.grantId) ?? 0;
@@ -411,9 +476,14 @@ export class ConnectionWatchService {
         request: condition,
         delivery: {
           kind: "mcp-event",
-          wake: { kind: "connection", grantId: caller.grantId },
+          wake: {
+            kind: "connection",
+            grantId: caller.grantId,
+            ...(keeper.agent ? { agent: keeper.agent } : {}),
+          },
           ...(label === undefined ? {} : { label }),
           ...(purpose === undefined ? {} : { purpose }),
+          ...(thread === undefined ? {} : { thread }),
         },
         authoredBy: "integration",
         requestKey,
@@ -453,7 +523,7 @@ export class ConnectionWatchService {
         throw new ConnectionWatchError("conflict", result.because);
       case "unarmed":
       case "installed": {
-        const created = this.viewOne(caller.grantId, result.watch);
+        const created = this.viewOne(keeper, result.watch);
         // Only a running watch has firings to lose; one that waits for the
         // owner or was refused is not worth a notification.
         if (retried === null && created.status === "active" && created.route.kind === "none")
@@ -473,25 +543,27 @@ export class ConnectionWatchService {
     });
   }
 
-  /** Every watch this connection keeps, newest first. */
+  /** Every watch this caller keeps, newest first. */
   list(caller: ConnectionCaller): ConnectionWatchView[] {
     this.requireEnabled();
-    const records = this.records(caller.grantId);
-    const fired = this.firingStats(caller.grantId);
-    return this.ownedWatches(caller.grantId).map((watch) =>
+    const keeper = keeperOfCaller(caller);
+    const records = this.records(keeper);
+    const fired = this.firingStats(keeper.grantId);
+    return this.ownedWatches(keeper).map((watch) =>
       view(
         watch,
         records.get(watch.id) ?? null,
         fired.get(watch.id),
-        this.routeOf(caller.grantId, watch.id),
+        this.routeOf(keeper, watch.id),
       ),
     );
   }
 
-  /** One watch this connection keeps; `not_found` for anything else. */
+  /** One watch this caller keeps; `not_found` for anything else, another agent's included. */
   get(caller: ConnectionCaller, watchId: string): ConnectionWatchView {
     this.requireEnabled();
-    return this.viewOne(caller.grantId, this.owned(caller.grantId, watchId));
+    const keeper = keeperOfCaller(caller);
+    return this.viewOne(keeper, this.owned(keeper, watchId));
   }
 
   /**
@@ -500,13 +572,12 @@ export class ConnectionWatchService {
    */
   async testRoute(caller: ConnectionCaller, watchId: string): Promise<WatchRouteTest> {
     this.requireAvailable(caller);
-    return this.sendTest(
-      caller.grantId,
-      this.viewOne(caller.grantId, this.owned(caller.grantId, watchId)),
-    );
+    const keeper = keeperOfCaller(caller);
+    return this.sendTest(keeper, this.viewOne(keeper, this.owned(keeper, watchId)));
   }
 
-  private async sendTest(grantId: string, watch: ConnectionWatchView): Promise<WatchRouteTest> {
+  private async sendTest(keeper: WatchKeeper, watch: ConnectionWatchView): Promise<WatchRouteTest> {
+    const { grantId } = keeper;
     // A revoked connection's webhook gets nothing, a test included.
     if (
       watch.route.kind === "none" ||
@@ -528,11 +599,13 @@ export class ConnectionWatchService {
     this.lastRouteTestAt.set(watch.watchId, now);
     const results = await this.deps.sendRouteTest({
       grantId,
+      agent: keeper.agent,
       watchId: watch.watchId,
       condition: watch.condition,
       label: watch.label,
+      thread: watch.thread,
     });
-    return { route: this.routeOf(grantId, watch.watchId), results };
+    return { route: this.routeOf(keeper, watch.watchId), results };
   }
 
   /**
@@ -549,11 +622,12 @@ export class ConnectionWatchService {
     paused: boolean,
   ): Promise<ConnectionWatchView> {
     this.requireAvailable(caller);
-    let watch = this.owned(caller.grantId, watchId);
+    const keeper = keeperOfCaller(caller);
+    let watch = this.owned(keeper, watchId);
     if (!paused && watch.status === "paused" && isUnarmedNote(watch.note)) {
-      watch = await this.rearm(caller.grantId, watch);
+      watch = await this.rearm(keeper, watch);
     }
-    const anchor = this.records(caller.grantId).get(watchId);
+    const anchor = this.records(keeper).get(watchId);
     if (anchor === undefined || (anchor.status !== "active" && anchor.status !== "paused")) {
       throw new ConnectionWatchError(
         "conflict",
@@ -571,14 +645,15 @@ export class ConnectionWatchService {
         throw mapSubscriptionError(error);
       }
     }
-    return this.viewOne(caller.grantId, watch);
+    return this.viewOne(keeper, watch);
   }
 
   /** Withdraw the watch: revoke its record, then remove its definition. */
   async delete(caller: ConnectionCaller, watchId: string): Promise<void> {
     this.requireEnabled();
-    this.owned(caller.grantId, watchId);
-    const anchor = this.records(caller.grantId).get(watchId);
+    const keeper = keeperOfCaller(caller);
+    this.owned(keeper, watchId);
+    const anchor = this.records(keeper).get(watchId);
     if (anchor !== undefined && isStandingAnchorStatus(anchor.status)) {
       try {
         await this.subscriptionService().revoke(subscriptionCaller(caller), anchor.subscriptionId);
@@ -609,7 +684,7 @@ export class ConnectionWatchService {
     this.requireEnabled();
     const result = validateConnectionFiringAnswerAuthority(
       this.deps.db,
-      caller.grantId,
+      keeperOfCaller(caller),
       firingId,
       this.now(),
     );
@@ -649,14 +724,15 @@ export class ConnectionWatchService {
   firingTask(caller: ConnectionCaller, taskId: string): ConnectionFiringTask | null {
     const ownerId = subscriptionOwnerIdForGrant(caller.grantId);
     const row = this.deps.db
-      .prepare<[string, string, string], { subscription_firing_id: string }>(
+      .prepare<Array<string | null>, { subscription_firing_id: string }>(
         `SELECT t.subscription_firing_id
            FROM answer_tasks t
            JOIN subscription_firings f ON f.id = t.subscription_firing_id
            JOIN subscriptions s ON s.id = f.subscription_id
-          WHERE t.id = ? AND t.owner_id = ? AND s.access_grant_id = ?`,
+          WHERE t.id = ? AND t.owner_id = ? AND s.access_grant_id = ?
+            AND ${hostWatchAgentSql("s")}`,
       )
-      .get(taskId, ownerId, caller.grantId);
+      .get(taskId, ownerId, caller.grantId, ...hostWatchAgentColumns(caller.agent));
     return row ? { firingId: row.subscription_firing_id, ownerId } : null;
   }
 
@@ -679,6 +755,7 @@ export class ConnectionWatchService {
     this.requireEnabled();
     const result = await this.deps.writeGate.finalizeConnectionFiringAnswerEgress({
       grantId: caller.grantId,
+      ...(caller.agent ? { agent: caller.agent } : {}),
       firingId: input.firingId,
       taskId: input.taskId,
       egressId: `egress_${randomUUID()}`,
@@ -713,6 +790,13 @@ export class ConnectionWatchService {
    * use. Once the connection may own watches again, the pass resumes every
    * watch it held for that reason.
    *
+   * A watch an agent host's agent keeps follows that agent's own access the
+   * same way: while the agent is denied, has no grant, or its level cut by the
+   * connection's has watches off, its watches are held and nobody else's are;
+   * once its access has watches again — the owner lifting a denial, say — the
+   * pass resumes them, exactly as it resumes a connection's. A watch the
+   * agent paused itself is its own decision and stays paused either way.
+   *
    * One bounded pass, for a periodic caller. Nothing waits on it to be safe —
    * every use already checks access at that moment — so a pass that leaves
    * work behind only leaves it for the next. Returns how many records and
@@ -738,21 +822,23 @@ export class ConnectionWatchService {
     }
     // A watch whose record was never minted — its connection went before it
     // was — has no record to revoke, and is found by its definition. Each
-    // grant is asked once per pass, however many watches it has.
-    const grants = new Map<string, "gone" | "held" | "live">();
+    // keeper is asked once per pass, however many watches it has.
+    const keepers = new Map<string, "gone" | "held" | "live">();
     const holds: string[] = [];
-    const resumes: Array<{ grantId: string; watch: StoredWatch }> = [];
+    const resumes: Array<{ keeper: WatchKeeper; watch: StoredWatch }> = [];
     for (const watch of this.deps.definitions.list()) {
       const declared = wakeDelivery(watch.dsl);
       if (declared?.kind !== "connection") continue;
-      let state = grants.get(declared.grantId);
+      const keeper: WatchKeeper = { grantId: declared.grantId, agent: declared.agent };
+      const key = keeperKey(keeper);
+      let state = keepers.get(key);
       if (state === undefined) {
-        state = !connectionGrantLive(this.deps.db, declared.grantId, now)
+        state = !connectionGrantLive(this.deps.db, keeper.grantId, now)
           ? "gone"
-          : liveWatchConnection(this.deps.db, declared.grantId, now) === null
-            ? "held"
-            : "live";
-        grants.set(declared.grantId, state);
+          : watchKeeperLive(this.deps.db, keeper.grantId, keeper.agent, now)
+            ? "live"
+            : "held";
+        keepers.set(key, state);
       }
       if (state === "gone") removals.add(watch.id);
       else if (state === "held" && watch.status === "active") holds.push(watch.id);
@@ -762,7 +848,7 @@ export class ConnectionWatchService {
         watch.note === ANCHOR_CONNECTION_GONE_NOTE &&
         watch.requestKey !== null
       ) {
-        resumes.push({ grantId: declared.grantId, watch });
+        resumes.push({ keeper, watch });
       }
     }
     for (const watchId of removals) {
@@ -790,9 +876,9 @@ export class ConnectionWatchService {
       }
     }
     let resumed = 0;
-    for (const { grantId, watch } of resumes) {
+    for (const { keeper, watch } of resumes) {
       try {
-        await this.rearm(grantId, watch);
+        await this.rearm(keeper, watch);
         resumed += 1;
       } catch (error) {
         log.warn(
@@ -819,10 +905,12 @@ export class ConnectionWatchService {
 
   private requireAvailable(caller: ConnectionCaller): void {
     this.requireEnabled();
-    if (liveWatchConnection(this.deps.db, caller.grantId, this.now()) === null) {
+    if (!watchKeeperLive(this.deps.db, caller.grantId, caller.agent, this.now())) {
       throw new ConnectionWatchError(
         "unavailable",
-        "This connection is not allowed to keep watches. Its access level needs Answer with watches on.",
+        caller.agent
+          ? "This agent is not allowed to keep watches. Its access level needs Answer with watches on."
+          : "This connection is not allowed to keep watches. Its access level needs Answer with watches on.",
       );
     }
   }
@@ -833,32 +921,48 @@ export class ConnectionWatchService {
     return service;
   }
 
-  /** The watches whose delivery block names this connection, newest first. */
-  private ownedWatches(grantId: string): StoredWatch[] {
-    return this.deps.definitions.list().filter((watch) => ownedBy(watch, grantId));
+  /** The watches whose delivery block names this keeper, newest first. */
+  private ownedWatches(keeper: WatchKeeper): StoredWatch[] {
+    return this.deps.definitions.list().filter((watch) => ownedBy(watch, keeper));
   }
 
-  private owned(grantId: string, watchId: string): StoredWatch {
+  /** One watch this keeper owns; any other, another agent's included, is not found. */
+  private owned(keeper: WatchKeeper, watchId: string): StoredWatch {
     const watch = this.deps.definitions.get(watchId);
-    if (!watch || !ownedBy(watch, grantId)) {
+    if (!watch || !ownedBy(watch, keeper)) {
       throw new ConnectionWatchError("not_found", "No such watch.");
     }
     return watch;
   }
 
-  /** The last record each of this connection's watches held, by watch. */
-  private records(grantId: string): Map<string, AnchorRow> {
-    return lastAnchorsOwnedBy(this.deps.db, { kind: "connection", grantId });
+  /** The last record each of this keeper's watches held, by watch. */
+  private records(keeper: WatchKeeper): Map<string, AnchorRow> {
+    return lastAnchorsOwnedBy(this.deps.db, {
+      kind: "connection",
+      grantId: keeper.grantId,
+      ...(keeper.agent ? { agent: keeper.agent } : {}),
+    });
   }
 
   /**
-   * How many of this connection's watches still stand: not finished, and not
-   * left behind a record that was denied, revoked or expired.
+   * How many of this connection's watches still stand, whichever of its
+   * agents keeps them: not finished, and not left behind a record that was
+   * denied, revoked or expired. The limit is the connection's, so an agent
+   * host with many agents shares it.
    */
   private standingWatchCount(grantId: string): number {
-    const records = this.records(grantId);
-    return this.ownedWatches(grantId).filter((watch) => {
+    const byKeeper = new Map<string, Map<string, AnchorRow>>();
+    return this.deps.definitions.list().filter((watch) => {
+      const declared = wakeDelivery(watch.dsl);
+      if (declared?.kind !== "connection" || declared.grantId !== grantId) return false;
       if (watch.status === "retired") return false;
+      const keeper: WatchKeeper = { grantId, agent: declared.agent };
+      const key = keeperKey(keeper);
+      let records = byKeeper.get(key);
+      if (records === undefined) {
+        records = this.records(keeper);
+        byKeeper.set(key, records);
+      }
       const record = records.get(watch.id);
       return record === undefined || !isSpentAnchorStatus(record.status);
     }).length;
@@ -883,12 +987,12 @@ export class ConnectionWatchService {
     return new Map(rows.map((row) => [row.watch_id, { count: row.count, last: row.last }]));
   }
 
-  private viewOne(grantId: string, watch: StoredWatch): ConnectionWatchView {
+  private viewOne(keeper: WatchKeeper, watch: StoredWatch): ConnectionWatchView {
     return view(
       watch,
-      this.records(grantId).get(watch.id) ?? null,
-      this.firingStats(grantId, watch.id).get(watch.id),
-      this.routeOf(grantId, watch.id),
+      this.records(keeper).get(watch.id) ?? null,
+      this.firingStats(keeper.grantId, watch.id).get(watch.id),
+      this.routeOf(keeper, watch.id),
     );
   }
 
@@ -898,12 +1002,12 @@ export class ConnectionWatchService {
    * connection keeps.
    */
   ownerDelivery(watchId: string): ConnectionWatchDelivery | null {
-    const grantId = this.keeperOf(watchId);
-    if (grantId === null) return null;
+    const keeper = this.keeperOf(watchId);
+    if (keeper === null) return null;
     return {
-      route: this.routeOf(grantId, watchId),
+      route: this.routeOf(keeper, watchId),
       firings: recentConnectionFiringDeliveries(this.deps.db, {
-        grantId,
+        grantId: keeper.grantId,
         watchId,
         limit: RECENT_FIRINGS,
       }),
@@ -917,20 +1021,22 @@ export class ConnectionWatchService {
    */
   async ownerTestRoute(watchId: string): Promise<WatchRouteTest | null> {
     this.requireEnabled();
-    const grantId = this.keeperOf(watchId);
-    if (grantId === null) return null;
-    return this.sendTest(grantId, this.viewOne(grantId, this.owned(grantId, watchId)));
+    const keeper = this.keeperOf(watchId);
+    if (keeper === null) return null;
+    return this.sendTest(keeper, this.viewOne(keeper, this.owned(keeper, watchId)));
   }
 
-  private keeperOf(watchId: string): string | null {
+  private keeperOf(watchId: string): WatchKeeper | null {
     const watch = this.deps.definitions.get(watchId);
     const declared = watch ? wakeDelivery(watch.dsl) : null;
-    return declared?.kind === "connection" ? declared.grantId : null;
+    return declared?.kind === "connection"
+      ? { grantId: declared.grantId, agent: declared.agent }
+      : null;
   }
 
-  /** Where a watch of this connection sends its firings now. */
-  routeOf(grantId: string, watchId: string): WatchRoute {
-    return connectionWatchRoute(this.deps.db, { grantId, watchId, now: this.now() });
+  /** Where a watch of this keeper sends its firings now. */
+  private routeOf(keeper: WatchKeeper, watchId: string): WatchRoute {
+    return connectionWatchRoute(this.deps.db, { ...keeper, watchId, now: this.now() });
   }
 
   /**
@@ -938,20 +1044,26 @@ export class ConnectionWatchService {
    * path that made it: a retry of its own request finds the stored watch and
    * mints its record, which lifts the hold.
    */
-  private async rearm(grantId: string, watch: StoredWatch): Promise<StoredWatch> {
+  private async rearm(keeper: WatchKeeper, watch: StoredWatch): Promise<StoredWatch> {
     if (watch.requestKey === null) {
       throw new ConnectionWatchError("conflict", "This watch cannot be resumed; create it again.");
     }
     const declared = wakeDelivery(watch.dsl);
     const label = declared?.kind === "connection" ? declared.label : null;
     const purpose = declared?.kind === "connection" ? declared.purpose : null;
+    const thread = declared?.kind === "connection" ? declared.thread : null;
     const result = await this.deps.authorWatch({
       request: requestOf(watch) ?? watch.name,
       delivery: {
         kind: "mcp-event",
-        wake: { kind: "connection", grantId },
+        wake: {
+          kind: "connection",
+          grantId: keeper.grantId,
+          ...(keeper.agent ? { agent: keeper.agent } : {}),
+        },
         ...(label === null ? {} : { label }),
         ...(purpose === null ? {} : { purpose }),
+        ...(thread === null ? {} : { thread }),
       },
       authoredBy: "integration",
       requestKey: watch.requestKey,
@@ -977,12 +1089,21 @@ interface FiringStatsRow extends FiringStats {
 
 /** The connection as the subscription service names a caller. */
 function subscriptionCaller(caller: ConnectionCaller): ConnectionSubscriptionCaller {
-  return { kind: "connection", grantId: caller.grantId };
+  return {
+    kind: "connection",
+    grantId: caller.grantId,
+    ...(caller.agent ? { agent: caller.agent } : {}),
+  };
 }
 
-function ownedBy(watch: StoredWatch, grantId: string): boolean {
+/** Whether a watch's delivery block names exactly this keeper: its connection, and its agent or none. */
+function ownedBy(watch: StoredWatch, keeper: WatchKeeper): boolean {
   const declared = wakeDelivery(watch.dsl);
-  return declared?.kind === "connection" && declared.grantId === grantId;
+  return (
+    declared?.kind === "connection" &&
+    declared.grantId === keeper.grantId &&
+    sameHostWatchAgent(declared.agent, keeper.agent)
+  );
 }
 
 /** The request a watch was compiled from: the connection's own words. */
@@ -1009,6 +1130,7 @@ function view(
     lastFiredAt: fired?.last == null ? null : new Date(fired.last).toISOString(),
     firingCount: fired?.count ?? 0,
     route,
+    thread: declared?.kind === "connection" ? declared.thread : null,
   };
 }
 
@@ -1020,7 +1142,8 @@ function view(
  * connected app's to read.
  */
 const HELD_REASONS = {
-  connection: "Watches are off for its connection, or it lost Answer access.",
+  connection:
+    "Watches are off for its connection or its agent, or it lost Answer access; it resumes once they are on again.",
   drifted:
     "Omnesis paused it because the data it reads changed shape; the user can resume it in Omnesis.",
   unminted: "Omnesis could not finish setting it up; resuming it tries again.",

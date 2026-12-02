@@ -42,7 +42,12 @@ import {
   subscriptionOwnerPredicate,
   subscriptionStatusForRequest,
 } from "../subscriptions/store-queries.js";
-import { liveWatchConnection } from "../subscriptions/connection-owner.js";
+import {
+  hostWatchAgentOfColumns,
+  sameHostWatchAgent,
+  watchKeeperLive,
+  type HostWatchAgent,
+} from "../subscriptions/host-watch-agent.js";
 import { CONNECTION_REVOKED_REASON } from "../subscriptions/store-connection-mutations.js";
 import {
   ANCHOR_ORDER,
@@ -170,7 +175,9 @@ function sameOwner(a: AnchorOwner, b: AnchorOwner): boolean {
     case "device":
       return b.kind === "device" && a.deviceId === b.deviceId;
     case "connection":
-      return b.kind === "connection" && a.grantId === b.grantId;
+      return (
+        b.kind === "connection" && a.grantId === b.grantId && sameHostWatchAgent(a.agent, b.agent)
+      );
     default:
       return assertNever(a);
   }
@@ -188,7 +195,11 @@ function targetOf(owner: AnchorOwner): WakeTarget {
     case "device":
       return { kind: "device", deviceId: owner.deviceId, harness: "" };
     case "connection":
-      return { kind: "connection", grantId: owner.grantId };
+      return {
+        kind: "connection",
+        grantId: owner.grantId,
+        ...(owner.agent ? { agent: owner.agent } : {}),
+      };
     default:
       return assertNever(owner);
   }
@@ -198,15 +209,20 @@ function targetOf(owner: AnchorOwner): WakeTarget {
 function ownerOfRow(row: {
   integration_device_id: string | null;
   access_grant_id: string | null;
+  host_issuer: string | null;
+  host_person: string | null;
+  host_agent: string | null;
 }): AnchorOwner {
-  return row.integration_device_id !== null
-    ? { kind: "device", deviceId: row.integration_device_id }
-    : { kind: "connection", grantId: row.access_grant_id ?? "" };
+  if (row.integration_device_id !== null) {
+    return { kind: "device", deviceId: row.integration_device_id };
+  }
+  const agent = hostWatchAgentOfColumns(row);
+  return { kind: "connection", grantId: row.access_grant_id ?? "", ...(agent ? { agent } : {}) };
 }
 
 /** The columns every anchor read selects, as one spelling. */
 const ANCHOR_COLUMNS = `s.id, s.current_revision, s.status, s.integration_device_id,
-              s.access_grant_id, s.revoked_reason,
+              s.access_grant_id, s.host_issuer, s.host_person, s.host_agent, s.revoked_reason,
               r.compiled_plan_json,
               CASE WHEN json_valid(r.reaction_json)
                    THEN json_extract(r.reaction_json, '$.instruction') END AS instruction,
@@ -219,6 +235,9 @@ interface AnchorSqlRow {
   status: string;
   integration_device_id: string | null;
   access_grant_id: string | null;
+  host_issuer: string | null;
+  host_person: string | null;
+  host_agent: string | null;
   revoked_reason: string | null;
   compiled_plan_json: string;
   instruction: string | null;
@@ -369,7 +388,7 @@ export function lastAnchorOf(db: Db, watchId: string): AnchorRow | null {
 export function lastAnchorsOwnedBy(db: Db, owner: AnchorOwner): Map<string, AnchorRow> {
   const predicate = subscriptionOwnerPredicate(owner);
   const rows = db
-    .prepare<[string], AnchorSqlRow>(
+    .prepare<Array<string | null>, AnchorSqlRow>(
       `SELECT ${ANCHOR_COLUMNS}
          FROM subscriptions s
          JOIN subscription_revisions r
@@ -377,7 +396,7 @@ export function lastAnchorsOwnedBy(db: Db, owner: AnchorOwner): Map<string, Anch
         WHERE ${predicate.sql}
         ${ANCHOR_ORDER}`,
     )
-    .all(predicate.param);
+    .all(...predicate.params);
   const anchors = new Map<string, AnchorRow>();
   for (const row of rows) {
     const anchor = anchorOfRow(row);
@@ -458,6 +477,10 @@ export type DeclaredWake =
       readonly grantId: string;
       readonly label: string | null;
       readonly purpose: string | null;
+      /** The agent host's agent that keeps the watch, when one does. */
+      readonly agent: HostWatchAgent | null;
+      /** The host's name for the conversation the agent asked from. */
+      readonly thread: string | null;
     };
 
 /**
@@ -484,6 +507,8 @@ export function wakeDelivery(dsl: unknown): DeclaredWake | null {
           connection?: unknown;
           label?: unknown;
           purpose?: unknown;
+          agent?: unknown;
+          thread?: unknown;
         };
       };
     } | null
@@ -496,6 +521,8 @@ export function wakeDelivery(dsl: unknown): DeclaredWake | null {
       grantId: connection,
       label: typeof delivery.label === "string" ? delivery.label : null,
       purpose: typeof delivery.purpose === "string" ? delivery.purpose : null,
+      agent: readHostAgent(delivery.agent),
+      thread: typeof delivery.thread === "string" ? delivery.thread : null,
     };
   }
   if (delivery?.kind !== "agent-wake") return null;
@@ -513,6 +540,15 @@ export function wakeDelivery(dsl: unknown): DeclaredWake | null {
     // most instructions are self-contained prose.
     bindings: readBindings(delivery.bindings),
   };
+}
+
+/** The agent a delivery block names, read shallowly; null unless all three are strings. */
+function readHostAgent(value: unknown): HostWatchAgent | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { issuer, person, agent } = value as Record<string, unknown>;
+  return typeof issuer === "string" && typeof person === "string" && typeof agent === "string"
+    ? { issuer, person, agent }
+    : null;
 }
 
 export interface WakeAnchorsDeps {
@@ -718,7 +754,12 @@ export type WakeTarget =
    * holds, which is also what its watch's delivery block names: there is no
    * harness to resolve and no sibling to mistake it for.
    */
-  | { readonly kind: "connection"; readonly grantId: string };
+  | {
+      readonly kind: "connection";
+      readonly grantId: string;
+      /** The agent host's agent that asked, when the connection carries many. */
+      readonly agent?: HostWatchAgent;
+    };
 
 /** What only the asker knows, when the definition cannot say it. */
 export interface WakeAsker {
@@ -961,7 +1002,7 @@ export function createWakeAnchors(deps: WakeAnchorsDeps): WakeAnchors {
     const request = wakeRequest(watch.dsl);
     const resolved =
       declared.kind === "connection"
-        ? await resolveConnectionWake(watch, declared.grantId, declared.purpose)
+        ? await resolveConnectionWake(watch, declared.grantId, declared.agent, declared.purpose)
         : await resolveAgentWake(watch, declared, asker);
     if (resolved === null) return null;
     const { owner, instruction, bindings, authoredBy, idempotencyKey: suppliedKey } = resolved;
@@ -1112,8 +1153,9 @@ export function createWakeAnchors(deps: WakeAnchorsDeps): WakeAnchors {
   }
 
   /**
-   * A connection's event, resolved to the access grant it tells — or null,
-   * with the watch held, when that connection may not own watches right now.
+   * A connection's event, resolved to the access grant it tells and the agent
+   * host's agent that keeps it — or null, with the watch held, when that
+   * connection, or that agent, may not own watches right now.
    * The hold is what a connection whose watches were turned off reads until the
    * access returns and the watch is resumed; one whose grant is gone is
    * removed by the sweep instead.
@@ -1126,17 +1168,18 @@ export function createWakeAnchors(deps: WakeAnchorsDeps): WakeAnchors {
   async function resolveConnectionWake(
     watch: StoredWatch,
     grantId: string,
+    agent: HostWatchAgent | null,
     purpose: string | null,
   ): Promise<ResolvedWake | null> {
-    if (liveWatchConnection(deps.db, grantId, (deps.now ?? Date.now)()) === null) {
+    if (!watchKeeperLive(deps.db, grantId, agent, (deps.now ?? Date.now)())) {
       log.warn(
-        `watch ${watch.name} tells connection ${grantId}, which can no longer own watches — holding it`,
+        `watch ${watch.name} tells connection ${grantId}${agent ? ` for agent ${agent.agent}` : ""}, which can no longer own watches — holding it`,
       );
       await deps.hold(watch.id, ANCHOR_CONNECTION_GONE_NOTE);
       return null;
     }
     return {
-      owner: { kind: "connection", grantId },
+      owner: { kind: "connection", grantId, ...(agent ? { agent } : {}) },
       instruction: connectionWakeInstruction(purpose),
       bindings: {},
       authoredBy: "integration",
@@ -1365,7 +1408,11 @@ export function createWakeAnchors(deps: WakeAnchorsDeps): WakeAnchors {
       canonicalBindings(standing.bindings) === canonicalBindings(expected.bindings) &&
       // A connection's record must tell the connection the definition names.
       (declared.kind !== "connection" ||
-        sameOwner(standing.owner, { kind: "connection", grantId: declared.grantId })) &&
+        sameOwner(standing.owner, {
+          kind: "connection",
+          grantId: declared.grantId,
+          ...(declared.agent ? { agent: declared.agent } : {}),
+        })) &&
       standing.evidence === wakeEvidence(watch.dsl)
     ) {
       return 0;

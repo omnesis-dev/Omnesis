@@ -627,6 +627,25 @@ const deliverySchema = z
          * when the watch is reviewed and read by the privacy reviewer.
          */
         purpose: z.string().min(1).max(500).optional(),
+        /**
+         * The agent that asked, when the connection is an agent host running
+         * many agents: the host's issuer, the person the agent acts for and
+         * the agent. The watch is that agent's alone, and every firing names
+         * it so the host can route it back.
+         */
+        agent: z
+          .object({
+            issuer: z.string().min(1).max(512),
+            person: z.string().min(1).max(320),
+            agent: z.string().min(1).max(64),
+          })
+          .strict()
+          .optional(),
+        /**
+         * The host's own name for the conversation the agent asked from,
+         * carried verbatim into every firing; nothing reads it.
+         */
+        thread: z.string().min(1).max(200).optional(),
       })
       .strict(),
   ])

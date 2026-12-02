@@ -211,4 +211,31 @@ describe("a connected app's event delivery", () => {
       ),
     ).toThrow();
   });
+
+  it("names an agent host's agent and its thread, bounded", () => {
+    const agent = {
+      issuer: "https://host.example.com",
+      person: "maya@example.com",
+      agent: "instance:planner",
+    };
+    expect(
+      watchDslSchema.parse(
+        watchWith({ kind: "mcp-event", connection: "grant-0001", agent, thread: "thread-42" }),
+      ).watch.delivery,
+    ).toEqual({ kind: "mcp-event", connection: "grant-0001", agent, thread: "thread-42" });
+    expect(() =>
+      watchDslSchema.parse(
+        watchWith({ kind: "mcp-event", connection: "grant-0001", thread: "t".repeat(201) }),
+      ),
+    ).toThrow();
+    expect(() =>
+      watchDslSchema.parse(
+        watchWith({
+          kind: "mcp-event",
+          connection: "grant-0001",
+          agent: { ...agent, extra: "no" },
+        }),
+      ),
+    ).toThrow();
+  });
 });

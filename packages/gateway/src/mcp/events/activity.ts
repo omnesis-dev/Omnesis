@@ -131,6 +131,10 @@ export interface WatchAgentWebhook {
   connection: WatchActivityConnection;
   host: string | null;
   dialect: "mcp" | "chatgpt";
+  /** `owner` for the hook the owner set on the connection; `client` for one the app registered. */
+  registeredBy: "client" | "owner";
+  /** On an agent host, the agent that registered it; null otherwise. */
+  agent: string | null;
   state: "active" | "suspended" | "ended";
   endedReason: string | null;
   createdAt: number;
@@ -369,6 +373,8 @@ interface WebhookRow {
   access_grant_id: string;
   url: string;
   dialect: "mcp" | "chatgpt";
+  registered_by: "client" | "owner";
+  host_agent: string | null;
   suspended_at: number | null;
   terminated_at: number | null;
   terminated_reason: string | null;
@@ -403,6 +409,8 @@ export function listWatchAgentWebhooks(db: Db, limit: number): WatchAgentWebhook
     connection: connectionOf(row.access_grant_id),
     host: hostOf(row.url),
     dialect: row.dialect,
+    registeredBy: row.registered_by,
+    agent: row.host_agent,
     state:
       row.terminated_at !== null ? "ended" : row.suspended_at !== null ? "suspended" : "active",
     endedReason: row.terminated_reason,

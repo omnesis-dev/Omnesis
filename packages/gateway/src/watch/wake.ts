@@ -69,6 +69,8 @@ export interface WatchWakeAnchorPort {
     observation?: Record<string, unknown>;
     /** The label a connected app gave its watch, for the event its record writes. */
     label?: string;
+    /** The thread an agent host's agent asked from, for the event its record writes. */
+    thread?: string;
     firedAt: number;
   }): Promise<{ fired: boolean }>;
 }
@@ -136,6 +138,7 @@ export function agentWakeDelivery(getAnchors: () => WatchWakeAnchorPort | null):
         // without it the agent can be told nothing but that a threshold moved.
         ...(anchor.evidence === "documents" ? {} : { observation: notification.payload }),
         ...(notification.label === undefined ? {} : { label: notification.label }),
+        ...(notification.thread === undefined ? {} : { thread: notification.thread }),
         firedAt: Number.isFinite(firedAt) ? firedAt : Date.now(),
       });
       if (!result.fired) {

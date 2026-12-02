@@ -18,6 +18,12 @@ import {
   subscriptionInterpretationCodec,
 } from "./store-codecs.js";
 import { connectionWatchAuthoritySql } from "./connection-owner.js";
+import {
+  hostWatchAgentOfColumns,
+  sameHostWatchAgent,
+  watchKeeperLive,
+  type HostWatchAgent,
+} from "./host-watch-agent.js";
 import { subscriptionOwnerIdForGrant } from "./store-queries.js";
 import { isWatchV2Plan } from "./watch-v2-plan.js";
 import type { FiringAnswerEvidence } from "../privacy/firing-evidence.js";
@@ -51,6 +57,9 @@ interface FiringAuthorityRow {
   live_evidence_count: number;
   evidence_json: string;
   access_grant_id: string | null;
+  host_issuer: string | null;
+  host_person: string | null;
+  host_agent: string | null;
   owner_id: string;
   subscription_status: string;
   current_revision: number;
@@ -71,17 +80,20 @@ interface FiringAuthorityRow {
 
 /**
  * Everything a firing's disclosure rests on, checked at `now`: the firing
- * belongs to a record this connection owns, the connection may still own
- * watches, the record is active on the revision that fired, its approval
- * stands, the firing was not blocked, and every document it named still
- * exists.
+ * belongs to a record this connection owns and kept for exactly this caller
+ * (the same agent host agent, or none), the connection — and that agent —
+ * may still own watches, the record is active on the revision that fired,
+ * its approval stands, the firing was not blocked, and every document it
+ * named still exists. Another agent's firing is `not_found`, exactly as
+ * another connection's is, so nothing tells a caller it exists.
  */
 export function validateConnectionFiringAnswerAuthority(
   db: Db,
-  grantId: string,
+  caller: { grantId: string; agent: HostWatchAgent | null },
   firingId: string,
   now: number,
 ): ConnectionFiringAnswerAuthorityResult {
+  const { grantId } = caller;
   const row = db
     .prepare<[number, string], FiringAuthorityRow>(
       `SELECT f.status AS firing_status, f.revision, f.evidence_count,
@@ -91,7 +103,8 @@ export function validateConnectionFiringAnswerAuthority(
               COALESCE((SELECT json_group_array(e.document_id)
                           FROM subscription_firing_evidence e WHERE e.firing_id = f.id), '[]')
                 AS evidence_json,
-              s.access_grant_id, s.owner_id, s.status AS subscription_status,
+              s.access_grant_id, s.host_issuer, s.host_person, s.host_agent,
+              s.owner_id, s.status AS subscription_status,
               s.current_revision, s.expires_at AS subscription_expires_at,
               s.revoked_at AS subscription_revoked_at,
               r.compiled_plan_json, r.interpretation_json,
@@ -110,10 +123,17 @@ export function validateConnectionFiringAnswerAuthority(
         WHERE f.id = ?`,
     )
     .get(now, firingId);
-  if (!row || row.access_grant_id !== grantId) return { outcome: "not_found" };
+  if (
+    !row ||
+    row.access_grant_id !== grantId ||
+    !sameHostWatchAgent(hostWatchAgentOfColumns(row), caller.agent)
+  ) {
+    return { outcome: "not_found" };
+  }
   const unavailable = { outcome: "unavailable" } as const;
   if (
     row.connection_live !== 1 ||
+    (caller.agent !== null && !watchKeeperLive(db, grantId, caller.agent, now)) ||
     row.owner_id !== subscriptionOwnerIdForGrant(grantId) ||
     row.subscription_status !== "active" ||
     row.subscription_revoked_at !== null ||

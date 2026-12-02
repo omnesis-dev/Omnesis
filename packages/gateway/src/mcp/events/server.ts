@@ -31,6 +31,7 @@ import {
   signWebhook,
 } from "./webhook-signing.js";
 import type { McpToolInvocationSubject } from "../../access/types.js";
+import type { HostWatchAgent } from "../../subscriptions/host-watch-agent.js";
 import type { Db } from "../../data/types.js";
 import type { WebhookTransport } from "./webhook-transport.js";
 
@@ -52,6 +53,21 @@ export interface McpEventsConnection {
   grantId: string;
   principalId: string;
   credentialId: string;
+  /**
+   * The agent host's agent calling, on a connection bound to an agent host.
+   * Its webhooks are its own: each receives only its firings, and no other
+   * agent can refresh or remove it.
+   */
+  agent?: HostWatchAgent;
+}
+
+/**
+ * Whose webhooks a subscription id is scoped to: the connection, and on an
+ * agent host the agent, so two agents naming the same URL hold two webhooks.
+ */
+function webhookOwnerKey(connection: McpEventsConnection): string {
+  const { grantId, agent } = connection;
+  return agent ? JSON.stringify([grantId, agent.issuer, agent.person, agent.agent]) : grantId;
 }
 
 export interface McpEventsHandlerDeps {
@@ -166,7 +182,7 @@ export function registerMcpEventsHandlers(server: McpServer, deps: McpEventsHand
       const args = eventArguments(name, rawArguments);
       return {
         webhookId: eventSubscriptionId({
-          ownerKey: deps.connection.grantId,
+          ownerKey: webhookOwnerKey(deps.connection),
           url,
           name: WATCH_FIRED_EVENT,
           canonicalArguments: canonicalArguments(args),
@@ -242,7 +258,7 @@ export function registerMcpEventsHandlers(server: McpServer, deps: McpEventsHand
     }
     const argumentsJson = canonicalArguments(args);
     const id = eventSubscriptionId({
-      ownerKey: deps.connection.grantId,
+      ownerKey: webhookOwnerKey(deps.connection),
       url,
       name: WATCH_FIRED_EVENT,
       canonicalArguments: argumentsJson,
@@ -265,6 +281,7 @@ export function registerMcpEventsHandlers(server: McpServer, deps: McpEventsHand
       grantId: deps.connection.grantId,
       principalId: deps.connection.principalId,
       credentialId: deps.connection.credentialId,
+      agent: deps.connection.agent ?? null,
       name: WATCH_FIRED_EVENT,
       argumentsJson,
       watchId: args.watchId ?? null,
@@ -315,7 +332,7 @@ export function registerMcpEventsHandlers(server: McpServer, deps: McpEventsHand
       async () => {
         const args = eventArguments(input.name, input.arguments);
         const id = eventSubscriptionId({
-          ownerKey: deps.connection.grantId,
+          ownerKey: webhookOwnerKey(deps.connection),
           url: input.delivery.url,
           name: WATCH_FIRED_EVENT,
           canonicalArguments: canonicalArguments(args),

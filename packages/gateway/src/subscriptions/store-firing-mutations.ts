@@ -21,6 +21,12 @@ import {
   subscriptionConditionCodec,
 } from "./store-codecs.js";
 import { connectionWatchAuthoritySql } from "./connection-owner.js";
+import {
+  hostWatchAgentOfColumns,
+  watchKeeperLive,
+  type HostWatchAgent,
+} from "./host-watch-agent.js";
+import { connectionWatchReceivers } from "./watch-route.js";
 import { isWatchV2Plan } from "./watch-v2-plan.js";
 import { stampFiringRoute } from "./store-firing-delivery.js";
 import type { Db } from "../data/types.js";
@@ -107,6 +113,9 @@ function fireSubscriptionInTransaction(
         owner_id: string;
         integration_device_id: string | null;
         access_grant_id: string | null;
+        host_issuer: string | null;
+        host_person: string | null;
+        host_agent: string | null;
         connection_live: number | null;
         condition_json: string;
         grant_policy_revision: string | null;
@@ -119,6 +128,7 @@ function fireSubscriptionInTransaction(
     >(
       `SELECT s.current_revision, s.status, s.expires_at, r.workflow_id,
               s.owner_id, s.integration_device_id, s.access_grant_id,
+              s.host_issuer, s.host_person, s.host_agent,
               CASE WHEN s.access_grant_id IS NULL THEN NULL
                    ELSE ${connectionWatchAuthoritySql("s.access_grant_id")} END AS connection_live,
               r.condition_json,
@@ -152,6 +162,16 @@ function fireSubscriptionInTransaction(
   // is revoked in the access store, which tells nobody, so this is asked at
   // the moment a firing would be written.
   if (row.access_grant_id !== null && row.connection_live !== 1) {
+    return { outcome: "grant_unavailable" };
+  }
+  // A record kept for an agent host's agent fires only while that agent may
+  // keep watches: its own access level, cut by the connection's, says so.
+  const keeper = hostWatchAgentOfColumns(row);
+  if (
+    row.access_grant_id !== null &&
+    keeper !== null &&
+    !watchKeeperLive(db, row.access_grant_id, keeper, input.firedAt)
+  ) {
     return { outcome: "grant_unavailable" };
   }
   const plan = parseStoredSubscriptionJson(
@@ -259,6 +279,8 @@ function fireSubscriptionInTransaction(
         "condition",
       ).description,
       label: input.label ?? null,
+      thread: input.thread ?? null,
+      agent: keeper,
       matchCount: uniqueEvidence.size,
     });
     deliveryPayload = { firingId: input.firingId, eventId };
@@ -330,8 +352,13 @@ export function watchFiredEventId(firingId: string): string {
  * endpoint that wants it.
  *
  * The payload is identifiers and the connection's own words — the condition
- * sentence it asked for and the label it gave — never corpus content. What the
- * watch saw is released only as an answer the connection asks Answer for.
+ * sentence it asked for, the label it gave and, on an agent host, the person,
+ * the agent and the thread the watch is kept for, so the host can route it
+ * back — never corpus content. What the watch saw is released only as an
+ * answer the connection asks Answer for.
+ *
+ * It is queued to the route the firing takes: the keeper's own webhooks, or
+ * failing those the connection's hook (see {@link connectionWatchReceivers}).
  *
  * Returns the event id.
  */
@@ -346,6 +373,8 @@ function writeConnectionEvent(
     recordedAt: number;
     condition: string;
     label: string | null;
+    thread: string | null;
+    agent: HostWatchAgent | null;
     matchCount: number;
   },
 ): string {
@@ -357,6 +386,9 @@ function writeConnectionEvent(
     condition: input.condition,
     label: input.label,
     matchCount: input.matchCount,
+    ...(input.agent
+      ? { person: input.agent.person, agent: input.agent.agent, thread: input.thread }
+      : {}),
   };
   const sequence = Number(
     db
@@ -383,25 +415,13 @@ function writeConnectionEvent(
   db.prepare("UPDATE subscription_firings SET status = 'delivered' WHERE id = ?").run(
     input.firingId,
   );
-  const endpoints = db
-    .prepare<[string, string, number, string, number], { id: string; dialect: string }>(
-      `SELECT id, dialect FROM mcp_event_subscriptions
-        WHERE access_grant_id = ?
-          AND event_name = ?
-          AND terminated_at IS NULL
-          AND (refresh_before IS NULL OR refresh_before > ?)
-          AND (json_extract(arguments_json, '$.watchId') IS NULL
-               OR json_extract(arguments_json, '$.watchId') = ?)
-        ORDER BY created_at, id
-        LIMIT ?`,
-    )
-    .all(
-      input.grantId,
-      WATCH_FIRED_EVENT,
-      input.firedAt,
-      input.watchId,
-      MAX_EVENT_ENDPOINTS_PER_FIRING,
-    );
+  const { endpoints } = connectionWatchReceivers(db, {
+    grantId: input.grantId,
+    watchId: input.watchId,
+    agent: input.agent,
+    now: input.firedAt,
+    limit: MAX_EVENT_ENDPOINTS_PER_FIRING,
+  });
   const enqueue = db.prepare(
     `INSERT INTO mcp_event_deliveries
        (id, event_subscription_id, event_sequence, kind, webhook_id, status, attempts,

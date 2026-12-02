@@ -308,6 +308,12 @@ export interface WatchNotification {
    */
   readonly label?: string;
   /**
+   * The host's name for the conversation an agent host's agent asked from,
+   * carried into the event. Present only on an `mcp-event` firing whose watch
+   * carries one.
+   */
+  readonly thread?: string;
+  /**
    * The documents that made the firing true, if any.
    *
    * Never used by a notification — a banner says what was asked for, not what
@@ -1332,6 +1338,9 @@ export class WatchEngineHost {
           firedAt: firing.firedAt,
           ...(watch.delivery.kind === "mcp-event" && watch.delivery.label !== undefined
             ? { label: watch.delivery.label }
+            : {}),
+          ...(watch.delivery.kind === "mcp-event" && watch.delivery.thread !== undefined
+            ? { thread: watch.delivery.thread }
             : {}),
           documentIds: firing.documentIds,
           payload: firing.payload,

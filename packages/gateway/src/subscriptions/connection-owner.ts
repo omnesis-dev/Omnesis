@@ -19,7 +19,9 @@
  * return.
  *
  * One SQL spelling for each, for every reader and writer that asks, so the
- * firing path, the revocation sweep and the service cannot disagree. Every use
+ * firing path, the revocation sweep and the service cannot disagree. Whether
+ * an agent host's agent may keep watches builds on the second: see
+ * `host-watch-agent.ts`. Every use
  * is a fresh check at the moment it matters — access is revoked in the access
  * store, which tells nobody, so nothing here caches the answer.
  */
@@ -60,25 +62,6 @@ export function connectionWatchAuthoritySql(grantColumn: string): string {
   )`;
 }
 
-/** A connection that may own watches right now. */
-export interface WatchConnection {
-  readonly grantId: string;
-  readonly principalId: string;
-  /** The grant's display name, for an operator reading an approval. */
-  readonly name: string;
-}
-
-/** The connection behind `grantId` when it may own watches at `now`, else null. */
-export function liveWatchConnection(db: Db, grantId: string, now: number): WatchConnection | null {
-  const row = db
-    .prepare<[string, number], { id: string; principal_id: string; name: string }>(
-      `SELECT g.id, g.principal_id, g.name FROM access_grants g
-        WHERE g.id = ? AND ${connectionWatchAuthoritySql("g.id")}`,
-    )
-    .get(grantId, now);
-  return row ? { grantId: row.id, principalId: row.principal_id, name: row.name } : null;
-}
-
 /**
  * Whether the grant behind `grantId` and its principal are live at `now`,
  * whatever its rules grant. False once the connection is gone for good.
@@ -92,19 +75,4 @@ export function connectionGrantLive(db: Db, grantId: string, now: number): boole
       )
       .get(grantId, now) !== undefined
   );
-}
-
-/**
- * Who approves the connection's watches, as its Answer rule says: `policy`
- * lets the privacy policy decide each one, `ask` brings every one to the
- * owner. Null when the grant has no Answer rule with watches on.
- */
-export function connectionWatchApproval(db: Db, grantId: string): "policy" | "ask" | null {
-  const row = db
-    .prepare<[string], { watches: string }>(
-      `SELECT watches FROM access_grant_capabilities
-        WHERE grant_id = ? AND capability = 'answer'`,
-    )
-    .get(grantId);
-  return row?.watches === "policy" || row?.watches === "ask" ? row.watches : null;
 }

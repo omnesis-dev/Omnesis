@@ -55,6 +55,7 @@ function webhook(id: string, url: string) {
     grantId: "grant-a",
     principalId: "principal-a",
     credentialId: "cred-a",
+    agent: null,
     name: WATCH_FIRED_EVENT,
     argumentsJson: "{}",
     watchId: null,

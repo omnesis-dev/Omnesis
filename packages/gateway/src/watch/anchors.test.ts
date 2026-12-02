@@ -1338,9 +1338,31 @@ describe("a watch a connected app owns", () => {
     expect(wakeDelivery(dsl)).toEqual({
       kind: "connection",
       grantId: "grant-example",
+      agent: null,
+      thread: null,
       label: null,
       purpose: null,
     });
+  });
+
+  it("reads the agent keeping it and its thread from the delivery block", () => {
+    const base = connectionWatch("grant-example").dsl as { watch: Record<string, unknown> };
+    const agent = {
+      issuer: "https://agents.example.com",
+      person: "maya@example.com",
+      agent: "instance:planner",
+    };
+    const dsl = {
+      watch: {
+        ...base.watch,
+        delivery: {
+          ...(base.watch.delivery as Record<string, unknown>),
+          agent,
+          thread: "thread-42",
+        },
+      },
+    };
+    expect(wakeDelivery(dsl)).toMatchObject({ kind: "connection", agent, thread: "thread-42" });
   });
 
   it("tells the reviewer what the app says it wants the watch for", () => {

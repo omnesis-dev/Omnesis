@@ -3,6 +3,7 @@
 
 import * as z from "zod/v4";
 import { describeWatchRoute } from "../subscriptions/watch-route.js";
+import { MAX_WATCH_THREAD_CHARS } from "../subscriptions/host-watch-agent.js";
 import { WATCH_FIRED_EVENT } from "./events/protocol.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type {
@@ -29,6 +30,7 @@ export const WATCHES_MCP_INSTRUCTIONS =
   "call ask_omnesis with that firingId. Keep what to do about a firing in your own instructions: Omnesis does not store them. " +
   "When you create a watch, say in purpose why the user wants it and what you will do when it fires; the user sees it when approving. " +
   "Each watch says in route where its firings go; test_watch_route sends a test firing through it. " +
+  "On an agent host, each agent keeps and sees only its own watches; pass target.thread with create_watch and every firing carries the person, the agent and that thread. " +
   "Use list_watches, get_watch, update_watch (pause or resume) and delete_watch to manage watches you created.";
 
 const watchId = z.string().min(1).max(128);
@@ -60,6 +62,19 @@ export const createWatchInputSchema = z.strictObject({
     .max(160)
     .regex(/^[A-Za-z0-9._:-]+$/u)
     .describe("Stable idempotency key. Reuse it when retrying the same request."),
+  target: z
+    .strictObject({
+      thread: z
+        .string()
+        .min(1)
+        .max(MAX_WATCH_THREAD_CHARS)
+        .refine((value) => value.trim().length > 0, "Thread must not be blank.")
+        .describe(
+          "An agent host's own name for the conversation this watch belongs to. Every firing carries it back, so the host can deliver the firing there.",
+        ),
+    })
+    .optional()
+    .describe("Where the firings belong, for an agent host that runs many agents."),
 });
 
 export const watchIdInputSchema = z.strictObject({ watchId });
@@ -71,6 +86,7 @@ export const updateWatchInputSchema = z.strictObject({
 
 const routeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("webhook"), host: z.string(), suspended: z.boolean() }),
+  z.object({ kind: z.literal("hook"), host: z.string(), suspended: z.boolean() }),
   z.object({ kind: z.literal("none") }),
 ]);
 
@@ -85,6 +101,7 @@ const watchViewSchema = z.object({
   lastFiredAt: z.string().nullable(),
   firingCount: z.number().int().nonnegative(),
   heldReason: z.string().optional(),
+  thread: z.string().nullable().describe("The thread named when the watch was created."),
 });
 
 /**
@@ -111,6 +128,7 @@ export interface McpWatchClient {
     condition: string;
     label?: string;
     purpose?: string;
+    thread?: string;
     requestId: string;
   }): Promise<ConnectionWatchStart>;
   testRoute(watchId: string): Promise<WatchRouteTest>;
@@ -226,6 +244,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
           condition: args.condition.trim(),
           ...(args.label ? { label: args.label.trim() } : {}),
           ...(args.purpose ? { purpose: args.purpose.trim() } : {}),
+          ...(args.target ? { thread: args.target.thread.trim() } : {}),
           requestId: args.requestId,
         });
         if (started.status === "compiling") {
@@ -260,7 +279,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
     "list_watches",
     {
       title: "WATCHES — List your watches",
-      description: "List the watches this connection created, with their status.",
+      description: "List your watches, with their status.",
       inputSchema: z.strictObject({}),
       outputSchema: z.object({ watches: z.array(watchViewSchema) }),
       annotations: readAnnotations,
@@ -282,7 +301,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
     "get_watch",
     {
       title: "WATCHES — Get a watch",
-      description: "Read one watch this connection created.",
+      description: "Read one of your watches.",
       inputSchema: watchIdInputSchema,
       outputSchema: watchViewSchema,
       annotations: readAnnotations,
@@ -327,7 +346,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
     {
       title: "WATCHES — Pause or resume a watch",
       description:
-        "Pause or resume a watch this connection created. To change what a watch looks for, delete it and create a new one.",
+        "Pause or resume one of your watches. To change what a watch looks for, delete it and create a new one.",
       inputSchema: updateWatchInputSchema,
       outputSchema: watchViewSchema,
       annotations: writeAnnotations,
@@ -348,7 +367,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
     "delete_watch",
     {
       title: "WATCHES — Delete a watch",
-      description: "Delete a watch this connection created. It stops firing at once.",
+      description: "Delete one of your watches. It stops firing at once.",
       inputSchema: watchIdInputSchema,
       outputSchema: z.object({ watchId: z.string(), deleted: z.literal(true) }),
       annotations: { ...writeAnnotations, destructiveHint: true },

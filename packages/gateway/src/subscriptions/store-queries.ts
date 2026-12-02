@@ -6,6 +6,12 @@ import { externalAgentIdentity } from "../privacy/presentation.js";
 import { getDocumentTitlesAndSources } from "../data/repositories/DocumentRepository.js";
 import { isWatchV2Plan, watchV2FiringSeq } from "./watch-v2-plan.js";
 import {
+  hostWatchAgentColumns,
+  hostWatchAgentOfColumns,
+  hostWatchAgentSql,
+  type HostWatchAgent,
+} from "./host-watch-agent.js";
+import {
   conditionEvidenceKind,
   planEvidenceRule,
   parseStoredSubscriptionJson,
@@ -80,12 +86,17 @@ export function subscriptionOwnerIdOf(owner: SubscriptionOwner): string {
 export function subscriptionOwnerPredicate(
   owner: SubscriptionOwner,
   alias = "s",
-): { sql: string; param: string } {
+): { sql: string; params: Array<string | null> } {
   switch (owner.kind) {
     case "device":
-      return { sql: `${alias}.integration_device_id = ?`, param: owner.deviceId };
+      return { sql: `${alias}.integration_device_id = ?`, params: [owner.deviceId] };
     case "connection":
-      return { sql: `${alias}.access_grant_id = ?`, param: owner.grantId };
+      // A connection's own records and each of its agents' are apart: a call
+      // reaches only the records kept for exactly whoever made it.
+      return {
+        sql: `${alias}.access_grant_id = ? AND ${hostWatchAgentSql(alias)}`,
+        params: [owner.grantId, ...hostWatchAgentColumns(owner.agent)],
+      };
     default:
       return assertNever(owner);
   }
@@ -297,7 +308,7 @@ const CURRENT_SUBSCRIPTION_SELECT = `
          r.condition_json, r.reaction_json, r.interpretation_json,
          cr.id AS compile_run_id, r.privacy_categories_json, r.policy_revision,
          d.name AS integration_name, d.kind AS integration_kind,
-         ag.name AS connection_name,
+         ag.name AS connection_name, s.host_issuer, s.host_person, s.host_agent,
          w.name AS workflow_name, w.purpose AS workflow_purpose,
          (SELECT COUNT(*) FROM subscription_firings f WHERE f.subscription_id = s.id)
            AS firing_count,
@@ -542,6 +553,9 @@ function projectOwner(
     | "integration_name"
     | "integration_kind"
     | "connection_name"
+    | "host_issuer"
+    | "host_person"
+    | "host_agent"
   >,
 ): Pick<SubscriptionDetail, "integrationDevice" | "connection"> {
   if (row.integration_device_id !== null) {
@@ -556,8 +570,17 @@ function projectOwner(
   }
   return {
     integrationDevice: null,
-    connection: { grantId: row.access_grant_id ?? "", name: row.connection_name ?? "" },
+    connection: {
+      grantId: row.access_grant_id ?? "",
+      name: row.connection_name ?? "",
+      ...withHostAgent(hostWatchAgentOfColumns(row)),
+    },
   };
+}
+
+/** The agent field of a connection owner, present only when an agent keeps the record. */
+function withHostAgent(agent: HostWatchAgent | null): { agent?: HostWatchAgent } {
+  return agent ? { agent: { issuer: agent.issuer, person: agent.person, agent: agent.agent } } : {};
 }
 
 export function getSubscriptionForOwner(
@@ -568,11 +591,11 @@ export function getSubscriptionForOwner(
 ): SubscriptionDetail | null {
   const predicate = subscriptionOwnerPredicate(owner);
   const row = db
-    .prepare<[string, string], StoredSubscriptionRow>(
+    .prepare<Array<string | null>, StoredSubscriptionRow>(
       `${CURRENT_SUBSCRIPTION_SELECT}
        WHERE s.id = ? AND ${predicate.sql}`,
     )
-    .get(subscriptionId, predicate.param);
+    .get(subscriptionId, ...predicate.params);
   if (!row) return null;
   return projectSubscriptionDetail(db, row, now);
 }
@@ -580,12 +603,12 @@ export function getSubscriptionForOwner(
 export function listSubscriptionsForOwner(db: Db, owner: SubscriptionOwner): SubscriptionSummary[] {
   const predicate = subscriptionOwnerPredicate(owner);
   return db
-    .prepare<[string], StoredSubscriptionRow>(
+    .prepare<Array<string | null>, StoredSubscriptionRow>(
       `${CURRENT_SUBSCRIPTION_SELECT}
        WHERE ${predicate.sql} AND ${NOT_AN_OPERATOR_WATCH_ANCHOR}
        ORDER BY s.updated_at DESC, s.id`,
     )
-    .all(predicate.param)
+    .all(...predicate.params)
     .map(projectSubscription);
 }
 
@@ -669,7 +692,7 @@ const APPROVAL_SELECT = `
          r.condition_json, r.reaction_json, r.interpretation_json, r.grounding_json,
          r.privacy_categories_json, r.policy_revision,
          d.name AS integration_name, d.kind AS integration_kind,
-         ag.name AS connection_name,
+         ag.name AS connection_name, s.host_issuer, s.host_person, s.host_agent,
          w.name AS workflow_name, w.purpose AS workflow_purpose,
          ${approvalDecisionColumns("a")}
     FROM subscription_approvals a

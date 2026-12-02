@@ -84,6 +84,7 @@ function subscribe(overrides: Partial<WebhookSubscribeInput> = {}) {
     grantId: "grant-a",
     principalId: "principal-grant-a",
     credentialId: "cred-a",
+    agent: null,
     name: WATCH_FIRED_EVENT,
     argumentsJson: "{}",
     watchId: null,

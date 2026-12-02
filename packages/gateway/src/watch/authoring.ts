@@ -186,6 +186,16 @@ function deliveryBlock(delivery: AuthorWatchDelivery): WatchDelivery {
         connection: delivery.wake.grantId,
         ...(delivery.label === undefined ? {} : { label: delivery.label }),
         ...(delivery.purpose === undefined ? {} : { purpose: delivery.purpose }),
+        ...(delivery.wake.agent === undefined
+          ? {}
+          : {
+              agent: {
+                issuer: delivery.wake.agent.issuer,
+                person: delivery.wake.agent.person,
+                agent: delivery.wake.agent.agent,
+              },
+            }),
+        ...(delivery.thread === undefined ? {} : { thread: delivery.thread }),
       };
     default:
       return assertNever(delivery);
@@ -279,6 +289,8 @@ export type AuthorWatchDelivery =
       readonly label?: string;
       /** What the connection wants the watch for. */
       readonly purpose?: string;
+      /** The host's name for the conversation an agent host's agent asked from. */
+      readonly thread?: string;
     }
   | {
       readonly kind: "omnesis-notify";
