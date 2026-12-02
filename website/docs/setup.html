@@ -496,6 +496,14 @@
           </li>
         </ol>
         <p>
+          Remote access is ready only after the public address answers with a trusted certificate.
+          The gateway briefly checks DNS challenge visibility through its local resolver, then asks
+          the certificate authority to validate public DNS even if the local answer is still cached.
+          If certificate setup fails, local access keeps working and the gateway retries. Run
+          <code>omnesis cloud status</code> to inspect it and <code>omnesis cloud renew</code> to
+          retry immediately; no account reset is needed.
+        </p>
+        <p>
           If you chose to create an account but signed in to one you already had, the gateway links
           to that account and the invite is not used. The portal says so once when connecting
           completes, and the CLI prints it.

@@ -152,18 +152,104 @@ test("malicious authorization identifiers, wildcards and absent DNS challenges a
     issueAcmeCertificate({ ...options(), hostname: "*.example.test" }),
   ).rejects.toThrow();
 });
-test("DNS propagation retries errors and mismatches, caps polling and always cleans a published record", async () => {
+test("DNS propagation retries transient errors and mismatches before asking the CA", async () => {
   mocks.resolveTxt
     .mockRejectedValueOnce(new Error("temporary DNS error"))
     .mockResolvedValueOnce([["other"]])
     .mockResolvedValue([[digest]]);
   await issueAcmeCertificate(options());
   expect(mocks.sleep).toHaveBeenCalledTimes(2);
-  mocks.resolveTxt.mockResolvedValue([["other"]]);
-  mocks.client.getAuthorizations.mockReset().mockResolvedValue([authorization]);
-  await expect(issueAcmeCertificate(options())).rejects.toThrow("propagation limit");
-  expect(presenter.remove).toHaveBeenCalledTimes(2);
+  expect(presenter.remove).toHaveBeenCalledOnce();
 });
+test("slow propagation retains the readiness allowance before asking the CA", async () => {
+  let lookups = 0;
+  mocks.resolveTxt.mockImplementation(async () => (++lookups > 20 ? [[digest]] : []));
+  mocks.client.completeChallenge.mockImplementation(async () => {
+    expect(lookups).toBe(21);
+  });
+  expect(await issueAcmeCertificate(options())).toBe("public-certificate");
+  expect(mocks.sleep).toHaveBeenCalledTimes(20);
+});
+test.each(["cached absence", "cached old TXT", "resolver outage"])(
+  "the CA can validate public DNS despite a local %s",
+  async (scenario) => {
+    if (scenario === "cached old TXT") mocks.resolveTxt.mockResolvedValue([["old-proof"]]);
+    else
+      mocks.resolveTxt.mockRejectedValue(
+        Object.assign(new Error("local DNS unavailable"), {
+          code: scenario === "cached absence" ? "ENODATA" : "ETIMEOUT",
+        }),
+      );
+    expect(await issueAcmeCertificate(options())).toBe("public-certificate");
+    expect(mocks.client.completeChallenge).toHaveBeenCalledWith(challenge);
+    expect(presenter.remove).toHaveBeenCalledOnce();
+    expect(presenter.remove.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mocks.client.completeChallenge.mock.invocationCallOrder[0]!,
+    );
+  },
+);
+test("a stale local TXT answer never bypasses a CA rejection", async () => {
+  mocks.resolveTxt.mockResolvedValue([["old-proof"]]);
+  mocks.client.getAuthorizations
+    .mockReset()
+    .mockResolvedValueOnce([authorization])
+    .mockResolvedValue([{ ...authorization, status: "invalid" }]);
+  await expect(issueAcmeCertificate(options())).rejects.toThrow("order failed");
+  expect(mocks.client.completeChallenge).toHaveBeenCalledOnce();
+  expect(mocks.client.getCertificate).not.toHaveBeenCalled();
+  expect(presenter.remove).toHaveBeenCalledOnce();
+});
+test("failed DNS publication never asks the CA to validate", async () => {
+  presenter.create.mockRejectedValue(new Error("publication failed"));
+  await expect(issueAcmeCertificate(options())).rejects.toThrow("publication failed");
+  expect(mocks.client.completeChallenge).not.toHaveBeenCalled();
+  expect(mocks.client.getCertificate).not.toHaveBeenCalled();
+  expect(presenter.remove).not.toHaveBeenCalled();
+});
+test.each(["local readiness", "overall issuance"])(
+  "%s timeout cancels an in-flight DNS request and preserves its own cancellation boundary",
+  async (scope) => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const overall = new AbortController();
+    const local = new AbortController();
+    const timer = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockImplementationOnce((ms) => {
+        expect(ms).toBe(120_000);
+        return overall.signal;
+      })
+      .mockImplementationOnce((ms) => {
+        expect(ms).toBe(60_000);
+        return local.signal;
+      })
+      .mockImplementation(timeout);
+    mocks.resolveTxt.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          mocks.cancel.mockImplementationOnce(() => reject(new Error("DNS request cancelled")));
+          queueMicrotask(() =>
+            (scope === "local readiness" ? local : overall).abort(new Error("deadline reached")),
+          );
+        }),
+    );
+    try {
+      const issuance = issueAcmeCertificate(options());
+      if (scope === "local readiness") {
+        await expect(issuance).resolves.toBe("public-certificate");
+        expect(mocks.client.completeChallenge).toHaveBeenCalledOnce();
+      } else {
+        await expect(issuance).rejects.toThrow("deadline reached");
+        expect(mocks.client.completeChallenge).not.toHaveBeenCalled();
+        expect(mocks.client.getCertificate).not.toHaveBeenCalled();
+      }
+      expect(mocks.cancel).toHaveBeenCalledOnce();
+      expect(presenter.remove).toHaveBeenCalledWith("lease-id", expect.any(AbortSignal));
+      expect(presenter.remove.mock.calls[0]![1].aborted).toBe(false);
+    } finally {
+      timer.mockRestore();
+    }
+  },
+);
 test("CA rejection and status polling limits clean the lease; cancellation also cancels in-progress DNS", async () => {
   mocks.client.getAuthorizations
     .mockReset()

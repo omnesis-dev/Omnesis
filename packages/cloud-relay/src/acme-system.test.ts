@@ -48,177 +48,182 @@ async function peer(port: number, hostname: string, ca: string): Promise<string>
     socket.destroy();
   }
 }
-test("real gateway-only ACME DNS01 issuance plus opaque tunnel keeps direct TLS clients and public SNI clients online together", async () => {
-  const gatewayId = randomUUID(),
-    hostname = hostedGatewayHostname(gatewayId, "relay.example.test"),
-    tls = tlsFiles(directory),
-    directCertificate = await readFile(tls.certFile, "utf8"),
-    key = await readFile(tls.keyFile, "utf8");
-  const records = new Map<string, string>(),
-    authority = await localAcmeAuthority(directory, hostname, records);
-  const providerRecords = new Map<string, Record<string, unknown>>(),
-    relayDnsToken = "fixture-relay-only-DNS-edit-token";
-  const providerFetch = vi.fn<typeof fetch>(async (url, init) => {
-    expect(init!.headers).toMatchObject({ authorization: `Bearer ${relayDnsToken}` });
-    if (init?.method === "POST") {
-      const body = JSON.parse(String(init.body)),
-        id = randomBytes(16).toString("hex");
-      providerRecords.set(id, { id, ...body });
-      records.set(id, body.content);
-      return Response.json({ success: true, result: { id, ...body } });
-    }
-    if (init?.method === "DELETE") {
-      const id = String(url).split("/").at(-1)!;
-      providerRecords.delete(id);
-      records.delete(id);
-      return Response.json({ success: true, result: { id } });
-    }
-    return Response.json({ success: true, result: [...providerRecords.values()] });
-  });
-  const dns = await AcmeDnsChallenges.open({
-    file: join(directory, "dns-journal"),
-    suffix: "relay.example.test",
-    provider: cloudflareDnsProvider({
-      zoneId: "a".repeat(32),
-      zoneName: "relay.example.test",
-      token: relayDnsToken,
-      fetch: providerFetch,
-    }),
-  });
-  const accounts = new RelayAccounts(":memory:"),
-    relay = createCloudRelay({
-      accounts,
-      sessions: new RelaySessions(randomBytes(32)),
-      acmeDns: dns,
-      allowLoopbackEnrollment: true,
-      relayDomain: "relay.example.test",
-    });
-  const relayUrl = await listen(relay.server);
-  relay.dataServer.listen(0, "127.0.0.1");
-  await once(relay.dataServer, "listening");
-  const publicSni = new GatewayPublicSni();
-  const server = createServer(
-    { cert: directCertificate, key, SNICallback: publicSni.callback },
-    (_req, res) => res.end("gateway-only-plaintext"),
-  );
-  const gatewayUrl = (await listen(server)).replace("http:", "https:");
-  const publicOrigin = `https://${hostname}:${(relay.dataServer.address() as AddressInfo).port}`;
-  const sessionFile = join(directory, "session"),
-    publicCertificateFile = join(directory, "public.crt");
-  const relayRequests: string[] = [];
-  const controlFetch: typeof fetch = async (url, init) => {
-    expect(new URL(String(url)).origin).toBe(relayUrl);
-    expect([
-      "/_relay/v2/key/challenge",
-      "/_relay/v2/key/complete",
-      "/_relay/v2/acme/challenge",
-    ]).toContain(new URL(String(url)).pathname);
-    relayRequests.push(String(init?.body ?? ""));
-    return fetch(url, init);
-  };
-  const controller = await createGatewayAcmeController(
-    {
-      OMNESIS_ACME_DIRECTORY_URL: authority.directoryUrl,
-      OMNESIS_ACME_TERMS_ACCEPTED: "1",
-      OMNESIS_ACME_CERT_FILE: publicCertificateFile,
-      OMNESIS_TLS_CERT: tls.certFile,
-      OMNESIS_TLS_KEY: tls.keyFile,
-      OMNESIS_PUBLIC_BASE_URL: publicOrigin,
-      OMNESIS_CLOUD_RELAY_URL: relayUrl,
-      OMNESIS_CLOUD_RELAY_SESSION_FILE: sessionFile,
-      OMNESIS_CLOUD_RELAY_GATEWAY_ID: gatewayId,
-    },
-    {
-      configDir: directory,
-      fetch: controlFetch,
-      trustedRoots: [authority.root],
-      issuer: (options) =>
-        issueAcmeCertificate({
-          ...options,
-          lookup: async (_host, value) => [...records.values()].includes(value),
-        }),
-      activate: async (material) => {
-        publicSni.activate(material);
-      },
-    },
-  );
-  const source = gatewayKeySessionSource({
-    relayUrl,
-    sessionFile,
-    gatewayId,
-    publicOrigin,
-    certificateFile: publicCertificateFile,
-    privateKeyFile: `${publicCertificateFile}.key`,
-  });
-  const tunnel = new GatewayTunnel({ relayUrl, gatewayUrl, gatewayId, session: source });
-  try {
-    await source();
-    tunnel.start();
-    expect(await controller!.renew(new AbortController().signal)).toBe(true);
-    const port = Number(new URL(gatewayUrl).port),
-      fingerprint = new X509Certificate(directCertificate).fingerprint256;
-    expect(await peer(port, "localhost", directCertificate)).toBe(fingerprint);
-    const publicCertificate = new X509Certificate(await readFile(publicCertificateFile));
-    expect(await peer(port, hostname, authority.root)).toBe(publicCertificate.fingerprint256);
-    const deadline = Date.now() + 5000;
-    for (;;) {
-      try {
-        expect(
-          await peer((relay.dataServer.address() as AddressInfo).port, hostname, authority.root),
-        ).toBe(publicCertificate.fingerprint256);
-        break;
-      } catch (error) {
-        if (Date.now() >= deadline) throw error;
-        await new Promise((resolve) => setTimeout(resolve, 10));
+test.each([true, false])(
+  "real ACME DNS01 issuance keeps direct and public SNI clients online with local DNS visible=%s",
+  async (localDnsVisible) => {
+    const gatewayId = randomUUID(),
+      hostname = hostedGatewayHostname(gatewayId, "relay.example.test"),
+      tls = tlsFiles(directory),
+      directCertificate = await readFile(tls.certFile, "utf8"),
+      key = await readFile(tls.keyFile, "utf8");
+    const records = new Map<string, string>(),
+      authority = await localAcmeAuthority(directory, hostname, records);
+    const providerRecords = new Map<string, Record<string, unknown>>(),
+      relayDnsToken = "fixture-relay-only-DNS-edit-token";
+    const providerFetch = vi.fn<typeof fetch>(async (url, init) => {
+      expect(init!.headers).toMatchObject({ authorization: `Bearer ${relayDnsToken}` });
+      if (init?.method === "POST") {
+        const body = JSON.parse(String(init.body)),
+          id = randomBytes(16).toString("hex");
+        providerRecords.set(id, { id, ...body });
+        records.set(id, body.content);
+        return Response.json({ success: true, result: { id, ...body } });
       }
-    }
-    expect(controller!.fingerprintSha256()).toBe(
-      publicCertificate.fingerprint256.replaceAll(":", "").toLowerCase(),
+      if (init?.method === "DELETE") {
+        const id = String(url).split("/").at(-1)!;
+        providerRecords.delete(id);
+        records.delete(id);
+        return Response.json({ success: true, result: { id } });
+      }
+      return Response.json({ success: true, result: [...providerRecords.values()] });
+    });
+    const dns = await AcmeDnsChallenges.open({
+      file: join(directory, "dns-journal"),
+      suffix: "relay.example.test",
+      provider: cloudflareDnsProvider({
+        zoneId: "a".repeat(32),
+        zoneName: "relay.example.test",
+        token: relayDnsToken,
+        fetch: providerFetch,
+      }),
+    });
+    const accounts = new RelayAccounts(":memory:"),
+      relay = createCloudRelay({
+        accounts,
+        sessions: new RelaySessions(randomBytes(32)),
+        acmeDns: dns,
+        allowLoopbackEnrollment: true,
+        relayDomain: "relay.example.test",
+      });
+    const relayUrl = await listen(relay.server);
+    relay.dataServer.listen(0, "127.0.0.1");
+    await once(relay.dataServer, "listening");
+    const publicSni = new GatewayPublicSni();
+    const server = createServer(
+      { cert: directCertificate, key, SNICallback: publicSni.callback },
+      (_req, res) => res.end("gateway-only-plaintext"),
     );
-    expect(await readFile(tls.certFile, "utf8")).toBe(directCertificate);
-    expect(await readFile(tls.keyFile, "utf8")).toBe(key);
-    expect(records.size).toBe(0);
-    expect(authority.requests).toContain("/finalize");
-    expect(authority.requests).toContain("/certificate");
-    const csr = authority.payloads
-      .map((text) => (text ? JSON.parse(text) : {}))
-      .find((value) => value.csr)?.csr;
-    expect(csr).toBeTruthy();
-    const relayBodies = relayRequests.join("\n");
-    for (const secret of [
-      key,
-      await readFile(`${publicCertificateFile}.key`, "utf8"),
-      await readFile(`${publicCertificateFile}.acme-account`, "utf8"),
-      relayDnsToken,
-      csr,
-    ])
-      expect(relayBodies).not.toContain(secret);
-    expect(relayBodies).not.toContain('"csr"');
-    expect(relayBodies).not.toContain('"protected"');
-    expect(providerFetch).toHaveBeenCalled();
+    const gatewayUrl = (await listen(server)).replace("http:", "https:");
+    const publicOrigin = `https://${hostname}:${(relay.dataServer.address() as AddressInfo).port}`;
+    const sessionFile = join(directory, "session"),
+      publicCertificateFile = join(directory, "public.crt");
+    const relayRequests: string[] = [];
+    const controlFetch: typeof fetch = async (url, init) => {
+      expect(new URL(String(url)).origin).toBe(relayUrl);
+      expect([
+        "/_relay/v2/key/challenge",
+        "/_relay/v2/key/complete",
+        "/_relay/v2/acme/challenge",
+      ]).toContain(new URL(String(url)).pathname);
+      relayRequests.push(String(init?.body ?? ""));
+      return fetch(url, init);
+    };
+    const controller = await createGatewayAcmeController(
+      {
+        OMNESIS_ACME_DIRECTORY_URL: authority.directoryUrl,
+        OMNESIS_ACME_TERMS_ACCEPTED: "1",
+        OMNESIS_ACME_CERT_FILE: publicCertificateFile,
+        OMNESIS_TLS_CERT: tls.certFile,
+        OMNESIS_TLS_KEY: tls.keyFile,
+        OMNESIS_PUBLIC_BASE_URL: publicOrigin,
+        OMNESIS_CLOUD_RELAY_URL: relayUrl,
+        OMNESIS_CLOUD_RELAY_SESSION_FILE: sessionFile,
+        OMNESIS_CLOUD_RELAY_GATEWAY_ID: gatewayId,
+      },
+      {
+        configDir: directory,
+        fetch: controlFetch,
+        trustedRoots: [authority.root],
+        issuer: (options) =>
+          issueAcmeCertificate({
+            ...options,
+            lookup: async (_host, value) =>
+              localDnsVisible && [...records.values()].includes(value),
+          }),
+        activate: async (material) => {
+          publicSni.activate(material);
+        },
+      },
+    );
+    const source = gatewayKeySessionSource({
+      relayUrl,
+      sessionFile,
+      gatewayId,
+      publicOrigin,
+      certificateFile: publicCertificateFile,
+      privateKeyFile: `${publicCertificateFile}.key`,
+    });
+    const tunnel = new GatewayTunnel({ relayUrl, gatewayUrl, gatewayId, session: source });
+    try {
+      await source();
+      tunnel.start();
+      expect(await controller!.renew(new AbortController().signal)).toBe(true);
+      const port = Number(new URL(gatewayUrl).port),
+        fingerprint = new X509Certificate(directCertificate).fingerprint256;
+      expect(await peer(port, "localhost", directCertificate)).toBe(fingerprint);
+      const publicCertificate = new X509Certificate(await readFile(publicCertificateFile));
+      expect(await peer(port, hostname, authority.root)).toBe(publicCertificate.fingerprint256);
+      const deadline = Date.now() + 5000;
+      for (;;) {
+        try {
+          expect(
+            await peer((relay.dataServer.address() as AddressInfo).port, hostname, authority.root),
+          ).toBe(publicCertificate.fingerprint256);
+          break;
+        } catch (error) {
+          if (Date.now() >= deadline) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+      }
+      expect(controller!.fingerprintSha256()).toBe(
+        publicCertificate.fingerprint256.replaceAll(":", "").toLowerCase(),
+      );
+      expect(await readFile(tls.certFile, "utf8")).toBe(directCertificate);
+      expect(await readFile(tls.keyFile, "utf8")).toBe(key);
+      expect(records.size).toBe(0);
+      expect(authority.requests).toContain("/finalize");
+      expect(authority.requests).toContain("/certificate");
+      const csr = authority.payloads
+        .map((text) => (text ? JSON.parse(text) : {}))
+        .find((value) => value.csr)?.csr;
+      expect(csr).toBeTruthy();
+      const relayBodies = relayRequests.join("\n");
+      for (const secret of [
+        key,
+        await readFile(`${publicCertificateFile}.key`, "utf8"),
+        await readFile(`${publicCertificateFile}.acme-account`, "utf8"),
+        relayDnsToken,
+        csr,
+      ])
+        expect(relayBodies).not.toContain(secret);
+      expect(relayBodies).not.toContain('"csr"');
+      expect(relayBodies).not.toContain('"protected"');
+      expect(providerFetch).toHaveBeenCalled();
 
-    const publicKey = await readFile(`${publicCertificateFile}.key`, "utf8");
-    const stablePublicPin = controller!.spkiFingerprintSha256();
-    tlsFiles(directory);
-    const renewedDirectCertificate = await readFile(tls.certFile, "utf8"),
-      renewedDirectKey = await readFile(tls.keyFile, "utf8");
-    server.setSecureContext({ cert: renewedDirectCertificate, key: renewedDirectKey });
-    expect(await peer(port, "localhost", renewedDirectCertificate)).toBe(
-      new X509Certificate(renewedDirectCertificate).fingerprint256,
-    );
-    expect(await peer(port, hostname, authority.root)).toBe(publicCertificate.fingerprint256);
-    expect(await controller!.renew(new AbortController().signal)).toBe(false);
-    expect(controller!.spkiFingerprintSha256()).toBe(stablePublicPin);
-    expect(await readFile(`${publicCertificateFile}.key`, "utf8")).toBe(publicKey);
-  } finally {
-    tunnel.stop();
-    await controller?.close();
-    await relay.close();
-    accounts.close();
-    await closeServer(server);
-    await authority.close();
-  }
-});
+      const publicKey = await readFile(`${publicCertificateFile}.key`, "utf8");
+      const stablePublicPin = controller!.spkiFingerprintSha256();
+      tlsFiles(directory);
+      const renewedDirectCertificate = await readFile(tls.certFile, "utf8"),
+        renewedDirectKey = await readFile(tls.keyFile, "utf8");
+      server.setSecureContext({ cert: renewedDirectCertificate, key: renewedDirectKey });
+      expect(await peer(port, "localhost", renewedDirectCertificate)).toBe(
+        new X509Certificate(renewedDirectCertificate).fingerprint256,
+      );
+      expect(await peer(port, hostname, authority.root)).toBe(publicCertificate.fingerprint256);
+      expect(await controller!.renew(new AbortController().signal)).toBe(false);
+      expect(controller!.spkiFingerprintSha256()).toBe(stablePublicPin);
+      expect(await readFile(`${publicCertificateFile}.key`, "utf8")).toBe(publicKey);
+    } finally {
+      tunnel.stop();
+      await controller?.close();
+      await relay.close();
+      accounts.close();
+      await closeServer(server);
+      await authority.close();
+    }
+  },
+  90_000,
+);
 
 test("managed setup discovers hosted routing, enrolls without Google, obtains a real ACME leaf and reconnects with unchanged local ownership", async () => {
   const { GatewayCloudRelayManagement } = await import("./management-service.js");
