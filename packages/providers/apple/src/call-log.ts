@@ -6,6 +6,7 @@
 // that issue turned out wrong, corrected inline below).
 
 import { createHash } from "node:crypto";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import {
   createLogger,
   computeContentHash,
@@ -21,6 +22,7 @@ import { CALL_LOG_FILTER } from "./db-helpers/call-log-db.js";
 import { throwOnOpenFailure, type Db } from "./db-helpers/internal.js";
 import { unavailableStorePage } from "./store-unavailable.js";
 import { cycleProcessedAfter, cycleProcessedBefore } from "./cycle-progress.js";
+import { snapshotRefreshDue } from "./snapshot-refresh.js";
 import type { AppleCallLogSyncCursor, RawCallRecord } from "./types.js";
 import type { AppleProvider } from "./provider.js";
 import type {
@@ -237,6 +239,7 @@ export class AppleCallLogSource {
 
     // One read transaction pins the page's fingerprint, day bodies and
     // inventory to the same SQLite view, even while iCloud changes the WAL.
+    await nextTurn();
     return db.transaction(() => this.readPage(db, cursor))();
   }
 
@@ -353,6 +356,7 @@ export class AppleCallLogSource {
         cycleQueueTotal: totalCalls,
         cycleProcessed: processed,
         lastSnapshotSignature: state?.lastSnapshotSignature,
+        lastSnapshotListedAt: state?.lastSnapshotListedAt,
         dayReconciliationComplete: state?.dayReconciliationComplete,
       } satisfies AppleCallLogSyncCursor;
     } else {
@@ -371,18 +375,24 @@ export class AppleCallLogSource {
         lastModifiedRowId: newWmRowId,
         insertRowIdHighWater: Math.max(insertHighWater, ceiling),
         lastSnapshotSignature: state?.lastSnapshotSignature,
+        lastSnapshotListedAt: state?.lastSnapshotListedAt,
         dayReconciliationComplete: state?.dayReconciliationComplete,
       } satisfies AppleCallLogSyncCursor;
     }
 
     if (!hasMore) {
       const signature = this.dayContentSignature(db, schemaFlags);
-      if (!state?.dayReconciliationComplete || signature !== state.lastSnapshotSignature) {
+      const changed =
+        !state?.dayReconciliationComplete || signature !== state.lastSnapshotSignature;
+      const now = Date.now();
+      const lastListedAt = state?.lastSnapshotListedAt;
+      const presenceDue = snapshotRefreshDue(lastListedAt, now);
+      if (changed || presenceDue) {
         const reconciled = this.reconcileDays(
           db,
           {
             ...nextCursor,
-            dayReconciliation: { afterDay: "", signature },
+            dayReconciliation: { afterDay: "", signature, ...(!changed && { presenceOnly: true }) },
           },
           schemaFlags,
           signature,
@@ -425,7 +435,7 @@ export class AppleCallLogSource {
     return hash.digest("hex");
   }
 
-  /** Rebuild at most one page of complete days; publish absence only after a stable walk. */
+  /** Walk one page of complete days, preserving bodies when only fresh presence is due. */
   private reconcileDays(
     db: Db,
     state: AppleCallLogSyncCursor,
@@ -438,6 +448,7 @@ export class AppleCallLogSource {
     const current = knownSignature ?? this.dayContentSignature(db, schemaFlags);
     const scan = state.dayReconciliation!;
     const after = scan.signature === current ? scan.afterDay : "";
+    const presenceOnly = scan.presenceOnly === true && scan.signature === current;
     // SQLite's date parser rounds fractional milliseconds; floor seconds
     // first so the final submillisecond cannot jump into tomorrow's ID.
     const daySql = `date(floor(${MOD_KEY} + ${APPLE_EPOCH_OFFSET_SECONDS}), 'unixepoch')`;
@@ -448,7 +459,9 @@ export class AppleCallLogSource {
       )
       .all(...params, after, PAGE_SIZE + 1) as { day: string }[];
     const page = days.slice(0, PAGE_SIZE);
-    const documents = page.map(({ day }) => this.buildDayDocument(db, day, schemaFlags));
+    const documents = presenceOnly
+      ? []
+      : page.map(({ day }) => this.buildDayDocument(db, day, schemaFlags));
     const hasMore = days.length > PAGE_SIZE;
     let presentExternalIds: string[] | undefined;
     if (!hasMore) {
@@ -470,9 +483,14 @@ export class AppleCallLogSource {
         ...state,
         affectedDates: [],
         lastSnapshotSignature: hasMore ? state.lastSnapshotSignature : current,
+        lastSnapshotListedAt: hasMore ? state.lastSnapshotListedAt : Date.now(),
         dayReconciliationComplete: hasMore ? state.dayReconciliationComplete : true,
         dayReconciliation: hasMore
-          ? { afterDay: page.at(-1)?.day ?? after, signature: current }
+          ? {
+              afterDay: page.at(-1)?.day ?? after,
+              signature: current,
+              ...(presenceOnly && { presenceOnly: true }),
+            }
           : undefined,
       } satisfies AppleCallLogSyncCursor,
     };
