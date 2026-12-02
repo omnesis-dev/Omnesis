@@ -891,6 +891,7 @@ function App() {
               watchesTab=${route.watchesTab ?? false}
               watchesAvailable=${lab.watches === true}
               directSessionId=${route.directSessionId ?? null}
+              watchReviewId=${route.watchReviewId ?? null}
               waitingAnswers=${attention.answers.count}
             />`
           : route.view === "recordings" && lab.recordings

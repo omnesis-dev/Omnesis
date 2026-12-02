@@ -412,7 +412,22 @@ export function projectSubscription(row: StoredSubscriptionRow): SubscriptionSum
 }
 
 export function projectApprovalSummary(
-  row: Omit<StoredSubscriptionApprovalRow, "grounding_json">,
+  row: Pick<
+    StoredSubscriptionApprovalRow,
+    | "id"
+    | "subscription_id"
+    | "revision"
+    | "status"
+    | "created_at"
+    | "expires_at"
+    | "resolved_at"
+    | "workflow_id"
+    | "integration_name"
+    | "connection_name"
+    | "interpretation_json"
+    | "reviewed"
+    | "resolved_by"
+  >,
   now = Number.NEGATIVE_INFINITY,
 ): SubscriptionApprovalSummary {
   const status = row.status === "pending" && row.expires_at <= now ? "expired" : row.status;
@@ -432,7 +447,29 @@ export function projectApprovalSummary(
     createdAt: row.created_at,
     expiresAt: row.expires_at,
     resolvedAt: row.resolved_at,
+    reviewed: row.reviewed === 1,
+    resolvedBy:
+      row.resolved_by === "policy" || row.resolved_by === "operator"
+        ? row.resolved_by
+        : row.resolved_by === "device"
+          ? "owner"
+          : null,
   };
+}
+
+/**
+ * The decision columns of an approval row aliased `alias`: whether a privacy
+ * review is stored, and who resolved it, from its latest resolution in the
+ * audit trail (served by the trail's per-subscription index).
+ */
+function approvalDecisionColumns(alias: string): string {
+  return `${alias}.privacy_review_json IS NOT NULL AS reviewed,
+         (SELECT json_extract(e.payload_json, '$.resolvedBy')
+            FROM subscription_audit_events e
+           WHERE e.subscription_id = ${alias}.subscription_id
+             AND e.event_type = 'approval_resolved'
+             AND json_extract(e.payload_json, '$.approvalId') = ${alias}.id
+           ORDER BY e.sequence DESC LIMIT 1) AS resolved_by`;
 }
 
 function projectSubscriptionDetail(
@@ -452,11 +489,14 @@ function projectSubscriptionDetail(
         | "created_at"
         | "expires_at"
         | "resolved_at"
+        | "reviewed"
+        | "resolved_by"
       >
     >(
-      `SELECT id, subscription_id, revision, status, created_at, expires_at, resolved_at
-         FROM subscription_approvals
-        WHERE subscription_id = ? AND revision = ?`,
+      `SELECT a.id, a.subscription_id, a.revision, a.status, a.created_at, a.expires_at,
+              a.resolved_at, ${approvalDecisionColumns("a")}
+         FROM subscription_approvals a
+        WHERE a.subscription_id = ? AND a.revision = ?`,
     )
     .get(row.id, row.current_revision);
   const subscription = projectSubscription(row);
@@ -479,12 +519,6 @@ function projectSubscriptionDetail(
       purpose: row.workflow_purpose,
     },
   };
-}
-
-/** What one approval's decision read adds to its row. */
-interface ApprovalDecisionColumns {
-  privacy_review_json: string | null;
-  resolved_by: string | null;
 }
 
 /**
@@ -643,7 +677,8 @@ const APPROVAL_SELECT = `
          r.privacy_categories_json, r.policy_revision,
          d.name AS integration_name, d.kind AS integration_kind,
          ag.name AS connection_name,
-         w.name AS workflow_name, w.purpose AS workflow_purpose
+         w.name AS workflow_name, w.purpose AS workflow_purpose,
+         ${approvalDecisionColumns("a")}
     FROM subscription_approvals a
     JOIN subscriptions s ON s.id = a.subscription_id
     JOIN subscription_revisions r
@@ -659,18 +694,12 @@ export function getSubscriptionApproval(
   now = Number.NEGATIVE_INFINITY,
 ): SubscriptionApprovalDetail | null {
   const row = db
-    .prepare<[string, string], StoredSubscriptionApprovalRow & ApprovalDecisionColumns>(
-      `SELECT * FROM (${APPROVAL_SELECT} WHERE a.id = ?) base,
-         (SELECT privacy_review_json,
-                 (SELECT json_extract(e.payload_json, '$.resolvedBy')
-                    FROM subscription_audit_events e
-                   WHERE e.subscription_id = sa.subscription_id
-                     AND e.event_type = 'approval_resolved'
-                     AND json_extract(e.payload_json, '$.approvalId') = sa.id
-                   ORDER BY e.sequence DESC LIMIT 1) AS resolved_by
-            FROM subscription_approvals sa WHERE sa.id = ?) decision`,
+    .prepare<[string], StoredSubscriptionApprovalRow & { privacy_review_json: string | null }>(
+      `SELECT base.*, sa.privacy_review_json
+         FROM (${APPROVAL_SELECT} WHERE a.id = ?) base
+         JOIN subscription_approvals sa ON sa.id = base.id`,
     )
-    .get(approvalId, approvalId);
+    .get(approvalId);
   if (!row) return null;
   return {
     ...projectApprovalSummary(row, now),
@@ -710,12 +739,6 @@ export function getSubscriptionApproval(
       purpose: row.workflow_purpose,
     },
     privacyReview: parseApprovalReview(row.privacy_review_json),
-    resolvedBy:
-      row.resolved_by === "policy" || row.resolved_by === "operator"
-        ? row.resolved_by
-        : row.resolved_by === "device"
-          ? "owner"
-          : null,
   };
 }
 

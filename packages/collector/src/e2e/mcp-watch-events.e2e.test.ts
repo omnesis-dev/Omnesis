@@ -386,7 +386,7 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
       grantName: "Inbox watches",
       credentialLabel: "Fictional inbox desktop",
       capabilities: ["answer"],
-      keepsWatches: true,
+      watches: "ask",
       clientCapabilities: declaresEvents,
     });
     neighbour = await authorizeMcpClient(gateway, {
@@ -394,7 +394,7 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
       grantName: "Travel watches",
       credentialLabel: "Fictional travel laptop",
       capabilities: ["answer"],
-      keepsWatches: true,
+      watches: "ask",
       clientCapabilities: declaresEvents,
     });
     undeclared = await authorizeMcpClient(gateway, {
@@ -402,7 +402,7 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
       grantName: "Chat-only watches",
       credentialLabel: "Fictional chat browser",
       capabilities: ["answer"],
-      keepsWatches: true,
+      watches: "ask",
     });
     answerOnly = await authorizeMcpClient(gateway, {
       principalName: "Fictional answers-only assistant",

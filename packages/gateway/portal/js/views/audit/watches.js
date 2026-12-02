@@ -4,10 +4,12 @@
 /**
  * The Watches half of the Audit view: what connected agents did with watches.
  *
- * Two parts. The webhooks agents registered come first, because they are the
- * standing state: where Omnesis will reach out when a watch fires. Below them
- * is the record, newest first, of each watch call an agent made and each
- * webhook Omnesis sent, with whether the agent's endpoint took it.
+ * Three parts. The watch reviews come first: every watch an agent asked for,
+ * with who decided it, each opening the same review spine an Answer exchange
+ * gets. The webhooks agents registered follow, because they are the standing
+ * state: where Omnesis will reach out when a watch fires. Below them is the
+ * record, newest first, of each watch call an agent made and each webhook
+ * Omnesis sent, with whether the agent's endpoint took it.
  *
  * Nothing here is corpus content: the gateway sends ids, outcomes and a
  * webhook's host, never its full address or what a watch saw. What an agent
@@ -23,6 +25,8 @@ import { Loading } from "../../components/loading.js";
 import { navigate } from "../../lib/router.js";
 import { useCursorPage } from "../../lib/use-cursor-page.js";
 import { CallerMark, externalAgentName, externalAgentNarrativeName } from "./shared.js";
+import { WatchReviewList } from "./watch-review.js";
+import { SubscriptionApprovalRoute } from "../watches/approval.js";
 import {
   errorMessage,
   formatPrivacyDate,
@@ -329,6 +333,7 @@ export function WatchAuditPane() {
 
   if (webhooks.loading || !activity.loaded) return html`<${Loading} label="Loading watch activity…" />`;
   return html`<div class="privacy-watch-audit">
+    <${WatchReviewList} />
     <section>
       <h2 class="privacy-watch-audit-heading">Webhooks</h2>
       ${webhooks.error
@@ -358,4 +363,15 @@ export function WatchAuditPane() {
       />
     </section>
   </div>`;
+}
+
+const WATCH_AUDIT_BACK = { href: "/portal/audit/watches", label: "Watches" };
+
+/** One watch review, opened from the Audit page; a decision taken here stays on it. */
+export function WatchReviewRoute({ approvalId }) {
+  return html`<${SubscriptionApprovalRoute}
+    approvalId=${approvalId}
+    back=${WATCH_AUDIT_BACK}
+    pathAfterResolve=${() => null}
+  />`;
 }

@@ -366,8 +366,11 @@ export async function authorizeMcpClient(
     grantName: string;
     credentialLabel: string;
     capabilities: TestGrantCapability[];
-    /** Whether the shorthand's Answer rule lets the connection keep watches, each one the owner approves. */
-    keepsWatches?: boolean;
+    /**
+     * Whether the shorthand's Answer rule lets the connection keep watches:
+     * `ask` holds each one for the owner, `policy` lets the privacy policy decide.
+     */
+    watches?: "ask" | "policy";
     /** Exact V2 rules. Omit to retain the all-sources V1 test shorthand. */
     rules?: TestGrantRule[];
     approval?: "short-code" | "authenticated-popup";
@@ -440,7 +443,7 @@ export async function authorizeMcpClient(
             rules:
               input.rules ??
               rulesForCapabilities(input.capabilities, overview.defaultPolicyFamilyId, {
-                keepsWatches: input.keepsWatches,
+                ...(input.watches ? { watches: input.watches } : {}),
               }),
             credentialLabel: input.credentialLabel,
             expiresAt: null,
@@ -782,7 +785,7 @@ export async function completeOAuthAuthorization(
 export function rulesForCapabilities(
   capabilities: TestGrantCapability[],
   defaultPolicyFamilyId: string | undefined,
-  options: { keepsWatches?: boolean } = {},
+  options: { watches?: "ask" | "policy" } = {},
 ): TestGrantRule[] {
   return capabilities.map((capability): TestGrantRule => {
     if (capability !== "answer") {
@@ -795,7 +798,7 @@ export function rulesForCapabilities(
       capability: "answer",
       sources: { mode: "all", sourceIds: [] },
       release: { mode: "reviewed", policyFamilyId: defaultPolicyFamilyId },
-      ...(options.keepsWatches ? { watches: "ask" as const } : {}),
+      ...(options.watches ? { watches: options.watches } : {}),
     };
   });
 }

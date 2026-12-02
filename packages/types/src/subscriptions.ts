@@ -294,6 +294,14 @@ export interface SubscriptionApprovalSummary {
   createdAt: number;
   expiresAt: number;
   resolvedAt: number | null;
+  /** Whether the privacy policy reviewed the request; the review is on the detail. */
+  reviewed: boolean;
+  /**
+   * Who decided the request: the privacy `policy`, the `owner` from a paired
+   * device or the portal, or `operator` for a watch the owner wrote. Null while
+   * it waits, and once it expired undecided.
+   */
+  resolvedBy: "policy" | "owner" | "operator" | null;
 }
 
 /** Trusted approval detail. It still omits the private compiled plan. */
@@ -317,12 +325,6 @@ export interface SubscriptionApprovalDetail extends SubscriptionApprovalSummary 
    * owner approves without one, or one whose review failed.
    */
   privacyReview: PrivacyReviewRecord | null;
-  /**
-   * Who decided the request: the privacy `policy`, the `owner` from a paired
-   * device or the portal, or `operator` for a watch the owner wrote. Null while
-   * it waits, and once it expired undecided.
-   */
-  resolvedBy: "policy" | "owner" | "operator" | null;
 }
 
 export interface SubscriptionFiringSummary {

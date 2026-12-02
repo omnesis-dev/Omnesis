@@ -92,6 +92,16 @@ describe("Privacy portal routes", () => {
     expect(route("/portal/audit/watches/extra").view).not.toBe("privacy");
   });
 
+  test("one watch review is addressable under the Watches tab", () => {
+    expect(route("/portal/audit/watches/reviews/approval%2F1")).toEqual({
+      ...dashboard,
+      watchesTab: true,
+      watchReviewId: "approval/1",
+    });
+    expect(route("/portal/audit/watches/reviews/approval-1/").watchReviewId).toBe("approval-1");
+    expect(route("/portal/audit/watches/reviews/approval-1/extra").view).not.toBe("privacy");
+  });
+
   test("decodes opaque conversation ids without accepting extra segments", () => {
     expect(route("/portal/audit/conversations/conversation%2Fexample")).toEqual({
       ...dashboard,

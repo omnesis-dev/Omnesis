@@ -446,6 +446,23 @@ export function parseRoute() {
     };
   }
 
+  // One watch review, opened from the Audit page's Watches tab.
+  const watchReviewMatch = path.match(/^\/portal\/audit\/watches\/reviews\/([^/]+)\/?$/);
+  if (watchReviewMatch) {
+    const watchReviewId = decodePathSegment(watchReviewMatch[1]);
+    if (watchReviewId === null) return { view: "search" };
+    return {
+      view: "privacy",
+      approvalId: null,
+      conversationId: null,
+      taskId: null,
+      directTab: false,
+      watchesTab: true,
+      watchReviewId,
+      directSessionId: null,
+    };
+  }
+
   // Watch activity by connected agents: the Audit page's Watches tab.
   if (/^\/portal\/audit\/watches\/?$/.test(path)) {
     return {

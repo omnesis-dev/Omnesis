@@ -656,4 +656,8 @@ export interface StoredSubscriptionApprovalRow {
   connection_name: string | null;
   workflow_name: string;
   workflow_purpose: string;
+  /** 1 when a privacy review of the request is stored. */
+  reviewed: number;
+  /** The `resolvedBy` of the request's latest `approval_resolved` audit event. */
+  resolved_by: string | null;
 }

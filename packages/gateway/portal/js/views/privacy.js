@@ -25,7 +25,7 @@ import { attentionText } from "../lib/attention.js";
 import { navigate } from "../lib/router.js";
 import { PrivacyActivityPane, PrivacyApprovalRoute } from "./audit/activity.js";
 import { DirectAuditPane, DirectSessionDetailRoute } from "./audit/direct.js";
-import { WatchAuditPane } from "./audit/watches.js";
+import { WatchAuditPane, WatchReviewRoute } from "./audit/watches.js";
 import { PrivacyExchangeDetailRoute } from "./audit/exchange-detail.js";
 import { PrivacyHealthBanner } from "./audit/shared.js";
 
@@ -99,6 +99,8 @@ export function PrivacyView({
   watchesTab = false,
   watchesAvailable = false,
   directSessionId = null,
+  // One watch review, shown while the Watches Lab feature is on.
+  watchReviewId = null,
   // How many answers wait for review (`useAttention`), marked on the Answer tab.
   waitingAnswers = 0,
 }) {
@@ -109,6 +111,9 @@ export function PrivacyView({
       conversationId=${conversationId}
       taskId=${taskId}
     />`;
+  }
+  if (watchReviewId && watchesAvailable) {
+    return html`<${WatchReviewRoute} key=${watchReviewId} approvalId=${watchReviewId} />`;
   }
   if (directSessionId) {
     return html`<${DirectSessionDetailRoute} key=${directSessionId} sessionId=${directSessionId} />`;

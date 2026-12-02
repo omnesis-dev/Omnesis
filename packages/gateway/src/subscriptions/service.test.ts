@@ -468,6 +468,10 @@ describe("SubscriptionService watch privacy policy", () => {
       rationale: "Synthetic policy decision.",
       findings: [expect.objectContaining({ disposition: "allow" })],
     });
+    // A listing says who decided each request, and whether a review ran.
+    expect(service.listApprovalPage(undefined, 10).approvals).toEqual([
+      expect.objectContaining({ id: created.approval!.id, reviewed: true, resolvedBy: "policy" }),
+    ]);
   });
 
   it("brings every watch of a connection that asks for each one to the owner", async () => {

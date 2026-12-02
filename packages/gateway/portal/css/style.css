@@ -20923,3 +20923,9 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
   border-top: 1px solid var(--border);
 }
 .watch-delivery-firings li:first-child { border-top: none; }
+
+/* A watch review: the record's identifiers sit under the spine, clear of the
+   last card. */
+.watch-review-facts {
+  margin-top: 28px;
+}

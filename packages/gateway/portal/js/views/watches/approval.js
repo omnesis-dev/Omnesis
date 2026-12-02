@@ -24,12 +24,13 @@ import {
   shortId,
 } from "../shared/privacy-vocabulary.js";
 import {
+  WatchReviewSpine,
+  watchReviewAgentName,
+  watchReviewOutcome,
+} from "../audit/watch-review.js";
+import {
   subscriptionApprovalDocument,
-  subscriptionGrounding,
-  subscriptionGroundingCopy,
-  subscriptionGroundingIsQuiet,
   subscriptionIntegrationName,
-  subscriptionReactionText,
   subscriptionSummary,
 } from "./vocabulary.js";
 
@@ -83,68 +84,72 @@ export function SubscriptionApprovalList({ approvals }) {
   </ul>`;
 }
 
+/**
+ * One watch request in full: the request told as a review spine — the same
+ * telling an Answer exchange gets — with the decision on its last card while
+ * it waits, and the record's identifiers under it.
+ */
 export function SubscriptionApprovalDetail({ approval, busy, error, onApprove, onDeny }) {
   const pending = approval.status === "pending";
-  const grounding = subscriptionGrounding(approval);
+  const actions = pending
+    ? html`<div class="privacy-approval-actions" role="group" aria-label="Approval actions">
+        <button type="button" class="btn-primary" disabled=${!!busy} onClick=${onApprove}>
+          ${busy === "approve" ? "Approving…" : "Approve watch"}
+        </button>
+        <button type="button" class="privacy-deny-button" disabled=${!!busy} onClick=${onDeny}>
+          ${busy === "deny" ? "Declining…" : "Don’t allow"}
+        </button>
+      </div>`
+    : null;
   return html`<div class="privacy-approval-detail privacy-subscription-detail">
     <header class="privacy-detail-header">
       <div>
-        <h1>${approval.revision > 1 ? `Approve watch revision ${approval.revision}?` : "Approve this watch?"}</h1>
-        <p>${subscriptionIntegrationName(approval)} wants Omnesis to watch your private index.</p>
+        <h1>${pending
+          ? approval.revision > 1 ? `Approve watch revision ${approval.revision}?` : "Approve this watch?"
+          : watchReviewOutcome(approval).label}</h1>
+        <p>${watchReviewAgentName(approval)} ${pending ? "wants" : "asked for"} a watch on your private index.</p>
       </div>
-      <${PrivacyStatus} status=${approval.status} />
     </header>
-    <div class="privacy-banner warning">
-      Your privacy policy requires approval before this integration can learn that the condition
-      occurred. Document identifiers, titles, content, people, source metadata, and private
-      evidence stay inside Omnesis.
-    </div>
-    <section class="privacy-section">
-      <header class="privacy-section-head"><h2>What to watch for</h2></header>
-      <p class="privacy-subscription-exact">${approval.condition?.description || subscriptionSummary(approval)}</p>
-      <p class="privacy-subscription-interpretation">${subscriptionSummary(approval)}</p>
-      ${grounding
-        ? html`<p
-            class=${`privacy-subscription-grounding ${subscriptionGroundingIsQuiet(grounding) ? "warning" : ""}`}
-          >${subscriptionGroundingCopy(grounding)}</p>`
-        : null}
-    </section>
-    <section class="privacy-section">
-      <header class="privacy-section-head"><h2>What the agent says it will do</h2></header>
-      <p class="privacy-subscription-exact">${subscriptionReactionText(approval.reaction)}</p>
-      <p class="privacy-subscription-note">This is exact subscriber-authored text. Omnesis never adds corpus-derived instructions to it.</p>
-    </section>
-    <dl class="privacy-meta-grid">
-      <div><dt>Owner</dt><dd>${subscriptionIntegrationName(approval)}</dd></div>
-      ${approval.integrationDevice
-        ? html`<div><dt>Owner device</dt><dd>${approval.integrationDevice.name}</dd></div>`
-        : html`<div><dt>Connected app</dt><dd>${approval.connection?.name}</dd></div>`}
-      <div><dt>Workflow</dt><dd>${approval.workflow.name}</dd></div>
-      <div><dt>Workflow purpose</dt><dd>${approval.workflow.purpose}</dd></div>
+    <${WatchReviewSpine} approval=${approval} actions=${actions} error=${error} />
+    <dl class="privacy-meta-grid watch-review-facts">
       <div><dt>Workflow handle</dt><dd><code>${shortId(approval.workflowHandle)}</code></dd></div>
       <div><dt>Revision</dt><dd>${approval.revision}</dd></div>
       <div><dt>Push detail</dt><dd>${approval.interpretedCondition?.pushDetail || "existence"}</dd></div>
-      <div><dt>Expires</dt><dd>${formatPrivacyDate(approval.expiresAt)}</dd></div>
+      <div><dt>${pending ? "Expires" : "Request expiry"}</dt><dd>${formatPrivacyDate(approval.expiresAt)}</dd></div>
+      ${approval.resolvedAt
+        ? html`<div><dt>Decided</dt><dd>${formatPrivacyDate(approval.resolvedAt)}</dd></div>`
+        : null}
       <div><dt>Policy revision</dt><dd><code>${shortId(approval.policyRevision)}</code></dd></div>
     </dl>
     ${Array.isArray(approval.categories) && approval.categories.length > 0
       ? html`<p class="privacy-subscription-note">Privacy categories: ${approval.categories.join(", ")}</p>`
       : null}
-    ${error ? html`<div class="privacy-banner error" role="alert">${error}</div>` : null}
-    ${pending
-      ? html`<div class="privacy-approval-actions">
-          <button type="button" class="btn-primary" disabled=${!!busy} onClick=${onApprove}>
-            ${busy === "approve" ? "Approving…" : "Approve watch"}
-          </button>
-          <button type="button" class="privacy-deny-button" disabled=${!!busy} onClick=${onDeny}>
-            ${busy === "deny" ? "Declining…" : "Don’t allow"}
-          </button>
-        </div>`
-      : null}
+    <p class="privacy-subscription-note">
+      What the agent says it will do is its own text, quoted exactly. Omnesis never adds
+      corpus-derived instructions to it.
+    </p>
   </div>`;
 }
 
-export function SubscriptionApprovalRoute({ approvalId }) {
+const WATCHES_BACK = { href: "/portal/watches", label: "Watches" };
+
+/** After a decision from the Watches inbox: the approved watch, or the inbox. */
+function watchesPathAfter(resolvedApproval) {
+  return resolvedApproval.status === "approved"
+    ? `/portal/watches/${encodeURIComponent(resolvedApproval.subscriptionId)}`
+    : "/portal/watches";
+}
+
+/**
+ * One watch request on its own page. `back` names where the page was opened
+ * from; `pathAfterResolve` returns where a decision leads, or null to stay on
+ * the request and show it decided.
+ */
+export function SubscriptionApprovalRoute({
+  approvalId,
+  back = WATCHES_BACK,
+  pathAfterResolve = watchesPathAfter,
+}) {
   const [approval, setApproval] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -181,9 +186,9 @@ export function SubscriptionApprovalRoute({ approvalId }) {
     try {
       const resolvedApproval = await resolveSubscriptionApprovalRequest(approvalId, action);
       if (generation.current !== current) return;
-      navigate(resolvedApproval.status === "approved"
-        ? `/portal/watches/${encodeURIComponent(resolvedApproval.subscriptionId)}`
-        : "/portal/watches");
+      const next = pathAfterResolve(resolvedApproval);
+      if (next) navigate(next);
+      else setApproval(resolvedApproval);
     } catch (err) {
       if (generation.current === current) setError(errorMessage(err));
     } finally {
@@ -192,10 +197,10 @@ export function SubscriptionApprovalRoute({ approvalId }) {
   }
 
   return html`<div class="privacy-view">
-    <a class="doc-back" href="/portal/watches" onClick=${(event) => {
+    <a class="doc-back" href=${back.href} onClick=${(event) => {
       event.preventDefault();
-      navigate("/portal/watches");
-    }}>← Watches</a>
+      navigate(back.href);
+    }}>← ${back.label}</a>
     ${loading ? html`<${Loading} label="Loading watch request…" />` : null}
     ${!loading && approval
       ? html`<${SubscriptionApprovalDetail}
