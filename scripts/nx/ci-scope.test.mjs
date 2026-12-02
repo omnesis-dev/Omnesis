@@ -247,6 +247,8 @@ describe("CI lane scope", { timeout: 30_000 }, () => {
     ["packages/cli/src/commands/devices.ts", ["installer_release_skew"]],
     ["packages/cli/src/subcommands.ts", ["installer_release_skew"]],
     ["scripts/install-e2e/release-skew.sh", ["installer_release_skew"]],
+    ["packages/collector/src/e2e/subprocess-reaper.ts", ["node_macos"]],
+    ["packages/collector/src/e2e/process-group-members.ts", ["node_macos"]],
   ])("%s selects the lanes that cover it", async (file, lanes) => {
     const scope = await scopeOf([file]);
     expect(scope.scope).toBe("affected");
