@@ -4,10 +4,11 @@
 @testable import Omnesis
 import XCTest
 
-/// Watches are an option on Answer: off, `ask` or `policy`. The app offers
-/// off and `ask`, keeps any value it was given through an edit that does not
-/// touch it, and offers the box only where Omnesis Lab's Watches is on or the
-/// rules already keep watches.
+/// Watches are an option on Answer: off, `ask` or `policy`. Checking the box
+/// writes `policy` and the choice beneath it switches to `ask`; the app keeps
+/// any value it was given through an edit that does not touch it, and offers
+/// the box only where Omnesis Lab's Watches is on or the rules already keep
+/// watches.
 final class AccessAnswerWatchesTests: XCTestCase {
     private let fixtures = AccessConnectionFixtures()
 
@@ -74,7 +75,7 @@ final class AccessAnswerWatchesTests: XCTestCase {
         XCTAssertEqual(sent.first { $0["capability"] as? String == "answer" }?["watches"] as? String, "policy")
     }
 
-    func testTheToggleWritesAskAndOffRemovesTheField() throws {
+    func testTheToggleWritesPolicyAndOffRemovesTheField() throws {
         let request = fixtures.request()
         let overview = fixtures.overview()
         var form = AccessAuthorizationFormState.opening(
@@ -83,14 +84,68 @@ final class AccessAnswerWatchesTests: XCTestCase {
             prefill: watchesRules(.off),
             offerWatches: true
         )
-        form.watches = .ask
+        form.setKeepsWatches(true)
+        XCTAssertEqual(form.watches, .policy)
         var sent = try sentRules(form.selection(request: request, overview: overview))
-        XCTAssertEqual(sent.first?["watches"] as? String, "ask")
+        XCTAssertEqual(sent.first?["watches"] as? String, "policy")
 
-        form.watches = .off
+        form.setKeepsWatches(false)
         sent = try sentRules(form.selection(request: request, overview: overview))
         XCTAssertEqual(sent.first?["capability"] as? String, "answer")
         XCTAssertNil(sent.first?["watches"])
+    }
+
+    func testTheChoiceOffersPolicyThenAskAndSendsWhatIsChosen() throws {
+        XCTAssertEqual(accessWatchApprovalOptions.map(\.value), [.policy, .ask])
+        XCTAssertEqual(
+            accessWatchApprovalOptions.map(\.title),
+            ["Follow the privacy policy", "Ask me for every watch"]
+        )
+        XCTAssertEqual(
+            accessWatchApprovalOptions.map(\.detail),
+            [
+                "Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you.",
+                "Nothing an agent creates starts watching until you approve it.",
+            ]
+        )
+
+        let request = fixtures.request()
+        let overview = fixtures.overview()
+        var form = AccessAuthorizationFormState.opening(
+            request: request,
+            overview: overview,
+            prefill: watchesRules(.off),
+            offerWatches: true
+        )
+        form.setKeepsWatches(true)
+        form.watches = .ask
+        var sent = try sentRules(form.selection(request: request, overview: overview))
+        XCTAssertEqual(sent.first { $0["capability"] as? String == "answer" }?["watches"] as? String, "ask")
+
+        form.watches = .policy
+        sent = try sentRules(form.selection(request: request, overview: overview))
+        XCTAssertEqual(sent.first { $0["capability"] as? String == "answer" }?["watches"] as? String, "policy")
+    }
+
+    func testAPrefilledAskSurvivesUntouched() throws {
+        let request = fixtures.request()
+        let overview = fixtures.overview()
+        var form = AccessAuthorizationFormState.opening(
+            request: request,
+            overview: overview,
+            prefill: watchesRules(.ask),
+            offerWatches: true
+        )
+        form.notesEnabled = true
+        XCTAssertEqual(form.watches, .ask)
+        let sent = try sentRules(form.selection(request: request, overview: overview))
+        XCTAssertEqual(sent.first { $0["capability"] as? String == "answer" }?["watches"] as? String, "ask")
+    }
+
+    func testTheReviewLineSaysWhoApprovesEachWatch() {
+        XCTAssertNil(accessWatchesReviewSummary(.off))
+        XCTAssertEqual(accessWatchesReviewSummary(.policy), "Keeps watches your privacy policy allows.")
+        XCTAssertEqual(accessWatchesReviewSummary(.ask), "Keeps watches you approve.")
     }
 
     func testTheBoxIsOfferedOnlyWithLabWatchesOrWhenAlreadyOn() {
@@ -183,7 +238,6 @@ final class AccessAnswerWatchesTests: XCTestCase {
             let review = opening.choice?.reviewForm(request: request, overview: overview, form: opening.form)
             XCTAssertEqual(review?.keepsWatches, true, "\(recommended)")
         }
-        XCTAssertEqual(accessWatchesReviewSummary, "Keeps watches; you approve each one.")
     }
 
     func testRulesWithoutWatchesNeverGainThem() {

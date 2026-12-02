@@ -274,8 +274,8 @@ internal fun ReviewStep(
         }
         if (answerOn) {
             ReviewRow("Answer privacy", permissions.answerPrivacySummary(overview), warning = unreviewed)
-            if (permissions.keepsWatches) {
-                Text(AccessAuthorizationForm.WATCHES_REVIEW_SUMMARY, color = OmTheme.colors.textSecondary)
+            AccessAuthorizationForm.watchesReviewSummary(permissions.watches)?.let {
+                Text(it, color = OmTheme.colors.textSecondary)
             }
         }
         if (permissions.notesEnabled) {

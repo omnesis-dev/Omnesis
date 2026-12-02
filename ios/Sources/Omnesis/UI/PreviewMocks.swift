@@ -5815,6 +5815,140 @@ extension PreviewMocks {
         policyRevision: "policy-revision-example-002"
     )
 
+    /// The privacy policy's review of a watch request: whether the bare signal
+    /// that an invented condition occurred may leave Omnesis.
+    static let subscriptionWatchReview = PrivacyReviewRecord(
+        recipeVersion: "privacy-review-v1",
+        provider: "anthropic",
+        model: "claude-example-reviewer",
+        confidence: 0.88,
+        policyRevision: "policy-revision-example-001",
+        policyFamilyId: "policy-work-safe",
+        policyFamilyName: "Work safe",
+        findings: [
+            PrivacyFinding(
+                category: "private communication",
+                detailLevel: .existence,
+                subject: .user,
+                disposition: .allow,
+                description: "Only that a project update arrived would leave Omnesis."
+            ),
+        ],
+        rationale: "The watch reveals only that a project update arrived, which the policy allows."
+    )
+
+    /// The same kind of review, where the policy brings the request to the owner.
+    static let subscriptionWatchReviewNeedsApproval = PrivacyReviewRecord(
+        recipeVersion: "privacy-review-v1",
+        provider: "anthropic",
+        model: "claude-example-reviewer",
+        confidence: 0.82,
+        policyRevision: "policy-revision-example-001",
+        policyFamilyId: "policy-work-safe",
+        policyFamilyName: "Work safe",
+        findings: [
+            PrivacyFinding(
+                category: "health",
+                detailLevel: .existence,
+                subject: .user,
+                disposition: .approval,
+                description: "Knowing a clinic reminder arrived says something about the owner's health."
+            ),
+        ],
+        rationale: "A signal that a clinic reminder arrived touches health, which the policy asks the owner about."
+    )
+
+    /// The same kind of review, refused outright.
+    static let subscriptionWatchReviewRefused = PrivacyReviewRecord(
+        recipeVersion: "privacy-review-v1",
+        provider: "anthropic",
+        model: "claude-example-reviewer",
+        confidence: 0.94,
+        policyRevision: "policy-revision-example-001",
+        policyFamilyId: "policy-work-safe",
+        policyFamilyName: "Work safe",
+        findings: [
+            PrivacyFinding(
+                category: "private communication",
+                detailLevel: .existence,
+                subject: .otherPerson,
+                disposition: .deny,
+                description: "The signal would reveal when another person writes to the owner."
+            ),
+        ],
+        rationale: "Watching for messages from one named person would reveal that person's activity."
+    )
+
+    /// A watch request as a gateway reports it once it reached `status`, with
+    /// the privacy check and the decider it records.
+    static func watchApprovalDetail(
+        id: String,
+        status: String,
+        condition: String,
+        purpose: String,
+        categories: [String],
+        review: PrivacyReviewRecord?,
+        resolvedBy: PrivacySubscriptionResolver?
+    )
+        -> PrivacySubscriptionApprovalDetail {
+        let base = subscriptionApprovalConnectionDetail
+        return PrivacySubscriptionApprovalDetail(
+            id: id,
+            subscriptionId: "subscription-\(id)",
+            workflowHandle: base.workflowHandle,
+            integration: base.integration,
+            status: status,
+            interpretedCondition: PrivacyInterpretedCondition(summary: condition),
+            interpretation: PrivacyInterpretedCondition(summary: condition),
+            workflowId: base.workflowId,
+            integrationDeviceId: nil,
+            integrationDevice: nil,
+            connection: base.connection,
+            workflow: PrivacySubscriptionWorkflow(id: base.workflowId, name: "Watch reminders", purpose: purpose),
+            revisionId: "subscription-revision-\(id)",
+            revision: 1,
+            createdAt: 1_790_000_000_000,
+            expiresAt: base.expiresAt,
+            resolvedAt: status == "pending" ? nil : 1_790_000_002_000,
+            condition: PrivacySubscriptionCondition(description: condition),
+            reaction: PrivacySubscriptionReaction(instruction: "Tell the owner in one sentence that it happened."),
+            categories: categories,
+            policyRevision: base.policyRevision,
+            privacyReview: review,
+            resolvedBy: resolvedBy
+        )
+    }
+
+    static let subscriptionApprovalPolicyAllowedDetail = watchApprovalDetail(
+        id: "watch-policy-allowed",
+        status: "approved",
+        condition: "a Studio Northstar project update arrives",
+        purpose: "Remind the owner to read new project updates",
+        categories: ["work"],
+        review: subscriptionWatchReview,
+        resolvedBy: .policy
+    )
+
+    static let subscriptionApprovalPolicyAskedDetail = watchApprovalDetail(
+        id: "watch-policy-asked",
+        status: "pending",
+        condition: "a clinic appointment reminder arrives",
+        purpose: "Add clinic appointments to the owner's planner",
+        categories: ["health"],
+        review: subscriptionWatchReviewNeedsApproval,
+        resolvedBy: nil
+    )
+
+    static let subscriptionApprovalPolicyRefusedDetail = watchApprovalDetail(
+        id: "watch-policy-refused",
+        status: "denied",
+        condition: "Jamie Lopez sends the owner a message",
+        purpose: "Tell the owner when Jamie writes",
+        categories: ["private communication"],
+        review: subscriptionWatchReviewRefused,
+        resolvedBy: .policy
+    )
+
     /// What a watch's record actually sent. The first names the journal event a
     /// `watchFirings` entry also names, so the merged ledger folds the two into
     /// one row; the second names none, which is a record written before the

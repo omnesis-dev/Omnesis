@@ -883,6 +883,7 @@ fun HomeScaffold(
                 PrivacySubscriptionApprovalScreen(
                     onBack = { nav.popBackStack() },
                     onOpenSettings = openSettings,
+                    onOpenPolicy = openPolicy,
                 )
             }
             // The whole audit conversation, every exchange stacked.

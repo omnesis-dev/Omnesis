@@ -91,11 +91,20 @@ struct PrivacySubscriptionApprovalDetailView: View {
             } else if let detail {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                        privacyBanner
+                        PrivacyWatchRequestHeader(detail: detail)
+                        if detail.status == "pending" {
+                            privacyBanner
+                        }
                         trustedTextSection(
                             title: "What to watch for",
                             text: detail.condition.description
                         )
+                        if let purpose = statedPurpose(detail) {
+                            trustedTextSection(title: "What the agent says it is for", text: purpose)
+                        }
+                        if let review = detail.privacyReview {
+                            PrivacyWatchCheckCard(review: review)
+                        }
                         trustedTextSection(
                             title: "What the agent says it will do",
                             text: detail.reaction.instruction,
@@ -138,9 +147,16 @@ struct PrivacySubscriptionApprovalDetailView: View {
         }
     }
 
+    /// The purpose the app gave when it asked, when it gave one.
+    private func statedPurpose(_ detail: PrivacySubscriptionApprovalDetail) -> String? {
+        let purpose = detail.workflow.purpose.trimmingCharacters(in: .whitespacesAndNewlines)
+        return purpose.isEmpty ? nil : purpose
+    }
+
     private var privacyBanner: some View {
         Label(
-            "Your privacy policy requires approval before this integration can learn that the condition occurred. Documents, titles, people, content, and private evidence stay inside Omnesis.",
+            "This integration can learn that the condition occurred only once you approve. "
+                + "Documents, titles, people, content, and private evidence stay inside Omnesis.",
             systemImage: "shield.lefthalf.filled"
         )
         .scaledFont(size: 12)
@@ -186,7 +202,6 @@ struct PrivacySubscriptionApprovalDetailView: View {
                 metadataRow("Connected app", connection.name)
             }
             metadataRow("Workflow", detail.workflow.name)
-            metadataRow("Workflow purpose", detail.workflow.purpose)
             metadataRow("Workflow handle", shortSubscriptionId(detail.workflowHandle))
             metadataRow("Disclosure", detail.interpretedCondition.pushDetail)
             metadataRow("Expires", detail.expiresAt > 0 ? subscriptionDate(detail.expiresAt) : "Never")
@@ -325,6 +340,36 @@ private func subscriptionRelativeDate(_ millis: Int64) -> String {
     NavigationStack {
         PrivacySubscriptionApprovalDetailView(
             previewDetail: PreviewMocks.subscriptionApprovalConnectionDetail
+        )
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
+#Preview("Subscription approval - policy allowed") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(
+            previewDetail: PreviewMocks.subscriptionApprovalPolicyAllowedDetail
+        )
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
+#Preview("Subscription approval - policy asked") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(
+            previewDetail: PreviewMocks.subscriptionApprovalPolicyAskedDetail
+        )
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
+#Preview("Subscription approval - policy refused") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(
+            previewDetail: PreviewMocks.subscriptionApprovalPolicyRefusedDetail
         )
     }
     .environment(AppStore.preview())

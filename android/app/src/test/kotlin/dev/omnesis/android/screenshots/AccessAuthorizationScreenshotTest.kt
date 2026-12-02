@@ -153,6 +153,13 @@ class AccessAuthorizationScreenshotTest {
         content(readyState(), AccessAuthorizationStep.REVIEW, watchesForm())
     }
 
+    /** The watches box checked with "Ask me for every watch" chosen beneath it. */
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h1600dp-xxhdpi")
+    fun answer_watches_ask_light() = capture("access_authorization_watches_ask_light", false) {
+        content(readyState(), AccessAuthorizationStep.DATA, watchesForm().copy(watches = AccessWatchApproval.ASK))
+    }
+
     /* ── The policy sheet's body: the chosen policy read without leaving the wizard ── */
 
     @Test fun policy_sheet_light() = capture("access_authorization_policy_sheet_light", false) {
@@ -563,13 +570,13 @@ class AccessAuthorizationScreenshotTest {
         )
     }
 
-    /** Answer alone over every source, with the watches box offered and checked. */
+    /** Answer alone over every source, with the watches box offered and checked: the policy decides. */
     private fun watchesForm(): AccessAuthorizationForm =
         AccessAuthorizationForm.initial(request, overview, newLevelProposal, nowMillis = REFERENCE_NOW, offerWatches = true)
             .copy(
                 answerSources = AccessSourceSelectionState()
                     .setMode(AccessSourceMode.ALL, overview.sources.mapTo(mutableSetOf()) { it.id }),
-                watches = AccessWatchApproval.ASK,
+                watches = AccessWatchApproval.POLICY,
             )
 
     /** The sheet body on the page ground it is presented over, at the sheet's own width. */

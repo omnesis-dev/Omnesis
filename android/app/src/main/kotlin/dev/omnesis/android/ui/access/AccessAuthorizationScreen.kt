@@ -85,7 +85,6 @@ import dev.omnesis.android.access.AccessAuthorizationPairingIdentity
 import dev.omnesis.android.transport.dto.AccessAuthorizationRequest
 import dev.omnesis.android.transport.dto.AccessOverview
 import dev.omnesis.android.transport.dto.AccessReconnectProposal
-import dev.omnesis.android.transport.dto.AccessWatchApproval
 import kotlinx.coroutines.delay
 
 /**
@@ -856,9 +855,10 @@ private fun DataAndPrivacyStep(
 
 /**
  * Whether Answer's connections may keep watches: ask Omnesis to tell them when something
- * happens. Checking it asks the owner to approve each watch; unchecking removes the option.
- * Watches need Answer over every source, so the box is disabled, with the reason, while Answer
- * is narrower and watches are off; with watches on, a narrower Answer shows the refusal.
+ * happens. Checking it lets the privacy policy decide each watch, and the choice beneath it can
+ * instead bring every watch to the owner; unchecking removes the option. Watches need Answer over
+ * every source, so the box is disabled, with the reason, while Answer is narrower and watches are
+ * off; with watches on, a narrower Answer shows the refusal.
  */
 @Composable
 private fun AnswerWatches(
@@ -873,6 +873,13 @@ private fun AnswerWatches(
         if (blocked) AccessAuthorizationForm.WATCHES_BLOCKED_DETAIL else AccessAuthorizationForm.WATCHES_DETAIL,
         form.keepsWatches,
         locked = blocked,
-    ) { update(form.copy(watches = if (it) AccessWatchApproval.ASK else AccessWatchApproval.OFF)) }
+    ) { update(form.withKeepsWatches(it)) }
+    if (form.keepsWatches) {
+        AccessAuthorizationForm.WATCH_APPROVAL_OPTIONS.forEach { option ->
+            RadioCard(option.title, option.detail, form.watches == option.value) {
+                update(form.copy(watches = option.value))
+            }
+        }
+    }
     form.watchesError(answerOn = true, overview = overview)?.let { FieldError(it) }
 }

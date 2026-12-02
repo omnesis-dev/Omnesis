@@ -321,6 +321,9 @@ internal fun sourceBoundaryError(
     else -> null
 }
 
+/** One way of approving the watches Answer's connections create, as the wizard offers it. */
+data class AccessWatchApprovalOption(val value: AccessWatchApproval, val title: String, val detail: String)
+
 data class AccessAuthorizationForm(
     val answerEnabled: Boolean = true,
     val directEnabled: Boolean = false,
@@ -333,8 +336,9 @@ data class AccessAuthorizationForm(
     val linkedSources: Boolean = true,
     /**
      * Answer's watches option: whether its connections may keep watches and who approves each
-     * one. The box only turns it off or to [AccessWatchApproval.ASK]; a prefilled
-     * [AccessWatchApproval.POLICY] is sent back unchanged unless the box is touched.
+     * one. Checking the box turns it to [AccessWatchApproval.POLICY], and the choice beneath it
+     * switches between that and [AccessWatchApproval.ASK]; a prefilled value is sent back
+     * unchanged unless one of them is touched.
      */
     val watches: AccessWatchApproval = AccessWatchApproval.OFF,
     /**
@@ -392,6 +396,13 @@ data class AccessAuthorizationForm(
 
     /** Whether Answer's connections may keep watches, whoever approves them. */
     val keepsWatches: Boolean get() = watches != AccessWatchApproval.OFF
+
+    /**
+     * The watches box: checking it lets the privacy policy decide each watch, as the portal does,
+     * and unchecking it removes the option.
+     */
+    fun withKeepsWatches(on: Boolean): AccessAuthorizationForm =
+        copy(watches = if (on) AccessWatchApproval.POLICY else AccessWatchApproval.OFF)
 
     /** Whether the watches box belongs on screen: beside an active Answer, where it is offered. */
     fun showsWatches(answerOn: Boolean): Boolean = watchesOffered && answerOn
@@ -561,11 +572,31 @@ data class AccessAuthorizationForm(
             " Allow every source above and choose \u201cAllow it automatically\u201d for new sources."
 
         /** What the watches box says when it can be checked. */
-        const val WATCHES_DETAIL =
-            "An agent can ask Omnesis to tell it when something happens. You approve each watch."
+        const val WATCHES_DETAIL = "An agent can ask Omnesis to tell it when something happens."
 
-        /** The review's line under Answer for a grant that keeps watches. */
-        const val WATCHES_REVIEW_SUMMARY = "Keeps watches; you approve each one."
+        /**
+         * The two ways a checked watches box can approve each watch, in the order the portal
+         * offers them: the privacy policy decides, or the owner does.
+         */
+        val WATCH_APPROVAL_OPTIONS = listOf(
+            AccessWatchApprovalOption(
+                AccessWatchApproval.POLICY,
+                "Follow the privacy policy",
+                "Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you.",
+            ),
+            AccessWatchApprovalOption(
+                AccessWatchApproval.ASK,
+                "Ask me for every watch",
+                "Nothing an agent creates starts watching until you approve it.",
+            ),
+        )
+
+        /** The review's line under Answer for a grant that keeps watches: who approves each one. */
+        fun watchesReviewSummary(watches: AccessWatchApproval): String? = when (watches) {
+            AccessWatchApproval.OFF -> null
+            AccessWatchApproval.POLICY -> "Keeps watches your privacy policy allows."
+            AccessWatchApproval.ASK -> "Keeps watches you approve."
+        }
 
         /** The credential's label is the client's name, cut to what the gateway accepts. */
         internal fun credentialLabel(request: AccessAuthorizationRequest): String =

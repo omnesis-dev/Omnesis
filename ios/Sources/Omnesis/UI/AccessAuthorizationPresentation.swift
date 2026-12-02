@@ -403,10 +403,40 @@ let accessWatchesBlockedDetail = accessWatchesNeedAnswerMessage
     + " Allow every source above and choose “Allow it automatically” for new sources."
 
 /// What the watches box says when it can be checked.
-let accessWatchesDetail = "An agent can ask Omnesis to tell it when something happens. You approve each watch."
+let accessWatchesDetail = "An agent can ask Omnesis to tell it when something happens."
 
-/// The review's line under Answer for a grant that keeps watches.
-let accessWatchesReviewSummary = "Keeps watches; you approve each one."
+/// One way of approving the watches Answer's connections create, as the
+/// choice beneath the watches box offers it.
+struct AccessWatchApprovalOption: Equatable {
+    let value: AccessWatchApproval
+    let title: String
+    let detail: String
+}
+
+/// The two ways a checked watches box can approve each watch, in the order
+/// the portal offers them: the privacy policy decides, or the owner does.
+let accessWatchApprovalOptions = [
+    AccessWatchApprovalOption(
+        value: .policy,
+        title: "Follow the privacy policy",
+        detail: "Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you."
+    ),
+    AccessWatchApprovalOption(
+        value: .ask,
+        title: "Ask me for every watch",
+        detail: "Nothing an agent creates starts watching until you approve it."
+    ),
+]
+
+/// The review's line under Answer for a grant that keeps watches: who
+/// approves each one. Nil when watches are off.
+func accessWatchesReviewSummary(_ watches: AccessWatchApproval) -> String? {
+    switch watches {
+    case .off: nil
+    case .policy: "Keeps watches your privacy policy allows."
+    case .ask: "Keeps watches you approve."
+    }
+}
 
 enum AccessAuthorizationStep: CaseIterable, Hashable {
     case connection
@@ -462,8 +492,9 @@ func accessAuthorizationPrefix(_ value: String, maxUTF16Length: Int) -> String {
 struct AccessAuthorizationFormState {
     var notesEnabled = false
     /// Answer's watches option: whether its connections may keep watches and
-    /// who approves each one. The box only turns it off or to `ask`; a
-    /// prefilled `policy` is sent back unchanged unless the box is touched.
+    /// who approves each one. Checking the box turns it to `policy`, and the
+    /// choice beneath it switches between `policy` and `ask`; a prefilled
+    /// value is sent back unchanged unless one of them is touched.
     var watches = AccessWatchApproval.off
     /// Whether the watches box is shown beside Answer: the gateway has Omnesis
     /// Lab's Watches on, or the rules it opened from already keep watches, so
@@ -585,6 +616,12 @@ struct AccessAuthorizationFormState {
     /// Whether Answer's connections may keep watches, whoever approves them.
     var keepsWatches: Bool {
         watches != .off
+    }
+
+    /// The watches box: checking it lets the privacy policy decide each
+    /// watch, as the portal does, and unchecking it removes the option.
+    mutating func setKeepsWatches(_ on: Bool) {
+        watches = on ? .policy : .off
     }
 
     /// Whether the watches box belongs on screen: beside an active Answer,

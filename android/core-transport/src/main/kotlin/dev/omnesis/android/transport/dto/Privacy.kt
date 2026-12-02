@@ -7,12 +7,17 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.nullable
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonEncoder
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -594,6 +599,11 @@ data class PrivacySubscriptionApprovalSummary(
     val createdAt: Long = 0,
     val expiresAt: Long = 0,
     val resolvedAt: Long? = null,
+    /** Who decided the request; null while it waits, from an older gateway, or for an unknown decider. */
+    @Serializable(with = PrivacySubscriptionResolverSerializer::class)
+    val resolvedBy: PrivacySubscriptionResolver? = null,
+    /** Whether the privacy policy reviewed the request; false from a gateway that predates it. */
+    val reviewed: Boolean = false,
 )
 
 @Serializable
@@ -621,7 +631,45 @@ data class PrivacySubscriptionApprovalDetail(
     val reaction: PrivacySubscriptionReaction,
     val categories: List<String>,
     val policyRevision: String,
+    /**
+     * The privacy policy's review of this watch, the same record an Answer exchange carries. Null
+     * when no review ran, and from a gateway that predates it.
+     */
+    val privacyReview: PrivacyReviewRecord? = null,
+    /**
+     * Who decided the request. Null while it waits, once it expired undecided, from a gateway
+     * that predates it, and for a decider this build does not know.
+     */
+    @Serializable(with = PrivacySubscriptionResolverSerializer::class)
+    val resolvedBy: PrivacySubscriptionResolver? = null,
 )
+
+/**
+ * Who decided a watch request: the privacy [POLICY], the [OWNER] from a paired device or the
+ * portal, or the [OPERATOR] for a watch the owner wrote.
+ */
+enum class PrivacySubscriptionResolver(val wire: String) {
+    POLICY("policy"),
+    OWNER("owner"),
+    OPERATOR("operator"),
+}
+
+/** A decider this build does not know, or any value that is not a string, reads as undecided. */
+object PrivacySubscriptionResolverSerializer : KSerializer<PrivacySubscriptionResolver?> {
+    override val descriptor =
+        PrimitiveSerialDescriptor("dev.omnesis.android.transport.dto.PrivacySubscriptionResolver", PrimitiveKind.STRING)
+            .nullable
+
+    override fun deserialize(decoder: Decoder): PrivacySubscriptionResolver? {
+        val value = (decoder as JsonDecoder).decodeJsonElement()
+        val wire = (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+        return PrivacySubscriptionResolver.entries.firstOrNull { it.wire == wire }
+    }
+
+    override fun serialize(encoder: Encoder, value: PrivacySubscriptionResolver?) {
+        (encoder as JsonEncoder).encodeJsonElement(value?.let { JsonPrimitive(it.wire) } ?: JsonNull)
+    }
+}
 
 @Serializable
 data class PrivacySubscriptionApprovalsEnvelope(

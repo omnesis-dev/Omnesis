@@ -48,6 +48,7 @@ import dev.omnesis.android.transport.dto.PrivacyReviewRecord
 import dev.omnesis.android.transport.dto.PrivacyReviewerHealth
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalDetail
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalSummary
+import dev.omnesis.android.transport.dto.PrivacySubscriptionResolver
 import dev.omnesis.android.transport.dto.PrivacySubscriptionCondition
 import dev.omnesis.android.transport.dto.PrivacySubscriptionIntegrationDevice
 import dev.omnesis.android.transport.dto.PrivacySubscriptionReaction
@@ -1026,7 +1027,94 @@ class PrivacyScreenshotTest {
         )
     }
 
+    /** The privacy policy allowed the watch: its check, and no actions. */
+    @Test
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    fun privacy_subscription_policy_allowed_light() =
+        capture("privacy_subscription_policy_allowed_light", false) {
+            subscriptionApprovalContent(
+                watchDecided(
+                    "approved",
+                    watchReview(
+                        "allow",
+                        "The watch reveals only that a project update arrived, which the policy allows.",
+                    ),
+                    PrivacySubscriptionResolver.POLICY,
+                ),
+            )
+        }
+
+    /** The privacy policy brought the watch to the owner: its check, then the decision. */
+    @Test
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    fun privacy_subscription_policy_asked_dark() =
+        capture("privacy_subscription_policy_asked_dark", true) {
+            subscriptionApprovalContent(
+                watchDecided(
+                    "pending",
+                    watchReview(
+                        "approval",
+                        "A signal that a project update arrived touches private communication, " +
+                            "which the policy asks the owner about.",
+                    ),
+                    null,
+                ),
+            )
+        }
+
+    /** The privacy policy refused the watch: its check, and no actions. */
+    @Test
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    fun privacy_subscription_policy_refused_light() =
+        capture("privacy_subscription_policy_refused_light", false) {
+            subscriptionApprovalContent(
+                watchDecided(
+                    "denied",
+                    watchReview(
+                        "deny",
+                        "Watching for updates from one named person would reveal that person's activity.",
+                        subject = "other_person",
+                    ),
+                    PrivacySubscriptionResolver.POLICY,
+                ),
+            )
+        }
+
     /* ── Content builders ── */
+
+    private fun watchReview(disposition: String, rationale: String, subject: String = "user") = PrivacyReviewRecord(
+        recipeVersion = "privacy-review-v1",
+        provider = "anthropic",
+        model = "claude-example-reviewer",
+        confidence = 0.9,
+        policyRevision = "policy-revision-example",
+        findings = listOf(
+            PrivacyFinding(
+                category = "private_communication",
+                detailLevel = "existence",
+                subject = subject,
+                disposition = disposition,
+                description = "Only that a project update arrived would leave Omnesis.",
+            ),
+        ),
+        rationale = rationale,
+        policyFamilyId = "policy-work-safe",
+        policyFamilyName = "Work safe",
+    )
+
+    private fun watchDecided(
+        status: String,
+        review: PrivacyReviewRecord,
+        resolvedBy: PrivacySubscriptionResolver?,
+    ) = PrivacySubscriptionApprovalUiState(
+        loading = false,
+        detail = subscriptionApprovalDetail.copy(
+            status = status,
+            resolvedAt = if (status == "pending") null else 1_782_000_040_000,
+            privacyReview = review,
+            resolvedBy = resolvedBy,
+        ),
+    )
 
     @Composable
     private fun privacy(
@@ -1249,6 +1337,7 @@ class PrivacyScreenshotTest {
             onRetry = {},
             onApprove = {},
             onDeny = {},
+            onOpenPolicy = { _, _ -> },
         )
     }
 

@@ -226,6 +226,7 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
 fun PrivacySubscriptionApprovalScreen(
     onBack: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onOpenPolicy: PrivacyPolicyOpener? = null,
     vm: PrivacySubscriptionApprovalViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -239,6 +240,7 @@ fun PrivacySubscriptionApprovalScreen(
         onApprove = { vm.resolve(true) },
         onDeny = { vm.resolve(false) },
         onOpenSettings = onOpenSettings,
+        onOpenPolicy = onOpenPolicy,
     )
 }
 
@@ -251,6 +253,7 @@ fun PrivacySubscriptionApprovalContent(
     onApprove: () -> Unit,
     onDeny: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onOpenPolicy: PrivacyPolicyOpener? = null,
 ) {
     Scaffold(
         topBar = {
@@ -287,6 +290,7 @@ fun PrivacySubscriptionApprovalContent(
                 error = state.error,
                 onApprove = onApprove,
                 onDeny = onDeny,
+                onOpenPolicy = onOpenPolicy,
                 modifier = Modifier.padding(padding),
             )
         }
@@ -300,6 +304,7 @@ private fun SubscriptionApprovalBody(
     error: Throwable?,
     onApprove: () -> Unit,
     onDeny: () -> Unit,
+    onOpenPolicy: PrivacyPolicyOpener?,
     modifier: Modifier = Modifier,
 ) {
     val c = OmTheme.colors
@@ -308,24 +313,34 @@ private fun SubscriptionApprovalBody(
         contentPadding = PaddingValues(OmSpacing.lg),
         verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
     ) {
-        item {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(c.warning.copy(alpha = 0.12f), RoundedCornerShape(OmRadius.medium))
-                    .padding(OmSpacing.md),
-                horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-            ) {
-                Icon(Icons.Outlined.Shield, contentDescription = null, tint = c.warning)
-                Text(
-                    "Your privacy policy requires approval before this integration can learn that the condition occurred. Documents, titles, people, content, and private evidence stay inside Omnesis.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.textPrimary,
-                    modifier = Modifier.weight(1f),
-                )
+        item { PrivacyWatchRequestHead(detail) }
+        if (detail.status == "pending") {
+            item {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(c.warning.copy(alpha = 0.12f), RoundedCornerShape(OmRadius.medium))
+                        .padding(OmSpacing.md),
+                    horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
+                ) {
+                    Icon(Icons.Outlined.Shield, contentDescription = null, tint = c.warning)
+                    Text(
+                        "This integration can learn that the condition occurred only once you approve. " +
+                            "Documents, titles, people, content, and private evidence stay inside Omnesis.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
         item { TrustedTextCard("What to watch for", detail.condition.description) }
+        detail.workflow.purpose.trim().takeIf { it.isNotEmpty() }?.let { purpose ->
+            item { TrustedTextCard("What the agent says it is for", purpose) }
+        }
+        detail.privacyReview?.let { review ->
+            item { PrivacyWatchCheckCard(review, onOpenPolicy) }
+        }
         item {
             TrustedTextCard(
                 "What the agent says it will do",
@@ -346,7 +361,6 @@ private fun SubscriptionApprovalBody(
                     "Owner" to detail.integration.displayName,
                     subscriptionApprovalOwnerRow(detail),
                     "Workflow" to detail.workflow.name,
-                    "Workflow purpose" to detail.workflow.purpose,
                     "Workflow handle" to shortSubscriptionId(detail.workflowHandle),
                     "Disclosure" to subscriptionDisclosureLabel(detail.interpretedCondition.pushDetail),
                     "Expires" to if (detail.expiresAt > 0) TimeFormat.dateTime(detail.expiresAt) else "Never",

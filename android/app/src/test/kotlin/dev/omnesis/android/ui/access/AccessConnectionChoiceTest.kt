@@ -451,14 +451,72 @@ class AccessConnectionChoiceTest {
         assertTrue(wire, wire.contains("\"watches\":\"policy\""))
     }
 
-    @Test fun the_box_writes_ask_and_unchecking_removes_the_field() {
+    @Test fun the_box_writes_policy_and_unchecking_removes_the_field() {
         val form = AccessAuthorizationForm.initial(request(), overview(), offerWatches = true)
             .copy(answerSources = AccessSourceSelectionState(mode = AccessSourceMode.ALL))
-        val on = requireNotNull(form.copy(watches = AccessWatchApproval.ASK).ownRules(request(), overview()))
-        assertEquals(AccessWatchApproval.ASK, on.single { it.capability == AccessCapability.ANSWER }.watches)
-        val off = requireNotNull(form.copy(watches = AccessWatchApproval.OFF).ownRules(request(), overview()))
+        val checked = form.withKeepsWatches(true)
+        assertEquals(AccessWatchApproval.POLICY, checked.watches)
+        val on = requireNotNull(checked.ownRules(request(), overview()))
+        val answer = on.single { it.capability == AccessCapability.ANSWER }
+        assertEquals(AccessWatchApproval.POLICY, answer.watches)
+        val onWire = OmnesisJson.encodeToString(AccessGrantRule.serializer(), answer)
+        assertTrue(onWire, onWire.contains("\"watches\":\"policy\""))
+        val off = requireNotNull(checked.withKeepsWatches(false).ownRules(request(), overview()))
         val wire = OmnesisJson.encodeToString(AccessGrantRule.serializer(), off.single())
         assertFalse(wire, wire.contains("watches"))
+    }
+
+    @Test fun the_choice_offers_policy_then_ask_and_sends_what_is_chosen() {
+        assertEquals(
+            listOf(AccessWatchApproval.POLICY, AccessWatchApproval.ASK),
+            AccessAuthorizationForm.WATCH_APPROVAL_OPTIONS.map { it.value },
+        )
+        assertEquals(
+            listOf("Follow the privacy policy", "Ask me for every watch"),
+            AccessAuthorizationForm.WATCH_APPROVAL_OPTIONS.map { it.title },
+        )
+        assertEquals(
+            listOf(
+                "Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you.",
+                "Nothing an agent creates starts watching until you approve it.",
+            ),
+            AccessAuthorizationForm.WATCH_APPROVAL_OPTIONS.map { it.detail },
+        )
+        val form = AccessAuthorizationForm.initial(request(), overview(), offerWatches = true)
+            .copy(answerSources = AccessSourceSelectionState(mode = AccessSourceMode.ALL))
+            .withKeepsWatches(true)
+            .copy(watches = AccessWatchApproval.ASK)
+        val answer = requireNotNull(form.ownRules(request(), overview())).single { it.capability == AccessCapability.ANSWER }
+        val wire = OmnesisJson.encodeToString(AccessGrantRule.serializer(), answer)
+        assertTrue(wire, wire.contains("\"watches\":\"ask\""))
+    }
+
+    @Test fun a_prefilled_ask_survives_an_edit_that_does_not_touch_watches() {
+        val askRules = listOf(
+            AccessGrantRule.answer(
+                AccessSourceBoundary(AccessSourceMode.ALL, emptyList()),
+                AccessAnswerRelease.reviewed("policy_example"),
+                AccessWatchApproval.ASK,
+            ),
+        )
+        val form = AccessAuthorizationForm.initial(
+            request(),
+            overview(),
+            proposal(match = match(levelId = null, rules = askRules)),
+            offerWatches = true,
+        )
+        assertEquals(AccessWatchApproval.ASK, form.watches)
+        val rules = requireNotNull(form.copy(notesEnabled = true).ownRules(request(), overview()))
+        assertEquals(AccessWatchApproval.ASK, rules.single { it.capability == AccessCapability.ANSWER }.watches)
+    }
+
+    @Test fun the_review_line_says_who_approves_each_watch() {
+        assertNull(AccessAuthorizationForm.watchesReviewSummary(AccessWatchApproval.OFF))
+        assertEquals(
+            "Keeps watches your privacy policy allows.",
+            AccessAuthorizationForm.watchesReviewSummary(AccessWatchApproval.POLICY),
+        )
+        assertEquals("Keeps watches you approve.", AccessAuthorizationForm.watchesReviewSummary(AccessWatchApproval.ASK))
     }
 
     @Test fun the_box_is_offered_only_with_lab_watches_or_when_already_on() {
@@ -541,7 +599,6 @@ class AccessConnectionChoiceTest {
 
         val research = base.copy(connection = base.connection?.copy(levelId = "level_research"))
         assertFalse(reviewSummary(request(), watching, research).permissions.keepsWatches)
-        assertEquals("Keeps watches; you approve each one.", AccessAuthorizationForm.WATCHES_REVIEW_SUMMARY)
     }
 
     @Test fun a_gateway_without_proposals_carries_watches_into_the_connect_selection() {

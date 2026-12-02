@@ -95,10 +95,12 @@ struct AccessAnswerReleaseSection: View {
 }
 
 /// Whether Answer's connections may keep watches: ask Omnesis to tell them
-/// when something happens. Turning it on asks the owner to approve each watch;
-/// turning it off removes the option. Watches need Answer over every source,
-/// so the toggle is disabled, with the reason, while Answer is narrower and
-/// watches are off; with watches on, a narrower Answer shows the refusal.
+/// when something happens. Turning it on lets the privacy policy decide each
+/// watch, and the choice beneath it can instead bring every watch to the
+/// owner; turning it off removes the option. Watches need Answer over every
+/// source, so the toggle is disabled, with the reason, while Answer is
+/// narrower and watches are off; with watches on, a narrower Answer shows the
+/// refusal.
 struct AccessAnswerWatchesSection: View {
     @Binding var form: AccessAuthorizationFormState
     let everySource: Bool
@@ -109,7 +111,7 @@ struct AccessAnswerWatchesSection: View {
         Section("Watches") {
             Toggle(isOn: Binding(
                 get: { form.keepsWatches },
-                set: { form.watches = $0 ? .ask : .off }
+                set: { form.setKeepsWatches($0) }
             )) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Let agents keep watches").fontWeight(.semibold)
@@ -120,6 +122,11 @@ struct AccessAnswerWatchesSection: View {
             }
             .disabled(blocked)
             .accessibilityIdentifier("access-answer-watches")
+            if form.keepsWatches {
+                ForEach(accessWatchApprovalOptions, id: \.value) { option in
+                    approvalChoice(option)
+                }
+            }
             if let error {
                 Text(error)
                     .font(.footnote)
@@ -127,6 +134,31 @@ struct AccessAnswerWatchesSection: View {
             }
         }
         .listRowBackground(Theme.bgSecondary)
+    }
+
+    /// One way of approving each watch, drawn like Answer's privacy choice
+    /// so the two radio groups on this step read alike.
+    private func approvalChoice(_ option: AccessWatchApprovalOption) -> some View {
+        let selected = form.watches == option.value
+        return Button {
+            form.watches = option.value
+        } label: {
+            HStack(alignment: .top, spacing: Theme.Spacing.sm) {
+                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(Theme.accent)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(option.title)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Theme.textPrimary)
+                    Text(option.detail)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("access-answer-watches-\(option.value.rawValue)")
     }
 }
 
@@ -164,8 +196,8 @@ struct AccessAuthorizationReviewSection: View {
                     .foregroundStyle(
                         form.answerRelease == .unreviewed ? Theme.warning : Theme.textPrimary
                     )
-                if form.keepsWatches {
-                    Text(accessWatchesReviewSummary)
+                if let watches = accessWatchesReviewSummary(form.watches) {
+                    Text(watches)
                         .font(.footnote)
                         .foregroundStyle(Theme.textSecondary)
                 }
