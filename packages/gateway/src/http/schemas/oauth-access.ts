@@ -4,6 +4,7 @@
 import { z } from "zod";
 
 import {
+  WATCH_APPROVAL_MODES,
   WATCHES_NEED_ANSWER_MESSAGE,
   watchesLackAnswerOverEverySource,
 } from "../../access/store-rules.js";
@@ -93,7 +94,7 @@ const accessSources = z
       });
     }
   });
-/** Notes and Watches name no sources: neither reads the corpus. */
+/** Notes names no sources: it does not read the corpus. */
 const noAccessSources = z
   .object({ mode: z.literal("all"), sourceIds: z.array(z.string()).length(0) })
   .strict();
@@ -102,7 +103,6 @@ const accessRules = z
     z.discriminatedUnion("capability", [
       z.object({ capability: z.literal("direct"), sources: accessSources }).strict(),
       z.object({ capability: z.literal("notes"), sources: noAccessSources }).strict(),
-      z.object({ capability: z.literal("watches"), sources: noAccessSources }).strict(),
       z
         .object({
           capability: z.literal("answer"),
@@ -111,12 +111,13 @@ const accessRules = z
             z.object({ mode: z.literal("reviewed"), policyFamilyId: z.string().uuid() }).strict(),
             z.object({ mode: z.literal("unreviewed") }).strict(),
           ]),
+          watches: z.enum(WATCH_APPROVAL_MODES).optional(),
         })
         .strict(),
     ]),
   )
   .min(1)
-  .max(4)
+  .max(3)
   .refine((rules) => new Set(rules.map((rule) => rule.capability)).size === rules.length)
   .refine((rules) => !watchesLackAnswerOverEverySource(rules), {
     message: WATCHES_NEED_ANSWER_MESSAGE,

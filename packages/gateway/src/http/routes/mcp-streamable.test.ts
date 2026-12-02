@@ -30,6 +30,7 @@ import type { AppEnv, PrincipalOAuthAuthContext } from "./types.js";
 import type { DeviceId, Scope, TokenId } from "@omnesis/types";
 import type {
   AccessCapability,
+  WatchApprovalMode,
   AccessGrantCapability,
   McpToolInvocationAuditInput,
 } from "../../access/types.js";
@@ -53,6 +54,7 @@ const completionToken = "completion-token";
 const mixedCompletionToken = "mixed-completion-token";
 const readToken = "read-token";
 const watchesToken = "watches-token";
+const watchesPolicyToken = "watches-policy-token";
 const DEVICE_IDS: Record<string, DeviceId> = {
   [agentAnswerToken]: "22222222-2222-4222-8222-222222222222" as DeviceId,
   [completionToken]: "33333333-3333-4333-8333-333333333333" as DeviceId,
@@ -60,7 +62,10 @@ const DEVICE_IDS: Record<string, DeviceId> = {
   [readToken]: "44444444-4444-4444-8444-444444444444" as DeviceId,
 };
 
-function capability(capabilityValue: AccessCapability): AccessGrantCapability {
+function capability(
+  capabilityValue: AccessCapability,
+  watches: WatchApprovalMode = "off",
+): AccessGrantCapability {
   return {
     capability: capabilityValue,
     sourceMode: "all",
@@ -68,6 +73,7 @@ function capability(capabilityValue: AccessCapability): AccessGrantCapability {
     releaseMode: capabilityValue === "answer" ? "reviewed" : null,
     policyFamilyId: capabilityValue === "answer" ? "00000000-0000-4000-8000-000000000001" : null,
     policyRevision: capabilityValue === "answer" ? "default-revision" : null,
+    watches,
     privacyPolicy: capabilityValue === "answer" ? "default" : null,
   };
 }
@@ -123,7 +129,8 @@ const PRINCIPAL_AUTH: Record<string, PrincipalOAuthAuthContext> = {
   ]),
   [bothToken]: principalAuth(bothToken, [capability("answer"), capability("direct")]),
   [noCapabilityToken]: principalAuth(noCapabilityToken, []),
-  [watchesToken]: principalAuth(watchesToken, [capability("answer"), capability("watches")]),
+  [watchesToken]: principalAuth(watchesToken, [capability("answer", "ask")]),
+  [watchesPolicyToken]: principalAuth(watchesPolicyToken, [capability("answer", "policy")]),
   [agentAnswerToken]: principalAuth(
     agentAnswerToken,
     [capability("answer")],
@@ -817,13 +824,15 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
       };
     }
 
-    it("offers the watch tools and the Events extension with Watches, Answer and the Lab feature", async () => {
-      const { tools, capabilities, instructions } = await toolsAndCapabilities(watchesToken, {
-        connectionWatches: anyWatchService,
-      });
-      expect(tools).toEqual(expect.arrayContaining(["ask_omnesis", ...WATCH_TOOLS]));
-      expect(capabilities?.["extensions"]).toEqual({ "io.modelcontextprotocol/events": {} });
-      expect(instructions).toContain("create_watch");
+    it("offers the watch tools and the Events extension with watches on Answer and the Lab feature", async () => {
+      for (const token of [watchesToken, watchesPolicyToken]) {
+        const { tools, capabilities, instructions } = await toolsAndCapabilities(token, {
+          connectionWatches: anyWatchService,
+        });
+        expect(tools).toEqual(expect.arrayContaining(["ask_omnesis", ...WATCH_TOOLS]));
+        expect(capabilities?.["extensions"]).toEqual({ "io.modelcontextprotocol/events": {} });
+        expect(instructions).toContain("create_watch");
+      }
     });
 
     it("accepts the design-sketch declaration ChatGPT uses", async () => {
@@ -901,7 +910,7 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
       expect(capabilities?.["extensions"]).toBeUndefined();
     });
 
-    it("offers neither to a connection without the Watches rule", async () => {
+    it("offers neither to a connection whose Answer rule has watches off", async () => {
       const { tools, capabilities } = await toolsAndCapabilities(answerToken, {
         connectionWatches: anyWatchService,
       });

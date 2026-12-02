@@ -2,7 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 export const SOURCE_MODES = ["all", "allowlist", "denylist"];
-export const CAPABILITIES = ["direct", "answer", "notes", "watches"];
+export const CAPABILITIES = ["direct", "answer", "notes"];
+/** The values of an Answer rule's `watches` option; `off` is the default and is never sent. */
+export const WATCH_APPROVAL_MODES = ["off", "policy", "ask"];
 export const DEFAULT_POLICY_FAMILY_ID = "00000000-0000-4000-8000-000000000001";
 const MAX_SOURCE_IDS = 256;
 
@@ -35,16 +37,11 @@ export function defaultPolicyFamilyId(policies = [], configured = null) {
     DEFAULT_POLICY_FAMILY_ID;
 }
 
-/** Whether a capability reads the corpus and so has a source boundary; Notes and Watches have none. */
-function readsCorpus(capability) {
-  return capability === "answer" || capability === "direct";
-}
-
 /** New capability rules deliberately grant no current source until the owner selects one. */
 export function newGrantRule(capability, selectedPolicyFamilyId = DEFAULT_POLICY_FAMILY_ID) {
   const common = {
     capability,
-    sources: { mode: readsCorpus(capability) ? "allowlist" : "all", sourceIds: [] },
+    sources: { mode: capability === "notes" ? "all" : "allowlist", sourceIds: [] },
   };
   return capability === "answer"
     ? {
@@ -91,12 +88,14 @@ export function normalizeGrantRules(rules = [], fallbackPolicyFamilyId = "") {
     const release = rule.capability === "answer"
       ? normalizeAnswerRelease(rule, fallbackPolicyFamilyId)
       : null;
+    const watches = rule.capability === "answer" ? ruleWatches(rule) : "off";
     normalized[rule.capability] = {
       capability: rule.capability,
       sources: normalizeSources(rule),
       ...(rule.capability === "answer"
         ? {
             release,
+            ...(watches === "off" ? {} : { watches }),
           }
         : {}),
     };
@@ -115,12 +114,14 @@ export function serializeGrantRules(state) {
         sourceIds: uniqueSorted(rule.sources.sourceIds),
       },
     };
+    const watches = capability === "answer" ? ruleWatches(rule) : "off";
     return capability === "answer"
       ? [{
           ...common,
           release: rule.release.mode === "unreviewed"
             ? { mode: "unreviewed" }
             : { mode: "reviewed", policyFamilyId: rule.release.policyFamilyId },
+          ...(watches === "off" ? {} : { watches }),
         }]
       : [common];
   });
@@ -167,20 +168,43 @@ export function readsAnySource(rule, sources) {
 }
 
 /**
- * Why Watches cannot be granted as chosen, or null. A connection learns what
- * a watch saw only by asking Answer about it, and a watch's evidence cannot
- * be narrowed to selected sources, so Watches needs Answer over every source.
+ * An Answer rule's watches option: whether its connections may keep watches,
+ * and who approves each one. Anything unrecognised, or absent, is `off`.
+ */
+export function ruleWatches(rule) {
+  return WATCH_APPROVAL_MODES.includes(rule?.watches) ? rule.watches : "off";
+}
+
+/** Whether the profile lets its connections keep watches. */
+export function keepsWatches(state) {
+  return ruleWatches(state?.answer) !== "off";
+}
+
+/** The Answer rule with its watches option set; `off` removes it. */
+export function withWatches(rule, mode) {
+  const { watches: _previous, ...rest } = rule;
+  return mode === "off" ? rest : { ...rest, watches: mode };
+}
+
+/** Whether Answer reads every source, which keeping watches requires. */
+export function answerReadsEverySource(state) {
+  const sources = state?.answer?.sources;
+  return Boolean(sources) &&
+    (sources.mode === "all" || (sources.mode === "denylist" && sources.sourceIds.length === 0));
+}
+
+/**
+ * Why watches cannot be kept as chosen, or null. A connection learns what a
+ * watch saw only by asking Answer about it, and a watch's evidence cannot be
+ * narrowed to selected sources, so watches need Answer over every source.
  * The gateway refuses the same combination.
  */
 export const WATCHES_NEED_ANSWER_MESSAGE =
   "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer.";
 
 export function watchesError(state) {
-  if (!state?.watches) return null;
-  const sources = state.answer?.sources;
-  const everySource = sources &&
-    (sources.mode === "all" || (sources.mode === "denylist" && sources.sourceIds.length === 0));
-  return everySource ? null : WATCHES_NEED_ANSWER_MESSAGE;
+  if (!keepsWatches(state)) return null;
+  return answerReadsEverySource(state) ? null : WATCHES_NEED_ANSWER_MESSAGE;
 }
 
 /** What is wrong with Answer's release — the one fault no source card owns. */

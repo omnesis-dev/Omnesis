@@ -36,6 +36,7 @@ import {
   MAX_CONNECTION_WATCHES,
   connectionFiringAnswerRequestId,
   type ConnectionCaller,
+  type ConnectionWatchView,
 } from "./connection-watches.js";
 import { SubscriptionService } from "./service.js";
 import type { StoredWatch } from "../watch/definitions.js";
@@ -111,14 +112,40 @@ function seedConnection(
     `INSERT INTO access_grants (id, principal_id, name, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?)`,
   ).run(grantId, principalId, name, NOW, NOW);
-  const capability = db.prepare(
-    `INSERT INTO access_grant_capabilities
-       (grant_id, capability, source_mode, source_ids, release_mode, policy_family_id)
-     VALUES (?, ?, 'all', '[]', ?, NULL)`,
-  );
-  if (rules.watches ?? true) capability.run(grantId, "watches", null);
-  if (rules.answer ?? true) capability.run(grantId, "answer", "unreviewed");
+  if (rules.answer ?? true) {
+    db.prepare(
+      `INSERT INTO access_grant_capabilities
+         (grant_id, capability, source_mode, source_ids, release_mode, policy_family_id, watches)
+       VALUES (?, 'answer', 'all', '[]', 'unreviewed', NULL, ?)`,
+    ).run(grantId, (rules.watches ?? true) ? "ask" : "off");
+  }
   return { grantId, principalId, credentialId: `credential-${grantId}`, connectionName: name };
+}
+
+/**
+ * Create a connection's watch and approve it as the owner would from the
+ * portal: a connection's watch always waits for the owner.
+ */
+async function createApproved(
+  h: Harness,
+  caller: ConnectionCaller,
+  input: Parameters<ConnectionWatchService["create"]>[1],
+): Promise<ConnectionWatchView> {
+  const view = await h.service.create(caller, input);
+  h.db
+    .prepare(
+      "INSERT OR IGNORE INTO devices (id, name, kind, paired_at) VALUES ('device-owner', 'Owner phone', 'ios', 1)",
+    )
+    .run();
+  for (const approval of h.subscriptions.listApprovals()) {
+    if (approval.status !== "pending") continue;
+    await h.subscriptions.resolveApproval(
+      { kind: "device", deviceId: "device-owner", tokenId: null },
+      approval.id,
+      "approve",
+    );
+  }
+  return h.service.get(caller, view.watchId);
 }
 
 function seedEndpoint(
@@ -363,8 +390,8 @@ describe("a connected app's watches", () => {
   });
   afterEach(() => h.db.close());
 
-  it("creates a watch the privacy policy approves, owned by the connection", async () => {
-    const view = await h.service.create(maya, {
+  it("creates a watch the owner approves, owned by the connection", async () => {
+    const view = await createApproved(h, maya, {
       condition: "Tell me when the quarterly readout lands.",
       label: "Readout",
       idempotencyKey: "req-1",
@@ -391,8 +418,9 @@ describe("a connected app's watches", () => {
     expect(grant?.access_grant_id).toBe("grant-maya");
   });
 
-  it("leaves a watch the policy does not settle waiting, even across the operator-watch healer", async () => {
-    h.verdict = "ask";
+  it("leaves a watch waiting for the owner even where the policy would allow it, and across the operator-watch healer", async () => {
+    // The privacy policy would allow it, but a connection's watch is the owner's to approve.
+    h.verdict = "allow";
     const view = await h.service.create(maya, {
       condition: "Tell me when a fictional invoice arrives.",
       idempotencyKey: "req-1",
@@ -420,12 +448,12 @@ describe("a connected app's watches", () => {
   });
 
   it("keeps one connection's watches out of another's reach", async () => {
-    const mine = await h.service.create(maya, {
+    const mine = await createApproved(h, maya, {
       condition: "A readout lands.",
       idempotencyKey: "k",
     });
     // The same client-chosen key from another connection is a different request.
-    const theirs = await h.service.create(jamie, {
+    const theirs = await createApproved(h, jamie, {
       condition: "A readout lands.",
       idempotencyKey: "k",
     });
@@ -446,7 +474,7 @@ describe("a connected app's watches", () => {
   });
 
   it("pauses and resumes a watch through its record", async () => {
-    const view = await h.service.create(maya, {
+    const view = await createApproved(h, maya, {
       condition: "A readout lands.",
       idempotencyKey: "k",
     });
@@ -500,12 +528,12 @@ describe("a connected app's watches", () => {
   });
 
   it("writes a firing to the connection's event log and queues it to each endpoint that wants it", async () => {
-    const view = await h.service.create(maya, {
+    const view = await createApproved(h, maya, {
       condition: "Tell me when the readout lands.",
       label: "Readout",
       idempotencyKey: "k",
     });
-    const other = await h.service.create(maya, {
+    const other = await createApproved(h, maya, {
       condition: "Tell me when a parcel ships.",
       idempotencyKey: "k-2",
     });
@@ -567,7 +595,7 @@ describe("a connected app's watches", () => {
   });
 
   it("authorizes an Answer about a firing only for the connection that owns it", async () => {
-    const view = await h.service.create(maya, {
+    const view = await createApproved(h, maya, {
       condition: "A readout lands.",
       idempotencyKey: "k",
     });
@@ -602,11 +630,11 @@ describe("a connected app's watches", () => {
   });
 
   it("refuses firings and answers the moment access is revoked, and the sweep retires the rest", async () => {
-    const view = await h.service.create(maya, {
+    const view = await createApproved(h, maya, {
       condition: "A readout lands.",
       idempotencyKey: "k",
     });
-    const kept = await h.service.create(jamie, {
+    const kept = await createApproved(h, jamie, {
       condition: "A readout lands.",
       idempotencyKey: "k",
     });
@@ -664,17 +692,19 @@ describe("a connected app's watches", () => {
     expect(await h.service.sweepRevokedConnections()).toBe(0);
   });
 
-  it("holds, and does not retire, the watches of a connection that keeps its grant but loses Watches", async () => {
-    const view = await h.service.create(maya, {
+  it("holds the watches of a connection whose watches are turned off, and resumes them once they are on", async () => {
+    const view = await createApproved(h, maya, {
       condition: "A readout lands.",
       idempotencyKey: "k",
     });
     seedEndpoint(h.db, { id: "ep-mcp", grantId: "grant-maya", dialect: "mcp" });
-    h.db
-      .prepare(
-        "DELETE FROM access_grant_capabilities WHERE grant_id = 'grant-maya' AND capability = 'watches'",
-      )
-      .run();
+    const setWatches = (mode: "off" | "ask") =>
+      h.db
+        .prepare(
+          "UPDATE access_grant_capabilities SET watches = ? WHERE grant_id = 'grant-maya' AND capability = 'answer'",
+        )
+        .run(mode);
+    setWatches("off");
 
     // Refused at use, before any sweep has run.
     expect(await fire(h, view.watchId, "1")).toEqual({ fired: false });
@@ -704,28 +734,55 @@ describe("a connected app's watches", () => {
     });
     expect(h.service.get(maya, view.watchId)).toMatchObject({
       status: "held",
-      heldReason: "Its connection lost Watches or Answer access.",
+      heldReason: "Watches are off for its connection, or it lost Answer access.",
     });
     await expect(h.service.setPaused(maya, view.watchId, false)).rejects.toMatchObject({
       code: "unavailable",
     });
 
-    // The operator gives the access back; resuming re-arms the watch.
-    h.db
-      .prepare(
-        `INSERT INTO access_grant_capabilities
-           (grant_id, capability, source_mode, source_ids, release_mode, policy_family_id)
-         VALUES ('grant-maya', 'watches', 'all', '[]', NULL, NULL)`,
-      )
-      .run();
-    expect((await h.service.setPaused(maya, view.watchId, false)).status).toBe("active");
+    // The operator turns watches back on; the next pass resumes the watch
+    // without the connection asking.
+    setWatches("ask");
+    expect(await h.service.sweepRevokedConnections()).toBe(0);
     expect(h.definitions.watches.get(view.watchId)).toMatchObject({
       status: "active",
       note: null,
     });
+    expect(h.service.get(maya, view.watchId).status).toBe("active");
     expect(await fire(h, view.watchId, "2")).toEqual({ fired: true });
     expect(await h.service.sweepRevokedConnections()).toBe(0);
     expect(h.definitions.watches.get(view.watchId)?.status).toBe("active");
+  });
+
+  it("lets a connection resume a held watch itself once its watches are on again", async () => {
+    const view = await createApproved(h, maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    const setWatches = (mode: "off" | "policy") =>
+      h.db
+        .prepare(
+          "UPDATE access_grant_capabilities SET watches = ? WHERE grant_id = 'grant-maya' AND capability = 'answer'",
+        )
+        .run(mode);
+    setWatches("off");
+    await h.service.sweepRevokedConnections();
+    expect(h.definitions.watches.get(view.watchId)?.status).toBe("paused");
+
+    setWatches("policy");
+    expect((await h.service.setPaused(maya, view.watchId, false)).status).toBe("active");
+    expect(h.definitions.watches.get(view.watchId)).toMatchObject({ status: "active", note: null });
+    expect(await fire(h, view.watchId, "2")).toEqual({ fired: true });
+  });
+
+  it("does not resume a watch the connection or the operator paused for another reason", async () => {
+    const view = await createApproved(h, maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    h.definitions.store.setStatus(view.watchId, "paused", "Paused by the operator.");
+    expect(await h.service.sweepRevokedConnections()).toBe(0);
+    expect(h.definitions.watches.get(view.watchId)?.status).toBe("paused");
   });
 
   it("retires everything a connection held once its grant expires", async () => {
@@ -889,7 +946,7 @@ describe("a connected app's watches", () => {
 
   describe("an Answer about a firing", () => {
     async function firing(): Promise<{ watchId: string; firingId: string }> {
-      const view = await h.service.create(maya, {
+      const view = await createApproved(h, maya, {
         condition: "A readout lands.",
         idempotencyKey: "k",
       });

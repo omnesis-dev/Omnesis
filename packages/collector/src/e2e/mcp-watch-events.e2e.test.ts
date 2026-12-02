@@ -4,7 +4,7 @@
 /**
  * Watches an MCP connection owns, told through MCP Events, on a real gateway.
  *
- * A connection signed in over OAuth with Watches and Answer asks for a watch in
+ * A connection signed in over OAuth with Answer and watches on asks for a watch in
  * a sentence, registers webhooks in both Events dialects, hears a signed event
  * when the watch fires, asks Answer about that firing, and is told its webhook
  * is over once its access is revoked. Only two things are substituted:
@@ -275,13 +275,13 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
   let compiler: OpenAiServerHandle;
   let receiver: WebhookReceiver;
   let compileRequests = 0;
-  /** Answer and Watches: owns the watch. */
+  /** Answer with watches: owns the watch. */
   let owner: AuthorizedMcpClient;
-  /** Answer and Watches too, but a different connection. */
+  /** Answer with watches too, but a different connection. */
   let neighbour: AuthorizedMcpClient;
   /** Answer only. */
   let answerOnly: AuthorizedMcpClient;
-  /** Answer and Watches, from a client that declares no Events support. */
+  /** Answer with watches, from a client that declares no Events support. */
   let undeclared: AuthorizedMcpClient;
 
   let watchId = "";
@@ -385,21 +385,24 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
       principalName: "Fictional inbox assistant",
       grantName: "Inbox watches",
       credentialLabel: "Fictional inbox desktop",
-      capabilities: ["answer", "watches"],
+      capabilities: ["answer"],
+      keepsWatches: true,
       clientCapabilities: declaresEvents,
     });
     neighbour = await authorizeMcpClient(gateway, {
       principalName: "Fictional travel assistant",
       grantName: "Travel watches",
       credentialLabel: "Fictional travel laptop",
-      capabilities: ["answer", "watches"],
+      capabilities: ["answer"],
+      keepsWatches: true,
       clientCapabilities: declaresEvents,
     });
     undeclared = await authorizeMcpClient(gateway, {
       principalName: "Fictional chat-only assistant",
       grantName: "Chat-only watches",
       credentialLabel: "Fictional chat browser",
-      capabilities: ["answer", "watches"],
+      capabilities: ["answer"],
+      keepsWatches: true,
     });
     answerOnly = await authorizeMcpClient(gateway, {
       principalName: "Fictional answers-only assistant",
@@ -420,7 +423,7 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
     await receiver?.close();
   }, 30_000);
 
-  test("offers watch tools and Events only to a connection with Watches", async () => {
+  test("offers watch tools and Events only to a connection with watches on", async () => {
     const ownerTools = (await owner.client.listTools()).tools.map((tool) => tool.name);
     expect(ownerTools).toEqual(expect.arrayContaining(["ask_omnesis", ...WATCH_TOOLS]));
     // The SDK client keeps only the spelling the published extension uses; an
@@ -446,7 +449,7 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
     );
     expect(polled.error?.code).toBe(-32601);
 
-    // A connection with Watches whose client declares no Events support is
+    // A connection with watches on whose client declares no Events support is
     // offered neither the tools nor the events methods.
     const undeclaredTools = (await undeclared.client.listTools()).tools.map((tool) => tool.name);
     expect(undeclaredTools).toContain("ask_omnesis");
@@ -509,8 +512,8 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
     });
     expect((retried.structuredContent as WatchView).watchId).toBe(watchId);
 
-    // The record lands pending; the replay reviewer holds no existence review
-    // for it, so the operator approves it as they would from the portal.
+    // The record lands pending: a connection's watch waits for the owner, who
+    // approves it as they would from the portal.
     const pending = await waitFor(
       "the watch's approval",
       async () => {
@@ -542,7 +545,7 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
       expect.objectContaining({ watchId, status: "active", condition: CONDITION }),
     ]);
 
-    // Another connection with Watches sees none of it and cannot touch it.
+    // Another connection with watches on sees none of it and cannot touch it.
     const theirs = await callTool(neighbour, "list_watches", {});
     expect((theirs.structuredContent as { watches: WatchView[] }).watches).toEqual([]);
     await expectRefused(callTool(neighbour, "get_watch", { watchId }));

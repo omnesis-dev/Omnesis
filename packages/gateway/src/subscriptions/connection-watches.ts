@@ -426,7 +426,7 @@ export class ConnectionWatchService {
    * needs the approval it already had to still stand.
    *
    * Resuming also re-arms a watch Omnesis held because its record could not be
-   * made — the connection lost Watches or Answer for a while, say — once the
+   * made — watches were off on the connection for a while, say — once the
    * connection may own watches again.
    */
   async setPaused(
@@ -592,11 +592,12 @@ export class ConnectionWatchService {
    *
    * A connection whose grant or principal is revoked or expired is gone: its
    * records are revoked, its event endpoints terminated, and its watches
-   * removed. A connection whose grant stands but no longer carries Watches and
-   * Answer is not gone — an operator editing a level can give them back — so
-   * its watches are only held with a note saying so, and resuming one brings it
-   * back once the access returns. Its records and endpoints are left alone; its
-   * firings and deliveries are refused at use.
+   * removed. A connection whose grant stands but whose Answer rule no longer
+   * has watches on is not gone — an operator editing a level can turn them on
+   * again — so its watches are only held with a note saying so. Its records
+   * and endpoints are left alone; its firings and deliveries are refused at
+   * use. Once the connection may own watches again, the pass resumes every
+   * watch it held for that reason.
    *
    * One bounded pass, for a periodic caller. Nothing waits on it to be safe —
    * every use already checks access at that moment — so a pass that leaves
@@ -626,6 +627,7 @@ export class ConnectionWatchService {
     // grant is asked once per pass, however many watches it has.
     const grants = new Map<string, "gone" | "held" | "live">();
     const holds: string[] = [];
+    const resumes: Array<{ grantId: string; watch: StoredWatch }> = [];
     for (const watch of this.deps.definitions.list()) {
       const declared = wakeDelivery(watch.dsl);
       if (declared?.kind !== "connection") continue;
@@ -640,6 +642,14 @@ export class ConnectionWatchService {
       }
       if (state === "gone") removals.add(watch.id);
       else if (state === "held" && watch.status === "active") holds.push(watch.id);
+      else if (
+        state === "live" &&
+        watch.status === "paused" &&
+        watch.note === ANCHOR_CONNECTION_GONE_NOTE &&
+        watch.requestKey !== null
+      ) {
+        resumes.push({ grantId: declared.grantId, watch });
+      }
     }
     for (const watchId of removals) {
       try {
@@ -658,17 +668,30 @@ export class ConnectionWatchService {
           await this.deps.hold(watchId, ANCHOR_CONNECTION_GONE_NOTE);
         } catch (error) {
           log.warn(
-            `could not hold watch ${watchId} of a connection without Watches or Answer: ${
+            `could not hold watch ${watchId} of a connection whose watches are off: ${
               error instanceof Error ? error.message : String(error)
             }`,
           );
         }
       }
     }
+    let resumed = 0;
+    for (const { grantId, watch } of resumes) {
+      try {
+        await this.rearm(grantId, watch);
+        resumed += 1;
+      } catch (error) {
+        log.warn(
+          `could not resume watch ${watch.id} of a connection whose watches are on again: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
     const retired = result.revokedSubscriptionIds.length + result.terminatedEndpoints;
-    if (retired > 0 || removals.size > 0 || holds.length > 0) {
+    if (retired > 0 || removals.size > 0 || holds.length > 0 || resumed > 0) {
       log.info(
-        `retired ${result.revokedSubscriptionIds.length} record(s), ${result.terminatedEndpoints} event endpoint(s) and ${removals.size} watch(es) of connections that are gone; held ${holds.length} watch(es) of connections without Watches or Answer`,
+        `retired ${result.revokedSubscriptionIds.length} record(s), ${result.terminatedEndpoints} event endpoint(s) and ${removals.size} watch(es) of connections that are gone; held ${holds.length} and resumed ${resumed} watch(es) of connections whose watches were turned off or on`,
       );
     }
     return retired;
@@ -685,7 +708,7 @@ export class ConnectionWatchService {
     if (liveWatchConnection(this.deps.db, caller.grantId, this.now()) === null) {
       throw new ConnectionWatchError(
         "unavailable",
-        "This connection is not allowed to keep watches. It needs Watches and Answer.",
+        "This connection is not allowed to keep watches. Its access level needs Answer with watches on.",
       );
     }
   }
@@ -836,7 +859,7 @@ function view(
  * connected app's to read.
  */
 const HELD_REASONS = {
-  connection: "Its connection lost Watches or Answer access.",
+  connection: "Watches are off for its connection, or it lost Answer access.",
   drifted:
     "Omnesis paused it because the data it reads changed shape; the user can resume it in Omnesis.",
   unminted: "Omnesis could not finish setting it up; resuming it tries again.",

@@ -1096,14 +1096,14 @@ export function createWakeAnchors(deps: WakeAnchorsDeps): WakeAnchors {
   /**
    * A connection's event, resolved to the access grant it tells — or null,
    * with the watch held, when that connection may not own watches right now.
-   * The hold is what a connection that lost Watches or Answer reads until the
+   * The hold is what a connection whose watches were turned off reads until the
    * access returns and the watch is resumed; one whose grant is gone is
    * removed by the sweep instead.
    *
    * Always an integration's request, whoever is asking now: a connection asked
    * for the watch, nobody has agreed to it on the operator's behalf, and an
    * operator resuming it is not that agreement. The record waits for the
-   * privacy policy or the operator like any other agent's request.
+   * operator's approval.
    */
   async function resolveConnectionWake(
     watch: StoredWatch,

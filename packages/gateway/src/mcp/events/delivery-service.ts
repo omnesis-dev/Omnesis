@@ -139,6 +139,7 @@ export class McpEventDeliveryService {
       kind: "failed",
       failure: result.failure,
       ...(result.status === undefined ? {} : { status: result.status }),
+      ...(result.retryAfterMs === undefined ? {} : { retryAfterMs: result.retryAfterMs }),
     };
   }
 }

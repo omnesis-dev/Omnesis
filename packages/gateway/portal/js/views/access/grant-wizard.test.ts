@@ -19,7 +19,7 @@ const COPY = {
   three: { heading: "Review" },
 };
 
-describe("GrantWizard permissions step", () => {
+describe("GrantWizard data step", () => {
   let host: HTMLDivElement;
   let originalDocument: typeof globalThis.document | undefined;
   let originalWindow: typeof globalThis.window | undefined;
@@ -40,17 +40,18 @@ describe("GrantWizard permissions step", () => {
     else globalThis.window = originalWindow;
   });
 
-  async function renderStepOne(rules: Record<string, unknown>, requiresAnswer = false) {
+  async function renderDataStep(rules: Record<string, unknown>, offerWatches = true) {
     await act(async () =>
       render(
         h(GrantWizard, {
           steps: ["Permissions", "Data", "Review"],
-          step: 1,
+          step: 2,
           onStep: vi.fn(),
           rules,
           onRules: vi.fn(),
-          requiresAnswer,
-          offerWatches: true,
+          sources: [{ id: "mail:personal" }, { id: "github:work" }],
+          policies: [{ id: "policy-1", name: "Work-safe" }],
+          offerWatches,
           idPrefix: "wizard-test",
           copy: COPY,
         }),
@@ -71,23 +72,31 @@ describe("GrantWizard permissions step", () => {
     return [...host.querySelectorAll("[role='alert']")].map((node) => node.textContent ?? "");
   }
 
-  it("disables Continue and says why when Watches is chosen without Answer", async () => {
-    await renderStepOne({ watches: newGrantRule("watches") });
-    expect(continueButton().disabled).toBe(true);
-    expect(alerts()).toEqual([WATCHES_MESSAGE]);
+  const everySource = () => ({
+    ...newGrantRule("answer", "policy-1"),
+    sources: { mode: "all", sourceIds: [] },
   });
 
-  it("says why even where the request requires Answer but the rules lack it", async () => {
-    await renderStepOne({ watches: newGrantRule("watches") }, true);
-    expect(continueButton().disabled).toBe(true);
-    expect(alerts()).toEqual([WATCHES_MESSAGE]);
+  it("offers watches beside Answer's privacy only while the Lab feature is on", async () => {
+    await renderDataStep({ answer: everySource() });
+    expect(host.querySelector(".grant-builder-watches")?.textContent).toContain(
+      "Let agents keep watches",
+    );
+    await act(async () => render(null, host));
+    await renderDataStep({ answer: everySource() }, false);
+    expect(host.querySelector(".grant-builder-watches")).toBeNull();
   });
 
-  it("continues once Answer is chosen beside Watches", async () => {
-    await renderStepOne({
-      answer: newGrantRule("answer", "policy-1"),
-      watches: newGrantRule("watches"),
+  it("disables Continue and says why when watches are on but Answer is narrower than every source", async () => {
+    await renderDataStep({
+      answer: { ...everySource(), sources: { mode: "allowlist", sourceIds: ["mail:personal"] }, watches: "ask" },
     });
+    expect(continueButton().disabled).toBe(true);
+    expect(alerts()).toContain(WATCHES_MESSAGE);
+  });
+
+  it("continues with watches on over every source", async () => {
+    await renderDataStep({ answer: { ...everySource(), watches: "ask" } });
     expect(continueButton().disabled).toBe(false);
     expect(alerts()).toEqual([]);
   });

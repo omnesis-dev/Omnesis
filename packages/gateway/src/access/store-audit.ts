@@ -166,7 +166,11 @@ function hasActiveAuthority(db: Db, input: McpToolInvocationAuditInput, now: num
          JOIN access_grants g ON g.id = c.grant_id
          JOIN access_principals p ON p.id = g.principal_id
          JOIN access_grant_capabilities cap
-           ON cap.grant_id = g.id AND cap.capability = @capability
+           ON cap.grant_id = g.id AND (
+             cap.capability = @capability OR
+             -- A watch tool call needs the Answer rule with watches on.
+             (@capability = 'watches' AND cap.capability = 'answer' AND cap.watches <> 'off')
+           )
          WHERE t.id = @accessTokenId AND t.credential_id = @credentialId
            AND t.grant_revision = @grantRevision
            AND c.id = @credentialId AND c.oauth_client_id = @oauthClientId

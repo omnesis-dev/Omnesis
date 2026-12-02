@@ -456,8 +456,8 @@ function replaceGrantRules(
   db.prepare("DELETE FROM access_grant_capabilities WHERE grant_id = ?").run(grant.id);
   const insert = db.prepare(
     `INSERT INTO access_grant_capabilities
-       (grant_id, capability, source_mode, source_ids, release_mode, policy_family_id)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+       (grant_id, capability, source_mode, source_ids, release_mode, policy_family_id, watches)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
   );
   for (const rule of rules) {
     insert.run(
@@ -467,6 +467,7 @@ function replaceGrantRules(
       JSON.stringify(rule.sourceIds),
       rule.releaseMode,
       rule.policyFamilyId,
+      rule.watches,
     );
   }
   const updatedCapabilities = getGrantCapabilities(db, grant.id);

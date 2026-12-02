@@ -8,8 +8,10 @@ import type { Db } from "./types.js";
  *
  * Three moves, one migration because they only make sense together:
  *
- * - An access rule may grant `watches`: the connection may keep its own
- *   watches. Like `notes`, it names no sources and no release mode.
+ * - An Answer access rule gains a `watches` option: `off` (the default), or
+ *   on with each watch approved by the owner (`ask`) or by the privacy policy
+ *   (`policy`). Both capability tables carry it as a column that only an
+ *   Answer row may set to anything but `off`.
  * - A subscription (the record a watch wakes through) is owned by exactly one
  *   of a paired device or an access grant. The device column becomes nullable
  *   and a grant column joins it, with a CHECK that exactly one is set.
@@ -21,6 +23,10 @@ import type { Db } from "./types.js";
  * SQLite's 12-step procedure: foreign keys off and legacy ALTER on (both inert
  * inside a transaction), hence the migration owns its transaction and checks
  * the tables it touched with `foreign_key_check` before committing.
+ *
+ * Every step is idempotent and skips a table that is not there yet; schema
+ * setup calls the same steps once it has created the access and subscription
+ * tables.
  */
 export function migrateMcpWatchEvents(db: Db): void {
   const fkWasOn =
@@ -30,14 +36,12 @@ export function migrateMcpWatchEvents(db: Db): void {
   db.exec("PRAGMA legacy_alter_table = ON");
   db.exec("BEGIN");
   try {
-    addWatchesAccessCapability(db);
+    addAnswerWatchesColumn(db);
     rebuildSubscriptionOwners(db);
     createMcpEventTables(db);
     for (const table of [
       "subscriptions",
       "subscription_grants",
-      "access_grant_capabilities",
-      "access_level_capabilities",
       "mcp_events",
       "mcp_event_subscriptions",
       "mcp_event_deliveries",
@@ -58,57 +62,17 @@ export function migrateMcpWatchEvents(db: Db): void {
   }
 }
 
-const CAPABILITY_RULE_CHECK = `
-      CHECK(
-        (capability = 'direct' AND release_mode IS NULL AND policy_family_id IS NULL) OR
-        (capability IN ('notes', 'watches') AND source_mode = 'all' AND source_ids = '[]' AND release_mode IS NULL AND policy_family_id IS NULL) OR
-        (capability = 'answer' AND release_mode = 'reviewed' AND policy_family_id IS NOT NULL) OR
-        (capability = 'answer' AND release_mode = 'unreviewed' AND policy_family_id IS NULL)
-      )`;
-
 /**
- * Widen both capability tables to admit `watches`. Idempotent: a table whose
- * definition already names it is left alone. Also called by fresh-schema setup.
+ * Add the Answer rule's `watches` option to both capability tables.
+ * Idempotent: a table that already has the column, or does not exist, is
+ * left alone. Also called by fresh-schema setup.
  */
-export function addWatchesAccessCapability(db: Db): void {
-  for (const [table, key, parent, index] of [
-    [
-      "access_grant_capabilities",
-      "grant_id",
-      "access_grants",
-      "idx_access_grant_capabilities_policy",
-    ],
-    [
-      "access_level_capabilities",
-      "level_id",
-      "access_levels",
-      "idx_access_level_capabilities_policy",
-    ],
-  ] as const) {
-    const existing = db
-      .prepare<[string], { sql: string }>(
-        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
-      )
-      .get(table);
-    if (!existing || existing.sql.includes("'watches'")) continue;
+export function addAnswerWatchesColumn(db: Db): void {
+  for (const table of ["access_grant_capabilities", "access_level_capabilities"]) {
+    if (!tableExists(db, table) || hasColumn(db, table, "watches")) continue;
     db.exec(`
-      CREATE TABLE ${table}_mcp (
-        ${key} TEXT NOT NULL REFERENCES ${parent}(id) ON DELETE CASCADE,
-        capability TEXT NOT NULL CHECK(capability IN ('direct', 'answer', 'notes', 'watches')),
-        source_mode TEXT NOT NULL CHECK(source_mode IN ('all', 'allowlist', 'denylist')),
-        source_ids TEXT NOT NULL,
-        release_mode TEXT CHECK(release_mode IN ('reviewed', 'unreviewed')),
-        policy_family_id TEXT REFERENCES privacy_policy_families(id),
-        PRIMARY KEY(${key}, capability),
-        CHECK(json_valid(source_ids) AND json_type(source_ids) = 'array'),
-        CHECK((source_mode = 'all' AND source_ids = '[]') OR source_mode <> 'all'),${CAPABILITY_RULE_CHECK}
-      );
-      INSERT INTO ${table}_mcp (${key}, capability, source_mode, source_ids, release_mode, policy_family_id)
-        SELECT ${key}, capability, source_mode, source_ids, release_mode, policy_family_id FROM ${table};
-      DROP TABLE ${table};
-      ALTER TABLE ${table}_mcp RENAME TO ${table};
-      CREATE INDEX IF NOT EXISTS ${index}
-        ON ${table}(policy_family_id, capability, release_mode, ${key});
+      ALTER TABLE ${table} ADD COLUMN watches TEXT NOT NULL DEFAULT 'off'
+        CHECK (watches IN ('off', 'policy', 'ask') AND (watches = 'off' OR capability = 'answer'))
     `);
   }
 }
@@ -141,7 +105,8 @@ function dependentSql(db: Db, table: string): string[] {
 }
 
 function rebuildSubscriptionOwners(db: Db): void {
-  if (!tableExists(db, "subscriptions")) return;
+  // The grant owner column references `access_grants`; see subscriptionTableColumns.
+  if (!tableExists(db, "subscriptions") || !tableExists(db, "access_grants")) return;
   if (!hasColumn(db, "subscriptions", "access_grant_id")) {
     const dependents = dependentSql(db, "subscriptions");
     db.exec(`
@@ -311,7 +276,11 @@ export function createSubscriptionOwnerIndexes(db: Db): void {
  *   control envelope) per subscription, retried until acknowledged or given up.
  */
 export function createMcpEventTables(db: Db): void {
-  if (!tableExists(db, "subscriptions") || !hasColumn(db, "subscriptions", "access_grant_id"))
+  if (
+    !tableExists(db, "access_grants") ||
+    !tableExists(db, "subscriptions") ||
+    !hasColumn(db, "subscriptions", "access_grant_id")
+  )
     return;
   db.exec(`
     CREATE TABLE IF NOT EXISTS mcp_events (
@@ -392,13 +361,18 @@ export function createMcpEventTables(db: Db): void {
       ON mcp_event_deliveries(created_at, id);
     CREATE INDEX IF NOT EXISTS idx_mcp_event_deliveries_event
       ON mcp_event_deliveries(event_sequence) WHERE event_sequence IS NOT NULL;
-    CREATE INDEX IF NOT EXISTS idx_access_audit_events_watches
-      ON access_audit_events(occurred_at, id)
-      WHERE event_type = 'mcp-tool-invoked' AND json_extract(detail, '$.capability') = 'watches';
     CREATE INDEX IF NOT EXISTS idx_mcp_event_deliveries_settled
       ON mcp_event_deliveries(settled_at) WHERE settled_at IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_mcp_event_subscriptions_suspended
       ON mcp_event_subscriptions(suspended_at)
       WHERE suspended_at IS NOT NULL AND terminated_at IS NULL;
   `);
+  if (tableExists(db, "access_audit_events")) {
+    // The owner's watch activity: audited watch tool calls, newest first.
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_access_audit_events_watches
+        ON access_audit_events(occurred_at, id)
+        WHERE event_type = 'mcp-tool-invoked' AND json_extract(detail, '$.capability') = 'watches';
+    `);
+  }
 }

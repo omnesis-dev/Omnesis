@@ -16,7 +16,9 @@ const {
   setSourceAllowed,
   setSourceMode,
   validateGrantRules,
+  keepsWatches,
   watchesError,
+  withWatches,
 } = grantBuilderState;
 
 const POLICY = "00000000-0000-4000-8000-000000000002";
@@ -42,25 +44,36 @@ describe("Grant Builder state", () => {
     ]);
   });
 
-  it("serializes Watches without sources and requires Answer over every source", () => {
+  it("carries watches on the Answer rule, sending them only when on, and requires Answer over every source", () => {
     const everySource = { ...newGrantRule("answer", POLICY), sources: { mode: "all", sourceIds: [] } };
-    const watches = newGrantRule("watches");
-    expect(watches).toEqual({ capability: "watches", sources: { mode: "all", sourceIds: [] } });
-    expect(serializeGrantRules(normalizeGrantRules([watches, everySource]))).toEqual([
-      { capability: "answer", sources: { mode: "all", sourceIds: [] }, release: { mode: "reviewed", policyFamilyId: POLICY } },
-      { capability: "watches", sources: { mode: "all", sourceIds: [] } },
+    const release = { mode: "reviewed", policyFamilyId: POLICY };
+    expect(serializeGrantRules(normalizeGrantRules([{ ...everySource, watches: "ask" }]))).toEqual([
+      { capability: "answer", sources: { mode: "all", sourceIds: [] }, release, watches: "ask" },
     ]);
-    expect(validateGrantRules({ answer: everySource, watches }, [])).toBeNull();
-    expect(watchesError({ answer: { ...everySource, sources: { mode: "denylist", sourceIds: [] } }, watches })).toBeNull();
-    for (const state of [
-      { watches },
-      { direct: { ...newGrantRule("direct"), sources: { mode: "all", sourceIds: [] } }, watches },
-      { answer: { ...everySource, sources: { mode: "allowlist", sourceIds: ["mail:personal"] } }, watches },
-      { answer: { ...everySource, sources: { mode: "denylist", sourceIds: ["github:work"] } }, watches },
+    expect(serializeGrantRules(normalizeGrantRules([{ ...everySource, watches: "policy" }]))).toEqual([
+      { capability: "answer", sources: { mode: "all", sourceIds: [] }, release, watches: "policy" },
+    ]);
+    for (const watches of ["off", undefined, "sometimes"]) {
+      expect(serializeGrantRules(normalizeGrantRules([{ ...everySource, watches }]))).toEqual([
+        { capability: "answer", sources: { mode: "all", sourceIds: [] }, release },
+      ]);
+    }
+    expect(withWatches(withWatches(everySource, "ask"), "off")).toEqual(everySource);
+    expect(keepsWatches({ answer: withWatches(everySource, "ask") })).toBe(true);
+    expect(keepsWatches({ answer: everySource })).toBe(false);
+
+    const watching = withWatches(everySource, "ask");
+    expect(validateGrantRules({ answer: watching }, [])).toBeNull();
+    expect(watchesError({ answer: { ...watching, sources: { mode: "denylist", sourceIds: [] } } })).toBeNull();
+    for (const sources of [
+      { mode: "allowlist", sourceIds: ["mail:personal"] },
+      { mode: "denylist", sourceIds: ["github:work"] },
     ]) {
-      expect(validateGrantRules(state, [])).toBe(
+      expect(validateGrantRules({ answer: { ...watching, sources } }, [])).toBe(
         "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer.",
       );
+      // The same narrowed Answer is fine with watches off.
+      expect(validateGrantRules({ answer: { ...everySource, sources } }, [])).toBeNull();
     }
   });
 

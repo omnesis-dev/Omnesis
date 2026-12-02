@@ -2318,9 +2318,13 @@ describe("AccessView", () => {
       expect(saveButton().textContent).toBe("Save changes");
     });
 
-    test("says that removing Watches holds the connections' watches", async () => {
-      const WATCHES_RULE = { capability: "watches", sources: { mode: "all", sourceIds: [] } };
-      const watching = (rules: unknown[]) => [...rules, WATCHES_RULE];
+    test("says that turning watches off holds the connections' watches", async () => {
+      const watching = (rules: Array<{ capability: string }>) =>
+        rules.map((rule) =>
+          rule.capability === "answer"
+            ? { ...rule, sources: { mode: "all", sourceIds: [] }, watches: "ask" }
+            : rule,
+        );
       api.getAccessOverview.mockResolvedValue({
         ...levelOverview,
         levels: levelOverview.levels.map((level) =>
@@ -2328,21 +2332,24 @@ describe("AccessView", () => {
         ),
         principals: levelOverview.principals.map((principal) => ({
           ...principal,
-          grants: principal.grants.map((grant: { rules: unknown[] }) => ({ ...grant, rules: watching(grant.rules) })),
+          grants: principal.grants.map((grant: { rules: Array<{ capability: string }> }) => ({
+            ...grant,
+            rules: watching(grant.rules),
+          })),
         })),
       });
       await mount({ levelId: "level-research" });
-      const notice = "Their watches are held until Watches is restored to this access level.";
+      const notice =
+        "Their watches are held while watches are off, and resume once you turn watches back on for this access level.";
       await act(async () => continueButton().click());
+      const box = host.querySelector<HTMLInputElement>(".grant-builder-watches input")!;
+      expect(Object.hasOwn(box, "checked") ? box.checked : box.hasAttribute("checked")).toBe(true);
       await act(async () => continueButton().click());
       expect(host.querySelector(".access-impact")?.textContent).not.toContain(notice);
 
       await act(async () => [...host.querySelectorAll<HTMLButtonElement>("button")]
         .find((candidate) => candidate.textContent === "Back")!.click());
-      await act(async () => [...host.querySelectorAll<HTMLButtonElement>("button")]
-        .find((candidate) => candidate.textContent === "Back")!.click());
-      await check(capability("Watches"), false);
-      await act(async () => continueButton().click());
+      await check(host.querySelector<HTMLInputElement>(".grant-builder-watches input")!, false);
       await act(async () => continueButton().click());
       expect(host.querySelector(".access-impact-watches")?.textContent).toBe(notice);
     });

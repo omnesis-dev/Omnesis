@@ -1442,17 +1442,17 @@ a:hover { text-decoration: underline; }
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 .access-revoked { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, var(--border)); }
 .access-state-pending { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 50%, var(--border)); }
 .access-badge-answer { color: var(--success); border-color: color-mix(in srgb, var(--success) 45%, var(--border)); }
 .access-badge-direct { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
-/* A hue per capability, never grey: a withheld capability is grey, so a
-   granted one in grey would look like the one this connection lacks. Notes
-   reads nothing and takes the accent; Watches gets its own violet so it is
-   never mistaken for Notes beside it. */
+/* Three hues, because a withheld capability is grey: a granted Notes in grey
+   too would look like the one capability this connection does not have.
+   Answer reads, Direct reads raw, Notes writes — the odd one out gets the
+   accent rather than a fourth semantic colour nothing else uses. */
 .access-badge-notes { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.access-badge-watches { color: var(--capability-watches); border-color: color-mix(in srgb, var(--capability-watches) 45%, var(--border)); }
 /* Close under the title, with clear air before the step's own heading, so the
    indicator reads as part of the header rather than as a divider. */
 .access-wizard-steps {
@@ -1693,7 +1693,8 @@ a:hover { text-decoration: underline; }
 .grant-builder-rule { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(300px, .55fr); gap: 16px; }
 .grant-builder-rule-direct { grid-template-columns: 1fr; }
 .grant-builder-boundary,
-.grant-builder-release {
+.grant-builder-release,
+.grant-builder-watches {
   min-width: 0;
   margin: 0;
   padding: 16px;
@@ -1702,7 +1703,8 @@ a:hover { text-decoration: underline; }
   background: var(--bg-secondary);
 }
 .grant-builder-boundary legend,
-.grant-builder-release legend { padding: 0 5px; color: var(--text-primary); font-size: 13px; font-weight: 700; }
+.grant-builder-release legend,
+.grant-builder-watches legend { padding: 0 5px; color: var(--text-primary); font-size: 13px; font-weight: 700; }
 .grant-builder-guidance { margin: 0 0 11px; color: var(--text-muted); font-size: 12px; }
 /* A boundary's refusal sits with the list that earns it, not at the foot of
    the step, so the owner reads it where the fix is. */
@@ -1796,6 +1798,7 @@ a:hover { text-decoration: underline; }
   color: var(--text-primary);
 }
 .grant-builder-release-choice input { width: 14px; height: 14px; margin: 2px 0 0; }
+.grant-builder-watches .grant-builder-release-choice:has(input:disabled) { color: var(--text-muted); }
 .grant-builder-release-choice small { color: var(--text-muted); font-size: 11.5px; line-height: 1.4; }
 /* The reviewed choice names a policy, so the radio and the policy it names sit
    on one row. The select is a sibling of the label, not inside it: nested, a

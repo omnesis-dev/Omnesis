@@ -15,16 +15,17 @@ import {
   type StoredOAuthTokens,
 } from "@modelcontextprotocol/client";
 
-export type TestGrantCapability = "direct" | "answer" | "notes" | "watches";
+export type TestGrantCapability = "direct" | "answer" | "notes";
 export type TestGrantRule =
   | {
-      capability: "direct" | "notes" | "watches";
+      capability: "direct" | "notes";
       sources: { mode: "all" | "allowlist" | "denylist"; sourceIds: string[] };
     }
   | {
       capability: "answer";
       sources: { mode: "all" | "allowlist" | "denylist"; sourceIds: string[] };
       release: { mode: "reviewed"; policyFamilyId: string } | { mode: "unreviewed" };
+      watches?: "off" | "policy" | "ask";
     };
 
 export interface OAuthE2EGateway {
@@ -365,6 +366,8 @@ export async function authorizeMcpClient(
     grantName: string;
     credentialLabel: string;
     capabilities: TestGrantCapability[];
+    /** Whether the shorthand's Answer rule lets the connection keep watches, each one the owner approves. */
+    keepsWatches?: boolean;
     /** Exact V2 rules. Omit to retain the all-sources V1 test shorthand. */
     rules?: TestGrantRule[];
     approval?: "short-code" | "authenticated-popup";
@@ -436,7 +439,9 @@ export async function authorizeMcpClient(
             grantName: input.grantName,
             rules:
               input.rules ??
-              rulesForCapabilities(input.capabilities, overview.defaultPolicyFamilyId),
+              rulesForCapabilities(input.capabilities, overview.defaultPolicyFamilyId, {
+                keepsWatches: input.keepsWatches,
+              }),
             credentialLabel: input.credentialLabel,
             expiresAt: null,
           },
@@ -777,6 +782,7 @@ export async function completeOAuthAuthorization(
 export function rulesForCapabilities(
   capabilities: TestGrantCapability[],
   defaultPolicyFamilyId: string | undefined,
+  options: { keepsWatches?: boolean } = {},
 ): TestGrantRule[] {
   return capabilities.map((capability): TestGrantRule => {
     if (capability !== "answer") {
@@ -789,6 +795,7 @@ export function rulesForCapabilities(
       capability: "answer",
       sources: { mode: "all", sourceIds: [] },
       release: { mode: "reviewed", policyFamilyId: defaultPolicyFamilyId },
+      ...(options.keepsWatches ? { watches: "ask" as const } : {}),
     };
   });
 }

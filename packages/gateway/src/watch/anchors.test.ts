@@ -1298,7 +1298,7 @@ describe("a watch a connected app owns", () => {
   let h: Harness;
   const CONNECTION_WATCH = "w_connection";
 
-  /** A connection holding Watches and Answer, as the access store keeps one. */
+  /** A connection whose Answer rule keeps watches, as the access store keeps one. */
   function seedConnection(db: Db, grantId: string): void {
     db.prepare(
       `INSERT INTO access_principals (id, name, kind, created_at, updated_at)
@@ -1309,9 +1309,10 @@ describe("a watch a connected app owns", () => {
        VALUES (?, ?, 'assistant-connection', 1, 1)`,
     ).run(grantId, `principal-${grantId}`);
     db.prepare(
-      `INSERT INTO access_grant_capabilities (grant_id, capability, source_mode, source_ids, release_mode)
-       VALUES (?, 'watches', 'all', '[]', NULL), (?, 'answer', 'all', '[]', 'unreviewed')`,
-    ).run(grantId, grantId);
+      `INSERT INTO access_grant_capabilities
+         (grant_id, capability, source_mode, source_ids, release_mode, watches)
+       VALUES (?, 'answer', 'all', '[]', 'unreviewed', 'ask')`,
+    ).run(grantId);
   }
 
   function connectionWatch(grantId: string): StoredWatch {

@@ -392,7 +392,7 @@ function iso(ms: number): string {
 
 /**
  * Prove the endpoint wants these deliveries before any are sent: POST a
- * signed, single-use challenge and require it echoed back. Without this, a
+ * signed, single-use challenge and require it answered. Without this, a
  * client could point the gateway's deliveries at somebody else's URL.
  */
 async function verifyEndpoint(
@@ -426,11 +426,26 @@ async function verifyEndpoint(
     );
   };
   if (!result.ok) return fail(result.failure);
-  let echoed: unknown;
+  if (!answersChallenge(challenge, body, result.body)) fail("challenge_failed");
+}
+
+/**
+ * Whether a verification response answers the challenge the way a receiver
+ * that checked the signature does: a JSON object carrying the challenge and
+ * nothing of the envelope it was sent in. A server that reflects any request
+ * back returns the envelope itself, `type` included, so it would otherwise
+ * pass without ever holding the secret.
+ */
+export function answersChallenge(challenge: string, sent: string, received: Buffer): boolean {
+  const text = received.toString("utf8");
+  if (text.trim() === sent) return false;
+  let parsed: unknown;
   try {
-    echoed = (JSON.parse(result.body.toString("utf8")) as { challenge?: unknown }).challenge;
+    parsed = JSON.parse(text);
   } catch {
-    return fail("challenge_failed");
+    return false;
   }
-  if (!challengeMatches(challenge, echoed)) fail("challenge_failed");
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return false;
+  if ("type" in parsed) return false;
+  return challengeMatches(challenge, (parsed as { challenge?: unknown }).challenge);
 }

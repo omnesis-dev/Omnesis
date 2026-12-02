@@ -82,6 +82,7 @@ import type { OmnesisNotesRuntime } from "../../sources/omnesis-notes/index.js";
 import type { AnswerService } from "../../privacy/answer-service.js";
 import type {
   AccessCapability,
+  McpAuditCapability,
   HostCallerAudit,
   McpInvocationAuditOutcome,
   McpToolInvocationAuditInput,
@@ -892,7 +893,9 @@ function authInfo(
     const answerAuthorization = createCorpusAuthorization(identity, capabilities, "answer");
     const directAuthorization = createCorpusAuthorization(identity, capabilities, "direct");
     const hasNotes = capabilities.some((rule) => rule.capability === "notes");
-    const hasWatches = capabilities.some((rule) => rule.capability === "watches");
+    const hasWatches = capabilities.some(
+      (rule) => rule.capability === "answer" && rule.watches !== "off",
+    );
     return {
       token: auth.accessTokenId,
       clientId: auth.principalId,
@@ -939,7 +942,7 @@ function authInfo(
 async function auditedInvocation<T>(
   deps: McpStreamableRoutesDeps,
   auth: AuthInfo,
-  capability: AccessCapability,
+  capability: McpAuditCapability,
   tool: string,
   signal: AbortSignal | undefined,
   invoke: (egressAudit?: McpToolInvocationAuditInput) => Promise<T>,
@@ -1227,7 +1230,7 @@ function optionalStringExtra(auth: AuthInfo, key: string): string | null {
 function authorizationExtra(
   auth: AuthInfo,
   key: string,
-  capability: Exclude<AccessCapability, "notes" | "watches">,
+  capability: Exclude<AccessCapability, "notes">,
 ): CorpusAuthorization {
   let authorization: CorpusAuthorization;
   try {

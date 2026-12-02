@@ -6,7 +6,12 @@ import { DEFAULT_PRIVACY_POLICY_FAMILY_ID } from "@omnesis/types/privacy";
 
 import { labFeatureEnabled } from "../lab/store.js";
 import type { Db } from "../data/types.js";
-import type { AccessCapability, AccessGrantCapability, AccessGrantRuleInput } from "./types.js";
+import type {
+  AccessCapability,
+  AccessGrantCapability,
+  AccessGrantRuleInput,
+  WatchApprovalMode,
+} from "./types.js";
 
 /**
  * Access rules: the shape grants and levels store, how supplied rules are
@@ -27,25 +32,40 @@ const sourcesSchema = z
   })
   .refine((value) => value.mode !== "allowlist" || value.sourceIds.length > 0);
 
+/** The values an Answer rule's `watches` option takes. */
+export const WATCH_APPROVAL_MODES = [
+  "off",
+  "policy",
+  "ask",
+] as const satisfies readonly WatchApprovalMode[];
+
 /**
- * Why a rule set with Watches but without Answer over every source is
+ * Why an Answer rule that keeps watches but does not read every source is
  * refused. A connection learns what a watch saw only by asking Answer about
  * the firing, and a firing's evidence cannot yet be narrowed to a source
- * allowlist, so Watches needs Answer that may read every source.
+ * allowlist, so watches need Answer that may read every source.
  */
 export const WATCHES_NEED_ANSWER_MESSAGE =
   "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer.";
 
-/** Whether rules in the wire shape grant Watches without Answer over every source. */
+/** A rule's watches option; absent, or any rule but Answer, is `off`. */
+export function ruleWatches(rule: {
+  capability: string;
+  watches?: WatchApprovalMode;
+}): WatchApprovalMode {
+  return rule.capability === "answer" ? (rule.watches ?? "off") : "off";
+}
+
+/** Whether rules in the wire shape turn watches on for an Answer rule that does not read every source. */
 export function watchesLackAnswerOverEverySource(
   rules: ReadonlyArray<{
     capability: string;
     sources: { mode: string; sourceIds: readonly string[] };
+    watches?: WatchApprovalMode;
   }>,
 ): boolean {
-  if (!rules.some((rule) => rule.capability === "watches")) return false;
   const answer = rules.find((rule) => rule.capability === "answer");
-  if (!answer) return true;
+  if (!answer || ruleWatches(answer) === "off") return false;
   // An empty denylist is stored as "all".
   const everySource =
     answer.sources.mode === "all" ||
@@ -54,23 +74,23 @@ export function watchesLackAnswerOverEverySource(
 }
 
 /**
- * Whether `rules` would newly grant Watches while Omnesis Lab's Watches is
- * off. Watches is a Lab feature, so a rule set may only add it while the
- * feature is on; rules that already held it — `held`, what the level or
+ * Whether `rules` would newly turn watches on while Omnesis Lab's Watches is
+ * off. Watches is a Lab feature, so a rule set may only turn it on while the
+ * feature is on; rules that already had it on — `held`, what the level or
  * grant carries today — keep it, so an existing holder can still be edited
- * and can drop it.
+ * and can turn it off.
  */
 export function addsWatchesWhileLabOff(
   db: Db,
-  rules: ReadonlyArray<{ capability: string }>,
-  held: ReadonlyArray<{ capability: string }>,
+  rules: ReadonlyArray<{ capability: string; watches?: WatchApprovalMode }>,
+  held: ReadonlyArray<{ capability: string; watches?: WatchApprovalMode }>,
 ): boolean {
-  if (!rules.some((rule) => rule.capability === "watches")) return false;
-  if (held.some((rule) => rule.capability === "watches")) return false;
+  if (!rules.some((rule) => ruleWatches(rule) !== "off")) return false;
+  if (held.some((rule) => ruleWatches(rule) !== "off")) return false;
   return !labFeatureEnabled(db, "watches");
 }
 
-/** Notes and Watches name no sources: neither reads the corpus. */
+/** Notes names no sources: it does not read the corpus. */
 const noSourcesSchema = z.strictObject({
   mode: z.literal("all"),
   sourceIds: z.array(z.string()).length(0),
@@ -78,7 +98,6 @@ const noSourcesSchema = z.strictObject({
 const grantRuleSchema = z.discriminatedUnion("capability", [
   z.strictObject({ capability: z.literal("direct"), sources: sourcesSchema }),
   z.strictObject({ capability: z.literal("notes"), sources: noSourcesSchema }),
-  z.strictObject({ capability: z.literal("watches"), sources: noSourcesSchema }),
   z.strictObject({
     capability: z.literal("answer"),
     sources: sourcesSchema,
@@ -86,12 +105,13 @@ const grantRuleSchema = z.discriminatedUnion("capability", [
       z.strictObject({ mode: z.literal("reviewed"), policyFamilyId: z.string().uuid() }),
       z.strictObject({ mode: z.literal("unreviewed") }),
     ]),
+    watches: z.enum(WATCH_APPROVAL_MODES).optional(),
   }),
 ]);
 export const grantRulesSchema = z
   .array(grantRuleSchema)
   .min(1)
-  .max(4)
+  .max(3)
   .refine((rules) => new Set(rules.map((rule) => rule.capability)).size === rules.length)
   .refine((rules) => !watchesLackAnswerOverEverySource(rules), {
     message: WATCHES_NEED_ANSWER_MESSAGE,
@@ -114,7 +134,7 @@ export function getLevelCapabilities(db: Db, levelId: string): AccessGrantCapabi
 export function readLevelRuleInputs(db: Db, levelId: string): AccessGrantRuleInput[] {
   const rows = db
     .prepare<[string], CapabilityRow>(
-      `SELECT capability, source_mode, source_ids, release_mode, policy_family_id
+      `SELECT capability, source_mode, source_ids, release_mode, policy_family_id, watches
          FROM access_level_capabilities WHERE level_id = ? ORDER BY capability`,
     )
     .all(levelId);
@@ -129,6 +149,7 @@ export function readLevelRuleInputs(db: Db, levelId: string): AccessGrantRuleInp
         sourceIds,
         row.release_mode,
         row.policy_family_id,
+        row.watches,
       )
     ) {
       return [];
@@ -141,6 +162,7 @@ export function readLevelRuleInputs(db: Db, levelId: string): AccessGrantRuleInp
         releaseMode: row.release_mode,
         policyFamilyId: row.policy_family_id,
         policyRevision: null,
+        watches: row.watches,
         privacyPolicy: null,
       }),
     );
@@ -156,13 +178,16 @@ export function storedRuleShape(capabilities: readonly AccessGrantCapability[]):
 export function capabilityToRule(capability: AccessGrantCapability): AccessGrantRuleInput {
   const sources = { mode: capability.sourceMode, sourceIds: capability.sourceIds };
   if (capability.capability !== "answer") return { capability: capability.capability, sources };
+  // `watches` is written only when on, so a rule without watches reads back as it was written.
+  const watches = capability.watches === "off" ? {} : { watches: capability.watches };
   return capability.releaseMode === "reviewed" && capability.policyFamilyId
     ? {
         capability: "answer",
         sources,
         release: { mode: "reviewed", policyFamilyId: capability.policyFamilyId },
+        ...watches,
       }
-    : { capability: "answer", sources, release: { mode: "unreviewed" } };
+    : { capability: "answer", sources, release: { mode: "unreviewed" }, ...watches };
 }
 
 interface CapabilityRow {
@@ -171,6 +196,7 @@ interface CapabilityRow {
   source_ids: string;
   release_mode: "reviewed" | "unreviewed" | null;
   policy_family_id: string | null;
+  watches: WatchApprovalMode;
 }
 
 function readCapabilities(
@@ -182,7 +208,7 @@ function readCapabilities(
   const rows = db
     .prepare<[string], CapabilityRow & { policy_revision: string | null }>(
       `SELECT c.capability, c.source_mode, c.source_ids, c.release_mode, c.policy_family_id,
-              s.revision AS policy_revision
+              c.watches, s.revision AS policy_revision
        FROM ${table} c
        LEFT JOIN privacy_policy_state s ON s.family_id = c.policy_family_id
        WHERE c.${keyColumn} = ? ORDER BY c.capability`,
@@ -199,6 +225,7 @@ function readCapabilities(
         sourceIds,
         row.release_mode,
         row.policy_family_id,
+        row.watches,
       ) ||
       (row.release_mode === "reviewed" && row.policy_revision === null)
     ) {
@@ -211,6 +238,7 @@ function readCapabilities(
       releaseMode: row.release_mode,
       policyFamilyId: row.policy_family_id,
       policyRevision: row.policy_revision,
+      watches: row.watches,
       privacyPolicy:
         row.capability === "answer" && row.release_mode === "reviewed"
           ? row.policy_family_id === DEFAULT_PRIVACY_POLICY_FAMILY_ID
@@ -248,6 +276,7 @@ export function normalizeGrantRules(
         rule.capability === "answer" && rule.release.mode === "reviewed"
           ? rule.release.policyFamilyId
           : null,
+      watches: ruleWatches(rule),
     };
   });
   if (
@@ -262,6 +291,7 @@ export function normalizeGrantRules(
           rule.sourceIds,
           rule.releaseMode,
           rule.policyFamilyId,
+          rule.watches,
         ),
     )
   ) {
@@ -311,11 +341,7 @@ export function validateGrantRuleReferences(
         .get(sourceId);
       if (!source && !retainedSourceIds.has(sourceId)) throw new Error("Invalid source rule.");
     }
-    if (
-      rule.capability !== "notes" &&
-      rule.capability !== "watches" &&
-      !readsAnySource(db, rule, retainedSourceIds)
-    ) {
+    if (rule.capability !== "notes" && !readsAnySource(db, rule, retainedSourceIds)) {
       throw new Error("The rule allows no connected source.");
     }
   }
@@ -353,9 +379,12 @@ function validStoredRule(
   sourceIds: readonly string[],
   releaseMode: "reviewed" | "unreviewed" | null,
   policyFamilyId: string | null,
+  watches: WatchApprovalMode,
 ): boolean {
   if (sourceMode === "all" && sourceIds.length !== 0) return false;
-  if (capability === "notes" || capability === "watches")
+  if (!(WATCH_APPROVAL_MODES as readonly string[]).includes(watches)) return false;
+  if (capability !== "answer" && watches !== "off") return false;
+  if (capability === "notes")
     return (
       sourceMode === "all" &&
       sourceIds.length === 0 &&

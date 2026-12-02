@@ -63,8 +63,6 @@ import {
   privacySubscriptionDocument,
   subscriptionApprovalDocument,
   watchCompilerNotice,
-  heldForSurfaceReview,
-  restampOutcomeMessage,
   subscriptionGroundingCopy,
   watchDiagnosticsList,
   watchDriftEntries,
@@ -870,22 +868,6 @@ describe("the status a watch shows", () => {
       displayedWatchStatus({ ...watch, disclosure: { subscriptionId: "s1", status: "active" } }).tone,
     ).toBe("success");
     expect(displayedWatchStatus({ ...watch, status: "paused" }).tone).toBe("muted");
-  });
-});
-
-describe("re-stamping a held watch", () => {
-  test("is offered only for a watch held because what it reads changed", () => {
-    expect(
-      heldForSurfaceReview({ note: "the ontology it reads has changed: re-stamp it to accept the surface it now reads" }),
-    ).toBe(true);
-    expect(heldForSurfaceReview({ note: "no longer validates (SOURCE_UNKNOWN)" })).toBe(false);
-    expect(heldForSurfaceReview({ note: null })).toBe(false);
-  });
-
-  test("says what came of it", () => {
-    expect(restampOutcomeMessage({ kind: "restamped", resumed: true })).toBeNull();
-    expect(restampOutcomeMessage({ kind: "refused" })).toContain("stays paused");
-    expect(restampOutcomeMessage({ kind: "skipped" })).toContain("Reload");
   });
 });
 

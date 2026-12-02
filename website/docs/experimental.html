@@ -3276,14 +3276,16 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           support it. An agent that cannot be pushed to is not offered watches at all.
         </p>
         <p>
-          Watches need the Watches Lab feature on and the <strong>Watches</strong> permission on the
-          agent's access level. The permission requires Answer over every source, because the agent
-          learns what a watch saw only by asking Answer about the firing. An agent that declares
-          Events support in its requests, or that Omnesis recognises as delivering Events without
-          declaring them (ChatGPT does this), then gets five tools: <code>create_watch</code> (one
-          sentence describing what to watch for), <code>list_watches</code>, <code>get_watch</code>,
-          <code>update_watch</code> (pause or resume) and <code>delete_watch</code>. It sees and
-          changes only the watches its own connection created.
+          Watches need the Watches Lab feature on and
+          <strong>Let agents keep watches</strong> turned on in the Answer section of the agent's
+          access level; it is off by default. It requires Answer over every source, because the
+          agent learns what a watch saw only by asking Answer about the firing. An agent that
+          declares Events support in its requests, or that Omnesis recognises as delivering Events
+          without declaring them (ChatGPT does this), then gets five tools:
+          <code>create_watch</code> (one sentence describing what to watch for),
+          <code>list_watches</code>, <code>get_watch</code>, <code>update_watch</code> (pause or
+          resume) and <code>delete_watch</code>. It sees and changes only the watches its own
+          connection created.
         </p>
         <p>
           Turning a sentence into a watch runs the model assigned to the background agent, so assign
@@ -3300,9 +3302,8 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           watch's page links to how it was compiled; none of this needs the Brain.
         </p>
         <p>
-          A new watch is approved the same way as one from OpenClaw or Hermes: your privacy policy's
-          reviewer may approve it, and otherwise it waits for you in the portal. It shares the
-          agent-wake daily limits.
+          Every new watch waits for your approval on the Watches page; your privacy policy's
+          reviewer does not approve watches for MCP agents. They share the agent-wake daily limits.
         </p>
         <p>
           To be woken, the agent registers a webhook with <code>events/subscribe</code>: an HTTPS
@@ -3336,10 +3337,11 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           <strong>Audit → Answer</strong>, named after that agent.
         </p>
         <p>
-          Removing Watches or Answer from the connection's level holds its watches: they stop firing
-          and are kept, and once the level has that access again you resume them in the portal.
-          Revoking the connection removes its watches within a minute, and each of its webhooks
-          receives a signed <code>terminated</code> message where the dialect supports one.
+          Turning watches off on the connection's level, or removing its Answer access, holds its
+          watches: they stop firing and are kept. Once the level allows watches again, they resume
+          within a minute. Revoking the connection removes its watches within a minute, and each of
+          its webhooks receives a signed <code>terminated</code> message where the dialect supports
+          one.
         </p>
 
         <h3 id="watch-observing">Observing and debugging</h3>

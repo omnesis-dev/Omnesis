@@ -183,6 +183,17 @@ function ownerOfDetail(subscription: SubscriptionDetail): SubscriptionOwner {
   throw new Error(`subscription ${subscription.id} has no owner`);
 }
 
+/**
+ * Whether a watch request waits for the owner rather than the privacy policy.
+ *
+ * A connection's watch is decided by the owner, whichever approval its Answer
+ * rule names: `ask` waits for the owner by design, and `policy` does too
+ * because policy approval of a connection's watches is not implemented yet.
+ */
+function ownerApprovesConnectionWatch(owner: SubscriptionOwner): boolean {
+  return owner.kind === "connection";
+}
+
 function fingerprint(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
@@ -513,6 +524,7 @@ export class SubscriptionService {
   ): Promise<SubscriptionDetail> {
     const approvalId = subscription.approval?.id;
     if (!approvalId) return subscription;
+    if (ownerApprovesConnectionWatch(owner)) return subscription;
     if (!this.supportsPolicyDrivenWatches(owner)) {
       // A rolling plugin refresh updates this capability in place. Keep the
       // worklist eligible for another cheap scan so an already-pending watch
@@ -658,7 +670,7 @@ export class SubscriptionService {
         : approval.connection
           ? { kind: "connection", grantId: approval.connection.grantId }
           : null;
-      if (owner === null) continue;
+      if (owner === null || ownerApprovesConnectionWatch(owner)) continue;
       if (!this.supportsPolicyDrivenWatches(owner)) {
         waitingForCompatiblePlugin = true;
         continue;
@@ -676,15 +688,12 @@ export class SubscriptionService {
   }
 
   /**
-   * Whether the privacy policy may decide this owner's watch requests.
-   *
-   * A paired agent must run a plugin that understands a policy-decided watch,
-   * or it would be told nothing about a request decided without it. A
-   * connection's watch is read back through the same tools that asked for it,
-   * so the policy may always decide.
+   * Whether the privacy policy may decide this paired agent's watch requests:
+   * its plugin must understand a policy-decided watch, or it would be told
+   * nothing about a request decided without it.
    */
   private supportsPolicyDrivenWatches(owner: SubscriptionOwner): boolean {
-    if (owner.kind === "connection") return true;
+    if (owner.kind === "connection") return false;
     const id = tryDeviceId(owner.deviceId);
     if (!id) return false;
     const device = getDevice(this.deps.db, id);
@@ -711,9 +720,9 @@ export class SubscriptionService {
    *   that watch, not a program, and no trigger is armed for it.
    * - **Who asked decides the approval.** A watch the operator wrote
    *   self-approves: the DSL delivery block *is* the grant, and the approval is
-   *   bookkeeping for that decision. A watch an integration or a connection
-   *   asked for waits for the privacy policy or the operator like any other
-   *   request.
+   *   bookkeeping for that decision. A watch a paired integration asked for
+   *   waits for the privacy policy or the operator like any other request; one
+   *   a connection asked for waits for the operator.
    * - **It is anchored on whom it tells**: the harness's own device, which
    *   claims its wakes over its own connection, or the connection's access
    *   grant, whose firings land in its MCP event log.

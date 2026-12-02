@@ -42,7 +42,7 @@ export const SUSPEND_AFTER_MS = 24 * 60 * 60_000;
 /** Suspension after which a webhook with no expiry is dropped. */
 export const DROP_SUSPENDED_AFTER_MS = 7 * 24 * 60 * 60_000;
 /** How long an old secret keeps signing after rotation. */
-export const SECRET_ROTATION_GRACE_MS = 60 * 60_000;
+export const SECRET_ROTATION_GRACE_MS = 24 * 60 * 60_000;
 
 export interface Position {
   sequence: number;
@@ -603,7 +603,20 @@ function dropLongSuspended(db: Db, now: number): void {
 }
 
 export type WebhookAttemptOutcome =
-  { kind: "delivered" } | { kind: "failed"; failure: CallbackFailure; status?: number };
+  | { kind: "delivered" }
+  | { kind: "failed"; failure: CallbackFailure; status?: number; retryAfterMs?: number };
+
+/**
+ * How long to wait before the next try of a message that failed on its
+ * `attempts`-th try: exponential backoff, or the receiver's own `Retry-After`
+ * when it sent one, kept between the planned delay and twice it so a receiver
+ * can slow the retries down but neither hurry them nor stall them.
+ */
+export function retryDelay(attempts: number, retryAfterMs?: number): number {
+  const planned = Math.min(30_000 * 2 ** (attempts - 1), 5 * 60_000);
+  if (retryAfterMs === undefined) return planned;
+  return Math.min(Math.max(retryAfterMs, planned), planned * 2);
+}
 
 /** Record what one POST did: acknowledged, retried later, or given up on. */
 export function settleWebhookDelivery(
@@ -654,7 +667,7 @@ export function settleWebhookDelivery(
         "UPDATE mcp_event_deliveries SET status = 'abandoned', settled_at = ?, last_error = ? WHERE id = ?",
       ).run(input.now, failure, input.deliveryId);
     } else {
-      const backoff = Math.min(30_000 * 2 ** (row.attempts - 1), 5 * 60_000);
+      const backoff = retryDelay(row.attempts, input.outcome.retryAfterMs);
       db.prepare(
         `UPDATE mcp_event_deliveries
             SET status = 'pending', next_attempt_at = ?, claim_expires_at = NULL, last_error = ?

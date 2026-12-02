@@ -6,16 +6,17 @@
  *
  * A connection is an MCP client holding an access grant, with no paired
  * device. It may keep watches while its grant and the principal behind it are
- * live and the grant carries both a `watches` rule and an `answer` rule: the
- * event a firing produces says only that the watch fired, and the connection
- * learns what it saw by asking Answer about the firing.
+ * live and the grant's Answer rule has watches on: the event a firing
+ * produces says only that the watch fired, and the connection learns what it
+ * saw by asking Answer about the firing.
  *
  * Two questions, and they decide different things. Whether the grant itself is
  * live — not revoked, not expired, its principal not revoked — decides whether
  * the connection exists at all: once it does not, what it held is retired. Whether
- * it may own watches *right now* also asks for both rules, and an operator
- * editing a level can take them away and give them back; a connection without
- * them keeps its watches held and its firings refused until they return.
+ * it may own watches *right now* also asks for Answer with watches on, and an
+ * operator editing a level can turn watches off and on again; a connection
+ * without them keeps its watches held and its firings refused until they
+ * return.
  *
  * One SQL spelling for each, for every reader and writer that asks, so the
  * firing path, the revocation sweep and the service cannot disagree. Every use
@@ -43,7 +44,7 @@ export function connectionGrantLiveSql(grantColumn: string): string {
 /**
  * The condition that the access grant named by `grantColumn` may own watches
  * at the instant bound to the one `?` parameter it contains: it is live, and
- * it grants both Watches and Answer.
+ * its Answer rule has watches on.
  */
 export function connectionWatchAuthoritySql(grantColumn: string): string {
   return `EXISTS (
@@ -53,10 +54,9 @@ export function connectionWatchAuthoritySql(grantColumn: string): string {
        AND cg.revoked_at IS NULL
        AND (cg.expires_at IS NULL OR cg.expires_at > ?)
        AND cp.revoked_at IS NULL
-       AND EXISTS (SELECT 1 FROM access_grant_capabilities cw
-                    WHERE cw.grant_id = cg.id AND cw.capability = 'watches')
        AND EXISTS (SELECT 1 FROM access_grant_capabilities ca
-                    WHERE ca.grant_id = cg.id AND ca.capability = 'answer')
+                    WHERE ca.grant_id = cg.id AND ca.capability = 'answer'
+                      AND ca.watches <> 'off')
   )`;
 }
 

@@ -174,6 +174,66 @@ function undoVocabulary(db: Db): void {
 }
 
 /** Undo migration 206: no agent host bindings and no host agent grants. */
+/**
+ * Undo the keyed MCP watch events migration: subscriptions owned by devices
+ * only, no MCP Events tables, no watches option on Answer rules, and the key
+ * unrecorded so the upgrade applies it again.
+ */
+function undoMcpWatchEvents(db: Db): void {
+  db.exec(`
+    DROP TABLE IF EXISTS mcp_event_deliveries;
+    DROP TABLE IF EXISTS mcp_event_subscriptions;
+    DROP TABLE IF EXISTS mcp_events;
+    DROP INDEX IF EXISTS idx_access_audit_events_watches;
+    DROP INDEX IF EXISTS idx_subscriptions_access_grant;
+  `);
+  for (const table of ["access_grant_capabilities", "access_level_capabilities"]) {
+    db.exec(`ALTER TABLE ${table} DROP COLUMN watches`);
+  }
+  const fkWasOn =
+    (db.prepare<[], { foreign_keys: number }>("PRAGMA foreign_keys").get()?.foreign_keys ?? 0) ===
+    1;
+  db.exec("PRAGMA foreign_keys = OFF");
+  db.exec("PRAGMA legacy_alter_table = ON");
+  for (const table of ["subscriptions", "subscription_grants"]) {
+    const { sql } = db
+      .prepare<[string], { sql: string }>(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+      )
+      .get(table)!;
+    const dependents = db
+      .prepare<[string], { sql: string }>(
+        "SELECT sql FROM sqlite_master WHERE tbl_name = ? AND type IN ('index', 'trigger') AND sql IS NOT NULL",
+      )
+      .all(table)
+      .map((row) => row.sql);
+    const deviceOnly = sql
+      .split("\n")
+      .filter((line) => !line.includes("access_grant_id"))
+      .join("\n")
+      .replace(
+        "integration_device_id TEXT REFERENCES",
+        "integration_device_id TEXT NOT NULL REFERENCES",
+      )
+      .replace(`CREATE TABLE ${table} (`, `CREATE TABLE ${table}_wound (`)
+      .replace(`CREATE TABLE "${table}" (`, `CREATE TABLE ${table}_wound (`);
+    const columns = db
+      .prepare<[], { name: string }>(`SELECT name FROM pragma_table_info('${table}')`)
+      .all()
+      .map((row) => row.name)
+      .filter((name) => name !== "access_grant_id")
+      .join(", ");
+    db.exec(deviceOnly);
+    db.exec(`INSERT INTO ${table}_wound (${columns}) SELECT ${columns} FROM ${table}`);
+    db.exec(`DROP TABLE ${table}`);
+    db.exec(`ALTER TABLE ${table}_wound RENAME TO ${table}`);
+    for (const dependent of dependents) db.exec(dependent);
+  }
+  db.exec("PRAGMA legacy_alter_table = OFF");
+  if (fkWasOn) db.exec("PRAGMA foreign_keys = ON");
+  db.exec("DELETE FROM applied_migrations WHERE key = '2026-12-02-mcp-watch-events'");
+}
+
 function undoHostAgentGrants(db: Db): void {
   db.exec("DROP TABLE IF EXISTS access_host_agent_grants");
   db.exec("DROP TABLE IF EXISTS access_host_identity_bindings");
@@ -324,6 +384,7 @@ function undoStickyRevocation(db: Db): void {
 }
 
 function windBack(db: Db): void {
+  undoMcpWatchEvents(db);
   undoHostAgentGrants(db);
   db.exec("DROP TABLE source_device_archives");
   db.exec("DROP TABLE forgotten_devices");
@@ -1274,21 +1335,16 @@ function plantDeviceOwnedWatch(db: Db): void {
 }
 
 describe("connections owning watches, upgrading an install with a paired agent's watch", () => {
-  test("keeps every device-owned row, owned by no grant, and admits the watches capability", () => {
+  test("keeps every device-owned row, owned by no grant, and gives Answer rules a watches option", () => {
     seedOlderInstall((old) => {
       // The fixture really is from before the migration.
       expect(old.prepare("SELECT name FROM pragma_table_info('subscriptions')").all()).not.toEqual(
         expect.arrayContaining([{ name: "access_grant_id" }]),
       );
+      expect(
+        old.prepare("SELECT name FROM pragma_table_info('access_level_capabilities')").all(),
+      ).not.toEqual(expect.arrayContaining([{ name: "watches" }]));
       plantDeviceOwnedWatch(old);
-      expect(() =>
-        old
-          .prepare(
-            `INSERT INTO access_level_capabilities (level_id, capability, source_mode, source_ids)
-             VALUES ('level-notes', 'watches', 'all', '[]')`,
-          )
-          .run(),
-      ).toThrow(/CHECK constraint/);
     });
     const db = upgrade();
     try {
@@ -1333,14 +1389,32 @@ describe("connections owning watches, upgrading an install with a paired agent's
       expect(db.prepare("SELECT id, firing_id FROM subscription_deliveries").all()).toEqual([
         { id: "sdel-device", firing_id: "sf-device" },
       ]);
+      // Existing rules keep watches off, and only Answer may turn them on.
       expect(
-        db.prepare("SELECT level_id, capability FROM access_level_capabilities").all(),
-      ).toEqual([{ level_id: "level-notes", capability: "notes" }]);
-      // The widened level table admits the new capability.
+        db.prepare("SELECT level_id, capability, watches FROM access_level_capabilities").all(),
+      ).toEqual([{ level_id: "level-notes", capability: "notes", watches: "off" }]);
+      expect(() =>
+        db
+          .prepare(
+            "UPDATE access_level_capabilities SET watches = 'ask' WHERE level_id = 'level-notes'",
+          )
+          .run(),
+      ).toThrow(/CHECK constraint/);
       db.prepare(
-        `INSERT INTO access_level_capabilities (level_id, capability, source_mode, source_ids)
-         VALUES ('level-notes', 'watches', 'all', '[]')`,
+        `INSERT INTO access_level_capabilities
+           (level_id, capability, source_mode, source_ids, release_mode, watches)
+         VALUES ('level-notes', 'answer', 'all', '[]', 'unreviewed', 'ask')`,
       ).run();
+      for (const table of ["mcp_events", "mcp_event_subscriptions", "mcp_event_deliveries"]) {
+        expect(
+          db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(table),
+        ).toEqual({ name: table });
+      }
+      expect(
+        db
+          .prepare("SELECT name FROM sqlite_master WHERE name = 'idx_access_audit_events_watches'")
+          .get(),
+      ).toEqual({ name: "idx_access_audit_events_watches" });
       expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     } finally {
       (db as unknown as Database.Database).close();

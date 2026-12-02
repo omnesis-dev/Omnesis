@@ -1637,9 +1637,6 @@ export const restampWatchV2Watch = (watchId) =>
 export const deleteWatchV2Watch = (watchId) =>
   watchV2Request("DELETE", `/admin/watch/watches/${encodeURIComponent(watchId)}`);
 
-export const restampWatchV2Watch = (watchId) =>
-  watchV2Request("POST", `/admin/watch/watches/${encodeURIComponent(watchId)}/restamp`);
-
 export const restampWatchV2Watches = () =>
   watchV2Request("POST", "/admin/watch/restamp");
 

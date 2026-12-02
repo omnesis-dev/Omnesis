@@ -3,7 +3,11 @@
 
 import { createServer, type Server } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createWebhookTransport, trustedCallbackOriginsFromEnv } from "./webhook-transport.js";
+import {
+  createWebhookTransport,
+  parseRetryAfter,
+  trustedCallbackOriginsFromEnv,
+} from "./webhook-transport.js";
 import { parseWebhookSecret, signWebhook } from "./webhook-signing.js";
 
 let server: Server;
@@ -70,6 +74,27 @@ describe("the webhook transport", () => {
       failure: "http_5xx",
     });
     expect(received).toHaveLength(2);
+  });
+
+  it("reads Retry-After on 429 and 503 only", async () => {
+    const transport = createWebhookTransport({ trustedOrigins: new Set([origin]) });
+    respond = () => ({ status: 429, headers: { "Retry-After": "120" } });
+    expect(await transport.post(`${origin}/hook`, {}, "{}")).toMatchObject({
+      ok: false,
+      status: 429,
+      retryAfterMs: 120_000,
+    });
+    respond = () => ({ status: 500, headers: { "Retry-After": "120" } });
+    expect(await transport.post(`${origin}/hook`, {}, "{}")).not.toHaveProperty("retryAfterMs");
+  });
+
+  it("parses Retry-After as seconds or an HTTP date", () => {
+    const now = Date.parse("2026-03-04T10:00:00Z");
+    expect(parseRetryAfter("30", now)).toBe(30_000);
+    expect(parseRetryAfter("Wed, 04 Mar 2026 10:01:00 GMT", now)).toBe(60_000);
+    expect(parseRetryAfter("Wed, 04 Mar 2026 09:00:00 GMT", now)).toBe(0);
+    expect(parseRetryAfter("soon", now)).toBeNull();
+    expect(parseRetryAfter(undefined, now)).toBeNull();
   });
 
   it("gives up after its timeout", async () => {

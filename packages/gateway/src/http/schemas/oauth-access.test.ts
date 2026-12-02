@@ -43,28 +43,39 @@ describe("OAuth access schemas", () => {
         accessGrantUpdateBody.safeParse({ expectedRevision: 1, rules: [invalid] }).success,
       ).toBe(false);
   });
-  test("accepts Watches only beside Answer over every source", () => {
-    const watches = { capability: "watches", sources: { mode: "all", sourceIds: [] } };
+  test("accepts watches on an Answer rule over every source only", () => {
     const allAnswer = { ...reviewedAnswer, sources: { mode: "all", sourceIds: [] } };
     const rules = (value: unknown[]) =>
       accessLevelCreateBody.safeParse({ name: "Watching", rules: value });
-    expect(rules([allAnswer, watches]).success).toBe(true);
+    for (const watches of ["off", "ask", "policy"]) {
+      expect(rules([{ ...allAnswer, watches }]).success).toBe(true);
+    }
     expect(
       rules([
-        allAnswer,
-        watches,
+        { ...allAnswer, watches: "ask" },
         { capability: "notes", sources: { mode: "all", sourceIds: [] } },
         { capability: "direct", sources: { mode: "all", sourceIds: [] } },
       ]).success,
     ).toBe(true);
     expect(
-      rules([{ ...allAnswer, sources: { mode: "denylist", sourceIds: [] } }, watches]).success,
+      rules([{ ...allAnswer, sources: { mode: "denylist", sourceIds: [] }, watches: "ask" }])
+        .success,
     ).toBe(true);
     for (const refused of [
-      [watches],
-      [{ capability: "direct", sources: { mode: "all", sourceIds: [] } }, watches],
-      [{ ...allAnswer, sources: { mode: "allowlist", sourceIds: ["fictional:source"] } }, watches],
-      [{ ...allAnswer, sources: { mode: "denylist", sourceIds: ["fictional:source"] } }, watches],
+      [
+        {
+          ...allAnswer,
+          sources: { mode: "allowlist", sourceIds: ["fictional:source"] },
+          watches: "ask",
+        },
+      ],
+      [
+        {
+          ...allAnswer,
+          sources: { mode: "denylist", sourceIds: ["fictional:source"] },
+          watches: "policy",
+        },
+      ],
     ]) {
       const result = rules(refused);
       expect(result.success).toBe(false);
@@ -72,12 +83,34 @@ describe("OAuth access schemas", () => {
         "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer.",
       );
     }
+    // A narrowed Answer with watches off is an ordinary rule.
+    expect(
+      rules([
+        {
+          ...allAnswer,
+          sources: { mode: "allowlist", sourceIds: ["fictional:source"] },
+          watches: "off",
+        },
+      ]).success,
+    ).toBe(true);
+    // Watches are an option on Answer, not a capability of their own or of another rule.
+    expect(
+      rules([allAnswer, { capability: "watches", sources: { mode: "all", sourceIds: [] } }])
+        .success,
+    ).toBe(false);
     expect(
       rules([
         allAnswer,
-        { ...watches, sources: { mode: "allowlist", sourceIds: ["fictional:source"] } },
+        { capability: "direct", sources: { mode: "all", sourceIds: [] }, watches: "ask" },
       ]).success,
     ).toBe(false);
+    expect(
+      rules([
+        allAnswer,
+        { capability: "notes", sources: { mode: "all", sourceIds: [] }, watches: "ask" },
+      ]).success,
+    ).toBe(false);
+    expect(rules([{ ...allAnswer, watches: "always" }]).success).toBe(false);
   });
   test("rejects an empty selected-sources boundary when approving a connection", () => {
     const result = accessDecisionBody.safeParse({

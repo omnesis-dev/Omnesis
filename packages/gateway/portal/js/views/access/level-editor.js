@@ -24,6 +24,7 @@ import {
   rulesShareSources,
   serializeGrantRules,
   validateGrantRules,
+  keepsWatches,
 } from "../../components/grant-builder-state.js";
 import { GrantWizard } from "./grant-wizard.js";
 import { LEVEL_NAME_TAKEN_MESSAGE, NameField, levelNameTaken, validAccessName } from "./name-fields.js";
@@ -151,8 +152,8 @@ export function LevelEditorPage({ level, connections, overview, offerWatches = f
           <p>Connected agents receive the new permissions when they refresh. They do not need to reconnect.${devices.length
             ? " An integration's next question uses them."
             : ""}</p>
-          ${count > 0 && initial.watches && !value.watches
-            ? html`<p class="access-impact-watches">Their watches are held until Watches is restored to this access level.</p>`
+          ${count > 0 && keepsWatches(initial) && !keepsWatches(value)
+            ? html`<p class="access-impact-watches">Their watches are held while watches are off, and resume once you turn watches back on for this access level.</p>`
             : null}
         </section>`}
       leadAction=${html`<button type="button" class="btn-ghost" disabled=${busy} onClick=${onClose}>Cancel</button>`}

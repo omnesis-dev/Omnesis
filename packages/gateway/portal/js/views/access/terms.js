@@ -13,6 +13,7 @@ import {
   policyFamilyId,
   policyFamilyName,
   sourceId,
+  keepsWatches,
 } from "../../components/grant-builder-state.js";
 import { policyEditorPath } from "../../lib/policy-path.js";
 import { navigate } from "../../lib/router.js";
@@ -76,13 +77,12 @@ export function answerPrivacySummary(rule, policies) {
 }
 
 // Lucide glyphs (https://lucide.dev, ISC-licensed), inlined like the portal's
-// other icons: "book-open" for Answer, "arrow-left-right" for Direct,
-// "file-text" for Save notes and "bell" for Watches.
+// other icons: "book-open" for Answer, "arrow-left-right" for Direct and
+// "file-text" for Save notes.
 const CAPABILITY_GLYPHS = {
   answer: html`<path d="M12 7v14" /><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" />`,
   direct: html`<path d="M8 3 4 7l4 4" /><path d="M4 7h16" /><path d="m16 21 4-4-4-4" /><path d="M20 17H4" />`,
   notes: html`<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" />`,
-  watches: html`<path d="M10.268 21a2 2 0 0 0 3.464 0" /><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" />`,
 };
 
 function CapabilityGlyph({ capability }) {
@@ -98,7 +98,7 @@ function CapabilityGlyph({ capability }) {
   >${CAPABILITY_GLYPHS[capability]}</svg></span>`;
 }
 
-const CAPABILITY_LABELS = { answer: "Answer", direct: "Direct", notes: "Save notes", watches: "Watches" };
+const CAPABILITY_LABELS = { answer: "Answer", direct: "Direct", notes: "Save notes" };
 
 // Lucide "circle-check" and "circle-minus" (https://lucide.dev, ISC-licensed).
 function PermissionGlyph({ granted }) {
@@ -120,6 +120,7 @@ function readingDetails(capability, rule, overview) {
         ? html`<span class="access-unreviewed">No privacy review</span>`
         : policySummary(rule.release.policyFamilyId, overviewPolicies(overview))}
     ${" · "}${rule.sources.mode === "allowlist" ? "New sources blocked" : "New sources allowed"}
+    ${capability === "answer" && keepsWatches({ answer: rule }) ? " · Keeps watches you approve" : null}
     ${retained.length > 0
       ? ` · Retained: ${retainedAllowed} allowed, ${retained.length - retainedAllowed} blocked`
       : null}`;
@@ -128,8 +129,7 @@ function readingDetails(capability, rule, overview) {
 /**
  * The terms a set of permissions runs under, as a table: one row per
  * capability, always all three and always in the same order, so a
- * capability's position never moves from one level to the next. Watches, an
- * Omnesis Lab capability, adds a fourth row only where it is granted. Every row is
+ * capability's position never moves from one level to the next. Every row is
  * styled alike; only the permission column says whether it is granted, and a
  * withheld capability keeps its row and says Not granted. An Answer released
  * without review keeps a warning-coloured mark, a state the owner chose.
@@ -140,7 +140,7 @@ export function AccessTerms({ rules, overview }) {
       <tr><th scope="col">Capability</th><th scope="col">Permission</th><th scope="col">Details</th></tr>
     </thead>
     <tbody>
-      ${(rules.watches ? ["answer", "direct", "notes", "watches"] : ["answer", "direct", "notes"]).map((capability) => {
+      ${["answer", "direct", "notes"].map((capability) => {
         const rule = rules[capability];
         const unreviewed = capability === "answer" && rule?.release.mode === "unreviewed";
         return html`<tr key=${capability} class=${`access-term access-term-${capability}${rule ? "" : " access-term-off"}`}>
@@ -153,9 +153,7 @@ export function AccessTerms({ rules, overview }) {
             ? html`<span aria-hidden="true">—</span>`
             : capability === "notes"
               ? "Saved under the agent's name."
-              : capability === "watches"
-                ? "Its own watches; learns what one saw only by asking Answer."
-                : readingDetails(capability, rule, overview)}</td>
+              : readingDetails(capability, rule, overview)}</td>
         </tr>`;
       })}
     </tbody>

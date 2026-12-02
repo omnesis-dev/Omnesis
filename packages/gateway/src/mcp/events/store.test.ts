@@ -14,6 +14,8 @@ import {
   readWebhook,
   recentlyVerified,
   resolveStart,
+  retryDelay,
+  SECRET_ROTATION_GRACE_MS,
   settleWebhookDelivery,
   subscribeWebhook,
   SUSPEND_AFTER_MS,
@@ -266,6 +268,42 @@ describe("the webhook outbox", () => {
     expect(
       db.prepare("SELECT status FROM mcp_event_deliveries WHERE id = ?").get(refused!.deliveryId),
     ).toEqual({ status: "abandoned" });
+  });
+
+  it("waits as long as Retry-After asks, between the planned delay and twice it", () => {
+    expect(retryDelay(1)).toBe(30_000);
+    expect(retryDelay(1, 1_000)).toBe(30_000);
+    expect(retryDelay(1, 45_000)).toBe(45_000);
+    expect(retryDelay(1, 3_600_000)).toBe(60_000);
+    expect(retryDelay(9, 3_600_000)).toBe(600_000);
+
+    subscribe();
+    enqueueFor("sub_one", logEvent("grant-a", "watch-1"));
+    const [claim] = claimWebhookDeliveries(db, { now: NOW, limit: 1 });
+    settleWebhookDelivery(db, {
+      deliveryId: claim!.deliveryId,
+      attempts: claim!.attempts,
+      outcome: { kind: "failed", failure: "http_4xx", status: 429, retryAfterMs: 50_000 },
+      now: NOW,
+    });
+    expect(claimWebhookDeliveries(db, { now: NOW + 49_000, limit: 1 })).toHaveLength(0);
+    expect(claimWebhookDeliveries(db, { now: NOW + 50_000, limit: 1 })).toHaveLength(1);
+  });
+
+  it("signs with the old secret too for a day after rotation", () => {
+    subscribe();
+    const rotated = `whsec_${Buffer.alloc(32, 9).toString("base64")}`;
+    subscribe({ secret: rotated, now: NOW, ttlMs: null });
+    enqueueFor("sub_one", logEvent("grant-a", "watch-1"));
+    const [within] = claimWebhookDeliveries(db, {
+      now: NOW + SECRET_ROTATION_GRACE_MS - 1,
+      limit: 1,
+    });
+    expect(within!.secrets).toHaveLength(2);
+    expect(within!.secrets[0]).toBe(rotated);
+    db.prepare("UPDATE mcp_event_deliveries SET status = 'pending', claim_expires_at = NULL").run();
+    const [after] = claimWebhookDeliveries(db, { now: NOW + SECRET_ROTATION_GRACE_MS, limit: 1 });
+    expect(after!.secrets).toEqual([rotated]);
   });
 
   it("suspends a webhook that keeps failing, and holds its messages", () => {

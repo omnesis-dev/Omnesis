@@ -3,7 +3,15 @@
 
 export const MCP_ACCESS_SCOPE = "omnesis:access";
 
-export type AccessCapability = "direct" | "answer" | "notes" | "watches";
+export type AccessCapability = "direct" | "answer" | "notes";
+/**
+ * Whether an Answer rule lets its connections keep watches, and who approves
+ * each watch: `off` keeps none, `ask` waits for the owner, `policy` is
+ * approved by the privacy policy. Non-Answer rules are always `off`.
+ */
+export type WatchApprovalMode = "off" | "policy" | "ask";
+/** The capability an MCP tool invocation is audited under: an access capability, or a watch tool. */
+export type McpAuditCapability = AccessCapability | "watches";
 export type AccessSourceMode = "all" | "allowlist" | "denylist";
 export type AnswerReleaseMode = "reviewed" | "unreviewed";
 export type McpInvocationAuditOutcome = "ok" | "refused" | "cancelled" | "timed_out" | "failed";
@@ -18,19 +26,23 @@ export interface AccessGrantCapability {
   releaseMode: AnswerReleaseMode | null;
   policyFamilyId: string | null;
   policyRevision: string | null;
+  /** Watches on an Answer rule; always `off` for Direct and Notes. */
+  watches: WatchApprovalMode;
   /** Legacy display alias; new writes use the tagged release fields above. */
   privacyPolicy: string | null;
 }
 
 export type AccessGrantRuleInput =
   | {
-      capability: "direct" | "notes" | "watches";
+      capability: "direct" | "notes";
       sources: { mode: AccessSourceMode; sourceIds: string[] };
     }
   | {
       capability: "answer";
       sources: { mode: AccessSourceMode; sourceIds: string[] };
       release: { mode: "reviewed"; policyFamilyId: string } | { mode: "unreviewed" };
+      /** Absent means `off`. */
+      watches?: WatchApprovalMode;
     };
 
 export interface AccessPrincipal {
@@ -118,7 +130,7 @@ export interface McpToolInvocationAuditInput {
   grantRevision: number;
   credentialId: string;
   oauthClientId: string;
-  capability: AccessCapability;
+  capability: McpAuditCapability;
   tool: string;
   outcome: McpInvocationAuditOutcome;
   requestId: string;

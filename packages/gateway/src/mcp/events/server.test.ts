@@ -6,7 +6,7 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runSchemaSetup } from "../../data/schema.js";
-import { eventsCapabilities, registerMcpEventsHandlers } from "./server.js";
+import { answersChallenge, eventsCapabilities, registerMcpEventsHandlers } from "./server.js";
 import { subscribeWebhook, unsubscribeWebhook } from "./store.js";
 import { WATCH_FIRED_EVENT, type EventsDialect } from "./protocol.js";
 import { parseWebhookSecret } from "./webhook-signing.js";
@@ -225,6 +225,14 @@ describe("events/subscribe", () => {
     });
   });
 
+  it("refuses an endpoint that reflects the request instead of answering it", async () => {
+    reply = (body) => ({ ok: true, status: 200, body: Buffer.from(body) });
+    expect((await call("events/subscribe", subscribeParams())).error).toMatchObject({
+      code: -32027,
+      data: { reason: "challenge_failed" },
+    });
+  });
+
   it("refuses a plain-http URL, a malformed secret and a mode it does not offer", async () => {
     expect(
       (
@@ -276,5 +284,27 @@ describe("events/unsubscribe", () => {
       code: -32023,
       data: { kind: "subscription" },
     });
+  });
+});
+
+describe("answersChallenge", () => {
+  const sent = JSON.stringify({ type: "verification", challenge: "nonce-1" });
+  it("accepts the challenge answered on its own", () => {
+    expect(answersChallenge("nonce-1", sent, Buffer.from('{"challenge":"nonce-1"}'))).toBe(true);
+  });
+  it("refuses the envelope reflected back, byte for byte or re-serialized", () => {
+    expect(answersChallenge("nonce-1", sent, Buffer.from(sent))).toBe(false);
+    expect(
+      answersChallenge(
+        "nonce-1",
+        sent,
+        Buffer.from('{ "challenge": "nonce-1", "type": "verification" }'),
+      ),
+    ).toBe(false);
+  });
+  it("refuses a wrong challenge, a non-object and invalid JSON", () => {
+    expect(answersChallenge("nonce-1", sent, Buffer.from('{"challenge":"nonce-2"}'))).toBe(false);
+    expect(answersChallenge("nonce-1", sent, Buffer.from('["nonce-1"]'))).toBe(false);
+    expect(answersChallenge("nonce-1", sent, Buffer.from("nonce-1"))).toBe(false);
   });
 });

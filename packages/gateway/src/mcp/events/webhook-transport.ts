@@ -6,9 +6,9 @@ import { request as httpsRequest } from "node:https";
 import {
   allPubliclyRoutable,
   defaultPublicFetchDependencies,
-  pinnedLookup,
   type ResolvedAddress,
 } from "../../access/public-json-fetch.js";
+import { pinnedLookup } from "../../pinned-lookup.js";
 import type { CallbackFailure } from "./protocol.js";
 
 /**
@@ -50,7 +50,7 @@ const MAX_RESPONSE_BYTES = 64 * 1024;
 
 export type WebhookPostResult =
   | { ok: true; status: number; body: Buffer }
-  | { ok: false; failure: CallbackFailure; status?: number };
+  | { ok: false; failure: CallbackFailure; status?: number; retryAfterMs?: number };
 
 export interface WebhookTransport {
   post(url: string, headers: Record<string, string>, body: string): Promise<WebhookPostResult>;
@@ -166,7 +166,16 @@ function send(
           } else {
             // A redirect is a failure: following it could reach an address
             // the check above never saw.
-            finish({ ok: false, failure: status >= 500 ? "http_5xx" : "http_4xx", status });
+            const retryAfterMs =
+              status === 429 || status === 503
+                ? parseRetryAfter(response.headers["retry-after"], Date.now())
+                : null;
+            finish({
+              ok: false,
+              failure: status >= 500 ? "http_5xx" : "http_4xx",
+              status,
+              ...(retryAfterMs === null ? {} : { retryAfterMs }),
+            });
           }
         });
       },
@@ -180,6 +189,19 @@ function send(
     );
     req.end(payload);
   });
+}
+
+/**
+ * The wait a `Retry-After` header asks for, in milliseconds: either delay
+ * seconds or an HTTP date. Null when absent or unreadable.
+ */
+export function parseRetryAfter(value: string | string[] | undefined, now: number): number | null {
+  const header = Array.isArray(value) ? value[0] : value;
+  if (header === undefined) return null;
+  const trimmed = header.trim();
+  if (/^\d+$/u.test(trimmed)) return Number(trimmed) * 1000;
+  const date = Date.parse(trimmed);
+  return Number.isNaN(date) ? null : Math.max(0, date - now);
 }
 
 function classify(error: NodeJS.ErrnoException): CallbackFailure {
