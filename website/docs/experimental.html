@@ -3331,11 +3331,45 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           That answer is reviewed under the agent's own Answer rule and recorded like any other.
         </p>
         <p>
-          Each watch names its route: the webhook its firings go to, or none. A watch's page shows
-          the route and its latest firings, each one sending, delivered (a webhook accepted it),
-          handled (the agent asked Omnesis about it), not delivered (every try failed) or with
-          nowhere to go. <strong>Send test</strong> on that page, like the agent's own
-          <code>test_watch_route</code>, posts a signed test event marked <code>test: true</code>
+          A connection bound to an agent host carries many agents, and its watches follow each
+          agent's own access level, cut by the connection's, as every call it makes is. An agent
+          whose level has watches off gets no watch tools. Each watch is the agent's that asked for
+          it: it records the host, the person the agent acts for and the agent, and only that agent
+          can see, pause, delete or ask about it or its firings; to any other agent they do not
+          exist. A tool call that does not say which agent is calling is refused. An agent can pass
+          <code>target.thread</code> with <code>create_watch</code>, the host's own name for the
+          conversation the watch belongs to, at most 200 characters, and every firing of that watch
+          carries the <code>person</code>, the <code>agent</code> and the <code>thread</code>, so
+          the host can bring it back to the right agent and conversation. A webhook an agent
+          registers receives only that agent's firings.
+        </p>
+        <p>
+          Denying an agent, or giving it a level with watches off, holds only that agent's watches:
+          they stop firing at once and are kept, and the other agents' watches carry on. Once the
+          agent's access allows watches again, its held watches resume within a minute. A watch the
+          agent paused itself stays paused.
+        </p>
+        <p>
+          A host that cannot register a webhook for each agent can receive the firings at one
+          address instead. In <strong>Settings → Access</strong>, under the agent host, set the
+          connection's <strong>Watch hook</strong>: the URL where the host receives firings. Omnesis
+          makes a signing secret for it and shows it once, when the hook is set; give it to the
+          host, which checks each firing's Standard Webhooks signature with it.
+          <strong>New secret</strong> replaces it, and the previous secret keeps signing beside the
+          new one for a day so the host can switch over. Because you typed the address, it may be a
+          private or Tailscale one, and plain HTTP is accepted when the address is not public; an
+          agent's own webhook stays public and HTTPS only. <strong>Send test</strong> posts one
+          signed test firing and says whether the host accepted it. A firing goes to the keeping
+          agent's own webhooks when it has any, otherwise to the connection's hook, otherwise to
+          you. A hook suspended after a day of failed deliveries resumes when you save it again.
+        </p>
+        <p>
+          Each watch names its route: the webhook its firings go to, the connection's hook, or none.
+          A watch's page shows the route and its latest firings, each one sending, delivered (a
+          webhook accepted it), handled (the agent asked Omnesis about it), not delivered (every try
+          failed) or with nowhere to go. <strong>Send test</strong> on that page, like the agent's
+          own <code>test_watch_route</code>, posts a signed test event marked
+          <code>test: true</code>
           through the route and reports what each webhook answered; tests of one watch are at least
           ten seconds apart. Omnesis notifies you once about a watch that starts with nowhere to go,
           and once about each firing that had no route, could not be delivered, or that no agent
