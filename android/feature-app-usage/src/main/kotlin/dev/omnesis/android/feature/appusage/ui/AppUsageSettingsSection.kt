@@ -3,21 +3,13 @@
 
 package dev.omnesis.android.feature.appusage.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -29,24 +21,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.designsystem.components.MembershipRefusalNotice
 import dev.omnesis.android.designsystem.components.OmnesisCard
-import dev.omnesis.android.designsystem.components.StopContributingRow
-import dev.omnesis.android.designsystem.components.SyncProgressIndicator
-import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
@@ -56,7 +41,7 @@ import dev.omnesis.android.designsystem.components.sourceSyncStatusSummary
 import dev.omnesis.android.setup.notices.toNoticeUi
 import dev.omnesis.android.feature.appusage.setup.AppUsageSetupCopy
 import dev.omnesis.android.feature.appusage.setup.openUsageAccessSettings
-import dev.omnesis.android.setup.ui.SetupWhatsSentDisclosure
+import dev.omnesis.android.setup.ui.SourceSettings
 import dev.omnesis.android.setup.ui.LocalOpenPhoneSetupStep
 
 /**
@@ -91,111 +76,36 @@ fun AppUsageSettingsSectionContent(
     onSyncNow: () -> Unit,
     onOpenSettings: () -> Unit,
     onDisable: () -> Unit,
+    showDetails: Boolean = false,
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        Spacer(Modifier.height(OmSpacing.md))
-        SectionLabel("App Usage")
-        // A refusal put the switch back off a moment ago: say so above
-        // whichever card follows, or the reason would go with the switch.
-        state.membershipRefusal?.let {
-            MembershipRefusalNotice(it)
-            Spacer(Modifier.height(OmSpacing.sm))
-        }
-        state.membershipPending?.let {
-            MembershipRefusalNotice(it)
-            Spacer(Modifier.height(OmSpacing.sm))
-        }
-        if (!state.enabled) {
-            SetUpCard(onSetUp)
-            Spacer(Modifier.height(OmSpacing.sm))
-            SetupWhatsSentDisclosure(AppUsageSetupCopy)
-        } else {
-            StatusCard(state, onSyncNow, onOpenSettings, onDisable)
-            Spacer(Modifier.height(OmSpacing.sm))
-            SetupWhatsSentDisclosure(AppUsageSetupCopy)
-            Spacer(Modifier.height(OmSpacing.sm))
-            Text(
-                "How long you spend in each app, and when you pick up your phone. Never what's " +
-                    "on screen — just timing and duration.",
-                style = MaterialTheme.typography.labelMedium,
-                color = OmTheme.colors.textSecondary,
-            )
-        }
-    }
+    SourceSettings(
+        title = "App Usage", enabled = state.enabled,
+        syncing = state.syncing,
+        pass = state.pass,
+        onEnable = onSetUp, onDisable = onDisable, onSync = onSyncNow,
+        copy = AppUsageSetupCopy, howItWorks = "Records how long you spend in each app and when you pick up your phone. Screen contents are never collected.", showDetails = showDetails,
+        attention = state.membershipRefusal ?: state.membershipPending,
+        status = { StatusRow(state) },
+        controls = {
+            state.membershipRefusal?.let { MembershipRefusalNotice(it) }
+            state.membershipPending?.let { MembershipRefusalNotice(it) }
+            if (state.enabled) StatusCard(state, onOpenSettings)
+        },
+    )
 }
 
-/** Opt-in hero card: pitch + Set up. */
-@Composable
-private fun SetUpCard(onSetUp: () -> Unit) {
-    val c = OmTheme.colors
-    val shape = RoundedCornerShape(OmRadius.large)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(Brush.linearGradient(listOf(c.success.copy(alpha = 0.10f), c.bgSecondary)))
-            .border(1.dp, c.success.copy(alpha = 0.35f), shape)
-            .clickable(onClick = onSetUp)
-            .padding(OmSpacing.md),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
-            Icon(Icons.Outlined.BarChart, contentDescription = null, tint = c.success, modifier = Modifier.size(32.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    "Set up App Usage",
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
-                    fontWeight = FontWeight.SemiBold,
-                    color = c.textPrimary,
-                )
-                Text(
-                    "Sync this phone's screen time to your gateway.",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = c.textSecondary,
-                )
-            }
-            Icon(
-                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                contentDescription = null,
-                tint = c.textMuted,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
-}
-
-/** Status summary + the Sync now / re-open Settings / stop-contributing action rows. */
 @Composable
 private fun StatusCard(
     state: AppUsageViewModel.UiState,
-    onSyncNow: () -> Unit,
     onOpenSettings: () -> Unit,
-    onDisable: () -> Unit,
 ) {
+    if (state.hasUsageAccess) return
     val c = OmTheme.colors
     OmnesisCard(padding = OmSpacing.lg) {
-        StatusRow(state)
-        RowDivider()
-        val pass = state.pass
-        if (pass != null || state.syncing) {
-            // A running pass takes the action row's place with its progress. The
-            // pass is this phone's own, so it is known here: a gateway status left
-            // over from a pass that ended without saying so never hides Sync now.
-            SyncProgressIndicator(
-                label = pass?.label,
-                processed = pass?.processed ?: 0,
-                total = pass?.total,
-                modifier = Modifier.fillMaxWidth().padding(vertical = OmSpacing.xs),
-            )
-        } else {
-            ActionRow("Sync now", c.accent, onSyncNow)
-        }
+
         if (!state.hasUsageAccess) {
-            RowDivider()
             ActionRow("Grant usage access in Settings", c.accent, onOpenSettings)
         }
-        RowDivider()
-        StopContributingRow(onConfirm = onDisable)
     }
 }
 
@@ -212,7 +122,7 @@ private fun StatusRow(state: AppUsageViewModel.UiState) {
                 Icon(Icons.Outlined.WarningAmber, null, tint = c.warning, modifier = Modifier.size(18.dp))
                 StatusText("Usage access not granted", c.warning)
             }
-            state.syncing || state.pass != null -> AuthoritativeSyncStatus(sourceSyncStatusSummary(state = "syncing"))
+            state.syncing -> AuthoritativeSyncStatus(sourceSyncStatusSummary(state = "syncing"))
             state.lastResult is AppUsageSyncCoordinator.SyncResult.Success -> {
                 val n = state.lastResult.processed
                 Icon(Icons.Outlined.CheckCircle, null, tint = c.success, modifier = Modifier.size(18.dp))
@@ -255,17 +165,6 @@ private fun StatusRow(state: AppUsageViewModel.UiState) {
 @Composable
 private fun StatusText(text: String, color: Color) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
-}
-
-@Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text.uppercase(),
-        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.5.sp),
-        fontWeight = FontWeight.SemiBold,
-        color = OmTheme.colors.textSecondary,
-        modifier = Modifier.padding(top = OmSpacing.sm, bottom = OmSpacing.xs),
-    )
 }
 
 @Composable

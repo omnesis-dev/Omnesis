@@ -10,9 +10,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -204,8 +206,9 @@ class PhoneSetupGateTest {
     @Test
     fun aSourceCardOpensOnlyThatSourcesPageAndReturnsToSettings() {
         navigate(SETTINGS_ROUTE)
-        waitFor { showing("Set up Photos") }
-        compose.onNodeWithText("Set up Photos").performScrollTo().performClick()
+        waitFor { showing("Photos") }
+        compose.onNodeWithContentDescription("Manage Photos").performScrollTo().performClick()
+        compose.onNode(isToggleable()).performClick()
 
         waitFor { showing("Agree & continue") }
         assertFalse(showing("What should this phone add?"))

@@ -14,7 +14,7 @@ struct SafariCaptureSettingsSection: View {
     private let fixed: SafariCaptureStatus?
     private let confirm: Confirm
     @State private var status: SafariCaptureStatus
-    @State private var showsWhatsSent: Bool
+    private let openSettings: (() -> Void)?
     @State private var confirming = false
     /// How the last confirmation the person started ended, until they start another.
     @State private var outcome: SafariCaptureConfirmation?
@@ -25,7 +25,7 @@ struct SafariCaptureSettingsSection: View {
     init(
         pairing: Pairing?,
         status: SafariCaptureStatus? = nil,
-        showsWhatsSent: Bool = false,
+        openSettings: (() -> Void)? = nil,
         outcome: SafariCaptureConfirmation? = nil,
         confirm: @escaping Confirm = { await SafariCaptureAppBridge.confirmWithPasskey() }
     ) {
@@ -38,13 +38,58 @@ struct SafariCaptureSettingsSection: View {
             pairing == nil ? .unpaired : .preparing
         }
         _status = State(initialValue: status ?? initial)
-        _showsWhatsSent = State(initialValue: showsWhatsSent)
+        self.openSettings = openSettings
         _outcome = State(initialValue: outcome)
     }
 
     var body: some View {
         if status != .unavailable {
-            Section {
+            Group {
+                if let openSettings {
+                    overviewRow(openSettings: openSettings)
+                } else {
+                    managementSections
+                }
+            }
+            .task(id: pairing) { await refresh() }
+        }
+    }
+
+    /// Safari captures from its page menu, so its summary has no manual sync action.
+    private func overviewRow(openSettings: @escaping () -> Void) -> some View {
+        Button(action: openSettings) {
+            HStack(spacing: 12) {
+                Image(systemName: "safari")
+                    .font(.title3)
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Safari")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text(title)
+                        .font(.caption)
+                        .foregroundStyle(tint)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.textMuted)
+                    .frame(width: 44, height: 44, alignment: .trailing)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+            .padding(.vertical, 4)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Manage Safari")
+        .accessibilityValue(title)
+        .accessibilityHint("Opens source settings")
+    }
+
+    private var managementSections: some View {
+        Group {
+            Section("Settings") {
                 Label {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(title)
@@ -55,33 +100,27 @@ struct SafariCaptureSettingsSection: View {
                 } icon: {
                     Image(systemName: symbol).foregroundStyle(tint)
                 }
-                .task(id: pairing) { await refresh() }
                 if status == .blocked(.confirmWithPasskey) {
                     confirmButton
                 }
-                if status == .ready {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Turn it on in Safari").font(.subheadline)
-                        Text(
-                            "In the Settings app, open Safari's Extensions and choose Omnesis. "
-                                + "Allow the extension, then choose the websites it may read."
-                        )
-                        .font(.footnote)
-                        .foregroundStyle(Theme.textSecondary)
-                    }
-                }
-                DisclosureGroup(isExpanded: $showsWhatsSent) {
-                    PhoneSetupLedgerView(ledger: SafariCaptureStatus.ledger, style: .plain)
-                } label: {
-                    Text("What's sent")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.textPrimary)
-                }
-                .tint(Theme.textSecondary)
-            } header: {
-                Text("Safari")
-            } footer: {
+            }
+            .listRowBackground(Theme.bgSecondary)
+
+            Section("What's sent") {
+                PhoneSetupLedgerView(ledger: SafariCaptureStatus.ledger, style: .plain)
+            }
+            .listRowBackground(Theme.bgSecondary)
+
+            Section("How it works") {
+                Text("In the Settings app, open Safari's Extensions and choose Omnesis. "
+                    + "Allow the extension, then choose the websites it may read.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("Pause capture or exclude a site from the Omnesis button in Safari's page menu.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .listRowBackground(Theme.bgSecondary)
         }
@@ -210,8 +249,8 @@ struct SafariCaptureSettingsSection: View {
     Form { SafariCaptureSettingsSection(pairing: nil, status: .ready) }
 }
 
-#Preview("Safari — what's sent") {
-    Form { SafariCaptureSettingsSection(pairing: nil, status: .ready, showsWhatsSent: true) }
+#Preview("Safari — compact overview") {
+    Form { SafariCaptureSettingsSection(pairing: nil, status: .ready, openSettings: {}) }
 }
 
 #Preview("Safari — connecting") {
