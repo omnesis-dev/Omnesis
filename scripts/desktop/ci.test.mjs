@@ -56,6 +56,11 @@ test("desktop CI runs the full native job independently on ARM and Intel", () =>
       (step) => step.name === "Assemble complete unsigned app and exercise bundled runtime",
     ).run,
   ).toContain("node scripts/desktop/smoke-runtime.mjs");
+  expect(
+    job.steps.find(
+      (step) => step.name === "Assemble complete unsigned app and exercise bundled runtime",
+    ).run,
+  ).toMatch(/-configuration Release .*ONLY_ACTIVE_ARCH=YES .* build\n/u);
 });
 
 test("architecture is checked with configured Node before any dependency or native fixture preparation", () => {
