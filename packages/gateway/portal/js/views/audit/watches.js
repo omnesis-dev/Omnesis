@@ -210,6 +210,8 @@ const ENDED_REASONS = {
 export function watchWebhookDisplay(webhook) {
   const chip = WEBHOOK_STATES[webhook?.state] ?? WEBHOOK_STATES.ended;
   const facts = [externalAgentName(webhook?.connection)];
+  if (webhook?.registeredBy === "owner") facts.push("The connection's hook, set in Omnesis");
+  else if (webhook?.agent) facts.push(`Registered by agent ${webhook.agent}`);
   if (webhook?.state === "ended") {
     const reason = ENDED_REASONS[webhook.endedReason] ?? webhook?.endedReason;
     if (reason) facts.push(`Ended: ${reason}`);

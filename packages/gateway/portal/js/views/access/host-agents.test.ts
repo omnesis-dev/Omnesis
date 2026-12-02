@@ -10,6 +10,10 @@ const api = vi.hoisted(() => ({
   clearHostAgentDefault: vi.fn(),
   setHostAgentLevel: vi.fn(),
   revokeHostAgent: vi.fn(),
+  // Watches is off in these tests, so each binding's hook section stays empty.
+  getConnectionHook: vi.fn(async () => {
+    throw Object.assign(new Error("not found"), { status: 404 });
+  }),
 }));
 
 vi.mock("../../api.js", () => api);

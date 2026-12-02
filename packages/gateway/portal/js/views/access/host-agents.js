@@ -36,6 +36,7 @@ import {
   setHostAgentLevel,
 } from "../../api.js";
 import { ConfirmModal } from "../../components/confirm-modal.js";
+import { ConnectionHook } from "./connection-hook.js";
 import { compareNames, errorMessage } from "./shared.js";
 
 const NO_ACCESS = "";
@@ -440,6 +441,7 @@ export function HostAgents({
                 onDefault=${(person, levelId) => changeDefault(binding, person, levelId)}
               />`
             : null}
+          <${ConnectionHook} connectionId=${binding.connectionId} disabled=${expired} />
         </div>
       </section>`;
     })}

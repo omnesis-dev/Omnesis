@@ -182,4 +182,13 @@ describe("a registered webhook", () => {
       "Last error: HTTP 410",
     );
   });
+
+  test("tells the owner's hook and an agent's own webhook apart", () => {
+    expect(watchWebhookDisplay({ connection, registeredBy: "owner", state: "active" }).facts).toContain(
+      "The connection's hook, set in Omnesis",
+    );
+    expect(
+      watchWebhookDisplay({ connection, registeredBy: "client", agent: "instance:planner", state: "active" }).facts,
+    ).toContain("Registered by agent instance:planner");
+  });
 });

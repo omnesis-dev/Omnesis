@@ -23,6 +23,11 @@ export function watchRouteText(route) {
       ? `Firings go to the webhook at ${route.host}. It is suspended after a day of failed deliveries, until the app subscribes again.`
       : `Firings go to the webhook at ${route.host}.`;
   }
+  if (route?.kind === "hook") {
+    return route.suspended
+      ? `Firings go to the connection's hook at ${route.host}. It is suspended after a day of failed deliveries, until you save it again in Settings → Access.`
+      : `Firings go to the connection's hook at ${route.host}, set in Settings → Access.`;
+  }
   return "Nothing receives this watch's firings. The app has not subscribed to them, so Omnesis tells you each time it fires.";
 }
 
@@ -70,7 +75,8 @@ export function firingStateDetail(firing) {
 export function routeTestSummary(test) {
   if (!test) return null;
   const results = test.results ?? [];
-  if (test.route?.kind !== "webhook" || results.length === 0) {
+  const routed = test.route?.kind === "webhook" || test.route?.kind === "hook";
+  if (!routed || results.length === 0) {
     return { tone: "error", text: "Nothing was sent: this watch has no working route." };
   }
   const failed = results.filter((result) => !result.delivered);
@@ -78,7 +84,7 @@ export function routeTestSummary(test) {
     return {
       tone: "success",
       text: results.length === 1
-        ? `The webhook at ${results[0].host} accepted the test.`
+        ? `${test.route.kind === "hook" ? "The hook" : "The webhook"} at ${results[0].host} accepted the test.`
         : `All ${results.length} webhooks accepted the test.`,
     };
   }
@@ -100,7 +106,7 @@ export function WatchDeliverySection({ delivery, onTest = null, testing = false,
   if (!delivery) return null;
   const summary = routeTestSummary(test);
   const firings = delivery.firings ?? [];
-  const canTest = onTest && delivery.route?.kind === "webhook";
+  const canTest = onTest && (delivery.route?.kind === "webhook" || delivery.route?.kind === "hook");
   return html`<section class="privacy-section watch-delivery">
     <header class="privacy-section-head"><h2>Delivery</h2></header>
     <p class="privacy-subscription-exact">${watchRouteText(delivery.route)}</p>

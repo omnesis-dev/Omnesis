@@ -1183,6 +1183,33 @@ export const revokeHostAgent = (grantId, { fallback } = {}) =>
     query: fallback ? { fallback } : undefined,
   });
 
+/** A connection's hook for watch firings, or `{ hook: null }`; 404 while Watches is off. */
+export const getConnectionHook = (connectionId) =>
+  request("GET", `/admin/access/connections/${encodeURIComponent(connectionId)}/hook`, {
+    cache: "no-store",
+  });
+
+/**
+ * Set a connection's hook at `url`, or move it there. A new hook's answer
+ * carries its signing secret, the only time it is shown.
+ */
+export const setConnectionHook = (connectionId, url) =>
+  request("PUT", `/admin/access/connections/${encodeURIComponent(connectionId)}/hook`, {
+    body: { url },
+  });
+
+/** A new signing secret for a connection's hook, shown once; the old one signs for a day more. */
+export const rotateConnectionHookSecret = (connectionId) =>
+  request("POST", `/admin/access/connections/${encodeURIComponent(connectionId)}/hook/rotate`);
+
+/** Remove a connection's hook. */
+export const removeConnectionHook = (connectionId) =>
+  request("DELETE", `/admin/access/connections/${encodeURIComponent(connectionId)}/hook`);
+
+/** Send one signed test firing to a connection's hook and say whether it was accepted. */
+export const testConnectionHook = (connectionId) =>
+  request("POST", `/admin/access/connections/${encodeURIComponent(connectionId)}/hook/test`);
+
 /** Clear a person's default, so a host agent no grant names gets nothing again. */
 export const clearHostAgentDefault = (connectionId, person) =>
   request("DELETE", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-agent-default`, {

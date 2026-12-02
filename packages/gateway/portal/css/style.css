@@ -1256,6 +1256,31 @@ a:hover { text-decoration: underline; }
 .access-host-binding select:focus { outline: none; border-color: var(--accent); }
 .access-host-binding input:focus-visible,
 .access-host-binding select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.access-hook { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border-light); font-size: 12.5px; }
+.access-hook-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
+.access-hook-url { overflow-wrap: anywhere; min-width: 0; }
+.access-hook-note,
+.access-hook-facts { margin: 0; color: var(--text-secondary); font-size: 12px; }
+.access-hook-form,
+.access-hook-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.access-hook-form input {
+  flex: 1 1 260px;
+  min-width: 0;
+  max-width: 460px;
+  padding: 6px 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+}
+.access-hook-form input:focus { outline: none; border-color: var(--accent); }
+.access-hook-form input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.access-hook-actions .btn-secondary { padding: 5px 10px; font-size: 12px; }
+.access-hook-secret { display: grid; gap: 8px; justify-items: start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-secondary); }
+.access-hook-secret p { margin: 0; }
+.access-hook-secret .copy-block { justify-self: stretch; }
 .access-host-check { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 12.5px; }
 .access-host-check-ok { color: var(--success); }
 .access-host-check-failed { color: var(--danger); }

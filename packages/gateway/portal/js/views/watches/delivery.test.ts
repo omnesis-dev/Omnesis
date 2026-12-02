@@ -24,6 +24,21 @@ describe("a watch's route", () => {
     );
   });
 
+  test("names the connection's hook when no webhook of the keeper takes the firings", () => {
+    expect(watchRouteText({ kind: "hook", host: "agents.example.com", suspended: false })).toBe(
+      "Firings go to the connection's hook at agents.example.com, set in Settings → Access.",
+    );
+    expect(watchRouteText({ kind: "hook", host: "agents.example.com", suspended: true })).toContain(
+      "save it again",
+    );
+    expect(
+      routeTestSummary({
+        route: { kind: "hook", host: "agents.example.com", suspended: false },
+        results: [{ host: "agents.example.com", delivered: true }],
+      }),
+    ).toEqual({ tone: "success", text: "The hook at agents.example.com accepted the test." });
+  });
+
   test("says the owner is told when nothing receives the firings", () => {
     expect(watchRouteText({ kind: "none" })).toContain("Omnesis tells you");
   });
