@@ -78,10 +78,16 @@ describe("Upgrading a gateway from numbered to keyed migrations", () => {
     }
   };
   const documents = () =>
-    read((db) => db.prepare("SELECT id, source_id, content_hash FROM documents ORDER BY id").all());
+    read(
+      (db) =>
+        db.prepare("SELECT id, source_id, content_hash FROM documents ORDER BY id").all() as Row[],
+    );
   const cursors = () =>
-    read((db) =>
-      db.prepare("SELECT source_id, device_id, cursor FROM sync_state ORDER BY 1, 2").all(),
+    read(
+      (db) =>
+        db
+          .prepare("SELECT source_id, device_id, cursor FROM sync_state ORDER BY 1, 2")
+          .all() as Row[],
     );
   const appliedKeys = () =>
     read((db) =>
@@ -91,7 +97,7 @@ describe("Upgrading a gateway from numbered to keyed migrations", () => {
         .map((row) => row.key),
     );
   const epochs = () =>
-    read((db) => db.prepare("SELECT * FROM source_wipe_epoch ORDER BY 1, 2").all());
+    read((db) => db.prepare("SELECT * FROM source_wipe_epoch ORDER BY 1, 2").all() as Row[]);
   const userVersion = () => read((db) => db.pragma("user_version", { simple: true }) as number);
   const search = async (text: string) =>
     (
@@ -132,8 +138,11 @@ describe("Upgrading a gateway from numbered to keyed migrations", () => {
         db.exec("ALTER TABLE sync_state DROP COLUMN cursor_compat_keys");
         db.exec(`PRAGMA user_version = ${LEGACY_SCHEMA_HEAD}`);
       });
-      numberedBefore = read((db) =>
-        db.prepare("SELECT version, description, run_at FROM schema_migrations ORDER BY 1").all(),
+      numberedBefore = read(
+        (db) =>
+          db
+            .prepare("SELECT version, description, run_at FROM schema_migrations ORDER BY 1")
+            .all() as Row[],
       );
     });
   }, 300_000);
@@ -146,8 +155,11 @@ describe("Upgrading a gateway from numbered to keyed migrations", () => {
     expect(userVersion()).toBe(KEYED_SCHEMA_VERSION);
     expect(appliedKeys()).toEqual(KEYED_MIGRATIONS.map((m) => m.key));
     expect(
-      read((db) =>
-        db.prepare("SELECT version, description, run_at FROM schema_migrations ORDER BY 1").all(),
+      read(
+        (db) =>
+          db
+            .prepare("SELECT version, description, run_at FROM schema_migrations ORDER BY 1")
+            .all() as Row[],
       ),
     ).toEqual(numberedBefore);
     expect(

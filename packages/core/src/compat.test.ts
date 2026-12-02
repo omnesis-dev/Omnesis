@@ -65,8 +65,14 @@ describe("buildCompatManifest", () => {
     expect(HTTP_API_COMPAT.versionedUrl).toBeNull();
   });
 
-  test("the schema head feeds straight through to mainDb.version", () => {
-    const other = buildCompatManifest({ productVersion: "0.0.1", mainDbSchemaVersion: 7 });
+  test("the schema version and migrations feed straight through to mainDb", () => {
+    const otherMigrations = { numberedHead: 5, head: null, count: 0 };
+    const other = buildCompatManifest({
+      productVersion: "0.0.1",
+      mainDbSchemaVersion: 7,
+      mainDbMigrations: otherMigrations,
+    });
     expect(other.stores.mainDb.version).toBe(7);
+    expect(other.stores.mainDb.migrations).toEqual(otherMigrations);
   });
 });
