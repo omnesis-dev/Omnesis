@@ -86,7 +86,7 @@ describe("Settings header actions", () => {
     });
     const warning = host.querySelector('.config-tab [aria-label="Models need attention"]');
     expect(warning).not.toBeNull();
-    const tab = warning?.closest("a") as HTMLButtonElement;
+    const tab = warning?.closest("a") as HTMLAnchorElement;
     await act(async () => { tab.click(); });
     expect(router.navigate).toHaveBeenCalledWith("/portal/settings/models");
     await act(async () => {
@@ -99,7 +99,7 @@ describe("Settings header actions", () => {
     await act(async () => { render(h(SettingsView, { tab: "config", storagePressure: { state: "blocked" } }), host); });
     const warning = host.querySelector('[aria-label="Storage needs attention"]');
     expect(warning).not.toBeNull();
-    await act(async () => { (warning?.closest("a") as HTMLButtonElement).click(); });
+    await act(async () => { (warning?.closest("a") as HTMLAnchorElement).click(); });
     expect(router.navigate).toHaveBeenCalledWith("/portal/settings/storage");
     await act(async () => { render(h(SettingsView, { tab: "config", storagePressure: { state: "normal" } }), host); });
     expect(host.querySelector('[aria-label="Storage needs attention"]')).toBeNull();
@@ -154,7 +154,7 @@ describe("Settings header actions", () => {
       expect(router.navigate).toHaveBeenCalledWith("/portal/settings/connectivity");
       // The tab itself walks back up from its detail page too.
       router.navigate.mockClear();
-      const current = host.querySelector(".config-tab.active") as HTMLButtonElement;
+      const current = host.querySelector(".config-tab.active") as HTMLAnchorElement;
       await act(async () => { current.click(); });
       expect(router.navigate).toHaveBeenCalledWith("/portal/settings/connectivity");
     }
@@ -167,7 +167,7 @@ describe("Settings header actions", () => {
     // On the Connectivity tab itself, re-selecting the tab stays put.
     router.navigate.mockClear();
     await act(async () => { render(h(SettingsView, { tab: "connectivity" }), host); });
-    await act(async () => { (host.querySelector(".config-tab.active") as HTMLButtonElement).click(); });
+    await act(async () => { (host.querySelector(".config-tab.active") as HTMLAnchorElement).click(); });
     expect(router.navigate).not.toHaveBeenCalled();
   });
 
@@ -228,14 +228,14 @@ describe("Settings header actions", () => {
     // This tab labels both the list and one policy's editor, so
     // clicking it from the editor walks back to the list.
     const policiesTab = [...host.querySelectorAll("a")]
-      .find((button) => button.textContent?.trim() === "Policies") as HTMLButtonElement;
+      .find((button) => button.textContent?.trim() === "Policies") as HTMLAnchorElement;
     await act(async () => { policiesTab.click(); });
     expect(router.navigate).toHaveBeenCalledWith("/portal/settings/policies");
   });
 
   test("walks back to the access inventory from every page the Access tab opens", async () => {
     const accessTab = () => [...host.querySelectorAll("a")]
-      .find((button) => button.textContent?.trim() === "Access") as HTMLButtonElement;
+      .find((button) => button.textContent?.trim() === "Access") as HTMLAnchorElement;
 
     for (const page of [
       { accessLevelId: "level-1" },
