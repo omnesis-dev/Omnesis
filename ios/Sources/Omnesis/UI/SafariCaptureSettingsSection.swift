@@ -87,43 +87,42 @@ struct SafariCaptureSettingsSection: View {
         .accessibilityHint("Opens source settings")
     }
 
+    @ViewBuilder
     private var managementSections: some View {
-        Group {
-            Section("Settings") {
-                Label {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(title)
-                        Text(detail)
-                            .font(.footnote)
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                } icon: {
-                    Image(systemName: symbol).foregroundStyle(tint)
+        Section("Settings") {
+            Label {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                    Text(detail)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.textSecondary)
                 }
-                if status == .blocked(.confirmWithPasskey) {
-                    confirmButton
-                }
+            } icon: {
+                Image(systemName: symbol).foregroundStyle(tint)
             }
-            .listRowBackground(Theme.bgSecondary)
-
-            Section("What's sent") {
-                PhoneSetupLedgerView(ledger: SafariCaptureStatus.ledger, style: .plain)
+            if status == .blocked(.confirmWithPasskey) {
+                confirmButton
             }
-            .listRowBackground(Theme.bgSecondary)
-
-            Section("How it works") {
-                Text("In the Settings app, open Safari's Extensions and choose Omnesis. "
-                    + "Allow the extension, then choose the websites it may read.")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Pause capture or exclude a site from the Omnesis button in Safari's page menu.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .listRowBackground(Theme.bgSecondary)
         }
+        .listRowBackground(Theme.bgSecondary)
+
+        Section("What's sent") {
+            PhoneSetupLedgerView(ledger: SafariCaptureStatus.ledger, style: .plain)
+        }
+        .listRowBackground(Theme.bgSecondary)
+
+        Section("How it works") {
+            Text("In the Settings app, open Safari's Extensions and choose Omnesis. "
+                + "Allow the extension, then choose the websites it may read.")
+                .font(.subheadline)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Pause capture or exclude a site from the Omnesis button in Safari's page menu.")
+                .font(.footnote)
+                .foregroundStyle(Theme.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .listRowBackground(Theme.bgSecondary)
     }
 
     /// Opens the gateway's page for the passkey; the section says how it ended below the button.
