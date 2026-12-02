@@ -112,7 +112,6 @@ export class BrowserAccountSignIn {
       const redirectUrl = this.dependencies.getRedirectURL("omnesis/callback");
       if (!/^https:\/\/[a-p]{32}\.chromiumapp\.org\/omnesis\/callback$/.test(redirectUrl))
         throw invalid();
-      const started = Date.now();
       const operation = object(
         await this.request(this.relay, "/_relay/v3/desktop/start", active, {
           nonce: enrollment.nonce,
@@ -128,7 +127,8 @@ export class BrowserAccountSignIn {
         !text(operation.authorizeUrl, 2048)
       )
         throw invalid();
-      const expiresAt = secondsExpiry(operation.expiresAt, started + 301_000);
+      // The relay's lifetime starts when it receives the request.
+      const expiresAt = secondsExpiry(operation.expiresAt, Date.now() + 301_000);
       const launch = new URL(operation.authorizeUrl);
       if (
         launch.origin !== this.relay ||

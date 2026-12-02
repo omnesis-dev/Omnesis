@@ -32,6 +32,8 @@ const json = (value: unknown, status = 200) =>
 function fixture(
   options: {
     callback?: string;
+    beforeStartResponse?: () => void;
+    startLifetimeSeconds?: number;
     directoryOrigin?: string;
     deny?: boolean;
     alterCode?: boolean;
@@ -51,6 +53,7 @@ function fixture(
     expect(init?.credentials).toBe("omit");
     expect(init?.redirect).toBe("error");
     if (url.pathname === "/_relay/v3/desktop/start") {
+      options.beforeStartResponse?.();
       start = body!;
       expect(start.kind).toBe("browser");
       expect(start.redirectUrl).toBe(CALLBACK);
@@ -58,7 +61,7 @@ function fixture(
         operationId: OPERATION,
         ticket,
         authorizeUrl: `${RELAY}/_relay/v3/desktop/begin?operationId=${OPERATION}&ticket=${launchTicket}`,
-        expiresAt: Math.floor(Date.now() / 1000) + 290,
+        expiresAt: Math.floor(Date.now() / 1000) + (options.startLifetimeSeconds ?? 300),
       });
     }
     if (url.pathname === "/_relay/v3/desktop/redeem") {
@@ -181,6 +184,28 @@ describe("extension account sign-in", () => {
     await expect(f.client.connect(choices[0], AbortSignal.timeout(5000), pending)).rejects.toThrow(
       /Sign in again/,
     );
+  });
+
+  it("accepts the relay's full lifetime after a slow start request", async () => {
+    const initial = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(initial);
+    const f = fixture({
+      beforeStartResponse: () => {
+        clock.mockReturnValue(initial + 5000);
+      },
+    });
+    try {
+      await expect(f.client.signIn("Personal", AbortSignal.timeout(5000))).resolves.toHaveLength(1);
+      expect(f.launch).toHaveBeenCalledTimes(1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("rejects an operation lifetime beyond the response receipt bound", async () => {
+    const f = fixture({ startLifetimeSeconds: 302 });
+    await expect(f.client.signIn("Personal", AbortSignal.timeout(5000))).rejects.toThrow(/Invalid/);
+    expect(f.launch).not.toHaveBeenCalled();
   });
 
   it.each([
