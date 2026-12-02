@@ -21,7 +21,7 @@ const matrix = [
 test("desktop CI runs the full native job independently on ARM and Intel", () => {
   expect(job.strategy).toEqual({ "fail-fast": false, matrix: { include: matrix } });
   expect(job["runs-on"]).toBe("${{ matrix.os }}");
-  expect(job["timeout-minutes"]).toBe("${{ matrix.arch == 'x64' && 90 || 60 }}");
+  expect(job["timeout-minutes"]).toBe("${{ matrix.arch == 'x64' && 150 || 90 }}");
   expect(workflow.permissions).toEqual({ contents: "read" });
   expect(job.steps[0].with).toEqual({
     "persist-credentials": false,
@@ -63,6 +63,44 @@ test("desktop CI runs the full native job independently on ARM and Intel", () =>
   ).toMatch(/-configuration Release .*ONLY_ACTIVE_ARCH=YES .* build\n/u);
 });
 
+test("the pinned analytics source build is cached and reused by packaging", () => {
+  const names = job.steps.map((step) => step.name);
+  const restore = job.steps.find((step) => step.name === "Restore pinned desktop analytics build");
+  const build = job.steps.find((step) => step.name === "Build pinned desktop analytics library");
+  const save = job.steps.find((step) => step.name === "Save pinned desktop analytics build");
+  const assemble = job.steps.find(
+    (step) => step.name === "Assemble complete unsigned app and exercise bundled runtime",
+  );
+  expect(restore.uses).toMatch(/^actions\/cache\/restore@/u);
+  expect(save.uses).toMatch(/^actions\/cache\/save@/u);
+  for (const file of [
+    "build-analytics.mjs",
+    "analytics-sources.mjs",
+    "analytics-notices.mjs",
+    "analytics-build.json",
+  ])
+    expect(restore.with.key).toContain(`scripts/desktop/${file}`);
+  expect(restore.with.key).toContain("${{ runner.arch }}");
+  expect(restore.with.key).toContain("${{ env.ImageVersion }}");
+  // Source archives are re-downloaded on a miss; only the verified build is kept.
+  expect(restore.with.path).toContain("!${{ runner.temp }}/desktop-analytics/sources");
+  expect(save.with.path).toBe(restore.with.path);
+  expect(save.with.key).toBe("${{ steps.analytics-cache.outputs.cache-primary-key }}");
+  expect(save.if).toBe("${{ steps.analytics-cache.outputs.cache-hit != 'true' }}");
+  expect(build.run).toContain('--cache "$RUNNER_TEMP/desktop-analytics"');
+  expect(assemble.run).toContain('--analytics-cache "$RUNNER_TEMP/desktop-analytics"');
+  // Saved before the tests, so a failing test run still keeps the slow build.
+  expect(names.indexOf("Save pinned desktop analytics build")).toBeLessThan(
+    names.indexOf("Test portable native models"),
+  );
+  expect(names.indexOf("Restore pinned desktop analytics build")).toBeLessThan(
+    names.indexOf("Build pinned desktop analytics library"),
+  );
+  expect(names.indexOf("Build pinned desktop analytics library")).toBeLessThan(
+    names.indexOf("Save pinned desktop analytics build"),
+  );
+});
+
 test("architecture is checked with configured Node before any dependency or native fixture preparation", () => {
   const index = job.steps.findIndex((step) => step.name === "Verify runner architecture");
   expect(index).toBeGreaterThan(
@@ -74,7 +112,7 @@ test("architecture is checked with configured Node before any dependency or nati
   for (const step of job.steps.filter((step) => step.name?.startsWith("Prepare ")))
     expect(job.steps.indexOf(step)).toBeGreaterThan(index);
   expect(job.steps[index]?.env).toEqual({ EXPECTED_NODE_ARCH: "${{ matrix.arch }}" });
-  const restore = job.steps.find((step) => step.uses?.startsWith("actions/cache/restore@"));
+  const restore = job.steps.find((step) => step.name === "Restore SwiftPM packages");
   expect(restore.with.key).toContain("${{ runner.arch }}");
   expect(restore.with["restore-keys"]).toContain("${{ runner.arch }}");
 });

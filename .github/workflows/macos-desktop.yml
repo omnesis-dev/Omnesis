@@ -31,7 +31,7 @@ jobs:
             ui_tests: false
     runs-on: ${{ matrix.os }}
     # The hosted Intel runner builds, tests and assembles the same app more slowly.
-    timeout-minutes: ${{ matrix.arch == 'x64' && 90 || 60 }}
+    timeout-minutes: ${{ matrix.arch == 'x64' && 150 || 90 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,6 +69,25 @@ jobs:
         run: node scripts/desktop/prepare-codex-keychain-test-fixture.mjs --arch "$(node -p process.arch)" --out macos/.codex-keychain-fixture --cache "$RUNNER_TEMP/desktop-codex-cache"
       - name: Prepare production backend composition fixture
         run: node scripts/desktop/codex-backend-test-fixture.mjs --out macos/.codex-backend-fixture
+      - name: Restore pinned desktop analytics build
+        id: analytics-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/desktop-analytics
+            !${{ runner.temp }}/desktop-analytics/sources
+          # The build's own identity also covers the SDK and compiler; the image version keys a toolchain change to a fresh entry.
+          key: desktop-analytics-${{ runner.os }}-${{ runner.arch }}-${{ env.ImageVersion }}-${{ hashFiles('scripts/desktop/build-analytics.mjs', 'scripts/desktop/analytics-sources.mjs', 'scripts/desktop/analytics-notices.mjs', 'scripts/desktop/analytics-build.json') }}
+      - name: Build pinned desktop analytics library
+        run: node scripts/desktop/build-analytics.mjs --cache "$RUNNER_TEMP/desktop-analytics"
+      - name: Save pinned desktop analytics build
+        if: ${{ steps.analytics-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/desktop-analytics
+            !${{ runner.temp }}/desktop-analytics/sources
+          key: ${{ steps.analytics-cache.outputs.cache-primary-key }}
       - name: Restore SwiftPM packages
         id: swiftpm-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -158,7 +177,7 @@ jobs:
         run: |
           # Each job packages the app for its own architecture, so the Release build compiles that one only.
           xcodebuild -project macos/OmnesisDesktop.xcodeproj -scheme OmnesisDesktop -configuration Release -destination 'platform=macOS' -derivedDataPath macos/build ONLY_ACTIVE_ARCH=YES CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO build
-          node scripts/desktop/prepare-runtime.mjs --out "$RUNNER_TEMP/desktop-runtime" --cache "$RUNNER_TEMP/desktop-node-cache" --runtime-exec macos/build/Build/Products/Release/OmnesisRuntimeExec
+          node scripts/desktop/prepare-runtime.mjs --out "$RUNNER_TEMP/desktop-runtime" --cache "$RUNNER_TEMP/desktop-node-cache" --analytics-cache "$RUNNER_TEMP/desktop-analytics" --runtime-exec macos/build/Build/Products/Release/OmnesisRuntimeExec
           node scripts/desktop/smoke-runtime.mjs --runtime "$RUNNER_TEMP/desktop-runtime"
           node scripts/desktop/assemble-app.mjs --runtime "$RUNNER_TEMP/desktop-runtime" --shell-app macos/build/Build/Products/Release/Omnesis.app --out "$RUNNER_TEMP/Omnesis.app" --arch "$(node -p process.arch)" --version "$(node -p 'JSON.parse(require("fs").readFileSync("packages/core/package.json")).version')"
           ditto -c -k --keepParent "$RUNNER_TEMP/Omnesis.app" "$RUNNER_TEMP/Omnesis-unsigned.zip"
