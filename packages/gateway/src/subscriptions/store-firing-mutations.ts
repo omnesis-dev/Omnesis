@@ -11,12 +11,17 @@
  * engine decides *when*, and this records *that it did*.
  */
 
+import { randomBytes, randomUUID } from "node:crypto";
+import { WATCH_FIRED_EVENT } from "../mcp/events/protocol.js";
 import { audit } from "./store-mutation-helpers.js";
 import {
   planEvidenceRule,
   parseStoredSubscriptionJson,
   storedSubscriptionCompiledPlanCodec,
+  subscriptionConditionCodec,
 } from "./store-codecs.js";
+import { connectionWatchAuthoritySql } from "./connection-owner.js";
+import { isWatchV2Plan } from "./watch-v2-plan.js";
 import type { Db } from "../data/types.js";
 import type { PrivacyCumulativeCategory } from "@omnesis/types/privacy";
 import type { FireSubscriptionMutation, FireSubscriptionMutationResult } from "./store-types.js";
@@ -92,14 +97,17 @@ function fireSubscriptionInTransaction(
 ): FireSubscriptionMutationResult {
   const row = db
     .prepare<
-      [string],
+      [number, string],
       {
         current_revision: number;
         status: string;
         expires_at: number | null;
         workflow_id: string;
         owner_id: string;
-        integration_device_id: string;
+        integration_device_id: string | null;
+        access_grant_id: string | null;
+        connection_live: number | null;
+        condition_json: string;
         grant_policy_revision: string | null;
         grant_expires_at: number | null;
         grant_revoked_at: number | null;
@@ -109,7 +117,10 @@ function fireSubscriptionInTransaction(
       }
     >(
       `SELECT s.current_revision, s.status, s.expires_at, r.workflow_id,
-              s.owner_id, s.integration_device_id,
+              s.owner_id, s.integration_device_id, s.access_grant_id,
+              CASE WHEN s.access_grant_id IS NULL THEN NULL
+                   ELSE ${connectionWatchAuthoritySql("s.access_grant_id")} END AS connection_live,
+              r.condition_json,
               g.policy_revision AS grant_policy_revision,
               g.expires_at AS grant_expires_at, g.revoked_at AS grant_revoked_at,
               r.privacy_categories_json AS categories_json,
@@ -122,7 +133,7 @@ function fireSubscriptionInTransaction(
            ON g.subscription_id = s.id AND g.revision = s.current_revision
         WHERE s.id = ?`,
     )
-    .get(input.subscriptionId);
+    .get(input.firedAt, input.subscriptionId);
   if (!row) return { outcome: "not_found" };
   if (row.current_revision !== input.revision) return { outcome: "stale_revision" };
   if (row.status !== "active") return { outcome: "inactive" };
@@ -135,11 +146,24 @@ function fireSubscriptionInTransaction(
   ) {
     return { outcome: "grant_unavailable" };
   }
+  // A connection learns of a firing through its own event log, so it has to
+  // be able to hold one now — not merely when the watch was approved. Access
+  // is revoked in the access store, which tells nobody, so this is asked at
+  // the moment a firing would be written.
+  if (row.access_grant_id !== null && row.connection_live !== 1) {
+    return { outcome: "grant_unavailable" };
+  }
   const plan = parseStoredSubscriptionJson(
     storedSubscriptionCompiledPlanCodec,
     row.compiled_plan_json,
     "compiled plan",
   );
+  // A connection's record is always the front of a Watch V2 watch: the event
+  // it writes names that watch, and a record with nothing to name has nothing
+  // a connection could be told.
+  const connectionWatchId =
+    row.access_grant_id === null ? null : isWatchV2Plan(plan) ? plan.predicate.watchId : null;
+  if (row.access_grant_id !== null && connectionWatchId === null) return { outcome: "inactive" };
   const uniqueEvidence = new Set(input.evidenceDocumentIds);
   const evidenceRule = planEvidenceRule(plan);
   if (evidenceRule === "none" && uniqueEvidence.size !== 0) {
@@ -182,7 +206,9 @@ function fireSubscriptionInTransaction(
       )
       .get(input.subscriptionId, input.revision, input.indexEventKey);
     if (!existing) throw new Error("firing insert was ignored without an idempotent row");
-    if (!existing.delivery_id) {
+    // A connection's event is written in the same transaction as its firing,
+    // so a firing that exists already has its event.
+    if (!existing.delivery_id && row.integration_device_id !== null) {
       db.prepare(
         `INSERT INTO subscription_deliveries
            (id, firing_id, subscription_id, revision, integration_device_id,
@@ -208,7 +234,6 @@ function fireSubscriptionInTransaction(
   for (const documentId of uniqueEvidence) {
     insertEvidence.run(input.firingId, documentId);
   }
-  const deliveryId = `sdel_${input.firingId}`;
   const workflowDisclosure = db
     .prepare<[string], { categories_json: string }>(
       "SELECT categories_json FROM subscription_workflow_disclosure WHERE workflow_id = ?",
@@ -218,21 +243,42 @@ function fireSubscriptionInTransaction(
     workflowDisclosure?.categories_json ?? "[]",
     row.disclosure_categories_json === "[]" ? row.categories_json : row.disclosure_categories_json,
   );
-  db.prepare(
-    `INSERT INTO subscription_deliveries
-       (id, firing_id, subscription_id, revision, integration_device_id,
-        workflow_id, status, attempts, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)`,
-  ).run(
-    deliveryId,
-    input.firingId,
-    input.subscriptionId,
-    input.revision,
-    row.integration_device_id,
-    row.workflow_id,
-    input.firedAt,
-    input.firedAt,
-  );
+  let deliveryPayload: Record<string, string>;
+  if (row.access_grant_id !== null && connectionWatchId !== null) {
+    const eventId = writeConnectionEvent(db, {
+      grantId: row.access_grant_id,
+      watchId: connectionWatchId,
+      firingId: input.firingId,
+      subscriptionId: input.subscriptionId,
+      firedAt: input.firedAt,
+      condition: parseStoredSubscriptionJson(
+        subscriptionConditionCodec,
+        row.condition_json,
+        "condition",
+      ).description,
+      label: input.label ?? null,
+      matchCount: uniqueEvidence.size,
+    });
+    deliveryPayload = { firingId: input.firingId, eventId };
+  } else {
+    const deliveryId = `sdel_${input.firingId}`;
+    db.prepare(
+      `INSERT INTO subscription_deliveries
+         (id, firing_id, subscription_id, revision, integration_device_id,
+          workflow_id, status, attempts, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)`,
+    ).run(
+      deliveryId,
+      input.firingId,
+      input.subscriptionId,
+      input.revision,
+      row.integration_device_id,
+      row.workflow_id,
+      input.firedAt,
+      input.firedAt,
+    );
+    deliveryPayload = { firingId: input.firingId, deliveryId };
+  }
   db.prepare(
     `UPDATE subscription_workflow_disclosure
         SET revision = revision + 1,
@@ -248,7 +294,7 @@ function fireSubscriptionInTransaction(
     title: "Watch condition became true",
     status: "pending",
     firingId: input.firingId,
-    payload: { firingId: input.firingId, deliveryId },
+    payload: deliveryPayload,
     createdAt: input.firedAt,
   });
   audit(db, {
@@ -258,10 +304,121 @@ function fireSubscriptionInTransaction(
     title: "Watch delivery queued",
     status: "pending",
     firingId: input.firingId,
-    payload: { firingId: input.firingId, deliveryId },
+    payload: deliveryPayload,
     createdAt: input.firedAt,
   });
   return { outcome: "fired", firingId: input.firingId };
+}
+
+/**
+ * Most event endpoints one firing is queued to. Endpoints are capped per
+ * connection when they are registered; this bounds the writer's work even if
+ * that cap ever moved.
+ */
+const MAX_EVENT_ENDPOINTS_PER_FIRING = 50;
+
+/** An event id derived from the firing, in the alphabet a webhook header carries. */
+export function watchFiredEventId(firingId: string): string {
+  return `evt_${firingId.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+}
+
+/**
+ * Append one firing to its connection's event log and queue it to every
+ * endpoint that wants it.
+ *
+ * The payload is identifiers and the connection's own words — the condition
+ * sentence it asked for and the label it gave — never corpus content. What the
+ * watch saw is released only as an answer the connection asks Answer for.
+ *
+ * Returns the event id.
+ */
+function writeConnectionEvent(
+  db: Db,
+  input: {
+    grantId: string;
+    watchId: string;
+    firingId: string;
+    subscriptionId: string;
+    firedAt: number;
+    condition: string;
+    label: string | null;
+    matchCount: number;
+  },
+): string {
+  const eventId = watchFiredEventId(input.firingId);
+  const data = {
+    watchId: input.watchId,
+    firingId: input.firingId,
+    firedAt: new Date(input.firedAt).toISOString(),
+    condition: input.condition,
+    label: input.label,
+    matchCount: input.matchCount,
+  };
+  const sequence = Number(
+    db
+      .prepare(
+        `INSERT INTO mcp_events
+           (access_grant_id, event_name, event_id, subscription_id, firing_id, watch_id,
+            data_json, occurred_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        input.grantId,
+        WATCH_FIRED_EVENT,
+        eventId,
+        input.subscriptionId,
+        input.firingId,
+        input.watchId,
+        JSON.stringify(data),
+        input.firedAt,
+        input.firedAt,
+      ).lastInsertRowid,
+  );
+  // The event is the delivery: there is no agent to claim it, so the firing is
+  // settled the moment it is in the log.
+  db.prepare("UPDATE subscription_firings SET status = 'delivered' WHERE id = ?").run(
+    input.firingId,
+  );
+  const endpoints = db
+    .prepare<[string, string, number, string, number], { id: string; dialect: string }>(
+      `SELECT id, dialect FROM mcp_event_subscriptions
+        WHERE access_grant_id = ?
+          AND event_name = ?
+          AND terminated_at IS NULL
+          AND (refresh_before IS NULL OR refresh_before > ?)
+          AND (json_extract(arguments_json, '$.watchId') IS NULL
+               OR json_extract(arguments_json, '$.watchId') = ?)
+        ORDER BY created_at, id
+        LIMIT ?`,
+    )
+    .all(
+      input.grantId,
+      WATCH_FIRED_EVENT,
+      input.firedAt,
+      input.watchId,
+      MAX_EVENT_ENDPOINTS_PER_FIRING,
+    );
+  const enqueue = db.prepare(
+    `INSERT INTO mcp_event_deliveries
+       (id, event_subscription_id, event_sequence, kind, webhook_id, status, attempts,
+        next_attempt_at, created_at)
+     VALUES (?, ?, ?, 'event', ?, 'pending', 0, ?, ?)`,
+  );
+  for (const endpoint of endpoints) {
+    // ChatGPT deduplicates on the webhook id, so it is the event id itself; a
+    // standard MCP webhook carries a fresh message id per delivery.
+    const webhookId =
+      endpoint.dialect === "chatgpt" ? eventId : `msg_${randomBytes(16).toString("base64url")}`;
+    enqueue.run(
+      `mcpdel_${randomUUID()}`,
+      endpoint.id,
+      sequence,
+      webhookId,
+      input.firedAt,
+      input.firedAt,
+    );
+  }
+  return eventId;
 }
 
 export function fireSubscription(

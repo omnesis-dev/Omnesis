@@ -331,6 +331,11 @@ data class AccessAuthorizationForm(
     /** Whether one source list stands for both Answer and Direct. */
     val linkedSources: Boolean = true,
     /**
+     * Whether the rules this form was opened from let the connection keep its own watches. The
+     * app offers no switch for Watches, so it is carried, never chosen: see [keepsWatches].
+     */
+    val watchesHeld: Boolean = false,
+    /**
      * The Connection step's answers, or null on a gateway that predates connections, where
      * the wizard opens on Permissions and approves with a `connect` selection.
      */
@@ -378,6 +383,25 @@ data class AccessAuthorizationForm(
     fun sources(scope: AccessSourceScope): AccessSourceSelectionState =
         if (scope == AccessSourceScope.DIRECT) directSources else answerSources
 
+    /**
+     * Whether the decision keeps the Watches capability the rules held. Watches needs Answer
+     * over every source, so narrowing Answer or switching it off gives Watches up with it,
+     * as the review states.
+     */
+    fun keepsWatches(answerOn: Boolean, known: Set<String>): Boolean {
+        if (!watchesHeld || !answerOn) return false
+        val boundary = answerSources.boundary(known)
+        return boundary.mode == AccessSourceMode.ALL ||
+            (boundary.mode == AccessSourceMode.DENYLIST && boundary.sourceIds.isEmpty())
+    }
+
+    /** The review's read-only Watches line, or null when the rules never held Watches. */
+    fun watchesSummary(answerOn: Boolean, overview: AccessOverview): String? = when {
+        !watchesHeld -> null
+        keepsWatches(answerOn, knownSourceIds(overview)) -> "Keep its own watches"
+        else -> "Removed: Watches needs Answer over every source"
+    }
+
     /** How answers are released, as the review states it: the policy that reviews them, or none. */
     fun answerPrivacySummary(overview: AccessOverview): String = when (answerRelease) {
         AccessAnswerReleaseChoice.REVIEWED ->
@@ -407,7 +431,7 @@ data class AccessAuthorizationForm(
         request: AccessAuthorizationRequest,
         overview: AccessOverview,
     ): List<AccessGrantRule>? {
-        val known = overview.sources.filter { it.available }.mapTo(mutableSetOf()) { it.id }
+        val known = knownSourceIds(overview)
         val answerOn = answerEnabled || request.requiresAnswer
         if (!answerOn && !directEnabled && !notesEnabled) return null
         val result = mutableListOf<AccessGrantRule>()
@@ -431,6 +455,7 @@ data class AccessAuthorizationForm(
             if (boundary.sourceIds.size > MAX_ACCESS_SOURCE_IDS) return null
             result += AccessGrantRule.direct(boundary)
         }
+        if (keepsWatches(answerOn, known)) result += AccessGrantRule.watches()
         return result
     }
 
@@ -477,7 +502,7 @@ data class AccessAuthorizationForm(
             publishedPolicyOnly: Boolean,
         ): AccessAuthorizationForm {
             val defaultPolicy = defaultPolicy(overview)
-            val known = overview.sources.filter { it.available }.mapTo(mutableSetOf()) { it.id }
+            val known = knownSourceIds(overview)
             val answer = rules.firstOrNull { it.capability == AccessCapability.ANSWER }
             val direct = rules.firstOrNull { it.capability == AccessCapability.DIRECT }
             val answerSources = answer?.let { AccessSourceSelectionState.from(it.sources, known) }
@@ -499,8 +524,12 @@ data class AccessAuthorizationForm(
                     ?.takeIf { id -> !publishedPolicyOnly || overview.policyFamilies.any { it.id == id } }
                     ?: defaultPolicy,
                 linkedSources = answer == null || direct == null || answerSources.sameAccessAs(directSources),
+                watchesHeld = rules.any { it.capability == AccessCapability.WATCHES },
             )
         }
+
+        private fun knownSourceIds(overview: AccessOverview): Set<String> =
+            overview.sources.filter { it.available }.mapTo(mutableSetOf()) { it.id }
 
         private fun defaultPolicy(overview: AccessOverview): String =
             overview.defaultPolicyFamilyId ?: overview.policyFamilies.firstOrNull()?.id.orEmpty()

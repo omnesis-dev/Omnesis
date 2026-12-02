@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 export const SOURCE_MODES = ["all", "allowlist", "denylist"];
-export const CAPABILITIES = ["direct", "answer", "notes"];
+export const CAPABILITIES = ["direct", "answer", "notes", "watches"];
 export const DEFAULT_POLICY_FAMILY_ID = "00000000-0000-4000-8000-000000000001";
 const MAX_SOURCE_IDS = 256;
 
@@ -35,11 +35,16 @@ export function defaultPolicyFamilyId(policies = [], configured = null) {
     DEFAULT_POLICY_FAMILY_ID;
 }
 
+/** Whether a capability reads the corpus and so has a source boundary; Notes and Watches have none. */
+function readsCorpus(capability) {
+  return capability === "answer" || capability === "direct";
+}
+
 /** New capability rules deliberately grant no current source until the owner selects one. */
 export function newGrantRule(capability, selectedPolicyFamilyId = DEFAULT_POLICY_FAMILY_ID) {
   const common = {
     capability,
-    sources: { mode: capability === "notes" ? "all" : "allowlist", sourceIds: [] },
+    sources: { mode: readsCorpus(capability) ? "allowlist" : "all", sourceIds: [] },
   };
   return capability === "answer"
     ? {
@@ -161,6 +166,23 @@ export function readsAnySource(rule, sources) {
   return sources.some((source) => isSourceAllowed(rule, sourceId(source)));
 }
 
+/**
+ * Why Watches cannot be granted as chosen, or null. A connection learns what
+ * a watch saw only by asking Answer about it, and a watch's evidence cannot
+ * be narrowed to selected sources, so Watches needs Answer over every source.
+ * The gateway refuses the same combination.
+ */
+export const WATCHES_NEED_ANSWER_MESSAGE =
+  "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer.";
+
+export function watchesError(state) {
+  if (!state?.watches) return null;
+  const sources = state.answer?.sources;
+  const everySource = sources &&
+    (sources.mode === "all" || (sources.mode === "denylist" && sources.sourceIds.length === 0));
+  return everySource ? null : WATCHES_NEED_ANSWER_MESSAGE;
+}
+
 /** What is wrong with Answer's release — the one fault no source card owns. */
 export function releaseError(state) {
   const answer = state?.answer;
@@ -185,7 +207,7 @@ export function validateGrantRules(state, sources = []) {
       if (error) return error;
     }
   }
-  return releaseError(state);
+  return watchesError(state) ?? releaseError(state);
 }
 
 /** Whether the profile grants anything at all; nothing else means much until it does. */

@@ -3,7 +3,11 @@
 
 import { randomUUID } from "node:crypto";
 import { assertNever } from "@omnesis/core";
-import { getSubscriptionApproval, getSubscriptionForDevice } from "./store-queries.js";
+import {
+  getSubscriptionApproval,
+  getSubscriptionForOwner,
+  subscriptionOwnerPredicate,
+} from "./store-queries.js";
 import {
   parseStoredSubscriptionJson,
   storedSubscriptionCompiledPlanCodec,
@@ -34,6 +38,7 @@ import type {
   RevokeSubscriptionMutationResult,
   ReviseSubscriptionMutation,
   ReviseSubscriptionMutationResult,
+  SetSubscriptionStatusMutation,
   SetSubscriptionStatusMutationResult,
 } from "./store-types.js";
 
@@ -201,7 +206,7 @@ export function createSubscription(
       if (existing.request_fingerprint !== input.requestFingerprint) {
         return { outcome: "idempotency_conflict" } as const;
       }
-      const subscription = getSubscriptionForDevice(db, existing.id, input.integrationDeviceId);
+      const subscription = getSubscriptionForOwner(db, existing.id, input.owner);
       if (!subscription) return { outcome: "idempotency_conflict" } as const;
       return { outcome: "replayed", subscription } as const;
     }
@@ -244,12 +249,13 @@ export function createSubscription(
 
     db.prepare(
       `INSERT INTO subscriptions
-         (id, integration_device_id, owner_id, workflow_id, client_request_id,
+         (id, integration_device_id, access_grant_id, owner_id, workflow_id, client_request_id,
           request_fingerprint, current_revision, status, created_at, updated_at, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, 1, 'pending_approval', ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'pending_approval', ?, ?, ?)`,
     ).run(
       input.id,
-      input.integrationDeviceId,
+      input.owner.kind === "device" ? input.owner.deviceId : null,
+      input.owner.kind === "connection" ? input.owner.grantId : null,
       input.ownerId,
       input.workflowId,
       input.clientRequestId,
@@ -296,7 +302,7 @@ export function createSubscription(
       status: "pending",
       createdAt: input.createdAt,
     });
-    const subscription = getSubscriptionForDevice(db, input.id, input.integrationDeviceId);
+    const subscription = getSubscriptionForOwner(db, input.id, input.owner);
     if (!subscription) throw new Error("created subscription could not be read back");
     return { outcome: "created", subscription } as const;
   })();
@@ -470,15 +476,9 @@ export function reconcileSubscriptionsPolicy(
 
 export function setSubscriptionStatus(
   db: Db,
-  input: {
-    subscriptionId: string;
-    integrationDeviceId: string;
-    expectedRevision: number;
-    status: "active" | "paused";
-    policyRevision: string;
-    updatedAt: number;
-  },
+  input: SetSubscriptionStatusMutation,
 ): SetSubscriptionStatusMutationResult {
+  const owner = subscriptionOwnerPredicate(input.owner);
   return db.transaction(() => {
     const current = db
       .prepare<
@@ -493,9 +493,9 @@ export function setSubscriptionStatus(
            FROM subscriptions s
            JOIN subscription_revisions r
              ON r.subscription_id = s.id AND r.revision = s.current_revision
-          WHERE s.id = ? AND s.integration_device_id = ?`,
+          WHERE s.id = ? AND ${owner.sql}`,
       )
-      .get(input.subscriptionId, input.integrationDeviceId);
+      .get(input.subscriptionId, owner.param);
     if (!current) return { outcome: "not_found" } as const;
     if (current.current_revision !== input.expectedRevision) {
       return { outcome: "stale_revision" } as const;
@@ -504,11 +504,7 @@ export function setSubscriptionStatus(
       return { outcome: "terminal" } as const;
     }
     if (current.status === input.status) {
-      const subscription = getSubscriptionForDevice(
-        db,
-        input.subscriptionId,
-        input.integrationDeviceId,
-      );
+      const subscription = getSubscriptionForOwner(db, input.subscriptionId, input.owner);
       if (!subscription) throw new Error("unchanged subscription could not be read back");
       return { outcome: "updated", subscription } as const;
     }
@@ -598,7 +594,8 @@ function resolveSubscriptionApprovalInTransaction(
         current_revision: number;
         subscription_status: string;
         policy_revision: string;
-        integration_device_id: string;
+        integration_device_id: string | null;
+        access_grant_id: string | null;
         workflow_id: string;
         privacy_categories_json: string;
         disclosure_categories_json: string;
@@ -607,7 +604,7 @@ function resolveSubscriptionApprovalInTransaction(
     >(
       `SELECT a.subscription_id, a.revision, a.status, a.expires_at,
                 s.current_revision, s.status AS subscription_status,
-                r.policy_revision, s.integration_device_id,
+                r.policy_revision, s.integration_device_id, s.access_grant_id,
                 r.workflow_id, r.privacy_categories_json,
                 a.disclosure_categories_json, r.compiled_plan_json
            FROM subscription_approvals a
@@ -665,16 +662,17 @@ function resolveSubscriptionApprovalInTransaction(
         : row.disclosure_categories_json;
     db.prepare(
       `INSERT INTO subscription_grants
-           (id, subscription_id, revision, integration_device_id, workflow_id,
+           (id, subscription_id, revision, integration_device_id, access_grant_id, workflow_id,
             approval_id, policy_revision, push_detail, categories_json,
             disclosure_categories_json,
             created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'existence', ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'existence', ?, ?, ?, ?)`,
     ).run(
       input.grantId,
       row.subscription_id,
       row.revision,
       row.integration_device_id,
+      row.access_grant_id,
       row.workflow_id,
       input.approvalId,
       input.policyRevision,
@@ -720,13 +718,14 @@ export function revokeSubscription(
   db: Db,
   input: RevokeSubscriptionMutation,
 ): RevokeSubscriptionMutationResult {
+  const owner = subscriptionOwnerPredicate(input.owner);
   return db.transaction(() => {
     const current = db
       .prepare<[string, string], { current_revision: number }>(
-        `SELECT current_revision FROM subscriptions
-          WHERE id = ? AND integration_device_id = ?`,
+        `SELECT s.current_revision FROM subscriptions s
+          WHERE s.id = ? AND ${owner.sql}`,
       )
-      .get(input.subscriptionId, input.integrationDeviceId);
+      .get(input.subscriptionId, owner.param);
     if (!current) return { outcome: "not_found" } as const;
     db.prepare(
       `UPDATE subscriptions
@@ -756,11 +755,7 @@ export function revokeSubscription(
       status: "revoked",
       createdAt: input.revokedAt,
     });
-    const subscription = getSubscriptionForDevice(
-      db,
-      input.subscriptionId,
-      input.integrationDeviceId,
-    );
+    const subscription = getSubscriptionForOwner(db, input.subscriptionId, input.owner);
     if (!subscription) throw new Error("revoked subscription could not be read back");
     return { outcome: "revoked", subscription } as const;
   })();
@@ -890,7 +885,7 @@ export function purgeSubscription(
  */
 function setStatusWithoutTrigger(
   db: Db,
-  input: { subscriptionId: string; integrationDeviceId: string; status: string; updatedAt: number },
+  input: Pick<SetSubscriptionStatusMutation, "subscriptionId" | "owner" | "status" | "updatedAt">,
   revision: number,
 ): { outcome: "updated"; subscription: SubscriptionDetail } {
   db.prepare("UPDATE subscriptions SET status = ?, updated_at = ? WHERE id = ?").run(
@@ -914,11 +909,7 @@ function setStatusWithoutTrigger(
     status: input.status,
     createdAt: input.updatedAt,
   });
-  const subscription = getSubscriptionForDevice(
-    db,
-    input.subscriptionId,
-    input.integrationDeviceId,
-  );
+  const subscription = getSubscriptionForOwner(db, input.subscriptionId, input.owner);
   if (!subscription) throw new Error("updated subscription could not be read back");
   return { outcome: "updated", subscription } as const;
 }

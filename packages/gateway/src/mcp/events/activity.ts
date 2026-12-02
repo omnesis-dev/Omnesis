@@ -1,0 +1,356 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+/**
+ * What connected agents did with watches, for the owner's Audit page.
+ *
+ * Two reads over records the gateway already keeps for other reasons:
+ *
+ * - the access ledger's `mcp-tool-invoked` rows for the `watches` capability
+ *   (every watch tool call and every `events/*` method, with its outcome), and
+ * - the webhook outbox (`mcp_event_deliveries`), which says what Omnesis sent
+ *   to each agent and whether the agent's endpoint took it.
+ *
+ * Both carry identifiers and outcomes only. No condition text, corpus content
+ * or webhook secret is read here; a webhook's address is reduced to its host,
+ * since the path of an address an agent chose can carry its own token.
+ */
+
+import {
+  fallbackExternalAgentIdentity,
+  privacyExternalAgentIdentities,
+} from "../../privacy/presentation.js";
+import { subscriptionOwnerIdForGrant } from "../../subscriptions/store-queries.js";
+import type { Db } from "../../data/types.js";
+import type { McpToolInvocationSubject } from "../../access/types.js";
+import type { WatchDescription } from "../../subscriptions/connection-watches.js";
+import type { PrivacyExternalAgentIdentity } from "@omnesis/types/privacy";
+
+/**
+ * The ledger rows this page reads. `idx_access_audit_events_watches` (migration
+ * 223) is a partial index with this same predicate, so the read walks only
+ * watch rows however large the rest of the ledger grows.
+ */
+const WATCH_LEDGER_PREDICATE =
+  "e.event_type = 'mcp-tool-invoked' AND json_extract(e.detail, '$.capability') = 'watches'";
+
+/** The connection, named as the Answer audit names it, so both tabs agree on who it was. */
+export interface WatchActivityConnection {
+  grantId: string | null;
+  externalAgent: PrivacyExternalAgentIdentity;
+}
+
+/** Describes a watch by id for the owner, or null once it is gone. */
+export type DescribeWatch = (watchId: string) => WatchDescription | null;
+
+export type WatchAgentActivity =
+  | {
+      id: string;
+      at: number;
+      kind: "call";
+      connection: WatchActivityConnection;
+      /** The MCP tool or `events/*` method the agent called. */
+      method: string;
+      outcome: string;
+      /** What the call was about, as the ledger recorded it. */
+      subject: McpToolInvocationSubject | null;
+      /** The watch the call named, when it still exists. */
+      watch: WatchDescription | null;
+      /** The host of the webhook an `events/*` call named, when it is known. */
+      webhookHost: string | null;
+    }
+  | {
+      id: string;
+      at: number;
+      kind: "delivery";
+      connection: WatchActivityConnection;
+      /** `event` for a watch firing; `terminated` when Omnesis ended the webhook. */
+      deliveryKind: "event" | "terminated";
+      status: "pending" | "claimed" | "delivered" | "abandoned" | "cancelled";
+      attempts: number;
+      settledAt: number | null;
+      lastError: string | null;
+      webhookHost: string | null;
+      watchId: string | null;
+      firingId: string | null;
+      /** The record the firing belongs to, which its page is addressed by. */
+      subscriptionId: string | null;
+      watch: WatchDescription | null;
+    }
+  | {
+      id: string;
+      at: number;
+      /**
+       * A watch fired and the event was logged, but no webhook of the
+       * connection covered it, so nothing was sent. The agent can still read
+       * it by subscribing with an earlier cursor.
+       */
+      kind: "unsent";
+      connection: WatchActivityConnection;
+      watchId: string;
+      firingId: string;
+      subscriptionId: string | null;
+      watch: WatchDescription | null;
+    };
+
+export interface WatchActivityCursor {
+  at: number;
+  id: string;
+}
+
+export interface WatchAgentWebhook {
+  id: string;
+  connection: WatchActivityConnection;
+  host: string | null;
+  dialect: "mcp" | "chatgpt";
+  state: "active" | "suspended" | "ended";
+  endedReason: string | null;
+  createdAt: number;
+  expiresAt: number | null;
+  lastDeliveryAt: number | null;
+  lastError: string | null;
+  failingSince: number | null;
+}
+
+interface ActivityRow {
+  id: string;
+  at: number;
+  kind: "call" | "delivery" | "unsent";
+  grant_id: string | null;
+  method: string | null;
+  outcome: string | null;
+  subject_json: string | null;
+  delivery_kind: "event" | "terminated" | null;
+  status: string | null;
+  attempts: number | null;
+  settled_at: number | null;
+  last_error: string | null;
+  url: string | null;
+  watch_id: string | null;
+  firing_id: string | null;
+  subscription_id: string | null;
+}
+
+/**
+ * Agent watch activity newest first, as a keyset page over `(at, id)`.
+ *
+ * A delivery is placed at the moment it was queued, which never changes, so a
+ * page boundary holds still while it is retried and settled.
+ */
+export function listWatchAgentActivity(
+  db: Db,
+  input: { limit: number; after?: WatchActivityCursor; describeWatch?: DescribeWatch },
+): { items: WatchAgentActivity[]; next: WatchActivityCursor | null } {
+  const after = input.after;
+  const rows = db
+    .prepare<Record<string, string | number>, ActivityRow>(
+      `SELECT * FROM (
+         SELECT e.id AS id, e.occurred_at AS at, 'call' AS kind,
+                e.grant_id AS grant_id,
+                json_extract(e.detail, '$.tool') AS method,
+                json_extract(e.detail, '$.outcome') AS outcome,
+                json_extract(e.detail, '$.subject') AS subject_json,
+                NULL AS delivery_kind, NULL AS status, NULL AS attempts,
+                NULL AS settled_at, NULL AS last_error,
+                (SELECT ws.url FROM mcp_event_subscriptions ws
+                  WHERE ws.id = json_extract(e.detail, '$.subject.webhookId')) AS url,
+                NULL AS watch_id, NULL AS firing_id, NULL AS subscription_id
+           FROM access_audit_events e
+          WHERE ${WATCH_LEDGER_PREDICATE}
+            ${after ? "AND (e.occurred_at < @afterAt OR (e.occurred_at = @afterAt AND e.id < @afterId))" : ""}
+          ORDER BY e.occurred_at DESC, e.id DESC
+          LIMIT @take
+       )
+       UNION ALL
+       SELECT * FROM (
+         SELECT d.id AS id, d.created_at AS at, 'delivery' AS kind,
+                s.access_grant_id AS grant_id,
+                NULL AS method, NULL AS outcome, NULL AS subject_json,
+                d.kind AS delivery_kind, d.status AS status, d.attempts AS attempts,
+                d.settled_at AS settled_at, d.last_error AS last_error, s.url AS url,
+                ev.watch_id AS watch_id, ev.firing_id AS firing_id,
+                ev.subscription_id AS subscription_id
+           FROM mcp_event_deliveries d
+           JOIN mcp_event_subscriptions s ON s.id = d.event_subscription_id
+           LEFT JOIN mcp_events ev ON ev.sequence = d.event_sequence
+          ${after ? "WHERE (d.created_at < @afterAt OR (d.created_at = @afterAt AND d.id < @afterId))" : ""}
+          ORDER BY d.created_at DESC, d.id DESC
+          LIMIT @take
+       )
+       UNION ALL
+       SELECT * FROM (
+         SELECT ev.event_id AS id, ev.created_at AS at, 'unsent' AS kind,
+                ev.access_grant_id AS grant_id,
+                NULL AS method, NULL AS outcome, NULL AS subject_json,
+                NULL AS delivery_kind, NULL AS status, NULL AS attempts,
+                NULL AS settled_at, NULL AS last_error, NULL AS url,
+                ev.watch_id AS watch_id, ev.firing_id AS firing_id,
+                ev.subscription_id AS subscription_id
+           FROM mcp_events ev
+          WHERE NOT EXISTS (
+                  SELECT 1 FROM mcp_event_deliveries d WHERE d.event_sequence = ev.sequence
+                )
+            ${after ? "AND (ev.created_at < @afterAt OR (ev.created_at = @afterAt AND ev.event_id < @afterId))" : ""}
+          ORDER BY ev.created_at DESC, ev.event_id DESC
+          LIMIT @take
+       )
+       ORDER BY at DESC, id DESC
+       LIMIT @take`,
+    )
+    .all({
+      take: input.limit + 1,
+      ...(after ? { afterAt: after.at, afterId: after.id } : {}),
+    });
+  const page = rows.slice(0, input.limit);
+  const last = page.at(-1);
+  const connectionOf = namer(
+    db,
+    page.map((row) => row.grant_id),
+  );
+  const described = new Map<string, WatchDescription | null>();
+  const watchOf = (watchId: string | null | undefined): WatchDescription | null => {
+    if (!watchId || !input.describeWatch) return null;
+    if (!described.has(watchId)) described.set(watchId, input.describeWatch(watchId));
+    return described.get(watchId) ?? null;
+  };
+  return {
+    items: page.map((row) => activityFromRow(row, connectionOf, watchOf)),
+    next: rows.length > input.limit && last ? { at: last.at, id: last.id } : null,
+  };
+}
+
+/**
+ * Resolve every connection on a page in one batched read, through the same
+ * resolver the Answer audit names a watch firing's question with.
+ */
+function namer(db: Db, grantIds: ReadonlyArray<string | null>) {
+  const known = [...new Set(grantIds.filter((id): id is string => id !== null))];
+  const identities = privacyExternalAgentIdentities(db, known.map(subscriptionOwnerIdForGrant));
+  return (grantId: string | null): WatchActivityConnection => ({
+    grantId,
+    externalAgent:
+      (grantId ? identities.get(subscriptionOwnerIdForGrant(grantId)) : undefined) ??
+      fallbackExternalAgentIdentity(),
+  });
+}
+
+function activityFromRow(
+  row: ActivityRow,
+  connectionOf: (grantId: string | null) => WatchActivityConnection,
+  watchOf: (watchId: string | null | undefined) => WatchDescription | null,
+): WatchAgentActivity {
+  const connection = connectionOf(row.grant_id);
+  if (row.kind === "call") {
+    return {
+      id: row.id,
+      at: row.at,
+      kind: "call",
+      connection,
+      method: row.method ?? "unknown",
+      outcome: row.outcome ?? "unknown",
+      subject: parseSubject(row.subject_json),
+      watch: watchOf(parseSubject(row.subject_json)?.watchId),
+      webhookHost: hostOf(row.url),
+    };
+  }
+  if (row.kind === "unsent") {
+    return {
+      id: row.id,
+      at: row.at,
+      kind: "unsent",
+      connection,
+      watchId: row.watch_id ?? "",
+      firingId: row.firing_id ?? "",
+      subscriptionId: row.subscription_id,
+      watch: watchOf(row.watch_id),
+    };
+  }
+  return {
+    id: row.id,
+    at: row.at,
+    kind: "delivery",
+    connection,
+    deliveryKind: row.delivery_kind ?? "event",
+    status: (row.status ?? "pending") as Extract<
+      WatchAgentActivity,
+      { kind: "delivery" }
+    >["status"],
+    attempts: row.attempts ?? 0,
+    settledAt: row.settled_at,
+    lastError: row.last_error,
+    webhookHost: hostOf(row.url),
+    watchId: row.watch_id,
+    firingId: row.firing_id,
+    subscriptionId: row.subscription_id,
+    watch: watchOf(row.watch_id),
+  };
+}
+
+function parseSubject(json: string | null): McpToolInvocationSubject | null {
+  if (!json) return null;
+  try {
+    const parsed: unknown = JSON.parse(json);
+    return parsed && typeof parsed === "object" ? (parsed as McpToolInvocationSubject) : null;
+  } catch {
+    return null;
+  }
+}
+
+interface WebhookRow {
+  id: string;
+  access_grant_id: string;
+  url: string;
+  dialect: "mcp" | "chatgpt";
+  suspended_at: number | null;
+  terminated_at: number | null;
+  terminated_reason: string | null;
+  created_at: number;
+  refresh_before: number | null;
+  last_delivery_at: number | null;
+  last_error: string | null;
+  failed_since: number | null;
+}
+
+/**
+ * The webhooks agents registered, live ones first, then the most recently
+ * ended. Bounded: a connection keeps few, and ended ones are pruned with the
+ * event log.
+ */
+export function listWatchAgentWebhooks(db: Db, limit: number): WatchAgentWebhook[] {
+  const rows = db
+    .prepare<[number], WebhookRow>(
+      `SELECT s.*
+         FROM mcp_event_subscriptions s
+        ORDER BY (s.terminated_at IS NULL) DESC,
+                 COALESCE(s.terminated_at, s.created_at) DESC, s.id DESC
+        LIMIT ?`,
+    )
+    .all(limit);
+  const connectionOf = namer(
+    db,
+    rows.map((row) => row.access_grant_id),
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    connection: connectionOf(row.access_grant_id),
+    host: hostOf(row.url),
+    dialect: row.dialect,
+    state:
+      row.terminated_at !== null ? "ended" : row.suspended_at !== null ? "suspended" : "active",
+    endedReason: row.terminated_reason,
+    createdAt: row.created_at,
+    expiresAt: row.refresh_before,
+    lastDeliveryAt: row.last_delivery_at,
+    lastError: row.last_error,
+    failingSince: row.failed_since,
+  }));
+}
+
+function hostOf(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).host;
+  } catch {
+    return null;
+  }
+}

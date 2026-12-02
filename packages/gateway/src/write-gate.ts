@@ -449,7 +449,20 @@ import {
   finalizeSubscriptionFiringAnswerEgress,
   expireSubscriptions,
   reconcileSubscriptionsPolicy,
+  retireConnectionSubscriptions,
+  finalizeConnectionFiringAnswerEgress,
 } from "./subscriptions/store-mutations.js";
+import {
+  claimWebhookDeliveries,
+  pruneMcpEvents,
+  settleWebhookDelivery,
+  subscribeWebhook,
+  unsubscribeWebhook,
+  type ClaimedWebhookDelivery,
+  type WebhookAttemptOutcome,
+  type WebhookSubscribeInput,
+  type WebhookSubscribeResult,
+} from "./mcp/events/store.js";
 import type {
   AuthorizeSubscriptionDeliveryCommitMutation,
   AuthorizeSubscriptionDeliveryCommitMutationResult,
@@ -477,7 +490,12 @@ import type {
   RevokeSubscriptionMutationResult,
   ReviseSubscriptionMutation,
   ReviseSubscriptionMutationResult,
+  SetSubscriptionStatusMutation,
   SetSubscriptionStatusMutationResult,
+  RetireConnectionSubscriptionsMutation,
+  RetireConnectionSubscriptionsMutationResult,
+  FinalizeConnectionFiringAnswerEgressMutation,
+  FinalizeConnectionFiringAnswerEgressMutationResult,
   SettleSubscriptionDeliveryMutation,
   SettleSubscriptionDeliveryMutationResult,
   SettleSubscriptionEvaluationMutation,
@@ -2070,14 +2088,9 @@ export interface WriteGate extends KnowledgeWriteGate {
   settleAnswerCompletionDelivery(input: SettleAnswerCompletionDeliveryInput): Promise<boolean>;
   /** Subscription lifecycle and semantic-evaluation writes. */
   createSubscription(input: CreateSubscriptionMutation): Promise<CreateSubscriptionMutationResult>;
-  setSubscriptionStatus(input: {
-    subscriptionId: string;
-    integrationDeviceId: string;
-    expectedRevision: number;
-    status: "active" | "paused";
-    policyRevision: string;
-    updatedAt: number;
-  }): Promise<SetSubscriptionStatusMutationResult>;
+  setSubscriptionStatus(
+    input: SetSubscriptionStatusMutation,
+  ): Promise<SetSubscriptionStatusMutationResult>;
   resolveSubscriptionApproval(
     input: ResolveSubscriptionApprovalMutation,
   ): Promise<ResolveSubscriptionApprovalMutationResult>;
@@ -2115,6 +2128,27 @@ export interface WriteGate extends KnowledgeWriteGate {
     input: FinalizeSubscriptionFiringAnswerEgressMutation,
   ): Promise<FinalizeSubscriptionFiringAnswerEgressMutationResult>;
   expireSubscriptions(now: number): Promise<number>;
+  /** Revoke and terminate what connections that lost their access still hold; bounded. */
+  retireConnectionSubscriptions(
+    input: RetireConnectionSubscriptionsMutation,
+  ): Promise<RetireConnectionSubscriptionsMutationResult>;
+  /** Release a connection's Answer about a firing, revalidated with its egress in one commit. */
+  finalizeConnectionFiringAnswerEgress(
+    input: FinalizeConnectionFiringAnswerEgressMutation,
+  ): Promise<FinalizeConnectionFiringAnswerEgressMutationResult>;
+  /** Register or refresh an MCP Events webhook, enqueueing any replay. */
+  subscribeWebhook(input: WebhookSubscribeInput): Promise<WebhookSubscribeResult>;
+  unsubscribeWebhook(input: { id: string; grantId: string; now: number }): Promise<boolean>;
+  /** Claim due webhook messages; bounded by `limit`. */
+  claimWebhookDeliveries(input: { now: number; limit: number }): Promise<ClaimedWebhookDelivery[]>;
+  settleWebhookDelivery(input: {
+    deliveryId: string;
+    attempts: number;
+    outcome: WebhookAttemptOutcome;
+    now: number;
+  }): Promise<void>;
+  /** Bounded retention for the MCP event log and webhook outbox. */
+  pruneMcpEvents(input: { now: number; limit: number }): Promise<number>;
   reconcileSubscriptionsPolicy(policyRevision: string, reconciledAt: number): Promise<number>;
   /**
    * LLM temporal-annotation ops. This is the only mutable temporal store:
@@ -3118,6 +3152,14 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     finalizeSubscriptionFiringAnswerEgress: (input) =>
       call("subscriptions.answerEgressFinalize", [input]),
     expireSubscriptions: (now) => call("subscriptions.expire", [now]),
+    retireConnectionSubscriptions: (input) => call("subscriptions.retireConnections", [input]),
+    finalizeConnectionFiringAnswerEgress: (input) =>
+      call("subscriptions.connectionAnswerEgressFinalize", [input]),
+    subscribeWebhook: (input) => call("mcpEvents.subscribe", [input]),
+    unsubscribeWebhook: (input) => call("mcpEvents.unsubscribe", [input]),
+    claimWebhookDeliveries: (input) => call("mcpEvents.claim", [input]),
+    settleWebhookDelivery: (input) => call("mcpEvents.settle", [input]),
+    pruneMcpEvents: (input) => call("mcpEvents.prune", [input]),
     reconcileSubscriptionsPolicy: (policyRevision, reconciledAt) =>
       call("subscriptions.reconcilePolicy", [policyRevision, reconciledAt]),
     markDocsBootstrapProcessed: (docIds, nowIso) =>
@@ -3911,6 +3953,14 @@ export function directWriteGate(db: Db): WriteGate {
     finalizeSubscriptionFiringAnswerEgress: async (input) =>
       finalizeSubscriptionFiringAnswerEgress(db, input),
     expireSubscriptions: async (now) => expireSubscriptions(db, now),
+    retireConnectionSubscriptions: async (input) => retireConnectionSubscriptions(db, input),
+    finalizeConnectionFiringAnswerEgress: async (input) =>
+      finalizeConnectionFiringAnswerEgress(db, input),
+    subscribeWebhook: async (input) => subscribeWebhook(db, input),
+    unsubscribeWebhook: async (input) => unsubscribeWebhook(db, input),
+    claimWebhookDeliveries: async (input) => claimWebhookDeliveries(db, input),
+    settleWebhookDelivery: async (input) => settleWebhookDelivery(db, input),
+    pruneMcpEvents: async (input) => pruneMcpEvents(db, input),
     reconcileSubscriptionsPolicy: async (policyRevision, reconciledAt) =>
       reconcileSubscriptionsPolicy(db, policyRevision, reconciledAt),
     markDocsBootstrapProcessed: async (docIds, nowIso) =>

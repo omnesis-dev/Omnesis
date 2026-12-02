@@ -63,6 +63,48 @@ describe("GrantBuilder", () => {
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ notes: newGrantRule("notes"), answer: expect.any(Object) }));
   });
 
+  it("offers Watches only when the gateway has the feature on, and keeps a held one removable", async () => {
+    const answer = { ...newGrantRule("answer", "policy-1"), sources: { mode: "all", sourceIds: [] } };
+    const names = () =>
+      [...host.querySelectorAll<HTMLLabelElement>(".access-capability-preset")].map(
+        (label) => label.querySelector("strong")?.textContent,
+      );
+    await act(async () => render(h(GrantBuilder, { value: { answer }, onChange: vi.fn() }), host));
+    expect(names()).toEqual(["Answer", "Direct", "Notes"]);
+
+    const onChange = vi.fn();
+    await act(async () => render(h(GrantBuilder, { value: { answer }, onChange, offerWatches: true }), host));
+    expect(names()).toEqual(["Answer", "Direct", "Notes", "Watches"]);
+    const watches = capabilityBox(host, "Watches");
+    watches.checked = true;
+    await act(async () => { watches.dispatchEvent(new window.Event("change", { bubbles: true })); });
+    expect(onChange).toHaveBeenLastCalledWith({ answer, watches: { capability: "watches", sources: { mode: "all", sourceIds: [] } } });
+
+    // Held without the feature on: still listed, so it can be switched off.
+    await act(async () => render(h(GrantBuilder, { value: { answer, watches: newGrantRule("watches") }, onChange: vi.fn() }), host));
+    expect(names()).toEqual(["Answer", "Direct", "Notes", "Watches"]);
+    expect(host.querySelector(".grant-builder")?.getAttribute("data-valid")).toBe("true");
+    expect(host.textContent).toContain("Create and manage its own watches.");
+  });
+
+  it("refuses Watches without Answer over every source, in words", async () => {
+    const message = "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer.";
+    await act(async () => render(h(GrantBuilder, { value: { watches: newGrantRule("watches") }, onChange: vi.fn(), offerWatches: true }), host));
+    expect(host.querySelector(".grant-builder")?.getAttribute("data-valid")).toBe("false");
+    expect([...host.querySelectorAll("[role='alert']")].map((node) => node.textContent)).toEqual([message]);
+
+    const narrowed = { ...newGrantRule("answer", "policy-1"), sources: { mode: "allowlist", sourceIds: ["mail:personal"] } };
+    await act(async () => render(h(GrantBuilder, {
+      value: { answer: narrowed, watches: newGrantRule("watches") },
+      onChange: vi.fn(),
+      offerWatches: true,
+      sources: [{ id: "mail:personal" }, { id: "github:work" }],
+      policies: [{ id: "policy-1", name: "Work-safe" }],
+    }), host));
+    expect(host.querySelector(".grant-builder")?.getAttribute("data-valid")).toBe("false");
+    expect([...host.querySelectorAll("[role='alert']")].map((node) => node.textContent)).toContain(message);
+  });
+
   it("restores a capability's own sources when it is switched off and back on", async () => {
     const onChange = vi.fn();
     const value = {

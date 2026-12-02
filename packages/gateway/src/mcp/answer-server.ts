@@ -52,6 +52,8 @@ export interface AnswerMcpClient {
       nativeConversationId?: string;
       /** Collect a timing profile of the run, returned beside the response. */
       profiling?: boolean;
+      /** A watch firing this connection was told about, to ask what it saw. */
+      firingId?: string;
     },
     options?: AnswerMcpCallOptions,
   ): Promise<AnswerMcpSubmission>;
@@ -146,6 +148,14 @@ export const askOmnesisInputSchema = z.strictObject({
   requestId: requestId.describe(
     "Stable idempotency key. Reuse it when retrying the identical call.",
   ),
+  firingId: z
+    .string()
+    .min(1)
+    .max(160)
+    .optional()
+    .describe(
+      "The firingId of an omnesis.watch.fired event, to ask what that firing saw. Requires Watches access.",
+    ),
   approval: z
     .enum(["allow", "never"])
     .default("allow")
@@ -222,6 +232,7 @@ export function registerAnswerMcpTools(server: McpServer, client: AnswerMcpClien
             ...(args.workflowPurpose ? { workflowPurpose: args.workflowPurpose } : {}),
             ...(nativeConversationId ? { nativeConversationId } : {}),
             ...(args.profiling ? { profiling: true as const } : {}),
+            ...(args.firingId ? { firingId: args.firingId } : {}),
             approval: args.approval,
           },
           { signal: context.mcpReq.signal, citationsDeclared },

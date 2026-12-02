@@ -332,6 +332,9 @@ func accessCapabilityHoldings(rules: [AccessGrantRule]) -> AccessCapabilityHoldi
         switch rule {
         case .notes:
             holdings.notes = true
+        case .watches:
+            // Not one of the three slots the app prints.
+            break
         case .direct:
             holdings.direct = true
         case .answer(_, let release):
@@ -391,6 +394,14 @@ func accessSourceBoundaryError(
 /// Nothing else about a connection means anything until it grants something.
 let accessNoCapabilityMessage = "Select at least one capability."
 
+/// Why a grant that keeps Watches cannot be approved as drawn: the gateway
+/// grants Watches only beside Answer over every source.
+let accessWatchesNeedAnswerMessage = "This connection keeps its watches, which needs Answer over every source."
+
+/// The review's read-only Watches row. The app does not offer Watches; the
+/// row says that a grant already holding it keeps it.
+let accessWatchesReviewSummary = "Keeps its own watches"
+
 enum AccessAuthorizationStep: CaseIterable, Hashable {
     case connection
     case permissions
@@ -444,6 +455,10 @@ func accessAuthorizationPrefix(_ value: String, maxUTF16Length: Int) -> String {
 /// belong to is the Connection step's choice.
 struct AccessAuthorizationFormState {
     var notesEnabled = false
+    /// Whether the grant keeps Watches. The app does not offer Watches, so
+    /// nothing on screen turns it on or off: it comes only from a prefill
+    /// that holds it, and approval sends it back unchanged.
+    var watchesEnabled = false
     var directEnabled = false
     var answerEnabled = true
     var directSources: AccessSourceSelectionState
@@ -501,6 +516,7 @@ struct AccessAuthorizationFormState {
         }
         let known = overview.availableSourceIds
         notesEnabled = false
+        watchesEnabled = false
         directEnabled = false
         answerEnabled = false
         var directBoundary: AccessSourceBoundary?
@@ -509,6 +525,8 @@ struct AccessAuthorizationFormState {
             switch rule {
             case .notes:
                 notesEnabled = true
+            case .watches:
+                watchesEnabled = true
             case .direct(let sources):
                 directEnabled = true
                 directBoundary = sources
@@ -551,6 +569,17 @@ struct AccessAuthorizationFormState {
             notes: notesEnabled,
             answerUnreviewed: answer && answerRelease == .unreviewed
         )
+    }
+
+    /// Why the form cannot keep the Watches it holds, or nil when it can:
+    /// Watches is granted only beside Answer over every source, so turning
+    /// Answer off or narrowing its list would have the gateway refuse it.
+    func watchesError(request: AccessAuthorizationRequest, overview: AccessOverview) -> String? {
+        guard watchesEnabled else { return nil }
+        guard answerActive(request: request) else { return accessWatchesNeedAnswerMessage }
+        let boundary = answerSources.boundary(knownSourceIds: overview.availableSourceIds)
+        let everySource = boundary.mode == .all || (boundary.mode == .denylist && boundary.sourceIds.isEmpty)
+        return everySource ? nil : accessWatchesNeedAnswerMessage
     }
 
     /// The scopes this grant asks the owner to draw a source list for, in slot
@@ -597,7 +626,9 @@ struct AccessAuthorizationFormState {
     )
         -> [AccessGrantRule] {
         let known = overview.availableSourceIds
+        guard watchesError(request: request, overview: overview) == nil else { return [] }
         var result: [AccessGrantRule] = notesEnabled ? [.notes] : []
+        if watchesEnabled { result.append(.watches) }
         if directEnabled {
             let selection = sources(
                 for: linkSources && answerActive(request: request) ? .shared : .direct

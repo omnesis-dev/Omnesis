@@ -157,8 +157,11 @@ public struct PrivacySubscriptionApprovalDetail: Decodable, Equatable, Identifia
     public let interpretedCondition: PrivacyInterpretedCondition
     public let interpretation: PrivacyInterpretedCondition
     public let workflowId: String
-    public let integrationDeviceId: String
-    public let integrationDevice: PrivacySubscriptionIntegrationDevice
+    /// The paired agent device that owns the watch; nil when a connected app owns it.
+    public let integrationDeviceId: String?
+    public let integrationDevice: PrivacySubscriptionIntegrationDevice?
+    /// The connected app (an MCP access grant) that owns the watch; nil for a device.
+    public let connection: PrivacySubscriptionConnection?
     public let workflow: PrivacySubscriptionWorkflow
     public let revisionId: String
     public let revision: Int
@@ -179,8 +182,9 @@ public struct PrivacySubscriptionApprovalDetail: Decodable, Equatable, Identifia
         interpretedCondition: PrivacyInterpretedCondition,
         interpretation: PrivacyInterpretedCondition,
         workflowId: String,
-        integrationDeviceId: String,
-        integrationDevice: PrivacySubscriptionIntegrationDevice,
+        integrationDeviceId: String?,
+        integrationDevice: PrivacySubscriptionIntegrationDevice?,
+        connection: PrivacySubscriptionConnection? = nil,
         workflow: PrivacySubscriptionWorkflow,
         revisionId: String,
         revision: Int,
@@ -202,6 +206,7 @@ public struct PrivacySubscriptionApprovalDetail: Decodable, Equatable, Identifia
         self.workflowId = workflowId
         self.integrationDeviceId = integrationDeviceId
         self.integrationDevice = integrationDevice
+        self.connection = connection
         self.workflow = workflow
         self.revisionId = revisionId
         self.revision = revision
@@ -224,6 +229,16 @@ public struct PrivacySubscriptionIntegrationDevice: Decodable, Equatable, Sendab
         self.id = id
         self.name = name
         self.kind = kind
+    }
+}
+
+public struct PrivacySubscriptionConnection: Decodable, Equatable, Sendable {
+    public let grantId: String
+    public let name: String
+
+    public init(grantId: String, name: String) {
+        self.grantId = grantId
+        self.name = name
     }
 }
 

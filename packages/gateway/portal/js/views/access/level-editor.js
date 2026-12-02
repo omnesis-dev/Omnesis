@@ -72,7 +72,7 @@ function impactHeading(count, devices) {
  * @param {Array<{ id: string, name: string }>} props.connections  the connections using it.
  * @param {() => Promise<void>} props.onGone  re-reads the overview when the level no longer exists.
  */
-export function LevelEditorPage({ level, connections, overview, onSaved, onConflict, onGone, onClose, headingRef }) {
+export function LevelEditorPage({ level, connections, overview, offerWatches = false, onSaved, onConflict, onGone, onClose, headingRef }) {
   const policies = overviewPolicies(overview);
   const sources = overview.sources ?? [];
   const initial = accessRules(level, overview);
@@ -127,6 +127,7 @@ export function LevelEditorPage({ level, connections, overview, onSaved, onConfl
       linkSources=${linkSources}
       onLinkSources=${setLinkSources}
       disabled=${busy}
+      offerWatches=${offerWatches}
       idPrefix=${`level-${level.id}`}
       error=${error}
       copy=${{
@@ -150,6 +151,9 @@ export function LevelEditorPage({ level, connections, overview, onSaved, onConfl
           <p>Connected agents receive the new permissions when they refresh. They do not need to reconnect.${devices.length
             ? " An integration's next question uses them."
             : ""}</p>
+          ${count > 0 && initial.watches && !value.watches
+            ? html`<p class="access-impact-watches">Their watches are held until Watches is restored to this access level.</p>`
+            : null}
         </section>`}
       leadAction=${html`<button type="button" class="btn-ghost" disabled=${busy} onClick=${onClose}>Cancel</button>`}
       finalAction=${html`<button type="button" class="btn-primary" disabled=${busy || Boolean(validationError)} onClick=${save}>${busy ? "Saving…" : saveChangesLabel(count, devices.length)}</button>`}
@@ -158,7 +162,7 @@ export function LevelEditorPage({ level, connections, overview, onSaved, onConfl
 }
 
 /** A new access level: its name, then the permissions it holds. `onCreated(level)` follows a save. */
-export function NewLevelPage({ overview, onCreated, onClose, headingRef }) {
+export function NewLevelPage({ overview, offerWatches = false, onCreated, onClose, headingRef }) {
   const policies = overviewPolicies(overview);
   const sources = overview.sources ?? [];
   const [name, setName] = useState("");
@@ -232,6 +236,7 @@ export function NewLevelPage({ overview, onCreated, onClose, headingRef }) {
       linkSources=${linkSources}
       onLinkSources=${setLinkSources}
       disabled=${busy}
+      offerWatches=${offerWatches}
       idPrefix="new-level"
       error=${error}
       copy=${{

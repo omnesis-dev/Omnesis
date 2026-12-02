@@ -180,7 +180,11 @@ struct PrivacySubscriptionApprovalDetailView: View {
     private func metadata(_ detail: PrivacySubscriptionApprovalDetail) -> some View {
         FlatSection("Approval envelope") {
             metadataRow("Owner", detail.integration.displayName)
-            metadataRow("Owner device", detail.integrationDevice.name)
+            if let device = detail.integrationDevice {
+                metadataRow("Owner device", device.name)
+            } else if let connection = detail.connection {
+                metadataRow("Connected app", connection.name)
+            }
             metadataRow("Workflow", detail.workflow.name)
             metadataRow("Workflow purpose", detail.workflow.purpose)
             metadataRow("Workflow handle", shortSubscriptionId(detail.workflowHandle))
@@ -311,6 +315,16 @@ private func subscriptionRelativeDate(_ millis: Int64) -> String {
     NavigationStack {
         PrivacySubscriptionApprovalDetailView(
             previewDetail: PreviewMocks.subscriptionApprovalRevisionDetail
+        )
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
+#Preview("Subscription approval - connected app") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(
+            previewDetail: PreviewMocks.subscriptionApprovalConnectionDetail
         )
     }
     .environment(AppStore.preview())

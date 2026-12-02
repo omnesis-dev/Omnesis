@@ -1447,11 +1447,12 @@ a:hover { text-decoration: underline; }
 .access-state-pending { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 50%, var(--border)); }
 .access-badge-answer { color: var(--success); border-color: color-mix(in srgb, var(--success) 45%, var(--border)); }
 .access-badge-direct { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
-/* Three hues, because a withheld capability is grey: a granted Notes in grey
-   too would look like the one capability this connection does not have.
-   Answer reads, Direct reads raw, Notes writes — the odd one out gets the
-   accent rather than a fourth semantic colour nothing else uses. */
+/* A hue per capability, never grey: a withheld capability is grey, so a
+   granted one in grey would look like the one this connection lacks. Notes
+   reads nothing and takes the accent; Watches gets its own violet so it is
+   never mistaken for Notes beside it. */
 .access-badge-notes { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.access-badge-watches { color: var(--capability-watches); border-color: color-mix(in srgb, var(--capability-watches) 45%, var(--border)); }
 /* Close under the title, with clear air before the step's own heading, so the
    indicator reads as part of the header rather than as a divider. */
 .access-wizard-steps {
@@ -6639,6 +6640,10 @@ p.devices-pair-expiry {
 
 .privacy-item-status.muted {
   color: var(--text-muted, var(--text-secondary));
+}
+
+.privacy-item-status.warning {
+  color: var(--warning);
 }
 
 .privacy-conflict-actions .btn-secondary {
@@ -20769,6 +20774,34 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
 .device-forget-source-name { min-width: 0; }
 
 .source-history-label { color: var(--text-secondary); font-size: 12px; margin-top: 4px; }
+
+/* Audit → Watches: the webhook and activity rows are records, not links, so
+   they drop the feed row's chevron column. */
+.privacy-watch-audit-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.privacy-watch-audit-row:hover {
+  background: none;
+}
+
+.privacy-watch-audit-heading {
+  margin: 28px 0 6px;
+  padding: 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.privacy-watch-audit .privacy-feed-meta {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.privacy-watch-audit .privacy-feed-day-heading {
+  margin-top: 8px;
+}
+
 /* Sources → a source's settings dialog: one card per setting. */
 .source-settings { display: flex; flex-direction: column; gap: 12px; }
 .source-setting {
@@ -20801,4 +20834,50 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
   background: rgba(248, 81, 73, 0.08);
   border: 1px solid var(--danger);
   color: var(--text-primary);
+}
+
+/* Watches → an agent's request that is not a watch yet. */
+.watch-request-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.watch-request-detail {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.watch-request-compiling {
+  cursor: default;
+}
+
+/* Watches → how a request was compiled. The banner stacks its heading, the
+   reasons and the note rather than laying them out in a row. */
+.watch-compile-refusals {
+  display: block;
+}
+
+.watch-compile-refusals ul {
+  margin: 6px 0;
+  padding-left: 18px;
+}
+
+.watch-compile-refusals span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* A held watch's banner: the reason, what re-stamping does, and the button. */
+.watch-held-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.watch-held-review {
+  color: var(--text-secondary);
+  font-size: 13px;
 }

@@ -16,6 +16,7 @@ const {
   setSourceAllowed,
   setSourceMode,
   validateGrantRules,
+  watchesError,
 } = grantBuilderState;
 
 const POLICY = "00000000-0000-4000-8000-000000000002";
@@ -39,6 +40,28 @@ describe("Grant Builder state", () => {
         release: { mode: "reviewed", policyFamilyId: POLICY },
       },
     ]);
+  });
+
+  it("serializes Watches without sources and requires Answer over every source", () => {
+    const everySource = { ...newGrantRule("answer", POLICY), sources: { mode: "all", sourceIds: [] } };
+    const watches = newGrantRule("watches");
+    expect(watches).toEqual({ capability: "watches", sources: { mode: "all", sourceIds: [] } });
+    expect(serializeGrantRules(normalizeGrantRules([watches, everySource]))).toEqual([
+      { capability: "answer", sources: { mode: "all", sourceIds: [] }, release: { mode: "reviewed", policyFamilyId: POLICY } },
+      { capability: "watches", sources: { mode: "all", sourceIds: [] } },
+    ]);
+    expect(validateGrantRules({ answer: everySource, watches }, [])).toBeNull();
+    expect(watchesError({ answer: { ...everySource, sources: { mode: "denylist", sourceIds: [] } }, watches })).toBeNull();
+    for (const state of [
+      { watches },
+      { direct: { ...newGrantRule("direct"), sources: { mode: "all", sourceIds: [] } }, watches },
+      { answer: { ...everySource, sources: { mode: "allowlist", sourceIds: ["mail:personal"] } }, watches },
+      { answer: { ...everySource, sources: { mode: "denylist", sourceIds: ["github:work"] } }, watches },
+    ]) {
+      expect(validateGrantRules(state, [])).toBe(
+        "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer.",
+      );
+    }
   });
 
   it("keeps checked rows equal to allowed access in allowlist and denylist modes", () => {

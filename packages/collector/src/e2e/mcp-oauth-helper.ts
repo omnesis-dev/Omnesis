@@ -15,10 +15,10 @@ import {
   type StoredOAuthTokens,
 } from "@modelcontextprotocol/client";
 
-export type TestGrantCapability = "direct" | "answer" | "notes";
+export type TestGrantCapability = "direct" | "answer" | "notes" | "watches";
 export type TestGrantRule =
   | {
-      capability: "direct" | "notes";
+      capability: "direct" | "notes" | "watches";
       sources: { mode: "all" | "allowlist" | "denylist"; sourceIds: string[] };
     }
   | {
@@ -370,6 +370,8 @@ export async function authorizeMcpClient(
     approval?: "short-code" | "authenticated-popup";
     existingGrantId?: string;
     executionBinding?: { deviceToken: string; harness: "openclaw" | "hermes" };
+    /** Capabilities the authorized client declares on every request, such as MCP Events. */
+    clientCapabilities?: Record<string, unknown>;
     client?: {
       redirectUrl: string;
       clientName: string;
@@ -475,7 +477,7 @@ export async function authorizeMcpClient(
       throw new Error("The approved principal, grant, and credential were not visible in Portal.");
     }
     const transport = transportFor(mcpOrigin(gateway), provider);
-    const client = clientFor("omnesis-oauth-authorized");
+    const client = clientFor("omnesis-oauth-authorized", input.clientCapabilities);
     try {
       await client.connect(transport);
     } catch (error) {
@@ -591,10 +593,14 @@ export async function updateAccessGrant(
   return result.grant.revision;
 }
 
-export function clientFor(name: string): Client {
+export function clientFor(name: string, capabilities?: Record<string, unknown>): Client {
   return new Client(
     { name, version: "1.0.0" },
-    { versionNegotiation: { mode: { pin: "2026-07-28" } }, defaultCacheTtlMs: 0 },
+    {
+      versionNegotiation: { mode: { pin: "2026-07-28" } },
+      defaultCacheTtlMs: 0,
+      ...(capabilities ? { capabilities: capabilities as never } : {}),
+    },
   );
 }
 
@@ -773,7 +779,7 @@ export function rulesForCapabilities(
   defaultPolicyFamilyId: string | undefined,
 ): TestGrantRule[] {
   return capabilities.map((capability): TestGrantRule => {
-    if (capability === "direct" || capability === "notes") {
+    if (capability !== "answer") {
       return { capability, sources: { mode: "all", sourceIds: [] } };
     }
     if (!defaultPolicyFamilyId) {

@@ -188,6 +188,12 @@ const FORBIDDEN_TABLES = new Set([
   "subscription_revisions",
   "subscription_workflow_disclosure",
   "subscriptions",
+  // An MCP connection's event log, the webhooks it registered (with their
+  // signing secrets) and the outbox: delivery authority and state for this
+  // installation's connections, never a seed.
+  "mcp_event_deliveries",
+  "mcp_event_subscriptions",
+  "mcp_events",
 ]);
 
 // Export is deliberately default-deny. Adding a production table requires an

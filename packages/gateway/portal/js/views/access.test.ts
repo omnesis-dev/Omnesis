@@ -2318,6 +2318,35 @@ describe("AccessView", () => {
       expect(saveButton().textContent).toBe("Save changes");
     });
 
+    test("says that removing Watches holds the connections' watches", async () => {
+      const WATCHES_RULE = { capability: "watches", sources: { mode: "all", sourceIds: [] } };
+      const watching = (rules: unknown[]) => [...rules, WATCHES_RULE];
+      api.getAccessOverview.mockResolvedValue({
+        ...levelOverview,
+        levels: levelOverview.levels.map((level) =>
+          level.id === "level-research" ? { ...level, rules: watching(level.rules) } : level,
+        ),
+        principals: levelOverview.principals.map((principal) => ({
+          ...principal,
+          grants: principal.grants.map((grant: { rules: unknown[] }) => ({ ...grant, rules: watching(grant.rules) })),
+        })),
+      });
+      await mount({ levelId: "level-research" });
+      const notice = "Their watches are held until Watches is restored to this access level.";
+      await act(async () => continueButton().click());
+      await act(async () => continueButton().click());
+      expect(host.querySelector(".access-impact")?.textContent).not.toContain(notice);
+
+      await act(async () => [...host.querySelectorAll<HTMLButtonElement>("button")]
+        .find((candidate) => candidate.textContent === "Back")!.click());
+      await act(async () => [...host.querySelectorAll<HTMLButtonElement>("button")]
+        .find((candidate) => candidate.textContent === "Back")!.click());
+      await check(capability("Watches"), false);
+      await act(async () => continueButton().click());
+      await act(async () => continueButton().click());
+      expect(host.querySelector(".access-impact-watches")?.textContent).toBe(notice);
+    });
+
     test("names the devices an edit reaches alongside the connections", async () => {
       api.getAccessOverview.mockResolvedValue({
         ...levelOverview,

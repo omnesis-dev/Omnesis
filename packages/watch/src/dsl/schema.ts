@@ -606,6 +606,24 @@ const deliverySchema = z
           .optional(),
       })
       .strict(),
+    z
+      .object({
+        /**
+         * A connected app (an MCP client holding an access grant) is told the
+         * watch fired, through that connection's own event log.
+         *
+         * Written by the gateway for a watch a connection asked for, never by
+         * a compiler or by hand: the connection named here is the one that
+         * asked, and the event it receives carries identifiers and its own
+         * words, never corpus content.
+         */
+        kind: z.literal("mcp-event"),
+        /** The access grant the connection holds. */
+        connection: z.string().min(1).max(128),
+        /** The connection's own short name for the watch, when it gave one. */
+        label: z.string().min(1).max(200).optional(),
+      })
+      .strict(),
   ])
   .describe("where a firing is delivered; absent means nowhere");
 

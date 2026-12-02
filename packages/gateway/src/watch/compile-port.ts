@@ -39,6 +39,7 @@ import type {
   WatchCompileOutcome,
   WatchCompileRecorder,
   WatchCompileRecording,
+  WatchCompileRequester,
 } from "./compile-run.js";
 import type { WatchV2Author } from "../subscriptions/watch-v2-plan.js";
 
@@ -63,6 +64,8 @@ export interface CompilePortRequest {
   readonly request: string;
   readonly ontology: Ontology;
   readonly authoredBy: WatchV2Author;
+  /** Which agent asked, when one did. Recorded on the run, never shown to the compiler. */
+  readonly requester?: WatchCompileRequester;
   /** The watch this compile rewrites, when it replaces one. */
   readonly replaces?: string;
   /**
@@ -350,13 +353,22 @@ export interface CompilePortDeps {
 export function createCompilePort(
   deps: CompilePortDeps,
 ): (input: CompilePortRequest) => Promise<CompileOutcome> {
-  return async ({ request, ontology, authoredBy, replaces, compileOnly, withoutBacktest }) => {
+  return async ({
+    request,
+    ontology,
+    authoredBy,
+    requester,
+    replaces,
+    compileOnly,
+    withoutBacktest,
+  }) => {
     // Begun before either path is chosen, so a compile is on the record from
     // the moment it starts rather than from the moment it succeeds.
     const recording =
       deps.record()?.begin({
         request,
         authoredBy,
+        ...(requester === undefined ? {} : { requester }),
         ...(replaces === undefined ? {} : { replaces }),
         ...(compileOnly === undefined ? {} : { compileOnly }),
         ...(withoutBacktest === undefined ? {} : { withoutBacktest }),

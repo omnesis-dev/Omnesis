@@ -298,6 +298,25 @@ public final class PrivacyClient: Sendable {
     ) throws
         -> PrivacySubscriptionApprovalDetail {
         let allowedStatuses = ["pending", "approved", "denied", "expired"]
+        // Exactly one owner: a paired agent device consistent with its id, or a
+        // connected app with no device at all.
+        let deviceOwned: Bool = {
+            guard let deviceId = approval.integrationDeviceId,
+                  let device = approval.integrationDevice
+            else { return false }
+            return deviceId.isNonBlank
+                && device.id == deviceId
+                && device.name.isNonBlank
+                && device.kind == "agent"
+                && approval.connection == nil
+        }()
+        let connectionOwned: Bool = {
+            guard let connection = approval.connection else { return false }
+            return approval.integrationDeviceId == nil
+                && approval.integrationDevice == nil
+                && connection.grantId.isNonBlank
+                && connection.name.isNonBlank
+        }()
         let hasTrustedContract =
             approval.id.isNonBlank
                 && approval.subscriptionId.isNonBlank
@@ -311,10 +330,7 @@ public final class PrivacyClient: Sendable {
                 && approval.interpretation.pushDetail == "existence"
                 && approval.interpretation == approval.interpretedCondition
                 && approval.workflowId.isNonBlank
-                && approval.integrationDeviceId.isNonBlank
-                && approval.integrationDevice.id == approval.integrationDeviceId
-                && approval.integrationDevice.name.isNonBlank
-                && approval.integrationDevice.kind == "agent"
+                && (deviceOwned || connectionOwned)
                 && approval.workflow.id == approval.workflowId
                 && approval.workflow.name.isNonBlank
                 && approval.workflow.purpose.isNonBlank
@@ -326,7 +342,6 @@ public final class PrivacyClient: Sendable {
                 && approval.condition.description.isNonBlank
                 && approval.reaction.kind == "agent-workflow"
                 && approval.reaction.instruction.isNonBlank
-                && !approval.categories.isEmpty
                 && approval.categories.allSatisfy(\.isNonBlank)
                 && approval.policyRevision.isNonBlank
         guard hasTrustedContract else {

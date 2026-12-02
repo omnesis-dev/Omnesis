@@ -52,6 +52,7 @@ import {
   watchAskedBy,
   watchDeliveryLabel,
   watchDiagnosticsList,
+  displayedWatchStatus,
   watchDisclosure,
   watchDriftEntries,
   watchInstant,
@@ -136,8 +137,8 @@ export function InstalledWatchList({ watches }) {
           <span class="privacy-conversation-meta">
             Added ${formatPrivacyRelativeDate(watchInstant(watch.addedAt))}
           </span>
-          <span class=${`privacy-item-status ${watch.status === "active" ? "success" : "muted"}`}>
-            ${installedWatchStatusLabel(watch.status)}
+          <span class=${`privacy-item-status ${displayedWatchStatus(watch).tone}`}>
+            ${displayedWatchStatus(watch).label}
           </span>
         </a>
       </li>`;
@@ -184,7 +185,11 @@ function firingDeliveryLabel(firing) {
   const delivery = firing.delivery;
   if (!delivery) return null;
   if (delivery.delivered > 0) {
-    const where = delivery.kind === "agent-wake" ? "Woke an agent" : "Notified you";
+    const where = delivery.kind === "agent-wake"
+      ? "Woke an agent"
+      : delivery.kind === "mcp-event"
+        ? "Told a connected app"
+        : "Notified you";
     return html`<span class="privacy-item-status success">${where}</span>`;
   }
   return html`<span class="privacy-item-status error" title=${delivery.error ?? ""}>
@@ -525,7 +530,7 @@ export function InstalledWatchDetail({
   // added from a hand-written DSL document, and for one compiled before
   // compiles were recorded.
   const compileRunHref = watch.compileRunId
-    ? `/portal/debug/brain/runs/${encodeURIComponent(watch.compileRunId)}`
+    ? `/portal/watches/compiles/${encodeURIComponent(watch.compileRunId)}`
     : null;
   const rows = mergeWatchFirings(firings, egress);
   return html`<div class="privacy-conversation-detail privacy-subscription-detail">
@@ -552,8 +557,8 @@ export function InstalledWatchDetail({
             : null}
         </p>
       </div>
-      <span class=${`privacy-item-status ${watch.status === "active" ? "success" : "muted"}`}>
-        ${installedWatchStatusLabel(watch.status)}
+      <span class=${`privacy-item-status ${displayedWatchStatus(watch).tone}`}>
+        ${displayedWatchStatus(watch).label}
       </span>
     </header>
     ${watch.note || drifted

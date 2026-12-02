@@ -45,7 +45,29 @@ import {
   type DirectMcpServerManifest,
 } from "../../mcp/direct-server.js";
 import { getAnswerBoundary, submitAnswerBoundaryWithProfile } from "../answer-boundary.js";
-import { ForbiddenError, HttpError } from "../errors.js";
+import {
+  BadRequestError,
+  ForbiddenError,
+  HttpError,
+  NotFoundError,
+  ServiceUnavailableError,
+} from "../errors.js";
+import { eventsCapabilities, registerMcpEventsHandlers } from "../../mcp/events/server.js";
+import {
+  envelopeCapabilities,
+  requestEventsDialect,
+  type EventsDialect,
+} from "../../mcp/events/protocol.js";
+import {
+  McpWatchToolError,
+  registerWatchMcpTools,
+  WATCHES_MCP_INSTRUCTIONS,
+} from "../../mcp/watch-tools.js";
+import {
+  ConnectionWatchError,
+  connectionFiringAnswerRequestId,
+  type ConnectionWatchService,
+} from "../../subscriptions/connection-watches.js";
 import { scope } from "../scope.js";
 import {
   DirectMcpBusyError,
@@ -63,9 +85,13 @@ import type {
   HostCallerAudit,
   McpInvocationAuditOutcome,
   McpToolInvocationAuditInput,
+  McpToolInvocationSubject,
 } from "../../access/types.js";
 import type { HostCallAuthority, HostCallAuthorizer } from "../../access/host-call-authority.js";
 import type { MiddlewareHandler } from "hono";
+import type { Db } from "../../data/types.js";
+import type { McpEventsWriter } from "../../mcp/events/server.js";
+import type { WebhookTransport } from "../../mcp/events/webhook-transport.js";
 import type { AppEnv, AuthContext, PrincipalOAuthAuthContext, RouteApp } from "./types.js";
 
 const MCP_HTTP_BODY_LIMIT_BYTES = 64 * 1024;
@@ -102,6 +128,28 @@ export interface McpStreamableRoutesDeps {
    * calls release nothing, because the egress fence still refuses them.
    */
   hostCalls?: Pick<HostCallAuthorizer, "authorize">;
+  /**
+   * The watches a connection owns. A getter, because the service is built
+   * after these routes mount; undefined on a gateway with no Watch V2 runtime.
+   */
+  connectionWatches?: () =>
+    import("../../subscriptions/connection-watches.js").ConnectionWatchService | undefined;
+  /**
+   * MCP Events for connections with Watches access. Absent on a gateway that
+   * does not run the event log, which then offers no watch tools either.
+   */
+  mcpEvents?: McpEventsRouteDeps;
+}
+
+export interface McpEventsRouteDeps {
+  /** A reader handle for polls; never written through. */
+  db: Db;
+  writer: McpEventsWriter;
+  transport: WebhookTransport;
+  /** Whether connection watches are switched on (the Watches Lab feature). */
+  isEnabled(): boolean;
+  /** Admission for webhook verification challenges, by caller and destination host. */
+  admitVerification(credentialId: string, host: string): boolean;
 }
 
 export function mountMcpStreamableRoutes(
@@ -205,8 +253,9 @@ export function mountMcpStreamableRoutes(
           403,
         );
       }
+      const eventsDialect = await declaredEventsDialectOf(c.req.raw);
       const response = await handler.fetch(c.req.raw, {
-        authInfo: authInfo(auth, clientIp(c), c.get("requestId"), host),
+        authInfo: authInfo(auth, clientIp(c), c.get("requestId"), host, eventsDialect),
       });
       return privateResponse(response);
     },
@@ -270,7 +319,8 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
       const hasAnswer = boolExtra(auth, "answer");
       const hasDirect = boolExtra(auth, "direct");
       const hasNotes = boolExtra(auth, "notes");
-      if (!hasAnswer && !hasDirect && !hasNotes) {
+      const hasWatches = boolExtra(auth, "watches");
+      if (!hasAnswer && !hasDirect && !hasNotes && !hasWatches) {
         throw new ForbiddenError("The Access Grant has no MCP capability.");
       }
       const answerAuthorization = hasAnswer
@@ -301,13 +351,32 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
       const answerAvailable = hasAnswer && answerService !== undefined;
       const directAvailable = hasDirect && !directUnavailable && manifest !== null;
       const notesAvailable = hasNotes && deps.notesRuntime !== undefined;
+      // Watches need Answer: a firing tells the agent only that something
+      // happened, and asking Answer about it is how it learns what.
+      const watchService = hasWatches ? deps.connectionWatches?.() : undefined;
+      // Watches are offered only to a client that can be pushed to: one that
+      // declares MCP Events in this request, or a known client that supports
+      // them without declaring it (see requestEventsDialect). A firing a client must poll for
+      // is a firing nobody hears about in time, so no other client sees them.
+      // The capability itself is advertised to every eligible connection, so a
+      // client that waits to see it before declaring its own support can.
+      const eventsDialect = optionalStringExtra(auth, "eventsDialect") as EventsDialect | null;
+      const watchesEligible =
+        hasWatches &&
+        answerAvailable &&
+        watchService !== undefined &&
+        deps.mcpEvents !== undefined &&
+        deps.mcpEvents.isEnabled();
+      const watchesAvailable = watchesEligible && eventsDialect !== null;
       const unavailable = [
         hasNotes && !notesAvailable ? "Notes" : null,
+        hasWatches && !watchesEligible ? "Watches" : null,
         hasAnswer && !answerAvailable ? "Answer" : null,
         hasDirect && !directAvailable ? "Direct" : null,
       ].filter((value): value is string => value !== null);
       const instructions = renderUnifiedInstructions({
         hasNotes: notesAvailable,
+        hasWatches: watchesAvailable,
         hasAnswer: answerAvailable,
         hasDirect: directAvailable,
         directInstructions: manifest?.instructions,
@@ -316,7 +385,10 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
       const server = new McpServer(
         { name: "omnesis", version: GATEWAY_VERSION },
         {
-          capabilities: { tools: { listChanged: false } },
+          capabilities: {
+            tools: { listChanged: false },
+            ...(watchesEligible ? eventsCapabilities() : {}),
+          },
           maxToolInputElements: MCP_TOOL_INPUT_ELEMENTS_LIMIT,
           instructions,
           supportedProtocolVersions: [
@@ -341,6 +413,130 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
       const includeCitations = (citationsDeclared: boolean | undefined) =>
         !activeExecutionDeviceId || citationsDeclared === true;
 
+      const connectionCaller = {
+        grantId: stringExtra(auth, "grantId"),
+        principalId: stringExtra(auth, "principalId"),
+        credentialId: stringExtra(auth, "credentialId"),
+        connectionName: stringExtra(auth, "principalName"),
+      };
+      /** The watch service, for a question about one of this connection's firings. */
+      const firingWatches = (): ConnectionWatchService => {
+        if (!watchesAvailable || !watchService) {
+          throw new ForbiddenError(
+            "Asking about a watch firing requires Watches access and a client that supports MCP Events.",
+          );
+        }
+        return watchService;
+      };
+      /** A firing refusal as the agent reads it: whose it is, or that it is closed. */
+      const firingRefusal = (error: unknown): never => {
+        if (error instanceof ConnectionWatchError && error.code === "not_found") {
+          throw new NotFoundError("No firing with that id belongs to this connection.");
+        }
+        if (error instanceof ConnectionWatchError) {
+          throw new ServiceUnavailableError("That firing cannot be asked about right now.");
+        }
+        throw error;
+      };
+      /**
+       * The release of an Answer about one of this connection's firings: the
+       * firing's authority, the task's binding to it and the MCP invocation's
+       * own authority are checked again in the transaction that records the
+       * egress, so access withdrawn while the turn ran keeps the answer in.
+       */
+      const firingRelease =
+        (
+          service: ConnectionWatchService,
+          firingId: string,
+          egressAudit: McpToolInvocationAuditInput | undefined,
+          citations: boolean,
+        ) =>
+        async (taskId: string) => {
+          try {
+            return await service.finalizeFiringAnswerEgress(connectionCaller, {
+              firingId,
+              taskId,
+              ...(egressAudit ? { mcpInvocationAudit: egressAudit } : {}),
+              ...(citations ? { includeCitations: true } : {}),
+            });
+          } catch (error) {
+            return firingRefusal(error);
+          }
+        };
+
+      /**
+       * A question about one of this connection's watch firings.
+       *
+       * It runs in the firing's own workflow, under the firing's record's
+       * owner, reading only the evidence the firing was approved to disclose,
+       * and leaves through the firing's boundary. Its request id is derived
+       * from the firing, the question, the conversation and the connection's
+       * access, so a repeat collapses onto the turn already running.
+       */
+      const askAboutFiring = async (
+        firingId: string,
+        input: Parameters<Parameters<typeof registerAnswerMcpTools>[1]["submit"]>[0],
+        options: Parameters<Parameters<typeof registerAnswerMcpTools>[1]["submit"]>[1],
+        egressAudit: McpToolInvocationAuditInput | undefined,
+      ) => {
+        const service = firingWatches();
+        if (!answerService || !answerAuthorization) {
+          throw new ForbiddenError("Asking about a watch firing requires Answer access.");
+        }
+        let authority: ReturnType<ConnectionWatchService["authorizeFiringAnswer"]>;
+        try {
+          authority = service.authorizeFiringAnswer(connectionCaller, firingId);
+        } catch (error) {
+          return firingRefusal(error);
+        }
+        if (input.workflowId !== undefined && input.workflowId !== authority.workflowId) {
+          throw new BadRequestError(
+            "A question about a firing runs in that firing's own workflow; leave workflowId out.",
+          );
+        }
+        if (
+          input.conversationId !== undefined &&
+          !service.conversationInWorkflow(input.conversationId, authority.workflowId)
+        ) {
+          throw new BadRequestError(
+            "That conversation is not about this firing; leave conversationId out to start one.",
+          );
+        }
+        if (input.nativeConversationId !== undefined) {
+          throw new BadRequestError("A question about a firing cannot name a native conversation.");
+        }
+        const citations = includeCitations(options?.citationsDeclared);
+        const { egress, profile } = await submitAnswerBoundaryWithProfile(
+          answerService,
+          authority.ownerId,
+          {
+            subscriptionFiringId: firingId,
+            ...(authority.evidence.kind === "documents"
+              ? { evidenceDocumentIds: authority.evidence.documentIds }
+              : { firingEvidence: authority.evidence.firingEvidence }),
+            question: input.question,
+            clientRequestId: connectionFiringAnswerRequestId({
+              firingId,
+              question: input.question,
+              conversationId: input.conversationId,
+              authorizationDigest: answerAuthorization.digest,
+            }),
+            workflowId: authority.workflowId,
+            ...(input.conversationId ? { conversationId: input.conversationId } : {}),
+            approvalMode: input.approval ?? "never",
+            corpusAuthorization: answerAuthorization,
+            ...(input.profiling ? { profiling: true as const } : {}),
+          },
+          "/mcp",
+          options?.signal,
+          {
+            release: firingRelease(service, firingId, egressAudit, citations),
+            ...(citations ? { includeCitations: true } : {}),
+          },
+        );
+        return { response: egress.response, profile };
+      };
+
       if (answerAvailable && answerService) {
         registerAnswerMcpTools(server, {
           async submit(input, options) {
@@ -356,6 +552,9 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
                     throw new ForbiddenError(
                       "Native Answer routes require a bound agent integration.",
                     );
+                  }
+                  if (input.firingId !== undefined) {
+                    return await askAboutFiring(input.firingId, input, options, egressAudit);
                   }
                   const { egress, profile } = await submitAnswerBoundaryWithProfile(
                     answerService,
@@ -406,18 +605,35 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
               options?.signal,
               async (egressAudit) => {
                 try {
+                  const citations = includeCitations(options?.citationsDeclared);
+                  // A task about one of this connection's firings runs under
+                  // the firing's own owner, and leaves only through the
+                  // firing's boundary.
+                  const firingTask =
+                    watchesAvailable && watchService
+                      ? watchService.firingTask(connectionCaller, taskId)
+                      : null;
                   const egress = await getAnswerBoundary(
                     answerService,
                     taskId,
-                    ownerId,
+                    firingTask?.ownerId ?? ownerId,
                     "/mcp",
                     options?.signal,
                     {
                       ...(options?.waitSeconds ? { waitSeconds: options.waitSeconds } : {}),
-                      ...(egressAudit ? { mcpInvocationAudit: egressAudit } : {}),
-                      ...(includeCitations(options?.citationsDeclared)
-                        ? { includeCitations: true }
-                        : {}),
+                      ...(citations ? { includeCitations: true } : {}),
+                      ...(firingTask && watchService
+                        ? {
+                            release: firingRelease(
+                              watchService,
+                              firingTask.firingId,
+                              egressAudit,
+                              citations,
+                            ),
+                          }
+                        : egressAudit
+                          ? { mcpInvocationAudit: egressAudit }
+                          : {}),
                     },
                   );
                   return egress.response;
@@ -490,6 +706,94 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
           manifest,
         );
       }
+      if (watchesAvailable && eventsDialect !== null && watchService && deps.mcpEvents) {
+        const watchCall = <T>(
+          tool: string,
+          run: () => Promise<T>,
+          subjectOf?: (result: T | undefined) => McpToolInvocationSubject | undefined,
+        ): Promise<T> =>
+          auditedInvocation(
+            deps,
+            auth,
+            "watches",
+            tool,
+            undefined,
+            async () => {
+              try {
+                return await run();
+              } catch (error) {
+                throw asWatchToolError(error);
+              }
+            },
+            () => "ok",
+            false,
+            subjectOf,
+          );
+        registerWatchMcpTools(server, {
+          create: (input) =>
+            watchCall(
+              "create_watch",
+              () =>
+                watchService.start(connectionCaller, {
+                  condition: input.condition,
+                  ...(input.label ? { label: input.label } : {}),
+                  idempotencyKey: input.requestId,
+                }),
+              (started) =>
+                started?.status === "ready"
+                  ? { watchId: started.watch.watchId }
+                  : started?.status === "compiling"
+                    ? { compiling: true }
+                    : undefined,
+            ),
+          list: () => watchCall("list_watches", async () => watchService.list(connectionCaller)),
+          get: (watchId) =>
+            watchCall(
+              "get_watch",
+              async () => watchService.get(connectionCaller, watchId),
+              () => ({ watchId }),
+            ),
+          setPaused: (watchId, paused) =>
+            watchCall(
+              "update_watch",
+              () => watchService.setPaused(connectionCaller, watchId, paused),
+              () => ({ watchId, paused }),
+            ),
+          delete: (watchId) =>
+            watchCall(
+              "delete_watch",
+              () => watchService.delete(connectionCaller, watchId),
+              () => ({ watchId }),
+            ),
+        });
+        const events = deps.mcpEvents;
+        registerMcpEventsHandlers(server, {
+          dialect: eventsDialect,
+          connection: {
+            grantId: connectionCaller.grantId,
+            principalId: connectionCaller.principalId,
+            credentialId: connectionCaller.credentialId,
+          },
+          db: events.db,
+          writer: events.writer,
+          transport: events.transport,
+          admitVerification: (credentialId, host) => events.admitVerification(credentialId, host),
+          // Registering or removing an outbound destination is recorded on the
+          // access ledger like a tool call.
+          audited: (method, run, subjectOf) =>
+            auditedInvocation(
+              deps,
+              auth,
+              "watches",
+              method,
+              undefined,
+              run,
+              () => "ok",
+              false,
+              subjectOf,
+            ),
+        });
+      }
       if (notesAvailable) {
         registerNotesMcpTool(server, async (input, signal) => {
           return auditedInvocation(
@@ -549,11 +853,29 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
   );
 }
 
+/**
+ * The MCP Events dialect this request's client speaks: what it declares in
+ * the per-request capabilities of the body's envelope, or what a known
+ * client's User-Agent implies. Null for any other client, which includes
+ * every unrecognised client on a revision before 2026-07-28.
+ * The body was size-limited before this, so parsing a copy of it is cheap.
+ */
+async function declaredEventsDialectOf(request: Request): Promise<EventsDialect | null> {
+  const userAgent = request.headers.get("User-Agent") ?? undefined;
+  try {
+    const message: unknown = await request.clone().json();
+    return requestEventsDialect(envelopeCapabilities(message), userAgent);
+  } catch {
+    return requestEventsDialect(undefined, userAgent);
+  }
+}
+
 function authInfo(
   auth: AuthContext,
   clientIpValue: string,
   requestId: string,
   host: HostCallAuthority = { kind: "unbound" },
+  eventsDialect: EventsDialect | null = null,
 ): AuthInfo {
   if (auth.authMethod === "principal-oauth") {
     const identity = {
@@ -570,6 +892,7 @@ function authInfo(
     const answerAuthorization = createCorpusAuthorization(identity, capabilities, "answer");
     const directAuthorization = createCorpusAuthorization(identity, capabilities, "direct");
     const hasNotes = capabilities.some((rule) => rule.capability === "notes");
+    const hasWatches = capabilities.some((rule) => rule.capability === "watches");
     return {
       token: auth.accessTokenId,
       clientId: auth.principalId,
@@ -583,6 +906,8 @@ function authInfo(
         credentialId: auth.credentialId,
         oauthClientId: auth.oauthClientId,
         notes: String(hasNotes),
+        watches: String(hasWatches),
+        ...(eventsDialect ? { eventsDialect } : {}),
         answer: String(answerAuthorization !== null),
         direct: String(directAuthorization !== null),
         ...(answerAuthorization
@@ -620,6 +945,8 @@ async function auditedInvocation<T>(
   invoke: (egressAudit?: McpToolInvocationAuditInput) => Promise<T>,
   classify: (result: T) => McpInvocationAuditOutcome = () => "ok",
   auditAtEgress = false,
+  /** What the call was about, from what it named or, on success, returned. */
+  subjectOf?: (result: T | undefined) => McpToolInvocationSubject | undefined,
 ): Promise<T> {
   const principalId = optionalStringExtra(auth, "principalId");
   if (!principalId) throw new ForbiddenError("Authenticated MCP principal identity is missing.");
@@ -634,7 +961,7 @@ async function auditedInvocation<T>(
     tool,
     requestId: stringExtra(auth, "requestId"),
     sourceMode:
-      capability === "notes"
+      capability === "notes" || capability === "watches"
         ? ("all" as const)
         : (authorizationExtra(auth, `${capability}Authorization`, capability)
             .sourceMode as McpToolInvocationAuditInput["sourceMode"]),
@@ -656,10 +983,12 @@ async function auditedInvocation<T>(
     );
   } catch (error) {
     try {
+      const subject = subjectOf?.(undefined);
       await deps.recordMcpToolInvocation({
         ...auditBase,
         outcome: invocationFailureOutcome(error, signal),
         requireActiveAuthority: false,
+        ...(subject ? { subject } : {}),
       });
     } catch (auditError) {
       // Refused/cancelled/failed calls release no corpus data, so an audit
@@ -677,10 +1006,12 @@ async function auditedInvocation<T>(
   // row lands. Keep this outside the invocation catch so a writer outage does
   // not generate a misleading second "failed invocation" audit attempt.
   if (!auditAtEgress) {
+    const subject = subjectOf?.(result);
     await deps.recordMcpToolInvocation({
       ...auditBase,
       outcome: signal?.aborted ? "cancelled" : classify(result),
       requireActiveAuthority: true,
+      ...(subject ? { subject } : {}),
     });
   }
   return result;
@@ -795,6 +1126,7 @@ function invocationFailureOutcome(
 ): McpInvocationAuditOutcome {
   if (signal?.aborted) return "cancelled";
   if (error instanceof Error && error.name === "NoteCaptureAuthorizationError") return "refused";
+  if (error instanceof McpWatchToolError) return "refused";
   if (error instanceof DirectMcpRateLimitError || error instanceof DirectMcpBusyError) {
     return "refused";
   }
@@ -809,6 +1141,7 @@ function invocationFailureOutcome(
 
 function renderUnifiedInstructions(input: {
   hasNotes?: boolean;
+  hasWatches?: boolean;
   hasAnswer: boolean;
   hasDirect: boolean;
   directInstructions?: string;
@@ -830,6 +1163,7 @@ function renderUnifiedInstructions(input: {
     answerInstructions,
     directInstructions,
     input.hasNotes ? NOTES_MCP_INSTRUCTIONS : null,
+    input.hasWatches ? WATCHES_MCP_INSTRUCTIONS : null,
     unavailable,
   ]
     .filter((value): value is string => value !== null)
@@ -893,7 +1227,7 @@ function optionalStringExtra(auth: AuthInfo, key: string): string | null {
 function authorizationExtra(
   auth: AuthInfo,
   key: string,
-  capability: Exclude<AccessCapability, "notes">,
+  capability: Exclude<AccessCapability, "notes" | "watches">,
 ): CorpusAuthorization {
   let authorization: CorpusAuthorization;
   try {
@@ -909,6 +1243,43 @@ function authorizationExtra(
 
 function boolExtra(auth: AuthInfo, key: string): boolean {
   return stringExtra(auth, key) === "true";
+}
+
+/**
+ * A watch failure as the agent sees it: fixed sentences only. Compiler prose
+ * can quote the corpus, so a refusal carries the closed vocabulary of reasons
+ * the watch service built, and nothing else.
+ */
+function asWatchToolError(error: unknown): unknown {
+  if (!(error instanceof ConnectionWatchError)) return error;
+  switch (error.code) {
+    case "unsupported_condition":
+      return new McpWatchToolError(
+        ["That condition could not be turned into a watch.", ...error.reasons].join(" "),
+      );
+    case "no_compiler":
+      return new McpWatchToolError(
+        "Omnesis has no model assigned to compile watches. Ask the user to assign a model to the background agent in Omnesis (Settings, Models), then try again. Retrying before that will not help.",
+      );
+    case "busy":
+      return new McpWatchToolError(
+        "Omnesis could not compile the watch right now. Try again in a minute with the same requestId.",
+      );
+    case "conflict":
+      return new McpWatchToolError(
+        "This requestId already names a different watch. Use a new requestId.",
+      );
+    case "limit":
+      return new McpWatchToolError(
+        "This connection has reached its limit of watches. Delete one before creating another.",
+      );
+    case "invalid":
+      return new McpWatchToolError("The condition, label or requestId is empty or too long.");
+    case "not_found":
+      return new McpWatchToolError("No watch with that id belongs to this connection.");
+    case "unavailable":
+      return new McpWatchToolError("Watches are not available for this connection right now.");
+  }
 }
 
 function asAnswerHttpError(error: unknown): AnswerMcpGatewayError {

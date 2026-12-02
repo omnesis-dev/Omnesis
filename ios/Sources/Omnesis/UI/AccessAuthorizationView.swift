@@ -230,7 +230,7 @@ struct AccessAuthorizationSheet: View {
                 )
             }
         case .permissions:
-            permissionsStep(request: request)
+            permissionsStep(request: request, overview: overview)
         case .data:
             if form.answerActive(request: request), form.directEnabled {
                 sourceBoundaryChoice()
@@ -246,6 +246,15 @@ struct AccessAuthorizationSheet: View {
                     store: store
                 )
             }
+            if form.answerActive(request: request),
+               let watchesError = form.watchesError(request: request, overview: overview) {
+                Section {
+                    Text(watchesError)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.danger)
+                }
+                .listRowBackground(Theme.bgSecondary)
+            }
             if form.answerActive(request: request) {
                 AccessAnswerReleaseSection(form: $form, overview: overview)
             }
@@ -260,7 +269,7 @@ struct AccessAuthorizationSheet: View {
         }
     }
 
-    private func permissionsStep(request: AccessAuthorizationRequest) -> some View {
+    private func permissionsStep(request: AccessAuthorizationRequest, overview: AccessOverview) -> some View {
         Section("What should this connection be allowed to do?") {
             Toggle(isOn: Binding(
                 get: { form.answerActive(request: request) },
@@ -298,6 +307,14 @@ struct AccessAuthorizationSheet: View {
             }
             if !form.holdings(request: request).holdsAnything {
                 Text(accessNoCapabilityMessage)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.danger)
+            }
+            // Only Answer being off is fixed here; a narrowed Answer list
+            // says so on the step that draws it.
+            if !form.answerActive(request: request),
+               let watchesError = form.watchesError(request: request, overview: overview) {
+                Text(watchesError)
                     .font(.footnote)
                     .foregroundStyle(Theme.danger)
             }
@@ -456,6 +473,7 @@ extension AccessAuthorizationSheet {
             } ?? true
         case .permissions:
             form.holdings(request: request).holdsAnything
+                && (form.answerActive(request: request) || !form.watchesEnabled)
         case .data, .review:
             selection(request: request, overview: overview) != nil
         }

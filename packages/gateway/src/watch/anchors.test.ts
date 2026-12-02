@@ -27,12 +27,15 @@ import { createDevice } from "../data/repositories/DeviceRepository.js";
 import { runSchemaSetup } from "../data/schema.js";
 import { directWriteGate } from "../write-gate.js";
 import { SubscriptionService } from "../subscriptions/service.js";
+import { CONNECTION_REVOKED_REASON } from "../subscriptions/store-connection-mutations.js";
 import { ANCHOR_DEVICE_GONE_NOTE, ANCHOR_UNMINTED_NOTE, holdUnarmed } from "./health.js";
 import {
+  CONNECTION_WAKE_INSTRUCTION,
   createWakeAnchors,
   lastAnchorOf,
   readAnchors,
   standingAnchorsOf,
+  wakeDelivery,
   wakesAnAgent,
   watchAnchorBreaches,
   type WakeAnchors,
@@ -128,6 +131,8 @@ interface Harness {
   definitionReads: string[];
   /** Every watch the module stopped, and the note it stopped it with. */
   holds: { watchId: string; note: string }[];
+  /** Every watch the module removed. */
+  removed: string[];
   now: number;
   cleanup: () => void;
 }
@@ -168,6 +173,7 @@ function setup(): Harness {
     serviceWired: true,
     definitionReads: [],
     holds: [],
+    removed: [],
     now: 5_000,
     watches: new Map([[WATCH_ID, watchWith()]]),
     service: undefined as unknown as SubscriptionService,
@@ -207,6 +213,11 @@ function setup(): Harness {
         watchId,
         note,
       );
+      return Promise.resolve();
+    },
+    removeWatch: (watchId) => {
+      harness.removed.push(watchId);
+      harness.watches.delete(watchId);
       return Promise.resolve();
     },
   });
@@ -315,7 +326,9 @@ describe("the record a watch wakes through", () => {
     // request that was never made.
     await install(h);
 
-    expect(h.service.list({ deviceId: h.deviceId, tokenId: null })).toEqual([]);
+    expect(
+      h.service.list({ kind: "device" as const, deviceId: h.deviceId, tokenId: null }),
+    ).toEqual([]);
     expect(h.service.listAll().subscriptions).toEqual([]);
   });
 
@@ -340,7 +353,7 @@ describe("the record a watch wakes through", () => {
     // it created — and the operator has nothing to approve.
     await install(h, { authoredBy: "integration" });
 
-    const listed = h.service.list({ deviceId: h.deviceId, tokenId: null });
+    const listed = h.service.list({ kind: "device" as const, deviceId: h.deviceId, tokenId: null });
     expect(listed, "the agent cannot see the watch it asked for").toHaveLength(1);
     expect(h.service.listAll().subscriptions).toHaveLength(1);
   });
@@ -400,7 +413,7 @@ describe("the record a watch wakes through", () => {
 
     await expect(
       h.service.update(
-        { deviceId: h.deviceId, tokenId: null },
+        { kind: "device" as const, deviceId: h.deviceId, tokenId: null },
         id,
         {
           expectedRevision: before.revision,
@@ -419,7 +432,7 @@ describe("the record a watch wakes through", () => {
     const id = (await install(h, { authoredBy: "integration" }))!;
     const approval = h.service.listApprovals()[0]!;
     await h.service.resolveApproval(
-      { deviceId: h.deviceId, tokenId: null },
+      { kind: "device" as const, deviceId: h.deviceId, tokenId: null },
       approval.id,
       "approve",
     );
@@ -428,7 +441,7 @@ describe("the record a watch wakes through", () => {
 
     await expect(
       h.service.update(
-        { deviceId: h.deviceId, tokenId: null },
+        { kind: "device" as const, deviceId: h.deviceId, tokenId: null },
         id,
         { expectedRevision: approved.revision, status: "paused" },
         undefined,
@@ -846,7 +859,10 @@ describe("reconciling a watch that does not hold exactly one record", () => {
     await h.anchors.reconcile({ kind: "known", wakingWatchIds: new Set([WATCH_ID]) });
 
     const repaired = readAnchors(h.db).get(WATCH_ID);
-    expect(repaired?.deviceId, "the repair woke a sibling").toBe(h.secondDeviceId);
+    expect(repaired?.owner, "the repair woke a sibling").toEqual({
+      kind: "device",
+      deviceId: h.secondDeviceId,
+    });
     // And it is still the integration's record, so it goes to the operator to
     // approve rather than self-approving on the way through.
     expect(repaired?.authoredBy).toBe("integration");
@@ -1225,7 +1241,10 @@ describe("an anchor that disagrees with the definition it belongs to", () => {
     // Asserted first, so the two below cannot pass on a repair that never ran:
     // the record this fixture starts from already names the right device.
     expect(repaired?.instruction, "nothing was repaired").toBe("Summarise the order instead.");
-    expect(repaired?.deviceId, "the repair woke a sibling").toBe(h.secondDeviceId);
+    expect(repaired?.owner, "the repair woke a sibling").toEqual({
+      kind: "device",
+      deviceId: h.secondDeviceId,
+    });
     expect(repaired?.authoredBy).toBe("integration");
   });
 
@@ -1272,5 +1291,91 @@ describe("an anchor that disagrees with the definition it belongs to", () => {
     await h.anchors.reconcile({ kind: "known", wakingWatchIds: new Set([WATCH_ID]) });
 
     expect(readAnchors(h.db).get(WATCH_ID)?.subscriptionId).toBe(minted);
+  });
+});
+
+describe("a watch a connected app owns", () => {
+  let h: Harness;
+  const CONNECTION_WATCH = "w_connection";
+
+  /** A connection holding Watches and Answer, as the access store keeps one. */
+  function seedConnection(db: Db, grantId: string): void {
+    db.prepare(
+      `INSERT INTO access_principals (id, name, kind, created_at, updated_at)
+       VALUES (?, 'assistant-connection', 'interactive', 1, 1)`,
+    ).run(`principal-${grantId}`);
+    db.prepare(
+      `INSERT INTO access_grants (id, principal_id, name, created_at, updated_at)
+       VALUES (?, ?, 'assistant-connection', 1, 1)`,
+    ).run(grantId, `principal-${grantId}`);
+    db.prepare(
+      `INSERT INTO access_grant_capabilities (grant_id, capability, source_mode, source_ids, release_mode)
+       VALUES (?, 'watches', 'all', '[]', NULL), (?, 'answer', 'all', '[]', 'unreviewed')`,
+    ).run(grantId, grantId);
+  }
+
+  function connectionWatch(grantId: string): StoredWatch {
+    const base = watchWith({ id: CONNECTION_WATCH, evidence: "condition-only" });
+    const dsl = base.dsl as { watch: Record<string, unknown> };
+    return {
+      ...base,
+      dsl: { watch: { ...dsl.watch, delivery: { kind: "mcp-event", connection: grantId } } },
+    };
+  }
+
+  beforeEach(() => {
+    h = setup();
+    seedConnection(h.db, "grant-example");
+    h.watches.set(CONNECTION_WATCH, connectionWatch("grant-example"));
+  });
+  afterEach(() => h.cleanup());
+
+  it("reads the connection from the delivery block", () => {
+    const dsl = connectionWatch("grant-example").dsl;
+    expect(wakesAnAgent(dsl)).toBe(true);
+    expect(wakeDelivery(dsl)).toEqual({
+      kind: "connection",
+      grantId: "grant-example",
+      label: null,
+    });
+  });
+
+  it("mints a record the connection owns, waiting for approval whoever arms it", async () => {
+    // An operator resuming the watch is not the connection's agreement.
+    const minted = await h.anchors.set(CONNECTION_WATCH, { authoredBy: "operator" });
+
+    expect(minted).not.toBeNull();
+    const anchor = lastAnchorOf(h.db, CONNECTION_WATCH);
+    expect(anchor).toMatchObject({
+      owner: { kind: "connection", grantId: "grant-example" },
+      authoredBy: "integration",
+      status: "pending_approval",
+      instruction: CONNECTION_WAKE_INSTRUCTION,
+    });
+    // Converges on the same record when armed again.
+    expect(await h.anchors.set(CONNECTION_WATCH)).toBe(minted);
+  });
+
+  it("removes the watch at reconcile when its record was revoked because the connection lost access", async () => {
+    await h.anchors.set(CONNECTION_WATCH);
+    h.db
+      .prepare("UPDATE subscriptions SET status = 'revoked', revoked_reason = ?")
+      .run(CONNECTION_REVOKED_REASON);
+
+    await h.anchors.reconcile({ kind: "known", wakingWatchIds: new Set([CONNECTION_WATCH]) });
+
+    expect(h.removed).toEqual([CONNECTION_WATCH]);
+    expect(standingAnchorsOf(h.db, CONNECTION_WATCH)).toEqual([]);
+  });
+
+  it("re-mints a lapsed record for the same connection, not a device", async () => {
+    await h.anchors.set(CONNECTION_WATCH);
+    h.db.prepare("UPDATE subscriptions SET status = 'expired'").run();
+
+    await h.anchors.reconcile({ kind: "known", wakingWatchIds: new Set([CONNECTION_WATCH]) });
+
+    expect(standingAnchorsOf(h.db, CONNECTION_WATCH).map((anchor) => anchor.owner)).toEqual([
+      { kind: "connection", grantId: "grant-example" },
+    ]);
   });
 });

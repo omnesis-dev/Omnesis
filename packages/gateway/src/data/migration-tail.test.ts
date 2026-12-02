@@ -1230,6 +1230,124 @@ describe("an install several versions behind, upgrading", () => {
   });
 });
 
+/**
+ * A paired agent's watch as an install before migration 223 holds it: the
+ * record, its revision, approval and grant, a firing and its delivery, plus an
+ * access level whose rules predate the watches capability.
+ */
+function plantDeviceOwnedWatch(db: Db): void {
+  device(db, "device-agent", "Fictional agent");
+  db.exec(`
+    INSERT INTO answer_workflows (id, owner_id, name, created_at, expires_at)
+      VALUES ('wf-device', 'device:device-agent', 'Fictional watch', 1, 9999999999999);
+    INSERT INTO subscriptions (
+      id, integration_device_id, owner_id, workflow_id, client_request_id,
+      request_fingerprint, current_revision, status, created_at, updated_at
+    ) VALUES ('sub-device', 'device-agent', 'device:device-agent', 'wf-device', 'request-device',
+              'fingerprint-device', 1, 'active', 1, 1);
+    INSERT INTO subscription_revisions (
+      subscription_id, revision, workflow_id, condition_json, reaction_json, interpretation_json,
+      compiled_plan_json, compiler_version, policy_revision, created_at
+    ) VALUES ('sub-device', 1, 'wf-device', '{}', '{"kind":"agent-workflow","instruction":"Tidy up."}',
+              '{"summary":"A fictional readout lands.","pushDetail":"existence"}', '{}',
+              'test-compiler', 'policy-a', 1);
+    INSERT INTO subscription_approvals (id, subscription_id, revision, status, created_at, expires_at)
+      VALUES ('sapp-device', 'sub-device', 1, 'approved', 1, 9999999999999);
+    INSERT INTO subscription_grants (
+      id, subscription_id, revision, integration_device_id, workflow_id, approval_id,
+      policy_revision, created_at, expires_at
+    ) VALUES ('sgrant-device', 'sub-device', 1, 'device-agent', 'wf-device', 'sapp-device',
+              'policy-a', 1, 9999999999999);
+    INSERT INTO subscription_firings (
+      id, subscription_id, revision, workflow_id, index_event_key, status, fired_at
+    ) VALUES ('sf-device', 'sub-device', 1, 'wf-device', 'event-device', 'pending', 2);
+    INSERT INTO subscription_deliveries (
+      id, firing_id, subscription_id, revision, integration_device_id, workflow_id, status,
+      created_at, updated_at
+    ) VALUES ('sdel-device', 'sf-device', 'sub-device', 1, 'device-agent', 'wf-device', 'pending',
+              2, 2);
+    INSERT INTO access_levels (id, name, created_at, updated_at)
+      VALUES ('level-notes', 'Fictional notes level', 1, 1);
+    INSERT INTO access_level_capabilities (level_id, capability, source_mode, source_ids)
+      VALUES ('level-notes', 'notes', 'all', '[]');
+  `);
+}
+
+describe("connections owning watches, upgrading an install with a paired agent's watch", () => {
+  test("keeps every device-owned row, owned by no grant, and admits the watches capability", () => {
+    seedOlderInstall((old) => {
+      // The fixture really is from before the migration.
+      expect(old.prepare("SELECT name FROM pragma_table_info('subscriptions')").all()).not.toEqual(
+        expect.arrayContaining([{ name: "access_grant_id" }]),
+      );
+      plantDeviceOwnedWatch(old);
+      expect(() =>
+        old
+          .prepare(
+            `INSERT INTO access_level_capabilities (level_id, capability, source_mode, source_ids)
+             VALUES ('level-notes', 'watches', 'all', '[]')`,
+          )
+          .run(),
+      ).toThrow(/CHECK constraint/);
+    });
+    const db = upgrade();
+    try {
+      expect(db.prepare("PRAGMA user_version").get()).toEqual({
+        user_version: LATEST_SCHEMA_VERSION,
+      });
+      expect(
+        db
+          .prepare("SELECT id, integration_device_id, access_grant_id, status FROM subscriptions")
+          .all(),
+      ).toEqual([
+        {
+          id: "sub-device",
+          integration_device_id: "device-agent",
+          access_grant_id: null,
+          status: "active",
+        },
+      ]);
+      expect(
+        db
+          .prepare(
+            "SELECT id, integration_device_id, access_grant_id, approval_id FROM subscription_grants",
+          )
+          .all(),
+      ).toEqual([
+        {
+          id: "sgrant-device",
+          integration_device_id: "device-agent",
+          access_grant_id: null,
+          approval_id: "sapp-device",
+        },
+      ]);
+      expect(
+        db.prepare("SELECT subscription_id, revision FROM subscription_revisions").all(),
+      ).toEqual([{ subscription_id: "sub-device", revision: 1 }]);
+      expect(db.prepare("SELECT id, status FROM subscription_approvals").all()).toEqual([
+        { id: "sapp-device", status: "approved" },
+      ]);
+      expect(db.prepare("SELECT id, subscription_id FROM subscription_firings").all()).toEqual([
+        { id: "sf-device", subscription_id: "sub-device" },
+      ]);
+      expect(db.prepare("SELECT id, firing_id FROM subscription_deliveries").all()).toEqual([
+        { id: "sdel-device", firing_id: "sf-device" },
+      ]);
+      expect(
+        db.prepare("SELECT level_id, capability FROM access_level_capabilities").all(),
+      ).toEqual([{ level_id: "level-notes", capability: "notes" }]);
+      // The widened level table admits the new capability.
+      db.prepare(
+        `INSERT INTO access_level_capabilities (level_id, capability, source_mode, source_ids)
+         VALUES ('level-notes', 'watches', 'all', '[]')`,
+      ).run();
+      expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    } finally {
+      (db as unknown as Database.Database).close();
+    }
+  });
+});
+
 describe("Note schema upgrades alongside knowledge history compaction", () => {
   test.each([206, 207, 208])(
     "upgrades the canonical schema %i without losing saved notes or tasks",

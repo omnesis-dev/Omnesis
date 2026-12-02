@@ -209,6 +209,7 @@ describe("access levels", () => {
               release: { mode: "unreviewed" },
             },
             { capability: "notes", sources: { mode: "all", sourceIds: [] } },
+            { capability: "watches", sources: { mode: "all", sourceIds: [] } },
           ],
         },
       ],
@@ -221,6 +222,7 @@ describe("access levels", () => {
       "  direct from 2 of 3 sources",
       "  answer from all sources · no privacy review",
       "  notes",
+      "  watches",
       "",
       "Edit levels on the portal's Access page; choose an integration's level on its Devices page.",
     ]);

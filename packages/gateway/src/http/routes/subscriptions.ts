@@ -7,7 +7,7 @@ import { refusalSentence } from "@omnesis/watch";
 import { bodyLimit } from "hono/body-limit";
 import {
   SubscriptionServiceError,
-  type SubscriptionCaller,
+  type DeviceSubscriptionCaller,
   type SubscriptionService,
 } from "../../subscriptions/service.js";
 import { DEFAULT_SUBSCRIPTION_EVALUATION_LIMIT } from "../../subscriptions/store-queries.js";
@@ -112,9 +112,12 @@ export interface SubscriptionRoutesDeps {
   retireAuthoredWatch?: (subscriptionId: string, revision: number) => Promise<void>;
 }
 
-function caller(auth: { deviceId: string | null; tokenId: string | null }): SubscriptionCaller {
+function caller(auth: {
+  deviceId: string | null;
+  tokenId: string | null;
+}): DeviceSubscriptionCaller {
   if (!auth.deviceId) throw new HttpError(403, "DEVICE_REQUIRED", "A paired device is required.");
-  return { deviceId: auth.deviceId, tokenId: auth.tokenId };
+  return { kind: "device", deviceId: auth.deviceId, tokenId: auth.tokenId };
 }
 
 function mapError(err: unknown): never {
@@ -194,7 +197,7 @@ async function createOnWatchV2(
   // call, and the definition is installed before the record exists — so a
   // transport retry that got as far as compiling would leave a watch behind
   // whether or not the record deduplicated.
-  const replayed = service.replayedRequest({ deviceId, tokenId: null }, request);
+  const replayed = service.replayedRequest({ kind: "device", deviceId, tokenId: null }, request);
   if (replayed) return c.json({ subscription: replayed }, 201);
   const harness = deps.harnessOf?.(deviceId) ?? null;
   if (harness === null) {
@@ -299,7 +302,12 @@ async function createOnWatchV2(
     );
   }
   return c.json(
-    { subscription: service.get({ deviceId, tokenId: null }, result.anchorSubscriptionId) },
+    {
+      subscription: service.get(
+        { kind: "device", deviceId, tokenId: null },
+        result.anchorSubscriptionId,
+      ),
+    },
     201,
   );
 }

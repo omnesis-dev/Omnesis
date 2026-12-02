@@ -54,6 +54,7 @@ import { revokePrivacySubscriptionRequest } from "./watches/revoke.js";
 import {
   canPurgePrivacySubscription,
   canRevokePrivacySubscription,
+  displayedWatchStatus,
   installedWatchDelivery,
   installedWatchDocument,
   installedWatchSummary,
@@ -61,6 +62,9 @@ import {
   isSurfaceReviewWatch,
   privacySubscriptionDocument,
   subscriptionApprovalDocument,
+  watchCompilerNotice,
+  heldForSurfaceReview,
+  restampOutcomeMessage,
   subscriptionGroundingCopy,
   watchDiagnosticsList,
   watchDriftEntries,
@@ -269,6 +273,34 @@ describe("subscription privacy surfaces", () => {
     expect(getSubscriptionApproval).toHaveBeenCalledWith(SUBSCRIPTION_APPROVAL.id);
   });
 
+  test("accepts an approval a connected app owns, and no owner that is half of each", () => {
+    const connectionOwned = {
+      ...SUBSCRIPTION_APPROVAL,
+      integrationDeviceId: null,
+      integrationDevice: null,
+      connection: { grantId: "grant-example", name: "assistant-connection" },
+    };
+    expect(subscriptionApprovalDocument({ approval: connectionOwned })).toEqual(connectionOwned);
+    expect(
+      subscriptionApprovalDocument({
+        approval: { ...connectionOwned, connection: { grantId: "grant-example", name: " " } },
+      }),
+    ).toBeNull();
+    expect(
+      subscriptionApprovalDocument({
+        approval: {
+          ...SUBSCRIPTION_APPROVAL,
+          connection: { grantId: "grant-example", name: "assistant-connection" },
+        },
+      }),
+    ).toBeNull();
+    expect(
+      installedWatchDelivery({
+        dsl: { watch: { delivery: { kind: "mcp-event", connection: "grant-example", label: "Invoices" } } },
+      }).text,
+    ).toBe("Tells the connected app that asked for it (Invoices).");
+  });
+
   test("unwraps only trusted subscription detail envelopes", () => {
     expect(subscriptionApprovalDocument({ approval: SUBSCRIPTION_APPROVAL })).toEqual(
       SUBSCRIPTION_APPROVAL,
@@ -293,9 +325,15 @@ describe("subscription privacy surfaces", () => {
         },
       }),
     ).toBeNull();
+    // A watch compiled by the Watch V2 engine records no categories.
     expect(
       subscriptionApprovalDocument({
         approval: { ...SUBSCRIPTION_APPROVAL, categories: [] },
+      }),
+    ).not.toBeNull();
+    expect(
+      subscriptionApprovalDocument({
+        approval: { ...SUBSCRIPTION_APPROVAL, categories: [" "] },
       }),
     ).toBeNull();
     expect(
@@ -819,6 +857,49 @@ describe("one watch, one page", () => {
   });
 });
 
+describe("the status a watch shows", () => {
+  test("says a watch an agent asked for is waiting while its request is pending", () => {
+    const watch = { id: "w1", name: "invoice-mail", status: "active" };
+    expect(
+      displayedWatchStatus({ ...watch, disclosure: { subscriptionId: "s1", status: "pending_approval" } }),
+    ).toEqual({ label: "Waiting for approval", tone: "warning" });
+    expect(
+      displayedWatchStatus({ ...watch, disclosure: { subscriptionId: "s1", status: "denied" } }),
+    ).toEqual({ label: "Denied", tone: "muted" });
+    expect(
+      displayedWatchStatus({ ...watch, disclosure: { subscriptionId: "s1", status: "active" } }).tone,
+    ).toBe("success");
+    expect(displayedWatchStatus({ ...watch, status: "paused" }).tone).toBe("muted");
+  });
+});
+
+describe("re-stamping a held watch", () => {
+  test("is offered only for a watch held because what it reads changed", () => {
+    expect(
+      heldForSurfaceReview({ note: "the ontology it reads has changed: re-stamp it to accept the surface it now reads" }),
+    ).toBe(true);
+    expect(heldForSurfaceReview({ note: "no longer validates (SOURCE_UNKNOWN)" })).toBe(false);
+    expect(heldForSurfaceReview({ note: null })).toBe(false);
+  });
+
+  test("says what came of it", () => {
+    expect(restampOutcomeMessage({ kind: "restamped", resumed: true })).toBeNull();
+    expect(restampOutcomeMessage({ kind: "refused" })).toContain("stays paused");
+    expect(restampOutcomeMessage({ kind: "skipped" })).toContain("Reload");
+  });
+});
+
+describe("the notice about compiling new watches", () => {
+  test("appears only when status says the background-agent model cannot run", () => {
+    expect(watchCompilerNotice({ brain: { modelAssigned: false, enabled: false } })).toContain(
+      "can't compile new watches",
+    );
+    expect(watchCompilerNotice({ brain: { modelAssigned: true } })).toBeNull();
+    expect(watchCompilerNotice({})).toBeNull();
+    expect(watchCompilerNotice(null)).toBeNull();
+  });
+});
+
 describe("watches the runtime is running", () => {
   test("reads a watch out of the runtime's envelope, and refuses one it cannot address", () => {
     expect(installedWatchDocument({ watch: INSTALLED_WATCH })).toEqual(INSTALLED_WATCH);
@@ -1009,7 +1090,7 @@ describe("watches the runtime is running", () => {
       onRemove: vi.fn(),
     }));
     const link = nodes.find((node) => node.text?.trim() === "View compilation transcript");
-    expect(link?.props.href).toBe("/portal/debug/brain/runs/run-example");
+    expect(link?.props.href).toBe("/portal/watches/compiles/run-example");
     // On the header's own subtitle line, beside the name and the date added.
     expect(link).toBeTruthy();
     expect(nodes.find((node) => node.tag === "p" && node.text.includes("Added"))?.text)

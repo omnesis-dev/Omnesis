@@ -132,6 +132,10 @@ struct AccessAuthorizationReviewSection: View {
             if form.notesEnabled {
                 LabeledContent("Notes", value: "Save notes; the agent’s name is recorded")
             }
+            // Read-only: the app does not offer Watches, it only keeps it.
+            if form.watchesEnabled {
+                LabeledContent("Watches", value: accessWatchesReviewSummary)
+            }
             if let footnote = connection.levelFootnote {
                 Text(footnote)
                     .font(.footnote)

@@ -320,6 +320,16 @@ export function watchDeliveryFields(delivery) {
           : null,
     };
   }
+  if (delivery?.kind === "mcp-event") {
+    return {
+      kind: "mcp-event",
+      fields: [
+        ["Connection", typeof delivery.connection === "string" ? delivery.connection : null],
+        ["Label", typeof delivery.label === "string" ? delivery.label : null],
+      ],
+      note: "The connected app that asked for this watch is told each firing through its event log.",
+    };
+  }
   return null;
 }
 

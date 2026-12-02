@@ -563,6 +563,17 @@ data class PrivacySubscriptionIntegrationDevice(
     val kind: String,
 )
 
+/**
+ * A connected app that owns a watch: an MCP client holding an access grant,
+ * with no paired device. Exactly one of a record's integration device and
+ * connection is set.
+ */
+@Serializable
+data class PrivacySubscriptionConnectionOwner(
+    val grantId: String,
+    val name: String,
+)
+
 @Serializable
 data class PrivacySubscriptionWorkflow(
     val id: String,
@@ -595,8 +606,11 @@ data class PrivacySubscriptionApprovalDetail(
     val interpretedCondition: PrivacyInterpretedCondition,
     val interpretation: PrivacyInterpretedCondition,
     val workflowId: String,
-    val integrationDeviceId: String,
-    val integrationDevice: PrivacySubscriptionIntegrationDevice,
+    /** Null when a connection owns the record. */
+    val integrationDeviceId: String? = null,
+    val integrationDevice: PrivacySubscriptionIntegrationDevice? = null,
+    /** The connected app that owns the record, or null for a paired agent device. */
+    val connection: PrivacySubscriptionConnectionOwner? = null,
     val workflow: PrivacySubscriptionWorkflow,
     val revisionId: String,
     val revision: Int,

@@ -21,6 +21,7 @@ import {
 import {
   getGrantCapabilities,
   getLevelCapabilities,
+  addsWatchesWhileLabOff,
   normalizeGrantRules,
   storedRuleShape,
   type StoredGrantRules,
@@ -88,6 +89,7 @@ export function createAccessLevel(
     } catch {
       return { ok: false, error: "invalid-selection" };
     }
+    if (addsWatchesWhileLabOff(db, rules, [])) return { ok: false, error: "invalid-selection" };
     const level = insertLevel(db, name, rules, input.actorTokenId, now);
     return { ok: true, value: loadAccessLevelSummary(db, level.id, now)! };
   });
@@ -363,6 +365,9 @@ function applyLevelRules(
   try {
     validateRetainingPrevious(db, rules, previous);
   } catch {
+    throw new LevelChangeRefusedError("invalid-selection");
+  }
+  if (addsWatchesWhileLabOff(db, rules, previous)) {
     throw new LevelChangeRefusedError("invalid-selection");
   }
   if (JSON.stringify(storedRuleShape(previous)) === JSON.stringify(rules)) return false;

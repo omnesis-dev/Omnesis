@@ -1206,6 +1206,118 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
    *
    * Retired watches are left alone: they are finished, not held.
    */
+  /**
+   * Re-stamp one watch against the ontology as it is now: re-validate it, give
+   * it the new fingerprint and its new reference surface if it still holds,
+   * and resume it if it was held. Shared by the bulk route and the
+   * single-watch one, so the two cannot disagree about what re-stamping means.
+   */
+  type RestampOutcome =
+    | { kind: "restamped"; id: string; name: string; resumed: boolean }
+    | {
+        kind: "refused";
+        id: string;
+        name: string;
+        wasActive: boolean;
+        diagnostics: readonly unknown[];
+      }
+    | { kind: "skipped"; id: string; name: string; reason: string };
+  const restampOne = async (
+    watch: StoredWatch,
+    snapshot: Awaited<ReturnType<typeof buildOntologySnapshot>>,
+    ontology: Ontology,
+  ): Promise<RestampOutcome> => {
+    if (watch.status === "retired") {
+      return { kind: "skipped", id: watch.id, name: watch.name, reason: "retired" };
+    }
+    // One unreadable definition must not take the whole pass down. The store
+    // deliberately tolerates a row this build cannot decode rather than
+    // failing the subsystem, and a bulk operation over those rows has to be
+    // at least as tolerant: a throw here would abandon the loop with some
+    // watches re-stamped, some not, and nothing said about which.
+    try {
+      // Validate the watch as it *would be* after re-stamping, not as it is.
+      // The fingerprint is itself one of the things `validateWatch` checks,
+      // so validating the stored document would fail every time on the very
+      // mismatch this exists to resolve — and every watch would come back
+      // refused, for the one reason that is not a reason to refuse.
+      const candidate = withFingerprint(watch.dsl, snapshot.fingerprint);
+      // Through a recorder, so the approval sticks. Re-stamping is the
+      // operator saying "yes, I have looked at this surface"; without
+      // recording what they looked at, the runtime would still be holding
+      // the surface from before the change and would pause the watch again
+      // at the next unrelated drift, for a move the operator had approved.
+      const reading = new RecordingOntology(ontology);
+      const result = validateWatch(candidate, reading);
+      if (!result.valid) {
+        return {
+          kind: "refused",
+          id: watch.id,
+          name: watch.name,
+          wasActive: watch.status === "active",
+          diagnostics: result.diagnostics,
+        };
+      }
+      const resumed = await deps.writes.run(() => {
+        // Re-read inside the lease turn. The list was taken before the loop
+        // began and the loop yields the lease once per watch — long enough
+        // for the engine to retire one that fired, or for it to be removed.
+        // Acting on the stale row would resurrect a `once_ever` watch that
+        // had already said its piece, which is the one thing the
+        // single-watch resume refuses outright.
+        const now = deps.definitions.get(watch.id);
+        if (!now || now.status === "retired") return Promise.resolve(null);
+        deps.definitions.restamp(watch.id, snapshot.fingerprint);
+        deps.definitions.recordReferenceDigest(watch.id, reading.digest());
+        const wasHeld = now.status !== "active";
+        // Read before the note is cleared: it is the only record of why this
+        // watch was stopped, and resuming erases it.
+        const wasUnarmed = isUnarmedNote(now.note);
+        if (wasHeld) {
+          // Both halves, for the same reason the resume path does it: a
+          // definition marked active while the engine still holds its
+          // runtime flag down is a watch that looks like it is running and
+          // is not.
+          deps.reactivate(watch.id);
+          deps.definitions.setStatus(watch.id, "active", null);
+        }
+        return Promise.resolve({ wasHeld, wasUnarmed });
+      });
+      if (resumed === null) {
+        return {
+          kind: "skipped",
+          id: watch.id,
+          name: watch.name,
+          reason: "changed while re-stamping",
+        };
+      }
+      // A watch held because its wake record could not be minted has just
+      // been resumed and its note cleared, and re-stamping did nothing about
+      // the arming — the fingerprint was never why it was stopped. Without
+      // this it goes back to active with no record, evaluating into nothing,
+      // and the only evidence of why has been erased. The single-watch
+      // resume closes exactly this; a bulk one must not be the way around it.
+      const stillUnarmed =
+        resumed.wasUnarmed && (await rearmAfterResume(deps, watch.id, watch.name, watch.dsl));
+      return {
+        kind: "restamped",
+        id: watch.id,
+        name: watch.name,
+        // What it actually is now, not what this pass tried to do. A watch
+        // held again is not one the operator can treat as running.
+        resumed: resumed.wasHeld && !stillUnarmed,
+      };
+    } catch (error) {
+      return {
+        kind: "refused",
+        id: watch.id,
+        name: watch.name,
+        wasActive: watch.status === "active",
+        diagnostics: [{ code: "UNREADABLE", message: (error as Error).message }],
+      };
+    }
+  };
+
   app.post("/admin/watch/restamp", scope.admin(), async (c) => {
     const snapshot = await buildOntologySnapshot(deps.ontology);
     const ontology = Ontology.parse(snapshot);

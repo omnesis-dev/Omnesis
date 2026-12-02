@@ -246,9 +246,24 @@ export interface SubscriptionDetail extends SubscriptionSummary {
   approval: SubscriptionApprovalSummary | null;
   categories: string[];
   policyRevision: string;
-  /** Trusted display metadata; never contains a token or secret. */
-  integrationDevice: { id: string; name: string; kind: string };
+  /**
+   * The paired agent device that owns this record. Trusted display metadata;
+   * never contains a token or secret. Null when a connection owns it.
+   */
+  integrationDevice: { id: string; name: string; kind: string } | null;
+  /** The connected app (MCP access grant) that owns this record, or null for a device. */
+  connection: SubscriptionConnectionOwner | null;
   workflow: { id: string; name: string; purpose: string };
+}
+
+/**
+ * A connected app that owns a watch: an MCP client holding an access grant,
+ * with no paired device. Exactly one of a record's `integrationDevice` and
+ * `connection` is set.
+ */
+export interface SubscriptionConnectionOwner {
+  grantId: string;
+  name: string;
 }
 
 /**
@@ -287,10 +302,12 @@ export interface SubscriptionApprovalDetail extends SubscriptionApprovalSummary 
   reaction: SubscriptionReaction;
   interpretation: SubscriptionInterpretation;
   workflowId: string;
-  integrationDeviceId: string;
+  /** Null when a connection owns the record. */
+  integrationDeviceId: string | null;
   categories: string[];
   policyRevision: string;
-  integrationDevice: { id: string; name: string; kind: string };
+  integrationDevice: { id: string; name: string; kind: string } | null;
+  connection: SubscriptionConnectionOwner | null;
   workflow: { id: string; name: string; purpose: string };
   /** Null when the compiled plan watches documents, or when nothing was measured. */
   grounding: SubscriptionWatchGrounding | null;

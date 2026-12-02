@@ -1572,6 +1572,26 @@ const watchV2Request = (method, path, opts = {}) =>
 
 export const listWatchV2Watches = () => watchV2Request("GET", "/admin/watch/watches");
 
+// Agents' watch requests that are not a watch yet: compiling, or not compiled.
+export const listWatchAgentRequests = () => watchV2Request("GET", "/admin/watch/agents/requests");
+
+// One watch compile and its transcripts, readable without the Brain.
+export const getWatchCompile = (runId) =>
+  watchV2Request("GET", `/admin/watch/compiles/${encodeURIComponent(runId)}`);
+export const getWatchCompileTranscript = (runId, fileName) =>
+  watchV2Request(
+    "GET",
+    `/admin/watch/compiles/${encodeURIComponent(runId)}/transcripts/${encodeURIComponent(fileName)}`,
+  );
+
+// What connected agents did with watches (Audit → Watches). Ids, outcomes and
+// webhook hosts only.
+export const listWatchAgentWebhooks = () => watchV2Request("GET", "/admin/watch/agents/webhooks");
+export const listWatchAgentActivity = ({ limit = 50, cursor = null } = {}) =>
+  watchV2Request("GET", "/admin/watch/agents/activity", {
+    query: { limit, ...(cursor ? { cursor } : {}) },
+  });
+
 export const getWatchV2Watch = (watchId) =>
   watchV2Request("GET", `/admin/watch/watches/${encodeURIComponent(watchId)}`);
 
@@ -1608,6 +1628,11 @@ export const getWatchV2JudgeExchanges = (watchId, { limit = 20 } = {}) =>
   watchV2Request("GET", `/admin/watch/watches/${encodeURIComponent(watchId)}/judge-exchanges`, {
     query: { limit },
   });
+
+// Re-check one watch held because what it reads changed, and resume it if it
+// still validates.
+export const restampWatchV2Watch = (watchId) =>
+  watchV2Request("POST", `/admin/watch/watches/${encodeURIComponent(watchId)}/restamp`);
 
 export const deleteWatchV2Watch = (watchId) =>
   watchV2Request("DELETE", `/admin/watch/watches/${encodeURIComponent(watchId)}`);

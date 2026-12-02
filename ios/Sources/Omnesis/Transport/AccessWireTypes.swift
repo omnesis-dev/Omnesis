@@ -54,13 +54,17 @@ extension AccessAnswerRelease: Codable {
 
 public enum AccessGrantRule: Equatable, Sendable {
     case notes
+    /// The connection may keep its own watches; an Omnesis Lab capability the
+    /// app does not offer. An approval carries a held one through unchanged,
+    /// and the review lists it as a read-only row.
+    case watches
     case direct(sources: AccessSourceBoundary)
     case answer(sources: AccessSourceBoundary, release: AccessAnswerRelease)
 }
 
 extension AccessGrantRule: Codable {
     private enum CodingKeys: String, CodingKey { case capability, sources, release }
-    private enum Capability: String, Codable { case direct, answer, notes }
+    private enum Capability: String, Codable { case direct, answer, notes, watches }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -75,6 +79,15 @@ extension AccessGrantRule: Codable {
                 )
             }
             self = .notes
+        case .watches:
+            guard sources == AccessSourceBoundary(mode: .all, sourceIds: []), !values.contains(.release) else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .sources,
+                    in: values,
+                    debugDescription: "Watches has no source boundary or release policy"
+                )
+            }
+            self = .watches
         case .direct:
             self = .direct(sources: sources)
         case .answer:
@@ -90,6 +103,9 @@ extension AccessGrantRule: Codable {
         switch self {
         case .notes:
             try values.encode(Capability.notes, forKey: .capability)
+            try values.encode(AccessSourceBoundary(mode: .all, sourceIds: []), forKey: .sources)
+        case .watches:
+            try values.encode(Capability.watches, forKey: .capability)
             try values.encode(AccessSourceBoundary(mode: .all, sourceIds: []), forKey: .sources)
         case .direct(let sources):
             try values.encode(Capability.direct, forKey: .capability)

@@ -33,6 +33,7 @@ enum class AccessCapability {
     @kotlinx.serialization.SerialName("notes") NOTES,
     @kotlinx.serialization.SerialName("answer") ANSWER,
     @kotlinx.serialization.SerialName("direct") DIRECT,
+    @kotlinx.serialization.SerialName("watches") WATCHES,
 }
 
 @Serializable
@@ -73,12 +74,17 @@ data class AccessGrantRule(
         require(
             (capability == AccessCapability.ANSWER && release != null) ||
                 (capability != AccessCapability.ANSWER && release == null),
-        ) { "Answer rules require a release policy; Direct and Notes rules cannot have one" }
-        require(capability != AccessCapability.NOTES || (sources.mode == AccessSourceMode.ALL && sources.sourceIds.isEmpty()))
+        ) { "Answer rules require a release policy; Direct, Notes and Watches rules cannot have one" }
+        require(
+            (capability != AccessCapability.NOTES && capability != AccessCapability.WATCHES) ||
+                (sources.mode == AccessSourceMode.ALL && sources.sourceIds.isEmpty()),
+        )
     }
 
     companion object {
         fun notes() = AccessGrantRule(AccessCapability.NOTES, AccessSourceBoundary(AccessSourceMode.ALL, emptyList()))
+
+        fun watches() = AccessGrantRule(AccessCapability.WATCHES, AccessSourceBoundary(AccessSourceMode.ALL, emptyList()))
 
         fun answer(sources: AccessSourceBoundary, release: AccessAnswerRelease) =
             AccessGrantRule(AccessCapability.ANSWER, sources, release)

@@ -142,7 +142,7 @@ describe("subscription routes", () => {
     ) => {
       authoredWatches.push(input);
       const detail = await service.createWatchV2Anchor({
-        integrationDeviceId: deviceId,
+        owner: { kind: "device", deviceId },
         watchId: `wat_${++sequence}`,
         watchName: "fictional-route-watch",
         request: input.request,
@@ -258,7 +258,7 @@ describe("subscription routes", () => {
           id: () => `fictional-anchor-${++sequence}`,
         });
         const anchor = await service.createWatchV2Anchor({
-          integrationDeviceId: deviceId,
+          owner: { kind: "device", deviceId },
           watchId: "w_fictional",
           watchName: "a-parcel-shipped",
           request: "tell me when a parcel ships",
@@ -315,7 +315,7 @@ describe("subscription routes", () => {
           id: () => `fictional-anchor-${++sequence}`,
         });
         const anchor = await service.createWatchV2Anchor({
-          integrationDeviceId: deviceId,
+          owner: { kind: "device", deviceId },
           watchId: `w_fictional_${compiles}`,
           watchName: "a-parcel-shipped",
           request: "tell me when a parcel ships",
@@ -363,7 +363,7 @@ describe("subscription routes", () => {
           id: () => `fictional-anchor-${++sequence}`,
         });
         const anchor = await service.createWatchV2Anchor({
-          integrationDeviceId: deviceId,
+          owner: { kind: "device", deviceId },
           watchId: "w_fictional_conflict",
           watchName: "a-parcel-shipped",
           request: "tell me when a parcel ships",
@@ -738,7 +738,11 @@ describe("subscription routes", () => {
       subscription: { id: string; approval: { id: string } };
     };
 
-    const portal = buildApp([SCOPE_ADMIN], { deviceId: null, tokenId: null });
+    const portal = buildApp([SCOPE_ADMIN], {
+      kind: "device" as const,
+      deviceId: null,
+      tokenId: null,
+    });
     const resolve = await portal.request(
       `/admin/privacy/subscription-approvals/${created.subscription.approval.id}/resolve`,
       {
@@ -1631,7 +1635,7 @@ describe("subscription routes", () => {
     expect(
       revokeSubscription(db, {
         subscriptionId: created.subscription.id,
-        integrationDeviceId: deviceId,
+        owner: { kind: "device", deviceId },
         revokedAt: 1_001,
       }).outcome,
     ).toBe("revoked");

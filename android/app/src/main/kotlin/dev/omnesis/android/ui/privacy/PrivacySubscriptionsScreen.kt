@@ -342,9 +342,9 @@ private fun SubscriptionApprovalBody(
         }
         item {
             MetadataCard(
-                listOf(
+                listOfNotNull(
                     "Owner" to detail.integration.displayName,
-                    "Owner device" to detail.integrationDevice.name,
+                    subscriptionApprovalOwnerRow(detail),
                     "Workflow" to detail.workflow.name,
                     "Workflow purpose" to detail.workflow.purpose,
                     "Workflow handle" to shortSubscriptionId(detail.workflowHandle),
@@ -437,3 +437,13 @@ private fun MetadataCard(rows: List<Pair<String, String>>) {
 
 private fun shortSubscriptionId(value: String): String =
     if (value.length <= 18) value else "${value.take(8)}…${value.takeLast(6)}"
+
+/**
+ * The approval's owner row: the paired agent device that owns it, or the
+ * connected app (an MCP access grant) when no device does.
+ */
+internal fun subscriptionApprovalOwnerRow(detail: PrivacySubscriptionApprovalDetail): Pair<String, String>? {
+    detail.integrationDevice?.let { return "Owner device" to it.name }
+    detail.connection?.let { return "Connected app" to it.name }
+    return null
+}

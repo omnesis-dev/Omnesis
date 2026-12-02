@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import {
+  allPubliclyRoutable,
+  defaultPublicFetchDependencies,
+  pinnedLookup,
+  type ResolvedAddress,
+} from "../../access/public-json-fetch.js";
+import type { CallbackFailure } from "./protocol.js";
+
+/**
+ * POSTing to a callback URL a client named.
+ *
+ * The URL is the client's choice, so every request crosses the same SSRF
+ * boundary the gateway uses for other client-named documents: HTTPS only,
+ * every DNS answer publicly routable, the connection pinned to the vetted
+ * address so a rebinding answer cannot change it, and redirects never
+ * followed. The check runs on every request, not only at subscribe time.
+ *
+ * Origins listed in `trustedOrigins` skip the address check and may use plain
+ * HTTP. That list comes from the operator's environment and exists for test
+ * receivers on loopback; nothing a client sends can add to it.
+ */
+
+export const WEBHOOK_TIMEOUT_MS = 10_000;
+/** How long a callback host's name may take to resolve. */
+const DNS_TIMEOUT_MS = 3_000;
+
+class DeadlineError extends Error {}
+
+function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new DeadlineError("deadline")), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  });
+}
+const MAX_RESPONSE_BYTES = 64 * 1024;
+
+export type WebhookPostResult =
+  | { ok: true; status: number; body: Buffer }
+  | { ok: false; failure: CallbackFailure; status?: number };
+
+export interface WebhookTransport {
+  post(url: string, headers: Record<string, string>, body: string): Promise<WebhookPostResult>;
+  /** Whether a URL may be registered at all, before anything is sent to it. */
+  acceptsUrl(url: string): boolean;
+}
+
+export interface WebhookTransportOptions {
+  trustedOrigins?: ReadonlySet<string>;
+  resolve?: (hostname: string) => Promise<ResolvedAddress[]>;
+  timeoutMs?: number;
+}
+
+/** The trusted origins named by `OMNESIS_MCP_EVENTS_TRUSTED_CALLBACK_ORIGINS`. */
+export function trustedCallbackOriginsFromEnv(
+  value: string | undefined = process.env["OMNESIS_MCP_EVENTS_TRUSTED_CALLBACK_ORIGINS"],
+): Set<string> {
+  const origins = new Set<string>();
+  for (const entry of (value ?? "").split(",")) {
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    try {
+      origins.add(new URL(trimmed).origin);
+    } catch {
+      // An unparseable entry trusts nothing.
+    }
+  }
+  return origins;
+}
+
+export function createWebhookTransport(options: WebhookTransportOptions = {}): WebhookTransport {
+  const trusted = options.trustedOrigins ?? new Set<string>();
+  const resolve = options.resolve ?? defaultPublicFetchDependencies.resolve;
+  const timeoutMs = options.timeoutMs ?? WEBHOOK_TIMEOUT_MS;
+
+  const parse = (value: string): URL | null => {
+    try {
+      const url = new URL(value);
+      if (url.username || url.password || url.hash) return null;
+      if (url.protocol === "https:") return url;
+      if (url.protocol === "http:" && trusted.has(url.origin)) return url;
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
+  return {
+    acceptsUrl: (value) => parse(value) !== null,
+    async post(value, headers, body) {
+      const url = parse(value);
+      if (!url) return { ok: false, failure: "connection_refused" };
+      let addresses: ResolvedAddress[];
+      try {
+        addresses = await withDeadline(resolve(url.hostname), DNS_TIMEOUT_MS);
+      } catch (error) {
+        return {
+          ok: false,
+          failure: error instanceof DeadlineError ? "timeout" : "connection_refused",
+        };
+      }
+      if (!trusted.has(url.origin) && !allPubliclyRoutable(addresses)) {
+        return { ok: false, failure: "connection_refused" };
+      }
+      const address = addresses[0];
+      if (!address) return { ok: false, failure: "connection_refused" };
+      return send(url, address, headers, body, timeoutMs);
+    },
+  };
+}
+
+function send(
+  url: URL,
+  address: ResolvedAddress,
+  headers: Record<string, string>,
+  body: string,
+  timeoutMs: number,
+): Promise<WebhookPostResult> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result: WebhookPostResult): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline);
+      resolve(result);
+    };
+    const payload = Buffer.from(body, "utf8");
+    const request = url.protocol === "https:" ? httpsRequest : httpRequest;
+    const req = request(
+      url,
+      {
+        method: "POST",
+        headers: {
+          ...headers,
+          "Content-Type": "application/json",
+          "Content-Length": String(payload.byteLength),
+          "User-Agent": "Omnesis",
+        },
+        lookup: pinnedLookup(address),
+      },
+      (response) => {
+        const status = response.statusCode ?? 0;
+        const chunks: Buffer[] = [];
+        let size = 0;
+        response.on("data", (chunk: Buffer) => {
+          size += chunk.byteLength;
+          if (size <= MAX_RESPONSE_BYTES) chunks.push(chunk);
+        });
+        response.once("error", () => finish({ ok: false, failure: "connection_refused", status }));
+        response.on("end", () => {
+          if (status >= 200 && status < 300) {
+            finish({ ok: true, status, body: Buffer.concat(chunks) });
+          } else {
+            // A redirect is a failure: following it could reach an address
+            // the check above never saw.
+            finish({ ok: false, failure: status >= 500 ? "http_5xx" : "http_4xx", status });
+          }
+        });
+      },
+    );
+    const deadline = setTimeout(() => {
+      req.destroy();
+      finish({ ok: false, failure: "timeout" });
+    }, timeoutMs);
+    req.once("error", (error: NodeJS.ErrnoException) =>
+      finish({ ok: false, failure: classify(error) }),
+    );
+    req.end(payload);
+  });
+}
+
+function classify(error: NodeJS.ErrnoException): CallbackFailure {
+  const code = error.code ?? "";
+  if (code === "ETIMEDOUT" || code === "ESOCKETTIMEDOUT") return "timeout";
+  if (
+    code.startsWith("ERR_TLS") ||
+    code.startsWith("ERR_SSL") ||
+    code.includes("CERT") ||
+    code === "UNABLE_TO_VERIFY_LEAF_SIGNATURE" ||
+    code === "DEPTH_ZERO_SELF_SIGNED_CERT"
+  ) {
+    return "tls_error";
+  }
+  return "connection_refused";
+}

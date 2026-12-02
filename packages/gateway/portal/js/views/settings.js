@@ -159,6 +159,7 @@ export function SettingsView({
         connectOpen=${accessConnect ?? false}
         completeInPortal=${completeAccessInPortal ?? false}
         tailscaleEmbed=${tailscaleEmbed}
+        offerWatches=${lab.watches === true}
       />`}
       ${activeTab === "policies" && html`<${PoliciesView} policyId=${policyId ?? null} />`}
       ${activeTab === "devices" && html`<${DevicesView} pairKindRequest=${pair ?? null} focusDeviceId=${device ?? null} deviceActionRequest=${deviceAction ?? null} tailscaleEmbed=${tailscaleEmbed} />`}

@@ -214,7 +214,8 @@ export function lookupPrincipalAccessToken(
     if (
       sourceIds === null ||
       (row.source_mode === "all" && sourceIds.length !== 0) ||
-      (row.capability === "notes" && (row.source_mode !== "all" || sourceIds.length !== 0)) ||
+      ((row.capability === "notes" || row.capability === "watches") &&
+        (row.source_mode !== "all" || sourceIds.length !== 0)) ||
       (row.capability !== "answer"
         ? row.release_mode !== null || row.policy_family_id !== null
         : !(

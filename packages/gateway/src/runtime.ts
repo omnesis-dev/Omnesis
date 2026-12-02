@@ -237,6 +237,7 @@ import { PushTransport } from "./watch/push-transport.js";
 import { omnesisNotifyDelivery } from "./watch/delivery.js";
 import { agentWakeDelivery } from "./watch/wake.js";
 import { createWakeAnchors, watchAnchorBreaches, wakesAnAgent } from "./watch/anchors.js";
+import { ConnectionWatchService } from "./subscriptions/connection-watches.js";
 import { watchDisclosure, watchDisclosureSummaries } from "./watch/disclosure.js";
 import { LiveRecall } from "./watch/recall.js";
 import { createCompilePort, DEFAULT_COMPILE_TIMEOUT_MS } from "./watch/compile-port.js";
@@ -271,6 +272,12 @@ import { sweepCollapsedCandidates } from "./scheduler/tasks/backfill-helpers.js"
 import { DERIVATION_STAGES, type DerivationStage } from "./domain/DocumentDerivation.js";
 import { subscribeDerivationNudge } from "./scheduler/tasks/derivation-nudge.js";
 import { SubscriptionDeliveryService } from "./subscriptions/delivery.js";
+import { McpEventDeliveryService } from "./mcp/events/delivery-service.js";
+import {
+  createWebhookTransport,
+  trustedCallbackOriginsFromEnv,
+} from "./mcp/events/webhook-transport.js";
+import { createMcpEventDeliveriesTask } from "./scheduler/tasks/mcp-event-deliveries.js";
 import { AnswerCompletionDeliveryService } from "./privacy/completion-delivery.js";
 import { createWatchFiringThreadOpener } from "./watch/firing-thread.js";
 import { ApnsClient } from "./push/transports/direct-apns.js";
@@ -2393,6 +2400,16 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   /** Whether a journal existed before this boot. See the reconcile call below. */
   const journalExisted = journal.ok && journal.existed;
   let watchV2RouteDeps: import("./http/routes/watch.js").WatchV2RoutesDeps | undefined;
+  /**
+   * The watches connected apps own, for the MCP surface. Absent on a gateway
+   * with no Watch V2 runtime, where a connection has nowhere to keep one.
+   */
+  let connectionWatches: ConnectionWatchService | undefined;
+  // One transport for the webhook drain and the endpoint verification that
+  // events/subscribe performs, so both cross the same address checks.
+  const mcpEventsTransport = createWebhookTransport({
+    trustedOrigins: trustedCallbackOriginsFromEnv(),
+  });
   /** Shared by the operator's compile route and an integration's own request. */
   /**
    * The compiles this gateway is running, and whether it will start more.
@@ -2510,6 +2527,9 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
             () => undefined,
           ),
         ),
+      // A thunk for the same reason as `definition`: the authoring path that
+      // owns removal is built below.
+      removeWatch: (watchId) => retireAuthoredWatch(authoring, watchId),
     });
     // One expression, two readers: the opener asks it per firing, and the report
     // asks it to decide whether a firing that shipped as a plain banner was a
@@ -2700,6 +2720,26 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       setWakeAnchor,
     };
     watchAuthoring = authoring;
+    // Compiled, installed and removed through the same authoring path every
+    // other asker uses; only the delivery block and the owner differ.
+    connectionWatches = new ConnectionWatchService({
+      db,
+      writeGate,
+      subscriptions: () => subscriptionService,
+      definitions: watchV2Engine.definitions,
+      authorWatch: (input) => authorWatch(authoring, input),
+      retireWatch: (watchId) => retireAuthoredWatch(authoring, watchId),
+      // The same hold the anchors write, through the same turn, so a hold one
+      // of them wrote first keeps its own reason.
+      hold: (watchId, note) =>
+        watchV2.writes.run(() =>
+          Promise.resolve(holdUnarmed(watchV2Engine.definitions, watchId, note)).then(
+            () => undefined,
+          ),
+        ),
+      enabled: () => labFeatureEnabled(db, "watches"),
+      compiles: compilesInFlight,
+    });
     watchV2RouteDeps = {
       enabled: () => labFeatureEnabled(db, "watches"),
       definitions: watchV2Engine.definitions,
@@ -2931,6 +2971,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     // prompt build cannot disagree about what the file says.
     operatorInstructions,
     watchV2Routes: watchV2RouteDeps,
+    connectionWatches: () => connectionWatches,
+    mcpEventsTransport,
     port: PORT,
     writeGate,
     ioGate,
@@ -4147,6 +4189,30 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     scheduleAfterRepairs(task),
   );
   void subscriptionDeliveryHandles;
+  const mcpEventDeliveryService = new McpEventDeliveryService({
+    writer: writeGate,
+    transport: mcpEventsTransport,
+    isEnabled: () => storageCanGrow() && labFeatureEnabled(db, "watches"),
+    sweepRevokedConnections: () =>
+      connectionWatches?.sweepRevokedConnections() ?? Promise.resolve(0),
+    sweepIntervalMs: optionalEnvInt("OMNESIS_MCP_EVENTS_SWEEP_INTERVAL_MS"),
+    log: log.child("mcp-events"),
+  });
+  const mcpEventDeliveriesBundle = createMcpEventDeliveriesTask(
+    {
+      service: mcpEventDeliveryService,
+      intervalMs: optionalEnvInt("OMNESIS_MCP_EVENTS_DELIVERY_INTERVAL_MS"),
+      idleMs: optionalEnvInt("OMNESIS_MCP_EVENTS_DELIVERY_IDLE_MS"),
+      startDelayMs: optionalEnvInt("OMNESIS_MCP_EVENTS_DELIVERY_START_DELAY_MS"),
+      onError: (error) => {
+        log
+          .child("mcp-events")
+          .warn(`delivery drain failed: ${error instanceof Error ? error.message : String(error)}`);
+      },
+    },
+    scheduler,
+  );
+  for (const task of mcpEventDeliveriesBundle.tasks) scheduleAfterRepairs(task);
   const sourcePermissionReminderTask = {
     name: "auth.mobilePermissionReminders",
     runner: "main" as const,
@@ -4217,6 +4283,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     ownershipRepairBundle.job,
     ...backendReprobeBundle.jobs,
     ...subscriptionDeliveriesBundle.jobs,
+    ...mcpEventDeliveriesBundle.jobs,
     sourcePermissionReminderJob,
     ...derivationSlaBundle.jobs,
     noteAgentDrainJob,

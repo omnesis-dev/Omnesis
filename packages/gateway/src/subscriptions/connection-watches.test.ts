@@ -1,0 +1,1031 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+/**
+ * Watches a connected app owns, against a real store.
+ *
+ * Everything between the connection's request and its event log runs for real
+ * — the authoring path, the anchor, the subscription service and its privacy
+ * review, the firing mutation and the revocation sweep. Only the compiler (a
+ * stub that stamps the request into a fixed watch) and the privacy reviewer's
+ * verdict are substituted, because the questions here are about the rows the
+ * real code leaves behind.
+ *
+ * Fixture data is invented — no corpus content.
+ */
+
+import SqliteDatabase from "better-sqlite3";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { runSchemaSetup } from "../data/schema.js";
+import { directWriteGate } from "../write-gate.js";
+import { authorWatch, retireAuthoredWatch, type AuthorWatchDeps } from "../watch/authoring.js";
+import { createWakeAnchors, type WakeAnchors } from "../watch/anchors.js";
+import {
+  holdUnarmed,
+  ANCHOR_CONNECTION_GONE_NOTE,
+  driftNote,
+  nodeFailedNote,
+} from "../watch/health.js";
+import { beginAnswerTask, completeAnswerTask } from "../privacy/store.js";
+import { InFlightRequests } from "../watch/in-flight-requests.js";
+import { CONNECTION_REVOKED_REASON } from "./store-connection-mutations.js";
+import {
+  ConnectionWatchError,
+  ConnectionWatchService,
+  MAX_CONNECTION_WATCHES,
+  connectionFiringAnswerRequestId,
+  type ConnectionCaller,
+} from "./connection-watches.js";
+import { SubscriptionService } from "./service.js";
+import type { StoredWatch } from "../watch/definitions.js";
+import type { Ontology } from "@omnesis/watch";
+import type { PrivacyReviewRecord } from "@omnesis/types/privacy";
+import type Database from "better-sqlite3";
+
+type Db = Database.Database;
+
+const NOW = 1_800_000_000_000;
+
+/** A watch armed by a clock: its firings carry no documents. */
+function compiledWatch(request: string, name: string): unknown {
+  return {
+    watch: {
+      name,
+      nl_query: request,
+      firing_policy: "stays_active",
+      nodes: [{ id: "tick", type: "source.time", recurring: "0 9 * * *", output_map: {} }],
+      sink: { input: "tick", output_map: {} },
+    },
+  };
+}
+
+/** The definition store, in memory, with the methods the code under test calls. */
+function memoryDefinitions() {
+  const watches = new Map<string, StoredWatch>();
+  return {
+    watches,
+    store: {
+      put: (watch: StoredWatch) => void watches.set(watch.id, watch),
+      get: (id: string) => watches.get(id) ?? null,
+      list: () => [...watches.values()].reverse(),
+      remove: (id: string) => watches.delete(id),
+      findByRequestKey: (key: string) =>
+        [...watches.values()].find((watch) => watch.requestKey === key) ?? null,
+      setStatus: (id: string, status: StoredWatch["status"], note: string | null) => {
+        const watch = watches.get(id);
+        if (watch) watches.set(id, { ...watch, status, note });
+      },
+    },
+  };
+}
+
+interface Harness {
+  db: Db;
+  subscriptions: SubscriptionService;
+  anchors: WakeAnchors;
+  service: ConnectionWatchService;
+  definitions: ReturnType<typeof memoryDefinitions>;
+  enabled: boolean;
+  verdict: "allow" | "ask";
+  now: number;
+  /** Compiles wait on this when set, to stand in for a slow model. */
+  compileGate: Promise<void> | null;
+  compileCalls: number;
+  /** No model is assigned to compile. */
+  noCompiler: boolean;
+}
+
+function seedConnection(
+  db: Db,
+  grantId: string,
+  name: string,
+  rules: { watches?: boolean; answer?: boolean } = {},
+): ConnectionCaller {
+  const principalId = `principal-${grantId}`;
+  db.prepare(
+    `INSERT INTO access_principals (id, name, kind, created_at, updated_at)
+     VALUES (?, ?, 'interactive', ?, ?)`,
+  ).run(principalId, name, NOW, NOW);
+  db.prepare(
+    `INSERT INTO access_grants (id, principal_id, name, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?)`,
+  ).run(grantId, principalId, name, NOW, NOW);
+  const capability = db.prepare(
+    `INSERT INTO access_grant_capabilities
+       (grant_id, capability, source_mode, source_ids, release_mode, policy_family_id)
+     VALUES (?, ?, 'all', '[]', ?, NULL)`,
+  );
+  if (rules.watches ?? true) capability.run(grantId, "watches", null);
+  if (rules.answer ?? true) capability.run(grantId, "answer", "unreviewed");
+  return { grantId, principalId, credentialId: `credential-${grantId}`, connectionName: name };
+}
+
+function seedEndpoint(
+  db: Db,
+  input: { id: string; grantId: string; dialect: "mcp" | "chatgpt"; watchId?: string },
+): void {
+  db.prepare(
+    `INSERT INTO mcp_event_subscriptions
+       (id, access_grant_id, principal_id, credential_id, event_name, arguments_json, url,
+        secret, dialect, start_sequence, verified_at, created_at, updated_at)
+     VALUES (?, ?, 'principal', 'credential', 'omnesis.watch.fired', ?, 'https://hooks.example.com/in',
+             'whsec_fictional', ?, 0, ?, ?, ?)`,
+  ).run(
+    input.id,
+    input.grantId,
+    JSON.stringify(input.watchId === undefined ? {} : { watchId: input.watchId }),
+    input.dialect,
+    NOW,
+    NOW,
+    NOW,
+  );
+}
+
+function setup(): Harness {
+  const db = new SqliteDatabase(":memory:");
+  db.pragma("foreign_keys = ON");
+  runSchemaSetup(db);
+  const definitions = memoryDefinitions();
+  let sequence = 0;
+  let watchSequence = 0;
+  const harness = {
+    db,
+    definitions,
+    enabled: true,
+    verdict: "allow",
+    now: NOW,
+    compileGate: null,
+    compileCalls: 0,
+    noCompiler: false,
+  } as Harness;
+  harness.subscriptions = new SubscriptionService({
+    db,
+    writeGate: directWriteGate(db),
+    policyStore: {
+      get: () =>
+        Promise.resolve({
+          policy: "# Fictional",
+          generation: 1,
+          digest: "a-fictional-digest",
+          revision: "policy-a",
+          updatedAt: 1,
+          schema: null,
+        }),
+    },
+    now: () => harness.now,
+    id: () => `fictional-${++sequence}`,
+    reviewWatchExistence: () =>
+      Promise.resolve({
+        decision: harness.verdict,
+        review: {
+          review: {
+            recipeVersion: "privacy-reviewer-test",
+            provider: "test",
+            model: "test",
+            confidence: 1,
+            policyRevision: "policy-a",
+            findings: [],
+            rationale: "Synthetic policy decision.",
+          },
+        },
+      } as never),
+  });
+  const holdStore = {
+    get: definitions.store.get,
+    setStatus: definitions.store.setStatus,
+  };
+  const authoring: AuthorWatchDeps = {
+    enabled: () => harness.enabled,
+    definitions: definitions.store as unknown as AuthorWatchDeps["definitions"],
+    inFlight: new InFlightRequests(),
+    forget: () => {},
+    journal: { head: () => 10 } as unknown as AuthorWatchDeps["journal"],
+    ontology: () => Promise.resolve({ fingerprint: "fp" } as unknown as Ontology),
+    compile: async ({ request }) => {
+      harness.compileCalls += 1;
+      if (harness.noCompiler) return { status: "no-model" as const };
+      if (harness.compileGate) await harness.compileGate;
+      return {
+        status: "compiled" as const,
+        document: compiledWatch(request, `connection-watch-${++watchSequence}`),
+        diagnostics: [],
+        backtest: null,
+        compileRunId: null,
+      };
+    },
+    writes: { run: (fn) => fn() } as AuthorWatchDeps["writes"],
+    setWakeAnchor: (watchId, asker) => harness.anchors.set(watchId, asker),
+  };
+  harness.anchors = createWakeAnchors({
+    db,
+    subscriptions: () => harness.subscriptions,
+    definition: definitions.store.get,
+    hold: (watchId, note) => {
+      holdUnarmed(holdStore, watchId, note);
+      return Promise.resolve();
+    },
+    removeWatch: (watchId) => retireAuthoredWatch(authoring, watchId),
+    now: () => harness.now,
+  });
+  harness.service = new ConnectionWatchService({
+    db,
+    writeGate: directWriteGate(db),
+    subscriptions: () => harness.subscriptions,
+    definitions: definitions.store as unknown as ConstructorParameters<
+      typeof ConnectionWatchService
+    >[0]["definitions"],
+    authorWatch: (input) => authorWatch(authoring, input),
+    retireWatch: (watchId) => retireAuthoredWatch(authoring, watchId),
+    hold: (watchId, note) => {
+      holdUnarmed(holdStore, watchId, note);
+      return Promise.resolve();
+    },
+    enabled: () => harness.enabled,
+    now: () => harness.now,
+  });
+  return harness;
+}
+
+/** Fire a watch's anchor the way the wake port does. */
+async function fire(h: Harness, watchId: string, key: string, label?: string) {
+  const anchor = h.anchors.anchorFor(watchId);
+  if (!anchor) return { fired: false };
+  return h.subscriptions.fireWatchV2Anchor({
+    subscriptionId: anchor.subscriptionId,
+    revision: anchor.revision,
+    eventKey: `${watchId}:${key}:sink:hash`,
+    evidenceDocumentIds: [],
+    observation: { reading: 42 },
+    ...(label === undefined ? {} : { label }),
+    firedAt: h.now,
+  });
+}
+
+function events(h: Harness, grantId: string) {
+  return h.db
+    .prepare<
+      [string],
+      { sequence: number; event_id: string; watch_id: string; firing_id: string; data_json: string }
+    >(
+      `SELECT sequence, event_id, watch_id, firing_id, data_json FROM mcp_events
+        WHERE access_grant_id = ? ORDER BY sequence`,
+    )
+    .all(grantId);
+}
+
+function deliveries(h: Harness) {
+  return h.db
+    .prepare<
+      [],
+      {
+        event_subscription_id: string;
+        event_sequence: number | null;
+        kind: string;
+        webhook_id: string;
+        control_json: string | null;
+        status: string;
+      }
+    >(
+      `SELECT event_subscription_id, event_sequence, kind, webhook_id, control_json, status
+         FROM mcp_event_deliveries ORDER BY created_at, event_subscription_id, kind`,
+    )
+    .all();
+}
+
+const answerReview: PrivacyReviewRecord = {
+  recipeVersion: "privacy-reviewer-v2",
+  provider: "fictional-provider",
+  model: "fictional-reviewer",
+  confidence: 0.99,
+  policyRevision: "policy-a",
+  findings: [],
+  rationale: "Allowed by the fictional policy fixture.",
+};
+
+/** An Answer task that has been released, as the Answer service leaves one. */
+function releasedTask(
+  h: Harness,
+  input: { taskId: string; ownerId: string; workflowId: string; firingId?: string },
+): void {
+  const disclosureRevision =
+    h.db
+      .prepare<[string], { revision: number }>(
+        "SELECT revision FROM answer_workflow_disclosure WHERE workflow_id = ?",
+      )
+      .get(input.workflowId)?.revision ?? 0;
+  const task = beginAnswerTask(h.db, {
+    ownerId: input.ownerId,
+    workflowId: input.workflowId,
+    clientRequestId: `request-${input.taskId}`,
+    question: "What did the fictional readout say?",
+    ...(input.firingId === undefined ? {} : { subscriptionFiringId: input.firingId }),
+    ids: {
+      workflowId: `unused-workflow-${input.taskId}`,
+      conversationId: `conversation-${input.taskId}`,
+      taskId: input.taskId,
+    },
+    now: h.now,
+    workflowExpiresAt: h.now + 60_000,
+  });
+  completeAnswerTask(h.db, {
+    taskId: task.taskId,
+    ownerId: input.ownerId,
+    review: answerReview,
+    now: h.now,
+    outcome: {
+      kind: "release",
+      releaseId: `release-${input.taskId}`,
+      answer: "A wholly fictional readout landed.",
+      citations: [],
+      expectedDisclosureRevision: disclosureRevision,
+    },
+  });
+}
+
+function egressRows(h: Harness) {
+  return h.db
+    .prepare<[], { task_id: string; endpoint: string; subscription_firing_id: string | null }>(
+      "SELECT task_id, endpoint, subscription_firing_id FROM answer_egress_events ORDER BY task_id",
+    )
+    .all();
+}
+
+describe("a connected app's watches", () => {
+  let h: Harness;
+  let maya: ConnectionCaller;
+  let jamie: ConnectionCaller;
+
+  beforeEach(() => {
+    h = setup();
+    maya = seedConnection(h.db, "grant-maya", "Maya's assistant");
+    jamie = seedConnection(h.db, "grant-jamie", "Jamie's assistant");
+  });
+  afterEach(() => h.db.close());
+
+  it("creates a watch the privacy policy approves, owned by the connection", async () => {
+    const view = await h.service.create(maya, {
+      condition: "Tell me when the quarterly readout lands.",
+      label: "Readout",
+      idempotencyKey: "req-1",
+    });
+
+    expect(view).toMatchObject({
+      condition: "Tell me when the quarterly readout lands.",
+      label: "Readout",
+      status: "active",
+      firingCount: 0,
+      lastFiredAt: null,
+    });
+    const record = h.db
+      .prepare<[], { integration_device_id: string | null; access_grant_id: string | null }>(
+        "SELECT integration_device_id, access_grant_id FROM subscriptions",
+      )
+      .get();
+    expect(record).toEqual({ integration_device_id: null, access_grant_id: "grant-maya" });
+    const grant = h.db
+      .prepare<[], { access_grant_id: string | null }>(
+        "SELECT access_grant_id FROM subscription_grants",
+      )
+      .get();
+    expect(grant?.access_grant_id).toBe("grant-maya");
+  });
+
+  it("leaves a watch the policy does not settle waiting, even across the operator-watch healer", async () => {
+    h.verdict = "ask";
+    const view = await h.service.create(maya, {
+      condition: "Tell me when a fictional invoice arrives.",
+      idempotencyKey: "req-1",
+    });
+
+    expect(view.status).toBe("pending_approval");
+    // The healer self-approves only what the operator wrote. A connection's
+    // request is nobody's agreement yet.
+    await h.subscriptions.reapplyOperatorApprovals();
+    expect(h.service.get(maya, view.watchId).status).toBe("pending_approval");
+  });
+
+  it("converges a retried request on the watch it already made", async () => {
+    const first = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    const again = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+
+    expect(again.watchId).toBe(first.watchId);
+    expect(h.service.list(maya)).toHaveLength(1);
+  });
+
+  it("keeps one connection's watches out of another's reach", async () => {
+    const mine = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    // The same client-chosen key from another connection is a different request.
+    const theirs = await h.service.create(jamie, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+
+    expect(theirs.watchId).not.toBe(mine.watchId);
+    expect(h.service.list(maya).map((watch) => watch.watchId)).toEqual([mine.watchId]);
+    expect(h.service.list(jamie).map((watch) => watch.watchId)).toEqual([theirs.watchId]);
+    expect(() => h.service.get(jamie, mine.watchId)).toThrow(
+      expect.objectContaining({ code: "not_found" }),
+    );
+    await expect(h.service.setPaused(jamie, mine.watchId, true)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await expect(h.service.delete(jamie, mine.watchId)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect(h.service.get(maya, mine.watchId).status).toBe("active");
+  });
+
+  it("pauses and resumes a watch through its record", async () => {
+    const view = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+
+    expect((await h.service.setPaused(maya, view.watchId, true)).status).toBe("paused");
+    expect((await fire(h, view.watchId, "1")).fired).toBe(false);
+    expect((await h.service.setPaused(maya, view.watchId, false)).status).toBe("active");
+    expect((await fire(h, view.watchId, "2")).fired).toBe(true);
+  });
+
+  it("deletes a watch: its record is revoked and its definition removed", async () => {
+    const view = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+
+    await h.service.delete(maya, view.watchId);
+
+    expect(h.definitions.watches.has(view.watchId)).toBe(false);
+    expect(h.service.list(maya)).toEqual([]);
+    const status = h.db
+      .prepare<[], { status: string }>("SELECT status FROM subscriptions")
+      .get()?.status;
+    expect(status).toBe("revoked");
+  });
+
+  it("refuses a connection more watches than the limit, but not a retry of one it has", async () => {
+    for (let i = 0; i < MAX_CONNECTION_WATCHES; i += 1) {
+      await h.service.create(maya, { condition: `Readout ${i} lands.`, idempotencyKey: `k-${i}` });
+    }
+
+    await expect(
+      h.service.create(maya, { condition: "One more.", idempotencyKey: "k-over" }),
+    ).rejects.toMatchObject({ code: "limit" });
+    await expect(
+      h.service.create(maya, { condition: "Readout 0 lands.", idempotencyKey: "k-0" }),
+    ).resolves.toMatchObject({ condition: "Readout 0 lands." });
+  });
+
+  it("is unavailable while Watches is off, and to a connection without Watches and Answer", async () => {
+    const noAnswer = seedConnection(h.db, "grant-david", "David's assistant", { answer: false });
+    await expect(
+      h.service.create(noAnswer, { condition: "A readout lands.", idempotencyKey: "k" }),
+    ).rejects.toMatchObject({ code: "unavailable" });
+
+    h.enabled = false;
+    expect(() => h.service.list(maya)).toThrow(ConnectionWatchError);
+    await expect(
+      h.service.create(maya, { condition: "A readout lands.", idempotencyKey: "k" }),
+    ).rejects.toMatchObject({ code: "unavailable" });
+  });
+
+  it("writes a firing to the connection's event log and queues it to each endpoint that wants it", async () => {
+    const view = await h.service.create(maya, {
+      condition: "Tell me when the readout lands.",
+      label: "Readout",
+      idempotencyKey: "k",
+    });
+    const other = await h.service.create(maya, {
+      condition: "Tell me when a parcel ships.",
+      idempotencyKey: "k-2",
+    });
+    seedEndpoint(h.db, { id: "ep-all-mcp", grantId: "grant-maya", dialect: "mcp" });
+    seedEndpoint(h.db, { id: "ep-all-chatgpt", grantId: "grant-maya", dialect: "chatgpt" });
+    seedEndpoint(h.db, {
+      id: "ep-other-watch",
+      grantId: "grant-maya",
+      dialect: "mcp",
+      watchId: other.watchId,
+    });
+    seedEndpoint(h.db, { id: "ep-ended", grantId: "grant-maya", dialect: "mcp" });
+    h.db
+      .prepare("UPDATE mcp_event_subscriptions SET terminated_at = 1 WHERE id = 'ep-ended'")
+      .run();
+    seedEndpoint(h.db, { id: "ep-lapsed", grantId: "grant-maya", dialect: "mcp" });
+    h.db
+      .prepare("UPDATE mcp_event_subscriptions SET refresh_before = ? WHERE id = 'ep-lapsed'")
+      .run(NOW - 1);
+    seedEndpoint(h.db, { id: "ep-jamie", grantId: "grant-jamie", dialect: "mcp" });
+
+    expect(await fire(h, view.watchId, "1", "Readout")).toEqual({ fired: true });
+
+    const [event] = events(h, "grant-maya");
+    expect(event?.watch_id).toBe(view.watchId);
+    expect(event?.event_id).toMatch(/^evt_[A-Za-z0-9_-]+$/);
+    expect(JSON.parse(event!.data_json)).toEqual({
+      watchId: view.watchId,
+      firingId: event!.firing_id,
+      firedAt: new Date(NOW).toISOString(),
+      condition: "Tell me when the readout lands.",
+      label: "Readout",
+      matchCount: 0,
+    });
+    expect(events(h, "grant-jamie")).toEqual([]);
+    const queued = deliveries(h);
+    expect(queued.map((row) => row.event_subscription_id).sort()).toEqual([
+      "ep-all-chatgpt",
+      "ep-all-mcp",
+    ]);
+    expect(queued.every((row) => row.kind === "event" && row.status === "pending")).toBe(true);
+    expect(queued.find((row) => row.event_subscription_id === "ep-all-chatgpt")?.webhook_id).toBe(
+      event!.event_id,
+    );
+    expect(queued.find((row) => row.event_subscription_id === "ep-all-mcp")?.webhook_id).toMatch(
+      /^msg_/,
+    );
+    // No device outbox row for a connection's firing.
+    expect(h.db.prepare("SELECT COUNT(*) AS n FROM subscription_deliveries").get()).toEqual({
+      n: 0,
+    });
+    expect(h.service.get(maya, view.watchId)).toMatchObject({
+      firingCount: 1,
+      lastFiredAt: new Date(NOW).toISOString(),
+    });
+    // A replay of the same firing writes nothing more.
+    expect(await fire(h, view.watchId, "1", "Readout")).toEqual({ fired: false });
+    expect(events(h, "grant-maya")).toHaveLength(1);
+  });
+
+  it("authorizes an Answer about a firing only for the connection that owns it", async () => {
+    const view = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    await fire(h, view.watchId, "1");
+    const firingId = events(h, "grant-maya")[0]!.firing_id;
+
+    const authority = h.service.authorizeFiringAnswer(maya, firingId);
+    expect(authority).toMatchObject({
+      ownerId: "access-grant:grant-maya",
+      watchId: view.watchId,
+      evidence: {
+        kind: "observation",
+        firingEvidence: {
+          kind: "watch-v2",
+          conditionSummary: "A readout lands.",
+          firedAt: NOW,
+          observation: { reading: 42 },
+        },
+      },
+    });
+    expect(() => h.service.authorizeFiringAnswer(jamie, firingId)).toThrow(
+      expect.objectContaining({ code: "not_found" }),
+    );
+    expect(() => h.service.authorizeFiringAnswer(maya, "sf_unknown")).toThrow(
+      expect.objectContaining({ code: "not_found" }),
+    );
+
+    await h.service.setPaused(maya, view.watchId, true);
+    expect(() => h.service.authorizeFiringAnswer(maya, firingId)).toThrow(
+      expect.objectContaining({ code: "unavailable" }),
+    );
+  });
+
+  it("refuses firings and answers the moment access is revoked, and the sweep retires the rest", async () => {
+    const view = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    const kept = await h.service.create(jamie, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    seedEndpoint(h.db, { id: "ep-mcp", grantId: "grant-maya", dialect: "mcp" });
+    seedEndpoint(h.db, { id: "ep-chatgpt", grantId: "grant-maya", dialect: "chatgpt" });
+    seedEndpoint(h.db, { id: "ep-jamie", grantId: "grant-jamie", dialect: "mcp" });
+    await fire(h, view.watchId, "1");
+    const firingId = events(h, "grant-maya")[0]!.firing_id;
+
+    h.db.prepare("UPDATE access_grants SET revoked_at = ? WHERE id = 'grant-maya'").run(NOW);
+
+    // Fail-closed at use, before any sweep has run.
+    expect(await fire(h, view.watchId, "2")).toEqual({ fired: false });
+    expect(events(h, "grant-maya")).toHaveLength(1);
+    expect(() => h.service.authorizeFiringAnswer(maya, firingId)).toThrow(
+      expect.objectContaining({ code: "unavailable" }),
+    );
+
+    expect(await h.service.sweepRevokedConnections()).toBe(3);
+
+    const record = h.db
+      .prepare<[string], { status: string; revoked_reason: string | null }>(
+        "SELECT status, revoked_reason FROM subscriptions WHERE access_grant_id = ?",
+      )
+      .get("grant-maya");
+    expect(record).toEqual({ status: "revoked", revoked_reason: CONNECTION_REVOKED_REASON });
+    expect(h.definitions.watches.has(view.watchId)).toBe(false);
+    const endpoints = h.db
+      .prepare<[], { id: string; terminated_reason: string | null }>(
+        "SELECT id, terminated_reason FROM mcp_event_subscriptions ORDER BY id",
+      )
+      .all();
+    expect(endpoints).toEqual([
+      { id: "ep-chatgpt", terminated_reason: "access revoked" },
+      { id: "ep-jamie", terminated_reason: null },
+      { id: "ep-mcp", terminated_reason: "access revoked" },
+    ]);
+    const rows = deliveries(h);
+    // The event queued before revocation is cancelled on both endpoints.
+    expect(rows.filter((row) => row.kind === "event").map((row) => row.status)).toEqual([
+      "cancelled",
+      "cancelled",
+    ]);
+    // Only the standard MCP webhook is told it is over.
+    const terminated = rows.filter((row) => row.kind === "terminated");
+    expect(terminated).toHaveLength(1);
+    expect(terminated[0]).toMatchObject({ event_subscription_id: "ep-mcp", status: "pending" });
+    expect(terminated[0]!.webhook_id).toMatch(/^msg_terminated_/);
+    expect(JSON.parse(terminated[0]!.control_json!)).toEqual({
+      type: "terminated",
+      error: { code: -32024, message: "Forbidden", data: { reason: "Access revoked" } },
+    });
+    // The other connection is untouched, and a second pass finds nothing.
+    expect(h.service.get(jamie, kept.watchId).status).toBe("active");
+    expect(await h.service.sweepRevokedConnections()).toBe(0);
+  });
+
+  it("holds, and does not retire, the watches of a connection that keeps its grant but loses Watches", async () => {
+    const view = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    seedEndpoint(h.db, { id: "ep-mcp", grantId: "grant-maya", dialect: "mcp" });
+    h.db
+      .prepare(
+        "DELETE FROM access_grant_capabilities WHERE grant_id = 'grant-maya' AND capability = 'watches'",
+      )
+      .run();
+
+    // Refused at use, before any sweep has run.
+    expect(await fire(h, view.watchId, "1")).toEqual({ fired: false });
+    // The sweep retires nothing: the grant stands, and the operator may give
+    // the access back.
+    expect(await h.service.sweepRevokedConnections()).toBe(0);
+    expect(
+      h.db
+        .prepare<[], { status: string; revoked_reason: string | null }>(
+          "SELECT status, revoked_reason FROM subscriptions",
+        )
+        .get(),
+    ).toEqual({ status: "active", revoked_reason: null });
+    expect(
+      h.db
+        .prepare<[], { terminated_at: number | null }>(
+          "SELECT terminated_at FROM mcp_event_subscriptions WHERE id = 'ep-mcp'",
+        )
+        .get(),
+    ).toEqual({ terminated_at: null });
+    expect(deliveries(h).filter((row) => row.kind === "terminated")).toEqual([]);
+    // The watch is held with the note that says how to bring it back, and the
+    // connection reads a fixed sentence rather than that note.
+    expect(h.definitions.watches.get(view.watchId)).toMatchObject({
+      status: "paused",
+      note: ANCHOR_CONNECTION_GONE_NOTE,
+    });
+    expect(h.service.get(maya, view.watchId)).toMatchObject({
+      status: "held",
+      heldReason: "Its connection lost Watches or Answer access.",
+    });
+    await expect(h.service.setPaused(maya, view.watchId, false)).rejects.toMatchObject({
+      code: "unavailable",
+    });
+
+    // The operator gives the access back; resuming re-arms the watch.
+    h.db
+      .prepare(
+        `INSERT INTO access_grant_capabilities
+           (grant_id, capability, source_mode, source_ids, release_mode, policy_family_id)
+         VALUES ('grant-maya', 'watches', 'all', '[]', NULL, NULL)`,
+      )
+      .run();
+    expect((await h.service.setPaused(maya, view.watchId, false)).status).toBe("active");
+    expect(h.definitions.watches.get(view.watchId)).toMatchObject({
+      status: "active",
+      note: null,
+    });
+    expect(await fire(h, view.watchId, "2")).toEqual({ fired: true });
+    expect(await h.service.sweepRevokedConnections()).toBe(0);
+    expect(h.definitions.watches.get(view.watchId)?.status).toBe("active");
+  });
+
+  it("retires everything a connection held once its grant expires", async () => {
+    const view = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    seedEndpoint(h.db, { id: "ep-chatgpt", grantId: "grant-maya", dialect: "chatgpt" });
+    h.db.prepare("UPDATE access_grants SET expires_at = ? WHERE id = 'grant-maya'").run(NOW);
+
+    expect(await h.service.sweepRevokedConnections()).toBe(2);
+    expect(h.definitions.watches.has(view.watchId)).toBe(false);
+    expect(
+      h.db
+        .prepare<[], { terminated_reason: string | null }>(
+          "SELECT terminated_reason FROM mcp_event_subscriptions",
+        )
+        .get(),
+    ).toEqual({ terminated_reason: "access revoked" });
+  });
+
+  it("tells a connection why a watch is held in fixed sentences, never its note", async () => {
+    const view = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    const held = (note: string) => {
+      h.definitions.store.setStatus(view.watchId, "paused", note);
+      return h.service.get(maya, view.watchId);
+    };
+
+    expect(held(driftNote("unknown-field:fictional_metric"))).toEqual(
+      expect.objectContaining({
+        status: "held",
+        heldReason:
+          "Omnesis paused it because the data it reads changed shape; the user can resume it in Omnesis.",
+      }),
+    );
+    const failed = held(nodeFailedNote("fictional-node", "timeout"));
+    expect(failed.heldReason).toBe("Omnesis paused it.");
+    expect(JSON.stringify(failed)).not.toContain("fictional-node");
+    expect(held("held by an operator").heldReason).toBe("Omnesis paused it.");
+  });
+
+  it("counts only the watches that still stand against the limit", async () => {
+    const made = [];
+    for (let i = 0; i < MAX_CONNECTION_WATCHES; i += 1) {
+      made.push(
+        await h.service.create(maya, {
+          condition: `Readout ${i} lands.`,
+          idempotencyKey: `k-${i}`,
+        }),
+      );
+    }
+    await expect(
+      h.service.create(maya, { condition: "One more.", idempotencyKey: "k-over" }),
+    ).rejects.toMatchObject({ code: "limit" });
+
+    // A watch that has finished no longer counts.
+    h.definitions.store.setStatus(made[0]!.watchId, "retired", null);
+    await expect(
+      h.service.create(maya, { condition: "One more.", idempotencyKey: "k-over" }),
+    ).resolves.toMatchObject({ condition: "One more." });
+  });
+
+  it("answers that a slow compile is still running, and lets retries join it instead of compiling again", async () => {
+    let release!: () => void;
+    h.compileGate = new Promise((resolve) => (release = resolve));
+    const request = { condition: "A fictional invoice arrives.", idempotencyKey: "first" };
+
+    const first = await h.service.start(maya, request, 10);
+    expect(first).toEqual({ status: "compiling", requestId: "first" });
+    // The same request, and the same sentence under a new id, join the running compile.
+    expect(await h.service.start(maya, request, 10)).toEqual({
+      status: "compiling",
+      requestId: "first",
+    });
+    expect(
+      await h.service.start(
+        maya,
+        { condition: " a fictional invoice ARRIVES. ", idempotencyKey: "second" },
+        10,
+      ),
+    ).toEqual({ status: "compiling", requestId: "first" });
+    expect(h.compileCalls).toBe(1);
+
+    release();
+    const ready = await h.service.start(maya, request, 1_000);
+    expect(ready).toMatchObject({
+      status: "ready",
+      watch: { condition: "A fictional invoice arrives." },
+    });
+    expect(h.compileCalls).toBe(1);
+    expect(h.service.list(maya)).toHaveLength(1);
+  });
+
+  it("says no model is assigned, which a retry cannot fix", async () => {
+    h.noCompiler = true;
+    await expect(
+      h.service.start(maya, { condition: "A fictional invoice arrives.", idempotencyKey: "k" }),
+    ).rejects.toMatchObject({ code: "no_compiler" });
+  });
+
+  it("does not let creates racing past the limit all succeed", async () => {
+    const results = await Promise.allSettled(
+      Array.from({ length: MAX_CONNECTION_WATCHES + 3 }, (_, i) =>
+        h.service.create(maya, { condition: `Readout ${i} lands.`, idempotencyKey: `k-${i}` }),
+      ),
+    );
+
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(
+      MAX_CONNECTION_WATCHES,
+    );
+    const refused = results.filter((result) => result.status === "rejected");
+    expect(refused).toHaveLength(3);
+    for (const result of refused) {
+      expect((result as PromiseRejectedResult).reason).toMatchObject({ code: "limit" });
+    }
+    expect(h.service.list(maya)).toHaveLength(MAX_CONNECTION_WATCHES);
+  });
+
+  it("holds a watch whose connection lost access before its record could be minted", async () => {
+    const view = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    await h.service.delete(maya, view.watchId);
+    // A watch written for the connection while it could still own one, armed
+    // only after it lost access.
+    h.definitions.store.put({
+      id: "w-late",
+      name: "late",
+      status: "active",
+      dsl: {
+        ...(compiledWatch("A readout lands.", "late") as { watch: object }),
+        watch: {
+          ...(compiledWatch("A readout lands.", "late") as { watch: object }).watch,
+          delivery: { kind: "mcp-event", connection: "grant-maya" },
+        },
+      },
+      addedAt: new Date(NOW).toISOString(),
+      fromSeq: 0,
+      note: null,
+      compileRunId: null,
+      requestKey: null,
+      referenceDigest: null,
+    });
+    h.db
+      .prepare("UPDATE access_principals SET revoked_at = ? WHERE id = ?")
+      .run(NOW, maya.principalId);
+
+    expect(await h.anchors.set("w-late")).toBeNull();
+    expect(h.definitions.watches.get("w-late")).toMatchObject({
+      status: "paused",
+      note: ANCHOR_CONNECTION_GONE_NOTE,
+    });
+    // The sweep removes it, since there is no record to revoke.
+    await h.service.sweepRevokedConnections();
+    expect(h.definitions.watches.has("w-late")).toBe(false);
+  });
+
+  describe("an Answer about a firing", () => {
+    async function firing(): Promise<{ watchId: string; firingId: string }> {
+      const view = await h.service.create(maya, {
+        condition: "A readout lands.",
+        idempotencyKey: "k",
+      });
+      await fire(h, view.watchId, "1");
+      return { watchId: view.watchId, firingId: events(h, "grant-maya")[0]!.firing_id };
+    }
+
+    it("leaves only through the firing's own boundary, bound to the firing's task", async () => {
+      const { firingId } = await firing();
+      const authority = h.service.authorizeFiringAnswer(maya, firingId);
+      releasedTask(h, { taskId: "task-1", ...authority, firingId });
+
+      expect(h.service.firingTask(maya, "task-1")).toEqual({
+        firingId,
+        ownerId: "access-grant:grant-maya",
+      });
+      expect(h.service.firingTask(jamie, "task-1")).toBeNull();
+      expect(h.service.conversationInWorkflow("conversation-task-1", authority.workflowId)).toBe(
+        true,
+      );
+      expect(h.service.conversationInWorkflow("conversation-elsewhere", authority.workflowId)).toBe(
+        false,
+      );
+
+      const egress = await h.service.finalizeFiringAnswerEgress(maya, {
+        firingId,
+        taskId: "task-1",
+      });
+      expect(egress?.response).toMatchObject({
+        status: "released",
+        answer: "A wholly fictional readout landed.",
+      });
+      expect(egressRows(h)).toEqual([
+        { task_id: "task-1", endpoint: "/mcp", subscription_firing_id: firingId },
+      ]);
+    });
+
+    it("is not found for a firing or a task that is not this connection's", async () => {
+      const { firingId } = await firing();
+      const authority = h.service.authorizeFiringAnswer(maya, firingId);
+      releasedTask(h, { taskId: "task-1", ...authority, firingId });
+      // A task in the firing's workflow that is not about the firing.
+      releasedTask(h, { taskId: "task-unbound", ...authority });
+
+      expect(() => h.service.authorizeFiringAnswer(jamie, firingId)).toThrow(
+        expect.objectContaining({ code: "not_found" }),
+      );
+      await expect(
+        h.service.finalizeFiringAnswerEgress(jamie, { firingId, taskId: "task-1" }),
+      ).rejects.toMatchObject({ code: "not_found" });
+      await expect(
+        h.service.finalizeFiringAnswerEgress(maya, { firingId, taskId: "task-unbound" }),
+      ).rejects.toMatchObject({ code: "not_found" });
+      expect(egressRows(h)).toEqual([]);
+    });
+
+    it("is refused at release when the grant was revoked while the answer was made", async () => {
+      const { firingId } = await firing();
+      const authority = h.service.authorizeFiringAnswer(maya, firingId);
+      releasedTask(h, { taskId: "task-1", ...authority, firingId });
+
+      h.db.prepare("UPDATE access_grants SET revoked_at = ? WHERE id = 'grant-maya'").run(NOW);
+
+      await expect(
+        h.service.finalizeFiringAnswerEgress(maya, { firingId, taskId: "task-1" }),
+      ).rejects.toMatchObject({ code: "unavailable" });
+      expect(egressRows(h)).toEqual([]);
+    });
+
+    it("is refused at release when the connection lost Answer while the answer was made", async () => {
+      const { firingId } = await firing();
+      const authority = h.service.authorizeFiringAnswer(maya, firingId);
+      releasedTask(h, { taskId: "task-1", ...authority, firingId });
+
+      h.db
+        .prepare(
+          "DELETE FROM access_grant_capabilities WHERE grant_id = 'grant-maya' AND capability = 'answer'",
+        )
+        .run();
+
+      await expect(
+        h.service.finalizeFiringAnswerEgress(maya, { firingId, taskId: "task-1" }),
+      ).rejects.toMatchObject({ code: "unavailable" });
+      expect(egressRows(h)).toEqual([]);
+    });
+
+    it("records the MCP invocation in the commit that releases the answer", async () => {
+      const { firingId } = await firing();
+      const authority = h.service.authorizeFiringAnswer(maya, firingId);
+      releasedTask(h, { taskId: "task-1", ...authority, firingId });
+
+      await h.service.finalizeFiringAnswerEgress(maya, {
+        firingId,
+        taskId: "task-1",
+        mcpInvocationAudit: {
+          accessTokenId: "token-fictional",
+          principalId: maya.principalId,
+          grantId: maya.grantId,
+          grantRevision: 1,
+          credentialId: maya.credentialId,
+          oauthClientId: "client-fictional",
+          capability: "answer",
+          tool: "ask_omnesis",
+          outcome: "ok",
+          requestId: "request-fictional",
+          sourceMode: "all",
+          requireActiveAuthority: false,
+        },
+      });
+
+      expect(
+        h.db
+          .prepare<[], { grant_id: string; event_type: string }>(
+            "SELECT grant_id, event_type FROM access_audit_events WHERE event_type = 'mcp-tool-invoked'",
+          )
+          .all(),
+      ).toEqual([{ grant_id: "grant-maya", event_type: "mcp-tool-invoked" }]);
+    });
+
+    it("derives one request id for a repeat of the same question under the same access", () => {
+      const base = {
+        firingId: "sf_fictional",
+        question: "What landed?",
+        conversationId: undefined,
+        authorizationDigest: "digest-a",
+      };
+      expect(connectionFiringAnswerRequestId(base)).toBe(connectionFiringAnswerRequestId(base));
+      expect(connectionFiringAnswerRequestId({ ...base, question: "What else?" })).not.toBe(
+        connectionFiringAnswerRequestId(base),
+      );
+      expect(
+        connectionFiringAnswerRequestId({ ...base, authorizationDigest: "digest-b" }),
+      ).not.toBe(connectionFiringAnswerRequestId(base));
+      expect(connectionFiringAnswerRequestId({ ...base, conversationId: "conv-1" })).not.toBe(
+        connectionFiringAnswerRequestId(base),
+      );
+    });
+  });
+});

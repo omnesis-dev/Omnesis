@@ -3,7 +3,7 @@
 
 export const MCP_ACCESS_SCOPE = "omnesis:access";
 
-export type AccessCapability = "direct" | "answer" | "notes";
+export type AccessCapability = "direct" | "answer" | "notes" | "watches";
 export type AccessSourceMode = "all" | "allowlist" | "denylist";
 export type AnswerReleaseMode = "reviewed" | "unreviewed";
 export type McpInvocationAuditOutcome = "ok" | "refused" | "cancelled" | "timed_out" | "failed";
@@ -24,7 +24,7 @@ export interface AccessGrantCapability {
 
 export type AccessGrantRuleInput =
   | {
-      capability: "direct" | "notes";
+      capability: "direct" | "notes" | "watches";
       sources: { mode: AccessSourceMode; sourceIds: string[] };
     }
   | {
@@ -95,6 +95,22 @@ export interface AccessAuditListInput {
 }
 
 /** Non-corpus metadata recorded for one authenticated MCP tool invocation. */
+/**
+ * What a watch call was about, for the owner's Audit page: ids and flags the
+ * call itself named or produced, never its arguments or results.
+ */
+export interface McpToolInvocationSubject {
+  watchId?: string;
+  /** The webhook an `events/*` call registered or removed. */
+  webhookId?: string;
+  /** A webhook registered for every watch of the connection rather than one. */
+  allWatches?: boolean;
+  /** What `update_watch` asked for. */
+  paused?: boolean;
+  /** `create_watch` answered while the compile was still running. */
+  compiling?: boolean;
+}
+
 export interface McpToolInvocationAuditInput {
   accessTokenId: string;
   principalId: string;
@@ -109,6 +125,7 @@ export interface McpToolInvocationAuditInput {
   sourceMode: AccessSourceMode;
   /** Successful corpus results must still be authorized at their egress boundary. */
   requireActiveAuthority: boolean;
+  subject?: McpToolInvocationSubject;
   /**
    * The agent host caller a bound connection's call was authorized for. Its
    * grants are fenced at egress beside the connection's own: a grant revoked,

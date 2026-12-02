@@ -17,6 +17,18 @@ final class AccessWireTypesTests: XCTestCase {
         XCTAssertThrowsError(try JSONDecoder().decode(AccessGrantRule.self, from: invalid))
     }
 
+    func testWatchesRuleRoundTripsWithoutReadingOrReleaseAuthority() throws {
+        let rule = AccessGrantRule.watches
+        let data = try JSONEncoder().encode(rule)
+        XCTAssertEqual(try JSONDecoder().decode(AccessGrantRule.self, from: data), rule)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(object["capability"] as? String, "watches")
+        XCTAssertNil(object["release"])
+        XCTAssertEqual((object["sources"] as? [String: Any])?["mode"] as? String, "all")
+        let invalid = Data(#"{"capability":"watches","sources":{"mode":"allowlist","sourceIds":["example:source"]}}"#.utf8)
+        XCTAssertThrowsError(try JSONDecoder().decode(AccessGrantRule.self, from: invalid))
+    }
+
     func testEmptyEffectiveSourceSelectionDoesNotPermitApproval() {
         let known: Set = ["notes:fictional"]
         var selection = AccessSourceSelectionState.newGrant(knownSourceIds: known)

@@ -28,7 +28,7 @@ describe("workflow outcome reporting", () => {
   function subscriptionInput(): CreateSubscriptionMutation {
     return {
       id: "sub_meridian",
-      integrationDeviceId: deviceId,
+      owner: { kind: "device", deviceId },
       ownerId: `device:${deviceId}`,
       workflowId: "wf_meridian",
       clientRequestId: "request-meridian",

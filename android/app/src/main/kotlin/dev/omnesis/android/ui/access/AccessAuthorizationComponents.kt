@@ -278,6 +278,8 @@ internal fun ReviewStep(
         if (permissions.notesEnabled) {
             ReviewRow("Notes", "Save notes; the agent\u2019s name is recorded")
         }
+        // The app offers no Watches choice; a level that already holds it is stated read-only.
+        permissions.watchesSummary(answerOn, overview)?.let { ReviewRow("Watches", it) }
         sharedLevelFootnote(review.otherConnections)?.let {
             Text(it, color = OmTheme.colors.textSecondary)
         }

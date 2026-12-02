@@ -116,7 +116,9 @@ export function SubscriptionApprovalDetail({ approval, busy, error, onApprove, o
     </section>
     <dl class="privacy-meta-grid">
       <div><dt>Owner</dt><dd>${subscriptionIntegrationName(approval)}</dd></div>
-      <div><dt>Owner device</dt><dd>${approval.integrationDevice.name}</dd></div>
+      ${approval.integrationDevice
+        ? html`<div><dt>Owner device</dt><dd>${approval.integrationDevice.name}</dd></div>`
+        : html`<div><dt>Connected app</dt><dd>${approval.connection?.name}</dd></div>`}
       <div><dt>Workflow</dt><dd>${approval.workflow.name}</dd></div>
       <div><dt>Workflow purpose</dt><dd>${approval.workflow.purpose}</dd></div>
       <div><dt>Workflow handle</dt><dd><code>${shortId(approval.workflowHandle)}</code></dd></div>

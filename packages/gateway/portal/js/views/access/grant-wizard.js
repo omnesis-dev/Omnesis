@@ -26,6 +26,7 @@ import {
   releaseError,
   rulesShareSources,
   validateGrantRules,
+  watchesError,
 } from "../../components/grant-builder-state.js";
 
 /**
@@ -35,6 +36,7 @@ import {
  *   label: string, heading: string, blurb?: string, content: unknown,
  *   canContinue: boolean, skipsToReview: boolean,
  * }} [props.leadStep]  the step before permissions, numbered 0.
+ * @param {boolean} [props.offerWatches]  whether the gateway has the Watches Lab feature on.
  */
 export function GrantWizard({
   steps,
@@ -49,6 +51,7 @@ export function GrantWizard({
   onLinkSources = () => {},
   disabled = false,
   requiresAnswer = false,
+  offerWatches = false,
   idPrefix,
   copy,
   review = null,
@@ -100,7 +103,7 @@ export function GrantWizard({
           onRules(nextRules);
           if (nextRules.answer && nextRules.direct) onLinkSources(rulesShareSources(nextRules));
         }} policies=${policies} disabled=${disabled} requiresAnswer=${requiresAnswer}
-          hideLegend idPrefix=${idPrefix} />
+          offerWatches=${offerWatches} hideLegend idPrefix=${idPrefix} />
       `}
 
       ${step === 2 && html`
@@ -111,6 +114,7 @@ export function GrantWizard({
         <${GrantDataPrivacy} value=${rules} onChange=${onRules} sources=${sources}
           policies=${policies} disabled=${disabled}
           linkSources=${linkSources} onLinkSources=${onLinkSources} idPrefix=${idPrefix} />
+        ${watchesError(rules) && html`<p class="access-field-error" role="alert">${watchesError(rules)}</p>`}
         ${releaseError(rules) && html`<p class="access-field-error" role="alert">${releaseError(rules)}</p>`}
       `}
 
@@ -131,6 +135,7 @@ export function GrantWizard({
           disabled=${disabled
             || (step === 0 && !leadStep?.canContinue)
             || (step === 1 && !hasCapability(rules) && !requiresAnswer)
+            || (step === 1 && Boolean(rules.watches) && !rules.answer)
             || (step === 2 && Boolean(ruleError))}
           onClick=${() => onStep(next)}>Continue</button>`}
         ${step === 3 ? finalAction : null}

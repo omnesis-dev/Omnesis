@@ -3267,6 +3267,81 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           device token.
         </p>
 
+        <h3 id="watch-mcp">Watches for MCP agents</h3>
+        <p>
+          An agent connected over MCP can keep its own watches and be woken when they fire. Omnesis
+          pushes each firing to the agent, so this works only with agents that support the MCP
+          Events extension. In ChatGPT, that means Work chats (on the web, and in the desktop app
+          with Cloud selected) and agents that run on their own; ordinary ChatGPT chats do not
+          support it. An agent that cannot be pushed to is not offered watches at all.
+        </p>
+        <p>
+          Watches need the Watches Lab feature on and the <strong>Watches</strong> permission on the
+          agent's access level. The permission requires Answer over every source, because the agent
+          learns what a watch saw only by asking Answer about the firing. An agent that declares
+          Events support in its requests, or that Omnesis recognises as delivering Events without
+          declaring them (ChatGPT does this), then gets five tools: <code>create_watch</code> (one
+          sentence describing what to watch for), <code>list_watches</code>, <code>get_watch</code>,
+          <code>update_watch</code> (pause or resume) and <code>delete_watch</code>. It sees and
+          changes only the watches its own connection created.
+        </p>
+        <p>
+          Turning a sentence into a watch runs the model assigned to the background agent, so assign
+          one under <strong>Settings → Models</strong> first; until then the Watches page says so
+          and the agent is told it cannot create watches. Compiling can take a minute or more. When
+          it takes longer than about 20 seconds, <code>create_watch</code> answers that the watch is
+          still compiling, and calling it again with the same request id returns the watch once it
+          is ready, without starting a second compile.
+        </p>
+        <p>
+          A request appears on the Watches page as soon as an agent makes it: while it compiles,
+          then as an approval or a watch. A request the compiler could not turn into a watch stays
+          listed for a day with the reason, and opening it shows the compiler's transcript. Every
+          watch's page links to how it was compiled; none of this needs the Brain.
+        </p>
+        <p>
+          A new watch is approved the same way as one from OpenClaw or Hermes: your privacy policy's
+          reviewer may approve it, and otherwise it waits for you in the portal. It shares the
+          agent-wake daily limits.
+        </p>
+        <p>
+          To be woken, the agent registers a webhook with <code>events/subscribe</code>: an HTTPS
+          URL and a <code>whsec_</code> signing secret. Before sending anything, the gateway POSTs a
+          signed challenge, which the endpoint must echo back; a URL the connection verified in the
+          last day is not challenged again. The subscription lasts a day by default and at most
+          seven days unless the agent renews it, or until the agent unsubscribes when it asks for no
+          expiry. The gateway never posts to a private or local address and never follows a
+          redirect.
+        </p>
+        <p>
+          When a watch fires, the gateway POSTs an <code>omnesis.watch.fired</code> event to each of
+          the connection's webhooks, signed with the Standard Webhooks scheme and retried for up to
+          15 minutes. A webhook that keeps failing for a day is suspended until the agent subscribes
+          again. The event carries the watch's id, the firing's id, when it fired, the condition the
+          agent wrote and how many items matched; it never carries anything from your data. To learn
+          what happened, the agent calls <code>ask_omnesis</code> with the <code>firingId</code>.
+          That answer is reviewed under the agent's own Answer rule and recorded like any other.
+        </p>
+        <p>
+          The gateway speaks both the published extension
+          (<code>io.modelcontextprotocol/events</code>) and the earlier form ChatGPT implements, and
+          picks the one each request declares. The agent needs to reach the gateway's MCP address
+          from the internet, so connect it through your Omnesis account's public address. The
+          webhooks go outward from the gateway and need no extra setup.
+        </p>
+        <p>
+          <strong>Audit → Watches</strong> shows the webhooks each agent registered and a timeline
+          of its watch calls and of each event the gateway sent, with whether the agent's endpoint
+          accepted it. A question an agent asks about a firing appears under
+          <strong>Audit → Answer</strong>, named after that agent.
+        </p>
+        <p>
+          Removing Watches or Answer from the connection's level holds its watches: they stop firing
+          and are kept, and once the level has that access again you resume them in the portal.
+          Revoking the connection removes its watches within a minute, and each of its webhooks
+          receives a signed <code>terminated</code> message where the dialect supports one.
+        </p>
+
         <h3 id="watch-observing">Observing and debugging</h3>
         <div class="table-wrap">
           <table>

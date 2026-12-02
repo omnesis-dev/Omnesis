@@ -19,11 +19,21 @@ import type { PrivacyPolicyRevisionGuard, RecordedAnswerEgress } from "../privac
 import type { PrivacyReviewRecord } from "@omnesis/types/privacy";
 import type { FiringAnswerEvidence } from "../privacy/firing-evidence.js";
 
+/**
+ * Who owns a record: a paired agent device, or a connected app's access grant.
+ *
+ * Exactly one, as the table's CHECK holds. A device owner is woken over its own
+ * connection; a connection owner is told through its MCP event log.
+ */
+export type SubscriptionOwner =
+  | { readonly kind: "device"; readonly deviceId: string }
+  | { readonly kind: "connection"; readonly grantId: string };
+
 export interface CreateSubscriptionMutation {
   id: string;
   approvalId: string;
   workflowId: string;
-  integrationDeviceId: string;
+  owner: SubscriptionOwner;
   ownerId: string;
   clientRequestId: string;
   requestFingerprint: string;
@@ -85,6 +95,52 @@ export type ReviseSubscriptionMutationResult =
   | { outcome: "not_found" }
   | { outcome: "stale_revision" }
   | { outcome: "terminal" };
+
+export interface SetSubscriptionStatusMutation {
+  subscriptionId: string;
+  owner: SubscriptionOwner;
+  expectedRevision: number;
+  status: "active" | "paused";
+  policyRevision: string;
+  updatedAt: number;
+}
+
+/**
+ * One bounded pass retiring what connections that lost their access still
+ * hold. See `retireConnectionSubscriptions`.
+ */
+export interface RetireConnectionSubscriptionsMutation {
+  now: number;
+  /** At most this many records and this many event endpoints per pass. */
+  limit: number;
+}
+
+export interface RetireConnectionSubscriptionsMutationResult {
+  /** Records revoked this pass, so the caller can remove the watches behind them. */
+  revokedSubscriptionIds: string[];
+  /** Event endpoints terminated this pass. */
+  terminatedEndpoints: number;
+}
+
+/**
+ * The release of a connection's Answer about one of its watch's firings. See
+ * `finalizeConnectionFiringAnswerEgress`.
+ */
+export interface FinalizeConnectionFiringAnswerEgressMutation {
+  grantId: string;
+  firingId: string;
+  taskId: string;
+  egressId: string;
+  recordedAt: number;
+  /** The MCP invocation the answer leaves through, fenced on its live authority. */
+  mcpInvocationAudit?: import("../access/types.js").McpToolInvocationAuditInput;
+  /** Whether the caller declared it accepts Answer citations. */
+  includeCitations?: boolean;
+}
+
+export type FinalizeConnectionFiringAnswerEgressMutationResult =
+  | { outcome: "recorded"; egress: RecordedAnswerEgress }
+  | { outcome: "not_found" | "unavailable" | "task_scope_mismatch" | "task_unreleased" };
 
 export type SetSubscriptionStatusMutationResult =
   | { outcome: "updated"; subscription: SubscriptionDetail }
@@ -163,7 +219,7 @@ export type RecordSubscriptionPrivacyReviewMutationResult =
 
 export interface RevokeSubscriptionMutation {
   subscriptionId: string;
-  integrationDeviceId: string;
+  owner: SubscriptionOwner;
   revokedAt: number;
   /**
    * Why the record was revoked, when something other than a person revoked it.
@@ -285,6 +341,11 @@ export interface FireSubscriptionMutation {
    * finally asks can return a different row, or none.
    */
   observation?: Record<string, unknown>;
+  /**
+   * The short name a connection gave its watch, carried into the event a
+   * connection-owned record writes. Ignored for a device-owned record.
+   */
+  label?: string;
 }
 
 export type FireSubscriptionMutationResult =
@@ -547,7 +608,8 @@ export type RevokeSubscriptionMutationResult =
 
 export interface StoredSubscriptionRow {
   id: string;
-  integration_device_id: string;
+  integration_device_id: string | null;
+  access_grant_id: string | null;
   workflow_id: string;
   current_revision: number;
   status: SubscriptionStatus;
@@ -560,8 +622,11 @@ export interface StoredSubscriptionRow {
   compile_run_id: string | null;
   privacy_categories_json: string;
   policy_revision: string;
-  integration_name: string;
-  integration_kind: string;
+  /** The owning device's name and kind; null for a connection-owned record. */
+  integration_name: string | null;
+  integration_kind: string | null;
+  /** The owning connection's display name; null for a device-owned record. */
+  connection_name: string | null;
   workflow_name: string;
   workflow_purpose: string;
   revoked_at: number | null;
@@ -578,15 +643,17 @@ export interface StoredSubscriptionApprovalRow {
   expires_at: number;
   resolved_at: number | null;
   workflow_id: string;
-  integration_device_id: string;
+  integration_device_id: string | null;
+  access_grant_id: string | null;
   condition_json: string;
   reaction_json: string;
   interpretation_json: string;
   grounding_json: string | null;
   privacy_categories_json: string;
   policy_revision: string;
-  integration_name: string;
-  integration_kind: string;
+  integration_name: string | null;
+  integration_kind: string | null;
+  connection_name: string | null;
   workflow_name: string;
   workflow_purpose: string;
 }

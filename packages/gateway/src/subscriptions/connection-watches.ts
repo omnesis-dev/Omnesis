@@ -1,0 +1,926 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+/**
+ * Watches a connected app owns.
+ *
+ * A connection is an MCP client holding an access grant, with no paired
+ * device. It asks for a watch in prose, exactly as a paired agent does over
+ * `POST /subscriptions`: the same compile, the same definition, the same
+ * anchor among the subscriptions, the same approval by the privacy policy or
+ * the operator. What differs is where a firing goes. A device is woken over its
+ * own connection; a connection is told through its MCP event log, an event that
+ * carries identifiers and the connection's own words and nothing from the
+ * corpus. It learns what the watch saw by asking Answer about the firing, which
+ * is what {@link ConnectionWatchService.authorizeFiringAnswer} admits.
+ *
+ * A watch is named by its Watch V2 definition id, which stays the same when its
+ * anchor is re-minted.
+ */
+
+import { createHash, randomUUID } from "node:crypto";
+import { assertNever, createLogger } from "@omnesis/core";
+import { refusalSentence, type RefusalCode } from "@omnesis/watch";
+import { lastAnchorsOwnedBy, wakeDelivery, type AnchorRow } from "../watch/anchors.js";
+import { isSpentAnchorStatus, isStandingAnchorStatus } from "../watch/anchor-order.js";
+import { ANCHOR_CONNECTION_GONE_NOTE, isUnarmedNote, stoppedCause } from "../watch/health.js";
+import { connectionGrantLive, liveWatchConnection } from "./connection-owner.js";
+import {
+  validateConnectionFiringAnswerAuthority,
+  type ConnectionFiringAnswerAuthority,
+} from "./connection-firing-authority.js";
+import { getSubscriptionCompiledPlan, subscriptionOwnerIdForGrant } from "./store-queries.js";
+import { isWatchV2Plan } from "./watch-v2-plan.js";
+import { SubscriptionServiceError } from "./service.js";
+import type { SubscriptionService, ConnectionSubscriptionCaller } from "./service.js";
+import type { AuthorWatchRequest, AuthorWatchResult } from "../watch/authoring.js";
+import type { StoredWatch, WatchDefinitionStore } from "../watch/definitions.js";
+import type { CompilesInFlight } from "../watch/in-flight-requests.js";
+import type { McpToolInvocationAuditInput } from "../access/types.js";
+import type { RecordedAnswerEgress } from "../privacy/store-types.js";
+import type { WriteGate } from "../write-gate.js";
+import type { Db } from "../data/types.js";
+
+export type { ConnectionFiringAnswerAuthority };
+
+const log = createLogger("gateway:subscriptions").child("connection-watches");
+
+/**
+ * How many watches one connection may keep at once.
+ *
+ * Counted over the watches that still stand — every definition it owns that
+ * has not finished, whose record is not denied, revoked or expired — together
+ * with the creates of its still compiling.
+ */
+export const MAX_CONNECTION_WATCHES = 25;
+
+/** Records and endpoints one sweep pass retires at most. */
+const SWEEP_BATCH = 50;
+
+/** The authenticated connection asking. Resolved by the MCP layer from its bearer. */
+export interface ConnectionCaller {
+  grantId: string;
+  principalId: string;
+  credentialId: string;
+  /** The connection's display name. */
+  connectionName: string;
+}
+
+/** One watch as its connection reads it: its own words and the lifecycle, nothing else. */
+export interface ConnectionWatchView {
+  watchId: string;
+  /** The condition, in the words the connection asked in. */
+  condition: string;
+  label: string | null;
+  status: "pending_approval" | "active" | "paused" | "denied" | "revoked" | "expired" | "held";
+  createdAt: string;
+  lastFiredAt: string | null;
+  firingCount: number;
+  /** Why the gateway stopped it, when `status` is `held`. */
+  heldReason?: string;
+}
+
+export type ConnectionWatchErrorCode =
+  /** The condition could not be compiled; `reasons` say why in a fixed vocabulary. */
+  | "unsupported_condition"
+  /** Nothing decided about the request: compiling is closed or timed out. Retry. */
+  | "busy"
+  /** No model is assigned to compile watches; retrying cannot help until the owner assigns one. */
+  | "no_compiler"
+  /** The request cannot be honoured as asked, and an unchanged retry will not help. */
+  | "conflict"
+  /** The connection already keeps {@link MAX_CONNECTION_WATCHES} standing watches. */
+  | "limit"
+  /** A field is out of bounds. */
+  | "invalid"
+  /** No such watch or firing belongs to this connection. */
+  | "not_found"
+  /** Watches are off, or this connection may not own watches right now. */
+  | "unavailable";
+
+export class ConnectionWatchError extends Error {
+  override readonly name = "ConnectionWatchError";
+
+  constructor(
+    readonly code: ConnectionWatchErrorCode,
+    message: string,
+    /** For `unsupported_condition`: fixed sentences, safe to show the connection. */
+    readonly reasons: readonly string[] = [],
+    readonly refusalCodes: readonly RefusalCode[] = [],
+  ) {
+    super(message);
+  }
+}
+
+/** A task an Answer about one of this connection's firings started. */
+export interface ConnectionFiringTask {
+  firingId: string;
+  /** The owner the task runs under: the firing's record's own. */
+  ownerId: string;
+}
+
+export interface ConnectionWatchServiceDeps {
+  readonly db: Db;
+  readonly writeGate: Pick<
+    WriteGate,
+    "retireConnectionSubscriptions" | "finalizeConnectionFiringAnswerEgress"
+  >;
+  /** A thunk: the subscription service is built after this one. */
+  readonly subscriptions: () => SubscriptionService | undefined;
+  readonly definitions: Pick<WatchDefinitionStore, "list" | "get" | "findByRequestKey">;
+  /** The same authoring path every other asker compiles through. */
+  readonly authorWatch: (input: AuthorWatchRequest) => Promise<AuthorWatchResult>;
+  /** Remove a watch definition and the runtime state it leaves. */
+  readonly retireWatch: (watchId: string) => Promise<void>;
+  /**
+   * Stop a running watch whose connection may not own watches right now, and
+   * say why on the watch. Only a running watch is stopped, so a hold somebody
+   * else wrote first keeps its own reason.
+   */
+  readonly hold?: (watchId: string, note: string) => Promise<void>;
+  /** Whether Watches is enabled in Omnesis Lab. */
+  readonly enabled: () => boolean;
+  /** Whether the gateway is still willing to start a compile. */
+  readonly compiles?: Pick<CompilesInFlight, "open">;
+  readonly now?: () => number;
+}
+
+const MAX_CONDITION_CHARS = 4_000;
+/**
+ * How long `start` waits for a compile before answering that it is still
+ * compiling. Agents give up on a tool call long before a compile can take, and
+ * one that gives up asks again; answering first keeps that retry from
+ * starting a second compile.
+ */
+export const CREATE_WAIT_MS = 20_000;
+/** How long a finished compile's outcome is kept for the retry that collects it. */
+const SETTLED_KEEP_MS = 10 * 60_000;
+
+/** What `start` hands back: the watch, or word that it is still compiling. */
+export type ConnectionWatchStart =
+  { status: "ready"; watch: ConnectionWatchView } | { status: "compiling"; requestId: string };
+
+interface CompileInFlight {
+  promise: Promise<ConnectionWatchView>;
+  requestId: string;
+  conditionKey: string;
+  grantId: string;
+  condition: string;
+  label: string | null;
+  startedAt: number;
+  settledAt: number | null;
+}
+
+/** A watch as the owner's Audit page names it. */
+export interface WatchDescription {
+  watchId: string;
+  condition: string;
+  label: string | null;
+}
+
+/** A connection's request still compiling, for the owner's Watches page. */
+export interface CompilingWatchRequest {
+  grantId: string;
+  requestId: string;
+  condition: string;
+  label: string | null;
+  startedAt: number;
+}
+const MAX_LABEL_CHARS = 200;
+
+export class ConnectionWatchService {
+  private readonly now: () => number;
+  /**
+   * Creates each connection has in flight, counted against its limit while
+   * they compile. Taken and returned synchronously around the await, so two
+   * creates racing on one gateway cannot both pass a limit one of them fills.
+   */
+  private readonly creating = new Map<string, number>();
+  /** Compiles in progress or recently finished, by request key and by sentence. */
+  private readonly compiles = new Map<string, CompileInFlight>();
+  private readonly compilesByCondition = new Map<string, string>();
+
+  constructor(private readonly deps: ConnectionWatchServiceDeps) {
+    this.now = deps.now ?? Date.now;
+  }
+
+  /**
+   * Compile a condition into a watch this connection owns.
+   *
+   * Idempotent on `idempotencyKey` within the connection: a retry returns the
+   * watch the first call made rather than compiling a second one. The record
+   * then waits for the privacy policy or the operator, as an agent's request
+   * does; the returned status says which.
+   */
+  /**
+   * Create a watch, answering within {@link CREATE_WAIT_MS} either way.
+   *
+   * A compile still running then is left to finish, and the agent is told to
+   * ask again with the same request id. A repeat of a request still compiling,
+   * under its own id or with the same sentence under a new one, joins that
+   * compile instead of starting another; once it finishes, a repeat collects
+   * its outcome, refusal included.
+   */
+  async start(
+    caller: ConnectionCaller,
+    input: { condition: string; label?: string; idempotencyKey: string },
+    waitMs: number = CREATE_WAIT_MS,
+  ): Promise<ConnectionWatchStart> {
+    this.forgetSettledCompiles();
+    const requestKey = `grant:${caller.grantId}\u0000${input.idempotencyKey}`;
+    const conditionKey = `grant:${caller.grantId}\u0000${input.condition.trim().toLowerCase()}`;
+    let entry =
+      this.compiles.get(requestKey) ??
+      this.compiles.get(this.compilesByCondition.get(conditionKey) ?? "");
+    if (entry === undefined) {
+      const created: CompileInFlight = {
+        promise: this.create(caller, input),
+        requestId: input.idempotencyKey,
+        conditionKey,
+        grantId: caller.grantId,
+        condition: input.condition.trim(),
+        label: input.label?.trim() || null,
+        startedAt: this.now(),
+        settledAt: null,
+      };
+      created.promise.then(
+        () => (created.settledAt = this.now()),
+        () => (created.settledAt = this.now()),
+      );
+      this.compiles.set(requestKey, created);
+      this.compilesByCondition.set(conditionKey, requestKey);
+      entry = created;
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const waited = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), waitMs);
+      timer.unref?.();
+    });
+    try {
+      const watch = await Promise.race([entry.promise, waited]);
+      return watch === null
+        ? { status: "compiling", requestId: entry.requestId }
+        : { status: "ready", watch };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Every connection's request still compiling, oldest first.
+   *
+   * Held in memory only: a compile does not survive a restart, so a request
+   * that was compiling when the gateway stopped is simply gone, and its agent
+   * asks again.
+   */
+  compiling(): CompilingWatchRequest[] {
+    return [...this.compiles.values()]
+      .filter((entry) => entry.settledAt === null)
+      .sort((a, b) => a.startedAt - b.startedAt)
+      .map(({ grantId, requestId, condition, label, startedAt }) => ({
+        grantId,
+        requestId,
+        condition,
+        label,
+        startedAt,
+      }));
+  }
+
+  /**
+   * A watch as the owner's Audit page names it: its condition and label, or
+   * null for a watch that is gone. For the owner only, so it reads any
+   * connection's watch.
+   */
+  describe(watchId: string): WatchDescription | null {
+    const watch = this.deps.definitions.get(watchId);
+    if (!watch) return null;
+    const declared = wakeDelivery(watch.dsl);
+    return {
+      watchId: watch.id,
+      condition: requestOf(watch) ?? watch.name,
+      label: declared?.kind === "connection" ? declared.label : null,
+    };
+  }
+
+  /** Drop compile outcomes nobody has come back for. */
+  private forgetSettledCompiles(): void {
+    const cutoff = this.now() - SETTLED_KEEP_MS;
+    for (const [key, entry] of this.compiles) {
+      if (entry.settledAt !== null && entry.settledAt < cutoff) {
+        this.compiles.delete(key);
+        if (this.compilesByCondition.get(entry.conditionKey) === key) {
+          this.compilesByCondition.delete(entry.conditionKey);
+        }
+      }
+    }
+  }
+
+  async create(
+    caller: ConnectionCaller,
+    input: { condition: string; label?: string; idempotencyKey: string },
+  ): Promise<ConnectionWatchView> {
+    this.requireAvailable(caller);
+    const condition = input.condition.trim();
+    const label = input.label?.trim();
+    if (condition.length === 0 || condition.length > MAX_CONDITION_CHARS) {
+      throw new ConnectionWatchError(
+        "invalid",
+        `A condition is 1 to ${MAX_CONDITION_CHARS} characters.`,
+      );
+    }
+    if (label !== undefined && (label.length === 0 || label.length > MAX_LABEL_CHARS)) {
+      throw new ConnectionWatchError("invalid", `A label is 1 to ${MAX_LABEL_CHARS} characters.`);
+    }
+    if (input.idempotencyKey.length === 0 || input.idempotencyKey.length > 200) {
+      throw new ConnectionWatchError("invalid", "An idempotency key is 1 to 200 characters.");
+    }
+    // Scoped to the connection, because the key is a name the client chose and
+    // two connections can choose the same one.
+    const requestKey = `grant:${caller.grantId}\u0000${input.idempotencyKey}`;
+    const retried = this.deps.definitions.findByRequestKey(requestKey);
+    if (retried === null) {
+      const inFlight = this.creating.get(caller.grantId) ?? 0;
+      if (this.standingWatchCount(caller.grantId) + inFlight >= MAX_CONNECTION_WATCHES) {
+        throw new ConnectionWatchError(
+          "limit",
+          `A connection keeps at most ${MAX_CONNECTION_WATCHES} watches that have not ended, including any still being created. Delete one first.`,
+        );
+      }
+      if (this.deps.compiles && !this.deps.compiles.open) {
+        throw new ConnectionWatchError(
+          "busy",
+          "This gateway is restarting and did not start compiling. Ask again in a moment.",
+        );
+      }
+      this.creating.set(caller.grantId, inFlight + 1);
+    }
+    let result: AuthorWatchResult;
+    try {
+      result = await this.deps.authorWatch({
+        request: condition,
+        delivery: {
+          kind: "mcp-event",
+          wake: { kind: "connection", grantId: caller.grantId },
+          ...(label === undefined ? {} : { label }),
+        },
+        authoredBy: "integration",
+        requestKey,
+      });
+    } finally {
+      if (retried === null) {
+        const left = (this.creating.get(caller.grantId) ?? 1) - 1;
+        if (left > 0) this.creating.set(caller.grantId, left);
+        else this.creating.delete(caller.grantId);
+      }
+    }
+    switch (result.status) {
+      case "timed-out":
+        throw new ConnectionWatchError(
+          "busy",
+          "The model did not finish compiling this watch in time. Try again.",
+        );
+      case "no-compiler":
+        throw new ConnectionWatchError(
+          "no_compiler",
+          "This gateway has no model assigned for compiling watches.",
+        );
+      case "refused":
+        // The closed vocabulary and nothing else: the compiler reads the corpus
+        // while it works, so its own words about a refusal can quote what it
+        // read. Those stay in the gateway log.
+        log.warn(
+          `Refused a connection's watch (${result.codes.join(", ")}): ${result.reasons.join("; ")}`,
+        );
+        throw new ConnectionWatchError(
+          "unsupported_condition",
+          "That condition could not be compiled into a watch.",
+          result.codes.map(refusalSentence),
+          result.codes,
+        );
+      case "conflict":
+        throw new ConnectionWatchError("conflict", result.because);
+      case "unarmed":
+      case "installed":
+        return this.viewOne(caller.grantId, result.watch);
+    }
+  }
+
+  /** Every watch this connection keeps, newest first. */
+  list(caller: ConnectionCaller): ConnectionWatchView[] {
+    this.requireEnabled();
+    const records = this.records(caller.grantId);
+    const fired = this.firingStats(caller.grantId);
+    return this.ownedWatches(caller.grantId).map((watch) =>
+      view(watch, records.get(watch.id) ?? null, fired.get(watch.id)),
+    );
+  }
+
+  /** One watch this connection keeps; `not_found` for anything else. */
+  get(caller: ConnectionCaller, watchId: string): ConnectionWatchView {
+    this.requireEnabled();
+    return this.viewOne(caller.grantId, this.owned(caller.grantId, watchId));
+  }
+
+  /**
+   * Pause or resume a watch. A paused watch's firings are not carried; resuming
+   * needs the approval it already had to still stand.
+   *
+   * Resuming also re-arms a watch Omnesis held because its record could not be
+   * made — the connection lost Watches or Answer for a while, say — once the
+   * connection may own watches again.
+   */
+  async setPaused(
+    caller: ConnectionCaller,
+    watchId: string,
+    paused: boolean,
+  ): Promise<ConnectionWatchView> {
+    this.requireAvailable(caller);
+    let watch = this.owned(caller.grantId, watchId);
+    if (!paused && watch.status === "paused" && isUnarmedNote(watch.note)) {
+      watch = await this.rearm(caller.grantId, watch);
+    }
+    const anchor = this.records(caller.grantId).get(watchId);
+    if (anchor === undefined || (anchor.status !== "active" && anchor.status !== "paused")) {
+      throw new ConnectionWatchError(
+        "conflict",
+        "Only an approved watch can be paused or resumed.",
+      );
+    }
+    const status = paused ? "paused" : "active";
+    if (anchor.status !== status) {
+      try {
+        await this.subscriptionService().update(subscriptionCaller(caller), anchor.subscriptionId, {
+          expectedRevision: anchor.revision,
+          status,
+        });
+      } catch (error) {
+        throw mapSubscriptionError(error);
+      }
+    }
+    return this.viewOne(caller.grantId, watch);
+  }
+
+  /** Withdraw the watch: revoke its record, then remove its definition. */
+  async delete(caller: ConnectionCaller, watchId: string): Promise<void> {
+    this.requireEnabled();
+    this.owned(caller.grantId, watchId);
+    const anchor = this.records(caller.grantId).get(watchId);
+    if (anchor !== undefined && isStandingAnchorStatus(anchor.status)) {
+      try {
+        await this.subscriptionService().revoke(subscriptionCaller(caller), anchor.subscriptionId);
+      } catch (error) {
+        throw mapSubscriptionError(error);
+      }
+    }
+    // After the revoke, not before: a revoke that failed must leave the watch
+    // whole, and the record is the authority on whether it did.
+    await this.deps.retireWatch(watchId);
+  }
+
+  /**
+   * Whether this connection may ask Answer about one firing, and what that
+   * Answer may start from.
+   *
+   * A reader-side check of everything the firing's disclosure rests on, made
+   * at the moment of asking: the firing belongs to a record this connection
+   * owns, the connection may still own watches, the record is active on the
+   * revision that fired, its approval stands, the firing was not blocked, and
+   * every document it named still exists. Anything else is `not_found` for a
+   * firing the connection does not own and `unavailable` for one it does.
+   */
+  authorizeFiringAnswer(
+    caller: ConnectionCaller,
+    firingId: string,
+  ): ConnectionFiringAnswerAuthority {
+    this.requireEnabled();
+    const result = validateConnectionFiringAnswerAuthority(
+      this.deps.db,
+      caller.grantId,
+      firingId,
+      this.now(),
+    );
+    switch (result.outcome) {
+      case "authorized":
+        return result.authority;
+      case "not_found":
+        throw new ConnectionWatchError("not_found", "No such firing.");
+      case "unavailable":
+        throw new ConnectionWatchError("unavailable", "This firing can no longer be asked about.");
+      default:
+        return assertNever(result);
+    }
+  }
+
+  /**
+   * Whether a client-named conversation belongs to the workflow every Answer
+   * about a firing runs in. A question about a firing continues only that
+   * firing's own conversations.
+   */
+  conversationInWorkflow(conversationId: string, workflowId: string): boolean {
+    return (
+      this.deps.db
+        .prepare<[string, string], { found: number }>(
+          "SELECT 1 AS found FROM answer_conversations WHERE id = ? AND workflow_id = ?",
+        )
+        .get(conversationId, workflowId) !== undefined
+    );
+  }
+
+  /**
+   * The firing an Answer task was started about, when it is one of this
+   * connection's; null for any other task. A reader-side lookup that decides
+   * only which owner to read the task under — its release is checked again by
+   * {@link finalizeFiringAnswerEgress}.
+   */
+  firingTask(caller: ConnectionCaller, taskId: string): ConnectionFiringTask | null {
+    const ownerId = subscriptionOwnerIdForGrant(caller.grantId);
+    const row = this.deps.db
+      .prepare<[string, string, string], { subscription_firing_id: string }>(
+        `SELECT t.subscription_firing_id
+           FROM answer_tasks t
+           JOIN subscription_firings f ON f.id = t.subscription_firing_id
+           JOIN subscriptions s ON s.id = f.subscription_id
+          WHERE t.id = ? AND t.owner_id = ? AND s.access_grant_id = ?`,
+      )
+      .get(taskId, ownerId, caller.grantId);
+    return row ? { firingId: row.subscription_firing_id, ownerId } : null;
+  }
+
+  /**
+   * Release an Answer about one of this connection's firings.
+   *
+   * The firing's authority, the task's binding to that firing, the MCP
+   * invocation's own authority and the egress ledger are settled in one writer
+   * transaction. Null when the task has not reached a release decision.
+   */
+  async finalizeFiringAnswerEgress(
+    caller: ConnectionCaller,
+    input: {
+      firingId: string;
+      taskId: string;
+      includeCitations?: boolean;
+      mcpInvocationAudit?: McpToolInvocationAuditInput;
+    },
+  ): Promise<RecordedAnswerEgress | null> {
+    this.requireEnabled();
+    const result = await this.deps.writeGate.finalizeConnectionFiringAnswerEgress({
+      grantId: caller.grantId,
+      firingId: input.firingId,
+      taskId: input.taskId,
+      egressId: `egress_${randomUUID()}`,
+      recordedAt: this.now(),
+      ...(input.mcpInvocationAudit ? { mcpInvocationAudit: input.mcpInvocationAudit } : {}),
+      ...(input.includeCitations ? { includeCitations: true } : {}),
+    });
+    switch (result.outcome) {
+      case "recorded":
+        return result.egress;
+      case "task_unreleased":
+        return null;
+      case "not_found":
+      case "task_scope_mismatch":
+        throw new ConnectionWatchError("not_found", "No such firing.");
+      case "unavailable":
+        throw new ConnectionWatchError("unavailable", "This firing can no longer be asked about.");
+      default:
+        return assertNever(result);
+    }
+  }
+
+  /**
+   * Bring connections' watches into line with their access.
+   *
+   * A connection whose grant or principal is revoked or expired is gone: its
+   * records are revoked, its event endpoints terminated, and its watches
+   * removed. A connection whose grant stands but no longer carries Watches and
+   * Answer is not gone — an operator editing a level can give them back — so
+   * its watches are only held with a note saying so, and resuming one brings it
+   * back once the access returns. Its records and endpoints are left alone; its
+   * firings and deliveries are refused at use.
+   *
+   * One bounded pass, for a periodic caller. Nothing waits on it to be safe —
+   * every use already checks access at that moment — so a pass that leaves
+   * work behind only leaves it for the next. Returns how many records and
+   * endpoints it retired.
+   */
+  async sweepRevokedConnections(): Promise<number> {
+    const now = this.now();
+    const result = await this.deps.writeGate.retireConnectionSubscriptions({
+      now,
+      limit: SWEEP_BATCH,
+    });
+    const removals = new Set<string>();
+    const currentRevision = this.deps.db.prepare<[string], { current_revision: number }>(
+      "SELECT current_revision FROM subscriptions WHERE id = ?",
+    );
+    for (const subscriptionId of result.revokedSubscriptionIds) {
+      const revision = currentRevision.get(subscriptionId)?.current_revision;
+      const plan =
+        revision === undefined
+          ? null
+          : getSubscriptionCompiledPlan(this.deps.db, subscriptionId, revision);
+      if (plan && isWatchV2Plan(plan)) removals.add(plan.predicate.watchId);
+    }
+    // A watch whose record was never minted — its connection went before it
+    // was — has no record to revoke, and is found by its definition. Each
+    // grant is asked once per pass, however many watches it has.
+    const grants = new Map<string, "gone" | "held" | "live">();
+    const holds: string[] = [];
+    for (const watch of this.deps.definitions.list()) {
+      const declared = wakeDelivery(watch.dsl);
+      if (declared?.kind !== "connection") continue;
+      let state = grants.get(declared.grantId);
+      if (state === undefined) {
+        state = !connectionGrantLive(this.deps.db, declared.grantId, now)
+          ? "gone"
+          : liveWatchConnection(this.deps.db, declared.grantId, now) === null
+            ? "held"
+            : "live";
+        grants.set(declared.grantId, state);
+      }
+      if (state === "gone") removals.add(watch.id);
+      else if (state === "held" && watch.status === "active") holds.push(watch.id);
+    }
+    for (const watchId of removals) {
+      try {
+        await this.deps.retireWatch(watchId);
+      } catch (error) {
+        log.warn(
+          `could not remove watch ${watchId} of a connection that is gone: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+    if (this.deps.hold) {
+      for (const watchId of holds) {
+        try {
+          await this.deps.hold(watchId, ANCHOR_CONNECTION_GONE_NOTE);
+        } catch (error) {
+          log.warn(
+            `could not hold watch ${watchId} of a connection without Watches or Answer: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        }
+      }
+    }
+    const retired = result.revokedSubscriptionIds.length + result.terminatedEndpoints;
+    if (retired > 0 || removals.size > 0 || holds.length > 0) {
+      log.info(
+        `retired ${result.revokedSubscriptionIds.length} record(s), ${result.terminatedEndpoints} event endpoint(s) and ${removals.size} watch(es) of connections that are gone; held ${holds.length} watch(es) of connections without Watches or Answer`,
+      );
+    }
+    return retired;
+  }
+
+  private requireEnabled(): void {
+    if (!this.deps.enabled()) {
+      throw new ConnectionWatchError("unavailable", "Watches are off on this gateway.");
+    }
+  }
+
+  private requireAvailable(caller: ConnectionCaller): void {
+    this.requireEnabled();
+    if (liveWatchConnection(this.deps.db, caller.grantId, this.now()) === null) {
+      throw new ConnectionWatchError(
+        "unavailable",
+        "This connection is not allowed to keep watches. It needs Watches and Answer.",
+      );
+    }
+  }
+
+  private subscriptionService(): SubscriptionService {
+    const service = this.deps.subscriptions();
+    if (!service) throw new ConnectionWatchError("unavailable", "Watches are unavailable.");
+    return service;
+  }
+
+  /** The watches whose delivery block names this connection, newest first. */
+  private ownedWatches(grantId: string): StoredWatch[] {
+    return this.deps.definitions.list().filter((watch) => ownedBy(watch, grantId));
+  }
+
+  private owned(grantId: string, watchId: string): StoredWatch {
+    const watch = this.deps.definitions.get(watchId);
+    if (!watch || !ownedBy(watch, grantId)) {
+      throw new ConnectionWatchError("not_found", "No such watch.");
+    }
+    return watch;
+  }
+
+  /** The last record each of this connection's watches held, by watch. */
+  private records(grantId: string): Map<string, AnchorRow> {
+    return lastAnchorsOwnedBy(this.deps.db, { kind: "connection", grantId });
+  }
+
+  /**
+   * How many of this connection's watches still stand: not finished, and not
+   * left behind a record that was denied, revoked or expired.
+   */
+  private standingWatchCount(grantId: string): number {
+    const records = this.records(grantId);
+    return this.ownedWatches(grantId).filter((watch) => {
+      if (watch.status === "retired") return false;
+      const record = records.get(watch.id);
+      return record === undefined || !isSpentAnchorStatus(record.status);
+    }).length;
+  }
+
+  /** How often each of this connection's watches fired, and when last; one grouped read. */
+  private firingStats(grantId: string, watchId?: string): Map<string, FiringStats> {
+    const rows =
+      watchId === undefined
+        ? this.deps.db
+            .prepare<[string], FiringStatsRow>(
+              `SELECT watch_id, COUNT(*) AS count, MAX(occurred_at) AS last FROM mcp_events
+                WHERE access_grant_id = ? GROUP BY watch_id`,
+            )
+            .all(grantId)
+        : this.deps.db
+            .prepare<[string, string], FiringStatsRow>(
+              `SELECT watch_id, COUNT(*) AS count, MAX(occurred_at) AS last FROM mcp_events
+                WHERE access_grant_id = ? AND watch_id = ? GROUP BY watch_id`,
+            )
+            .all(grantId, watchId);
+    return new Map(rows.map((row) => [row.watch_id, { count: row.count, last: row.last }]));
+  }
+
+  private viewOne(grantId: string, watch: StoredWatch): ConnectionWatchView {
+    return view(
+      watch,
+      this.records(grantId).get(watch.id) ?? null,
+      this.firingStats(grantId, watch.id).get(watch.id),
+    );
+  }
+
+  /**
+   * Arm a watch Omnesis held for want of a record, through the same authoring
+   * path that made it: a retry of its own request finds the stored watch and
+   * mints its record, which lifts the hold.
+   */
+  private async rearm(grantId: string, watch: StoredWatch): Promise<StoredWatch> {
+    if (watch.requestKey === null) {
+      throw new ConnectionWatchError("conflict", "This watch cannot be resumed; create it again.");
+    }
+    const declared = wakeDelivery(watch.dsl);
+    const label = declared?.kind === "connection" ? declared.label : null;
+    const result = await this.deps.authorWatch({
+      request: requestOf(watch) ?? watch.name,
+      delivery: {
+        kind: "mcp-event",
+        wake: { kind: "connection", grantId },
+        ...(label === null ? {} : { label }),
+      },
+      authoredBy: "integration",
+      requestKey: watch.requestKey,
+    });
+    if (result.status !== "installed") {
+      throw new ConnectionWatchError(
+        "unavailable",
+        "This watch could not be resumed yet. Try again in a moment.",
+      );
+    }
+    return result.watch;
+  }
+}
+
+interface FiringStats {
+  count: number;
+  last: number | null;
+}
+
+interface FiringStatsRow extends FiringStats {
+  watch_id: string;
+}
+
+/** The connection as the subscription service names a caller. */
+function subscriptionCaller(caller: ConnectionCaller): ConnectionSubscriptionCaller {
+  return { kind: "connection", grantId: caller.grantId };
+}
+
+function ownedBy(watch: StoredWatch, grantId: string): boolean {
+  const declared = wakeDelivery(watch.dsl);
+  return declared?.kind === "connection" && declared.grantId === grantId;
+}
+
+/** The request a watch was compiled from: the connection's own words. */
+function requestOf(watch: StoredWatch): string | null {
+  const query = (watch.dsl as { watch?: { nl_query?: unknown } } | null)?.watch?.nl_query;
+  return typeof query === "string" && query.trim().length > 0 ? query.trim() : null;
+}
+
+/** One watch as its connection reads it. */
+function view(
+  watch: StoredWatch,
+  record: AnchorRow | null,
+  fired: FiringStats | undefined,
+): ConnectionWatchView {
+  const declared = wakeDelivery(watch.dsl);
+  return {
+    watchId: watch.id,
+    condition: requestOf(watch) ?? watch.name,
+    label: declared?.kind === "connection" ? declared.label : null,
+    ...statusOf(watch, record?.status ?? null),
+    createdAt: watch.addedAt,
+    lastFiredAt: fired?.last == null ? null : new Date(fired.last).toISOString(),
+    firingCount: fired?.count ?? 0,
+  };
+}
+
+/**
+ * Why a held watch is held, in one of a few fixed sentences.
+ *
+ * Never the watch's own note: notes are written for the operator and can name
+ * nodes, diagnostic codes and the gateway's internals, none of which is the
+ * connected app's to read.
+ */
+const HELD_REASONS = {
+  connection: "Its connection lost Watches or Answer access.",
+  drifted:
+    "Omnesis paused it because the data it reads changed shape; the user can resume it in Omnesis.",
+  unminted: "Omnesis could not finish setting it up; resuming it tries again.",
+  other: "Omnesis paused it.",
+} as const;
+
+/**
+ * The status a connection reads, from the definition and its record.
+ *
+ * A definition the runtime stopped is `held`, whatever its record says, because
+ * it evaluates nothing. A retired one has finished — its horizon passed, or it
+ * fired the one time it was written to — and reads as `expired`.
+ */
+function statusOf(
+  watch: StoredWatch,
+  recordStatus: string | null,
+): Pick<ConnectionWatchView, "status" | "heldReason"> {
+  switch (stoppedCause(watch, false)) {
+    case "retired":
+      return { status: "expired" };
+    case "unarmed":
+      return {
+        status: "held",
+        heldReason:
+          watch.note === ANCHOR_CONNECTION_GONE_NOTE
+            ? HELD_REASONS.connection
+            : HELD_REASONS.unminted,
+      };
+    case "drifted":
+      return { status: "held", heldReason: HELD_REASONS.drifted };
+    case "failed":
+    case "held":
+      return { status: "held", heldReason: HELD_REASONS.other };
+    case null:
+      break;
+  }
+  switch (recordStatus) {
+    case "pending_approval":
+    case "active":
+    case "paused":
+    case "denied":
+    case "revoked":
+    case "expired":
+      return { status: recordStatus };
+    default:
+      return { status: "held", heldReason: HELD_REASONS.unminted };
+  }
+}
+
+/**
+ * The client request id of an Answer about a connection's firing.
+ *
+ * Derived rather than taken from the client, so a repeat of the identical
+ * question about the identical firing, in the same conversation and under the
+ * same access, collapses onto the turn already running instead of starting a
+ * second one. The access is part of it because the task's answer was made
+ * under that scope: after the connection's access changes, the same question
+ * is a new one.
+ */
+export function connectionFiringAnswerRequestId(input: {
+  firingId: string;
+  question: string;
+  conversationId: string | undefined;
+  authorizationDigest: string;
+}): string {
+  const digest = createHash("sha256")
+    .update(
+      JSON.stringify([
+        input.firingId,
+        input.question,
+        input.conversationId ?? null,
+        input.authorizationDigest,
+      ]),
+      "utf8",
+    )
+    .digest("hex");
+  return `subscription_${digest.slice(0, 48)}`;
+}
+
+function mapSubscriptionError(error: unknown): Error {
+  if (!(error instanceof SubscriptionServiceError)) return error as Error;
+  if (error.code === "not_found") return new ConnectionWatchError("not_found", "No such watch.");
+  if (error.code === "watch_unavailable" || error.code === "semantic_unavailable") {
+    return new ConnectionWatchError("unavailable", error.message);
+  }
+  return new ConnectionWatchError("conflict", error.message);
+}

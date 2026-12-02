@@ -206,7 +206,20 @@ import {
   finalizeSubscriptionFiringAnswerEgress,
   expireSubscriptions,
   reconcileSubscriptionsPolicy,
+  retireConnectionSubscriptions,
+  finalizeConnectionFiringAnswerEgress,
 } from "../subscriptions/store-mutations.js";
+import {
+  claimWebhookDeliveries,
+  pruneMcpEvents,
+  settleWebhookDelivery,
+  subscribeWebhook,
+  unsubscribeWebhook,
+  type ClaimedWebhookDelivery,
+  type WebhookAttemptOutcome,
+  type WebhookSubscribeInput,
+  type WebhookSubscribeResult,
+} from "../mcp/events/store.js";
 import {
   pruneActivityRetentionBatch,
   reclaimActivityRetentionPages,
@@ -752,6 +765,9 @@ import type {
   ResolveSubscriptionApprovalMutation,
   RevokeSubscriptionMutation,
   ReviseSubscriptionMutation,
+  RetireConnectionSubscriptionsMutation,
+  FinalizeConnectionFiringAnswerEgressMutation,
+  SetSubscriptionStatusMutation,
   SettleSubscriptionEvaluationMutation,
   SettleSubscriptionDeliveryMutation,
   UseSubscriptionFiringAnswerAuthorityMutation,
@@ -1881,17 +1897,8 @@ export const writerHandlers = {
     settleAnswerCompletionDelivery(db, input),
   "subscriptions.create": (db: Db, input: CreateSubscriptionMutation) =>
     createSubscription(db, input),
-  "subscriptions.setStatus": (
-    db: Db,
-    input: {
-      subscriptionId: string;
-      integrationDeviceId: string;
-      expectedRevision: number;
-      status: "active" | "paused";
-      policyRevision: string;
-      updatedAt: number;
-    },
-  ) => setSubscriptionStatus(db, input),
+  "subscriptions.setStatus": (db: Db, input: SetSubscriptionStatusMutation) =>
+    setSubscriptionStatus(db, input),
   "subscriptions.resolveApproval": (db: Db, input: ResolveSubscriptionApprovalMutation) =>
     resolveSubscriptionApproval(db, input),
   "subscriptions.privacyReviewRecord": (db: Db, input: RecordSubscriptionPrivacyReviewMutation) =>
@@ -1931,6 +1938,23 @@ export const writerHandlers = {
     input: FinalizeSubscriptionFiringAnswerEgressMutation,
   ) => finalizeSubscriptionFiringAnswerEgress(db, input),
   "subscriptions.expire": (db: Db, now: number): number => expireSubscriptions(db, now),
+  "subscriptions.retireConnections": (db: Db, input: RetireConnectionSubscriptionsMutation) =>
+    retireConnectionSubscriptions(db, input),
+  "subscriptions.connectionAnswerEgressFinalize": (
+    db: Db,
+    input: FinalizeConnectionFiringAnswerEgressMutation,
+  ) => finalizeConnectionFiringAnswerEgress(db, input),
+  "mcpEvents.subscribe": (db: Db, input: WebhookSubscribeInput): WebhookSubscribeResult =>
+    subscribeWebhook(db, input),
+  "mcpEvents.unsubscribe": (db: Db, input: { id: string; grantId: string; now: number }) =>
+    unsubscribeWebhook(db, input),
+  "mcpEvents.claim": (db: Db, input: { now: number; limit: number }): ClaimedWebhookDelivery[] =>
+    claimWebhookDeliveries(db, input),
+  "mcpEvents.settle": (
+    db: Db,
+    input: { deliveryId: string; attempts: number; outcome: WebhookAttemptOutcome; now: number },
+  ) => settleWebhookDelivery(db, input),
+  "mcpEvents.prune": (db: Db, input: { now: number; limit: number }) => pruneMcpEvents(db, input),
   "subscriptions.reconcilePolicy": (db: Db, policyRevision: string, reconciledAt: number): number =>
     reconcileSubscriptionsPolicy(db, policyRevision, reconciledAt),
   "cognition.bootstrapMarkProcessed": (db: Db, docIds: readonly string[], nowIso: string): number =>

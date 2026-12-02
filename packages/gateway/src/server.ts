@@ -41,6 +41,7 @@ import { PortalSignals } from "./portal-signals/hub.js";
 import { isLoopbackIp, markRelayRequestExposure } from "./http/client-ip.js";
 
 import { labFeatureEnabled } from "./lab/store.js";
+import { createVerificationAdmission } from "./mcp/events/server.js";
 import { LabService } from "./lab/service.js";
 import { mountLabRoutes } from "./http/routes/lab.js";
 
@@ -200,6 +201,7 @@ import { mountPrivacyRoutes } from "./http/routes/privacy.js";
 import { mountInstructionsRoutes } from "./http/routes/instructions.js";
 import { OperatorInstructionsStore } from "./instructions/store.js";
 import { DirectMcpExecutionBoundary } from "./mcp/direct-execution-boundary.js";
+import { mountMcpWatchActivityRoutes } from "./http/routes/mcp-watch-activity.js";
 import { mountMcpStreamableRoutes, type McpHttpRuntime } from "./http/routes/mcp-streamable.js";
 import { mountOAuthAccessRoutes } from "./http/routes/oauth-access.js";
 import { mountLegacyMcpCutoverRoute } from "./http/routes/legacy-mcp-cutover.js";
@@ -389,6 +391,11 @@ export function createServer(
      * Undefined outside experimental mode — the routes are not mounted at all.
      */
     watchV2Routes?: import("./http/routes/watch.js").WatchV2RoutesDeps;
+    /** The watches connected apps own, read when an MCP request needs them. */
+    connectionWatches?: () =>
+      import("./subscriptions/connection-watches.js").ConnectionWatchService | undefined;
+    /** Where MCP Events webhooks are sent; present when the delivery drain runs. */
+    mcpEventsTransport?: import("./mcp/events/webhook-transport.js").WebhookTransport;
     searchPipeline?: SearchPipeline;
     getDecision?: () => import("@omnesis/core").DecisionCapability | null;
     recordCaptureDecisionSpend?: (modelId: string, inputTokens: number) => Promise<void>;
@@ -2196,7 +2203,26 @@ export function createServer(
     recordDirectAuditEvent: async (input) => {
       await w.appendDirectAuditEvent(input);
     },
+    ...(opts?.connectionWatches ? { connectionWatches: opts.connectionWatches } : {}),
+    ...(opts?.connectionWatches && opts.mcpEventsTransport
+      ? {
+          mcpEvents: {
+            db,
+            writer: w,
+            transport: opts.mcpEventsTransport,
+            isEnabled: () => labFeatureEnabled(db, "watches"),
+            admitVerification: createVerificationAdmission(),
+          },
+        }
+      : {}),
   });
+  if (opts?.connectionWatches) {
+    mountMcpWatchActivityRoutes(app, {
+      db,
+      isEnabled: () => labFeatureEnabled(db, "watches"),
+      connectionWatches: opts.connectionWatches,
+    });
+  }
   opts?.onMcpHttpRuntime?.(mcpHttpRuntime);
   mountPrivacyRoutes(app, agentDeps, () => portalSignals.publish("answers"));
   // OMNESIS.md. Defaulted from `configDir` the same way the privacy policy
@@ -2535,6 +2561,7 @@ export function createServer(
     getBudgetSettings: opts?.getBudgetSettings,
     startBootstrap: opts?.startBootstrap,
     io: opts?.io,
+    isWatchesEnabled: () => labFeatureEnabled(db, "watches"),
   });
 
   // /admin/cognition/spend — per-mechanism spend telemetry. Deliberately

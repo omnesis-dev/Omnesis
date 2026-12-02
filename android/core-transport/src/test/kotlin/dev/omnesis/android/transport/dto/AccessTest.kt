@@ -19,6 +19,16 @@ class AccessTest {
         }
     }
 
+    @Test fun watches_rules_round_trip_without_corpus_read_access() {
+        val json = """{"capability":"watches","sources":{"mode":"all","sourceIds":[]}}"""
+        val rule = OmnesisJson.decodeFromString<AccessGrantRule>(json)
+        assertEquals(AccessGrantRule.watches(), rule)
+        assertEquals(OmnesisJson.parseToJsonElement(json), OmnesisJson.parseToJsonElement(OmnesisJson.encodeToString(AccessGrantRule.serializer(), rule)))
+        assertThrows(IllegalArgumentException::class.java) {
+            AccessGrantRule(AccessCapability.WATCHES, AccessSourceBoundary(AccessSourceMode.ALLOWLIST, listOf("example:source")))
+        }
+    }
+
     private val allowlist = AccessSourceBoundary(AccessSourceMode.ALLOWLIST, listOf("notes:fictional"))
     private val denylist = AccessSourceBoundary(AccessSourceMode.DENYLIST, listOf("files:fictional"))
 

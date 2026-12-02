@@ -3,6 +3,11 @@
 
 import { z } from "zod";
 
+import {
+  WATCHES_NEED_ANSWER_MESSAGE,
+  watchesLackAnswerOverEverySource,
+} from "../../access/store-rules.js";
+
 export const oauthRegisterBody = z
   .object({
     client_name: z
@@ -88,18 +93,16 @@ const accessSources = z
       });
     }
   });
+/** Notes and Watches name no sources: neither reads the corpus. */
+const noAccessSources = z
+  .object({ mode: z.literal("all"), sourceIds: z.array(z.string()).length(0) })
+  .strict();
 const accessRules = z
   .array(
     z.discriminatedUnion("capability", [
       z.object({ capability: z.literal("direct"), sources: accessSources }).strict(),
-      z
-        .object({
-          capability: z.literal("notes"),
-          sources: z
-            .object({ mode: z.literal("all"), sourceIds: z.array(z.string()).length(0) })
-            .strict(),
-        })
-        .strict(),
+      z.object({ capability: z.literal("notes"), sources: noAccessSources }).strict(),
+      z.object({ capability: z.literal("watches"), sources: noAccessSources }).strict(),
       z
         .object({
           capability: z.literal("answer"),
@@ -113,8 +116,11 @@ const accessRules = z
     ]),
   )
   .min(1)
-  .max(3)
-  .refine((rules) => new Set(rules.map((rule) => rule.capability)).size === rules.length);
+  .max(4)
+  .refine((rules) => new Set(rules.map((rule) => rule.capability)).size === rules.length)
+  .refine((rules) => !watchesLackAnswerOverEverySource(rules), {
+    message: WATCHES_NEED_ANSWER_MESSAGE,
+  });
 
 const accessName = z.string().trim().min(1).max(120);
 

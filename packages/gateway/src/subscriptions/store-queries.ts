@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { assertNever } from "@omnesis/core";
 import { externalAgentIdentity } from "../privacy/presentation.js";
 import { getDocumentTitlesAndSources } from "../data/repositories/DocumentRepository.js";
 import { isWatchV2Plan, watchV2FiringSeq } from "./watch-v2-plan.js";
@@ -33,6 +34,7 @@ import type {
   SubscriptionEvaluationDetail,
   SubscriptionEvaluationPromptContext,
   SubscriptionEvaluationStatus,
+  SubscriptionOwner,
   ValidateSubscriptionFiringAnswerAuthorityResult,
 } from "./store-types.js";
 import type { SubscriptionCompiledPlan } from "./store-codecs.js";
@@ -50,6 +52,42 @@ export const DEFAULT_SUBSCRIPTION_EVALUATION_LIMIT = 20;
  */
 export function subscriptionOwnerId(deviceId: string): string {
   return `device:${deviceId}`;
+}
+
+/** The same, for a record a connected app's access grant asked for. */
+export function subscriptionOwnerIdForGrant(grantId: string): string {
+  return `access-grant:${grantId}`;
+}
+
+/** The owner id of either kind of owner. */
+export function subscriptionOwnerIdOf(owner: SubscriptionOwner): string {
+  switch (owner.kind) {
+    case "device":
+      return subscriptionOwnerId(owner.deviceId);
+    case "connection":
+      return subscriptionOwnerIdForGrant(owner.grantId);
+    default:
+      return assertNever(owner);
+  }
+}
+
+/**
+ * The SQL condition that a record of `alias` belongs to `owner`, and its one
+ * parameter. One spelling for every owner-scoped read and write, so a record a
+ * connection owns can never be reached through a device's id or the reverse.
+ */
+export function subscriptionOwnerPredicate(
+  owner: SubscriptionOwner,
+  alias = "s",
+): { sql: string; param: string } {
+  switch (owner.kind) {
+    case "device":
+      return { sql: `${alias}.integration_device_id = ?`, param: owner.deviceId };
+    case "connection":
+      return { sql: `${alias}.access_grant_id = ?`, param: owner.grantId };
+    default:
+      return assertNever(owner);
+  }
 }
 
 /**
@@ -252,12 +290,13 @@ const NOT_AN_OPERATOR_WATCH_ANCHOR = `(
 )`;
 
 const CURRENT_SUBSCRIPTION_SELECT = `
-  SELECT s.id, s.integration_device_id, s.workflow_id,
+  SELECT s.id, s.integration_device_id, s.access_grant_id, s.workflow_id,
          s.current_revision,
          s.status, s.created_at, s.updated_at, s.expires_at, s.revoked_at,
          r.condition_json, r.reaction_json, r.interpretation_json,
          cr.id AS compile_run_id, r.privacy_categories_json, r.policy_revision,
          d.name AS integration_name, d.kind AS integration_kind,
+         ag.name AS connection_name,
          w.name AS workflow_name, w.purpose AS workflow_purpose,
          (SELECT COUNT(*) FROM subscription_firings f WHERE f.subscription_id = s.id)
            AS firing_count,
@@ -266,7 +305,9 @@ const CURRENT_SUBSCRIPTION_SELECT = `
     FROM subscriptions s
     JOIN subscription_revisions r
       ON r.subscription_id = s.id AND r.revision = s.current_revision
-    JOIN devices d ON d.id = s.integration_device_id
+    -- Exactly one owner is set, so exactly one of these finds a row.
+    LEFT JOIN devices d ON d.id = s.integration_device_id
+    LEFT JOIN access_grants ag ON ag.id = s.access_grant_id
     JOIN answer_workflows w ON w.id = s.workflow_id
     -- The compile run is projected through the ledger rather than read off the
     -- revision, so the id resolves to null once the run ages out of a
@@ -359,7 +400,7 @@ export function projectSubscription(row: StoredSubscriptionRow): SubscriptionSum
     interpretedCondition: externalInterpretation,
     workflowId: row.workflow_id,
     workflowHandle: row.workflow_id,
-    integration: externalAgentIdentity(row.integration_name, "token"),
+    integration: externalAgentIdentity(row.integration_name ?? row.connection_name, "token"),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     expiresAt: row.expires_at ?? 0,
@@ -380,7 +421,7 @@ export function projectApprovalSummary(
     revision: row.revision,
     revisionId: String(row.revision),
     workflowHandle: row.workflow_id,
-    integration: externalAgentIdentity(row.integration_name, "token"),
+    integration: externalAgentIdentity(row.integration_name ?? row.connection_name, "token"),
     interpretedCondition: parseStoredSubscriptionJson(
       subscriptionInterpretationCodec,
       row.interpretation_json,
@@ -430,11 +471,7 @@ function projectSubscriptionDetail(
       "privacy categories",
     ),
     policyRevision: row.policy_revision,
-    integrationDevice: {
-      id: row.integration_device_id,
-      name: row.integration_name,
-      kind: row.integration_kind,
-    },
+    ...projectOwner(row),
     workflow: {
       id: row.workflow_id,
       name: row.workflow_name,
@@ -443,41 +480,66 @@ function projectSubscriptionDetail(
   };
 }
 
-export function getSubscriptionForDevice(
+/** The owner half of a detail: exactly one of a device and a connection. */
+function projectOwner(
+  row: Pick<
+    StoredSubscriptionRow,
+    | "integration_device_id"
+    | "access_grant_id"
+    | "integration_name"
+    | "integration_kind"
+    | "connection_name"
+  >,
+): Pick<SubscriptionDetail, "integrationDevice" | "connection"> {
+  if (row.integration_device_id !== null) {
+    return {
+      integrationDevice: {
+        id: row.integration_device_id,
+        name: row.integration_name ?? "",
+        kind: row.integration_kind ?? "",
+      },
+      connection: null,
+    };
+  }
+  return {
+    integrationDevice: null,
+    connection: { grantId: row.access_grant_id ?? "", name: row.connection_name ?? "" },
+  };
+}
+
+export function getSubscriptionForOwner(
   db: Db,
   subscriptionId: string,
-  integrationDeviceId: string,
+  owner: SubscriptionOwner,
   now = Number.NEGATIVE_INFINITY,
 ): SubscriptionDetail | null {
+  const predicate = subscriptionOwnerPredicate(owner);
   const row = db
     .prepare<[string, string], StoredSubscriptionRow>(
       `${CURRENT_SUBSCRIPTION_SELECT}
-       WHERE s.id = ? AND s.integration_device_id = ?`,
+       WHERE s.id = ? AND ${predicate.sql}`,
     )
-    .get(subscriptionId, integrationDeviceId);
+    .get(subscriptionId, predicate.param);
   if (!row) return null;
   return projectSubscriptionDetail(db, row, now);
 }
 
-export function listSubscriptionsForDevice(
-  db: Db,
-  integrationDeviceId: string,
-): SubscriptionSummary[] {
+export function listSubscriptionsForOwner(db: Db, owner: SubscriptionOwner): SubscriptionSummary[] {
+  const predicate = subscriptionOwnerPredicate(owner);
   return db
     .prepare<[string], StoredSubscriptionRow>(
       `${CURRENT_SUBSCRIPTION_SELECT}
-       WHERE s.integration_device_id = ? AND ${NOT_AN_OPERATOR_WATCH_ANCHOR}
+       WHERE ${predicate.sql} AND ${NOT_AN_OPERATOR_WATCH_ANCHOR}
        ORDER BY s.updated_at DESC, s.id`,
     )
-    .all(integrationDeviceId)
+    .all(predicate.param)
     .map(projectSubscription);
 }
 
 export function getSubscriptionForRequest(
   db: Db,
-  ownerId: string,
   clientRequestId: string,
-  integrationDeviceId: string,
+  owner: SubscriptionOwner,
   now = Number.NEGATIVE_INFINITY,
 ): { requestFingerprint: string; subscription: SubscriptionDetail } | null {
   const row = db
@@ -485,9 +547,9 @@ export function getSubscriptionForRequest(
       `SELECT id, request_fingerprint FROM subscriptions
         WHERE owner_id = ? AND client_request_id = ?`,
     )
-    .get(ownerId, clientRequestId);
+    .get(subscriptionOwnerIdOf(owner), clientRequestId);
   if (!row) return null;
-  const subscription = getSubscriptionForDevice(db, row.id, integrationDeviceId, now);
+  const subscription = getSubscriptionForOwner(db, row.id, owner, now);
   return subscription ? { requestFingerprint: row.request_fingerprint, subscription } : null;
 }
 
@@ -550,15 +612,18 @@ export function getSubscriptionById(
 const APPROVAL_SELECT = `
   SELECT a.id, a.subscription_id, a.revision, a.status, a.created_at,
          a.expires_at, a.resolved_at, r.workflow_id, s.integration_device_id,
+         s.access_grant_id,
          r.condition_json, r.reaction_json, r.interpretation_json, r.grounding_json,
          r.privacy_categories_json, r.policy_revision,
          d.name AS integration_name, d.kind AS integration_kind,
+         ag.name AS connection_name,
          w.name AS workflow_name, w.purpose AS workflow_purpose
     FROM subscription_approvals a
     JOIN subscriptions s ON s.id = a.subscription_id
     JOIN subscription_revisions r
       ON r.subscription_id = a.subscription_id AND r.revision = a.revision
-    JOIN devices d ON d.id = s.integration_device_id
+    LEFT JOIN devices d ON d.id = s.integration_device_id
+    LEFT JOIN access_grants ag ON ag.id = s.access_grant_id
     JOIN answer_workflows w ON w.id = r.workflow_id
 `;
 
@@ -602,11 +667,7 @@ export function getSubscriptionApproval(
       "privacy categories",
     ),
     policyRevision: row.policy_revision,
-    integrationDevice: {
-      id: row.integration_device_id,
-      name: row.integration_name,
-      kind: row.integration_kind,
-    },
+    ...projectOwner(row),
     workflow: {
       id: row.workflow_id,
       name: row.workflow_name,
@@ -661,14 +722,22 @@ export function listPendingOperatorWatchApprovalIds(
           AND (
                 CASE WHEN json_valid(r.reaction_json)
                      THEN json_extract(r.reaction_json, '$.kind') END = 'ios-push'
-                -- A Watch V2 anchor also carries the operator's own authority:
-                -- the DSL delivery block is the grant. It is discriminated on
-                -- the plan rather than the reaction, because its reaction is
-                -- an agent workflow — the same shape as an integration's own
-                -- subscription, which must wait for a privacy decision.
-                OR CASE WHEN json_valid(r.compiled_plan_json)
-                        THEN json_extract(r.compiled_plan_json, '$.predicate.kind') END
-                     = 'watch-v2'
+                -- A Watch V2 anchor the operator wrote also carries their own
+                -- authority: the DSL delivery block is the grant. It is
+                -- discriminated on the plan rather than the reaction, because
+                -- its reaction is an agent workflow — the same shape as an
+                -- integration's own subscription, which must wait for a
+                -- privacy decision. So must an anchor an integration or a
+                -- connection asked for: nobody has agreed to it yet.
+                OR (
+                  CASE WHEN json_valid(r.compiled_plan_json)
+                       THEN json_extract(r.compiled_plan_json, '$.predicate.kind') END
+                    = 'watch-v2'
+                  AND COALESCE(
+                        json_extract(r.compiled_plan_json, '$.predicate.authoredBy'),
+                        'operator'
+                      ) <> 'integration'
+                )
               )
         ORDER BY a.created_at, a.id`,
     )

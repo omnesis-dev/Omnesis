@@ -11,10 +11,12 @@ import type {
   AccessAuditEvent,
   AccessAuditListInput,
   McpToolInvocationAuditInput,
+  McpToolInvocationSubject,
 } from "./types.js";
 
 const AUDIT_FIELD_MAX_LENGTH = 128;
-const SAFE_AUDIT_FIELD = /^[A-Za-z0-9_.:-]+$/;
+/** Tool names, MCP method names such as `events/subscribe`, and request ids are kept as written. */
+const SAFE_AUDIT_FIELD = /^[A-Za-z0-9_.:/-]+$/;
 
 /** Append one durable MCP invocation event without retaining arguments or results. */
 export function recordMcpToolInvocationAudit(
@@ -52,6 +54,7 @@ export function recordMcpToolInvocationAudit(
               })),
             }
           : {}),
+        ...(input.subject ? { subject: boundedSubject(input.subject) } : {}),
       },
       now,
     });
@@ -189,6 +192,16 @@ function hasActiveAuthority(db: Db, input: McpToolInvocationAuditInput, now: num
  * malformed or oversized values so an external header can never turn the
  * access ledger into storage for arbitrary content.
  */
+function boundedSubject(subject: McpToolInvocationSubject): McpToolInvocationSubject {
+  return {
+    ...(subject.watchId === undefined ? {} : { watchId: boundedAuditField(subject.watchId) }),
+    ...(subject.webhookId === undefined ? {} : { webhookId: boundedAuditField(subject.webhookId) }),
+    ...(subject.allWatches === undefined ? {} : { allWatches: subject.allWatches === true }),
+    ...(subject.paused === undefined ? {} : { paused: subject.paused === true }),
+    ...(subject.compiling === undefined ? {} : { compiling: subject.compiling === true }),
+  };
+}
+
 function boundedAuditField(value: string): string {
   if (value.length > 0 && value.length <= AUDIT_FIELD_MAX_LENGTH && SAFE_AUDIT_FIELD.test(value)) {
     return value;

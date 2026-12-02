@@ -660,6 +660,7 @@ function App() {
           <${AccessView}
             authorizationId=${route.accessAuthorizationId}
             completeInPortal
+            offerWatches=${lab.watches}
           />
         </main>
       </div>
@@ -887,6 +888,8 @@ function App() {
               conversationId=${route.conversationId}
               taskId=${route.taskId}
               directTab=${route.directTab ?? false}
+              watchesTab=${route.watchesTab ?? false}
+              watchesAvailable=${lab.watches === true}
               directSessionId=${route.directSessionId ?? null}
               waitingAnswers=${attention.answers.count}
             />`
@@ -897,6 +900,7 @@ function App() {
               watchApprovalId=${route.watchApprovalId}
               watchId=${route.watchId}
               watchFiringId=${route.watchFiringId}
+              watchCompileId=${route.watchCompileId ?? null}
             />`
           : route.view === "debug"
           ? html`<${DebugView} tab=${route.tab} graphParams=${route.graph} dataParams=${route.data} sqlParams=${route.sql} experimental=${experimental} lab=${lab} developer=${developer} cognitionTab=${route.cognitionTab} cognitionId=${route.cognitionId} calendarId=${route.calendarId} watchDebugId=${route.watchDebugId} watchDebugSeq=${route.watchDebugSeq} />`

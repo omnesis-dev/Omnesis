@@ -8091,6 +8091,22 @@ final class PreviewSnapshotTests: XCTestCase {
         )
     }
 
+    /// A watch owned by a connected app names the connection where a
+    /// device-owned one names its owner device.
+    func testPrivacySubscriptionApprovalConnectedApp() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalConnectionDetail
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(
+            view,
+            name: "111tsf-privacy-subscription-connected-app",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
     func testPrivacySubscriptionApprovalLoading() {
         let view = NavigationStack {
             PrivacySubscriptionApprovalDetailView(previewLoading: true)

@@ -1,0 +1,292 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import * as z from "zod/v4";
+import { WATCH_FIRED_EVENT } from "./events/protocol.js";
+import type { McpServer } from "@modelcontextprotocol/server";
+import type {
+  ConnectionWatchStart,
+  ConnectionWatchView,
+} from "../subscriptions/connection-watches.js";
+
+/**
+ * Watch tools for an MCP connection granted Watches access: create, list,
+ * read, pause or resume, and delete the watches this connection owns.
+ *
+ * A watch is a standing question Omnesis evaluates as new data arrives. When
+ * it fires, a connection that subscribed to the `omnesis.watch.fired` event
+ * is told so, with identifiers only; what the watch saw comes from asking
+ * Answer about the firing.
+ */
+
+export const WATCHES_MCP_INSTRUCTIONS =
+  "Use create_watch when the user wants to be told later about something that has not happened yet in their data, " +
+  "such as an email, message or event arriving. Write the condition as one plain sentence about the user's data. " +
+  "The watch may need the user's approval in Omnesis before it starts. " +
+  "Subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method, which registers a webhook); when a watch fires, Omnesis POSTs that event, carrying the watchId and firingId, to it. To learn what happened, " +
+  "call ask_omnesis with that firingId. Keep what to do about a firing in your own instructions: Omnesis does not store them. " +
+  "Use list_watches, get_watch, update_watch (pause or resume) and delete_watch to manage watches you created.";
+
+const watchId = z.string().min(1).max(128);
+
+export const createWatchInputSchema = z.strictObject({
+  condition: z
+    .string()
+    .min(1)
+    .max(2_000)
+    .refine((value) => value.trim().length > 0, "Condition must not be blank.")
+    .describe("What to watch for, as one sentence about the user's data."),
+  label: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe("A short name for the watch, shown to the user and carried in each firing."),
+  requestId: z
+    .string()
+    .min(8)
+    .max(160)
+    .regex(/^[A-Za-z0-9._:-]+$/u)
+    .describe("Stable idempotency key. Reuse it when retrying the same request."),
+});
+
+export const watchIdInputSchema = z.strictObject({ watchId });
+
+export const updateWatchInputSchema = z.strictObject({
+  watchId,
+  paused: z.boolean().describe("true pauses the watch; false resumes it."),
+});
+
+const watchViewSchema = z.object({
+  watchId: z.string(),
+  condition: z.string(),
+  label: z.string().nullable(),
+  status: z.enum(["pending_approval", "active", "paused", "denied", "revoked", "expired", "held"]),
+  createdAt: z.string(),
+  lastFiredAt: z.string().nullable(),
+  firingCount: z.number().int().nonnegative(),
+  heldReason: z.string().optional(),
+});
+
+/**
+ * What `create_watch` returns: the watch, or word that it is still compiling.
+ * One object schema rather than a union, because a tool's output schema is an
+ * object; a compiling answer carries only its status and request id.
+ */
+const createWatchOutputSchema = watchViewSchema.partial().extend({
+  status: z.enum([
+    "compiling",
+    "pending_approval",
+    "active",
+    "paused",
+    "denied",
+    "revoked",
+    "expired",
+    "held",
+  ]),
+  requestId: z.string().optional(),
+});
+
+export interface McpWatchClient {
+  create(input: {
+    condition: string;
+    label?: string;
+    requestId: string;
+  }): Promise<ConnectionWatchStart>;
+  list(): Promise<ConnectionWatchView[]>;
+  get(watchId: string): Promise<ConnectionWatchView>;
+  setPaused(watchId: string, paused: boolean): Promise<ConnectionWatchView>;
+  delete(watchId: string): Promise<void>;
+}
+
+/** A refusal the agent can act on, phrased from fixed sentences only. */
+export class McpWatchToolError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "McpWatchToolError";
+  }
+}
+
+const STATUS_TEXT: Record<ConnectionWatchView["status"], string> = {
+  pending_approval: "waiting for the user's approval in Omnesis",
+  active: "active",
+  paused: "paused",
+  denied: "denied by the user or their privacy policy",
+  revoked: "deleted",
+  expired: "expired",
+  held: "held: it cannot fire until the problem named in heldReason is fixed",
+};
+
+function describe(view: ConnectionWatchView): string {
+  const name = view.label ?? view.condition;
+  return `Watch ${view.watchId} (${name}) is ${STATUS_TEXT[view.status]}.`;
+}
+
+function failure(error: unknown) {
+  return {
+    content: [
+      {
+        type: "text" as const,
+        text:
+          error instanceof McpWatchToolError
+            ? error.message
+            : "Omnesis could not complete this watch request. Try again later.",
+      },
+    ],
+    isError: true,
+  };
+}
+
+/**
+ * Said with every watch create_watch returns. A watch reaches its agent only
+ * through a webhook the agent registered, and agents have been seen creating a
+ * watch and never subscribing, which leaves it firing to nobody.
+ */
+function subscribeReminder(watchId: string): string {
+  return (
+    `It reaches you only through a webhook: unless one you registered already covers all your watches, ` +
+    `subscribe to the ${WATCH_FIRED_EVENT} event for watchId ${watchId} through your client's event subscription (the MCP events/subscribe method).`
+  );
+}
+
+const writeAnnotations = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+};
+const readAnnotations = { ...writeAnnotations, readOnlyHint: true };
+
+export function registerWatchMcpTools(server: McpServer, client: McpWatchClient): void {
+  server.registerTool(
+    "create_watch",
+    {
+      title: "WATCHES — Create a watch",
+      description:
+        "Ask Omnesis to watch the user's incoming data for a condition and emit an omnesis.watch.fired event each time it is met. " +
+        "Compiling a condition runs a model and can take a minute or more. If it is not done within about 20 seconds this returns status compiling: " +
+        "call create_watch again with the same requestId and condition to collect the watch; that never starts a second compile. " +
+        "The watch may wait for the user's approval in Omnesis. To be woken when it fires, subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method).",
+      inputSchema: createWatchInputSchema,
+      outputSchema: createWatchOutputSchema,
+      annotations: writeAnnotations,
+    },
+    async (args) => {
+      try {
+        const started = await client.create({
+          condition: args.condition.trim(),
+          ...(args.label ? { label: args.label.trim() } : {}),
+          requestId: args.requestId,
+        });
+        if (started.status === "compiling") {
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: "Omnesis is still compiling this watch. Call create_watch again with the same requestId and condition in about a minute to get it.",
+              },
+            ],
+            structuredContent: { status: "compiling" as const, requestId: started.requestId },
+          };
+        }
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: `${describe(started.watch)} ${subscribeReminder(started.watch.watchId)}`,
+            },
+          ],
+          structuredContent: started.watch,
+        };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+  server.registerTool(
+    "list_watches",
+    {
+      title: "WATCHES — List your watches",
+      description: "List the watches this connection created, with their status.",
+      inputSchema: z.strictObject({}),
+      outputSchema: z.object({ watches: z.array(watchViewSchema) }),
+      annotations: readAnnotations,
+    },
+    async () => {
+      try {
+        const watches = await client.list();
+        const text =
+          watches.length === 0
+            ? "This connection has no watches."
+            : watches.map((view) => describe(view)).join("\n");
+        return { content: [{ type: "text" as const, text }], structuredContent: { watches } };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+  server.registerTool(
+    "get_watch",
+    {
+      title: "WATCHES — Get a watch",
+      description: "Read one watch this connection created.",
+      inputSchema: watchIdInputSchema,
+      outputSchema: watchViewSchema,
+      annotations: readAnnotations,
+    },
+    async ({ watchId: id }) => {
+      try {
+        const view = await client.get(id);
+        return {
+          content: [{ type: "text" as const, text: describe(view) }],
+          structuredContent: view,
+        };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+  server.registerTool(
+    "update_watch",
+    {
+      title: "WATCHES — Pause or resume a watch",
+      description:
+        "Pause or resume a watch this connection created. To change what a watch looks for, delete it and create a new one.",
+      inputSchema: updateWatchInputSchema,
+      outputSchema: watchViewSchema,
+      annotations: writeAnnotations,
+    },
+    async ({ watchId: id, paused }) => {
+      try {
+        const view = await client.setPaused(id, paused);
+        return {
+          content: [{ type: "text" as const, text: describe(view) }],
+          structuredContent: view,
+        };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+  server.registerTool(
+    "delete_watch",
+    {
+      title: "WATCHES — Delete a watch",
+      description: "Delete a watch this connection created. It stops firing at once.",
+      inputSchema: watchIdInputSchema,
+      outputSchema: z.object({ watchId: z.string(), deleted: z.literal(true) }),
+      annotations: { ...writeAnnotations, destructiveHint: true },
+    },
+    async ({ watchId: id }) => {
+      try {
+        await client.delete(id);
+        return {
+          content: [{ type: "text" as const, text: `Watch ${id} was deleted.` }],
+          structuredContent: { watchId: id, deleted: true as const },
+        };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+}

@@ -5768,6 +5768,53 @@ extension PreviewMocks {
         policyRevision: subscriptionApprovalDetail.policyRevision
     )
 
+    /// A watch request owned by a connected app — an MCP connection whose
+    /// access level holds Watches — rather than by a paired agent device, so
+    /// the approval names the connection instead of an owner device.
+    static let subscriptionApprovalConnectionDetail = PrivacySubscriptionApprovalDetail(
+        id: "subscription-approval-juniper",
+        subscriptionId: "subscription-juniper",
+        workflowHandle: "workflow-juniper",
+        integration: PrivacyExternalAgent(
+            displayName: "Juniper Notes",
+            narrativeName: "Juniper Notes",
+            connectionName: "Juniper Notes on the studio laptop",
+            source: .principal
+        ),
+        status: "pending",
+        interpretedCondition: PrivacyInterpretedCondition(
+            summary: "A Riverside Estate invoice arrives with a due date"
+        ),
+        interpretation: PrivacyInterpretedCondition(
+            summary: "A Riverside Estate invoice arrives with a due date"
+        ),
+        workflowId: "workflow-juniper",
+        integrationDeviceId: nil,
+        integrationDevice: nil,
+        connection: PrivacySubscriptionConnection(
+            grantId: "grant-juniper-example",
+            name: "Juniper Notes on the studio laptop"
+        ),
+        workflow: PrivacySubscriptionWorkflow(
+            id: "workflow-juniper",
+            name: "Invoice reminders",
+            purpose: "Remind the owner about fictional invoices before they fall due"
+        ),
+        revisionId: "subscription-revision-juniper-001",
+        revision: 1,
+        createdAt: 1_900_000_000_000,
+        expiresAt: 0,
+        resolvedAt: nil,
+        condition: PrivacySubscriptionCondition(
+            description: "an invoice from Riverside Estate that names a due date"
+        ),
+        reaction: PrivacySubscriptionReaction(
+            instruction: "Tell the owner the amount and the due date in one sentence."
+        ),
+        categories: ["finance"],
+        policyRevision: "policy-revision-example-002"
+    )
+
     /// What a watch's record actually sent. The first names the journal event a
     /// `watchFirings` entry also names, so the merged ledger folds the two into
     /// one row; the second names none, which is a record written before the

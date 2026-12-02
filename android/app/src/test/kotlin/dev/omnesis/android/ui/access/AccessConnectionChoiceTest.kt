@@ -431,6 +431,105 @@ class AccessConnectionChoiceTest {
         assertEquals(1, review.otherConnections)
     }
 
+    /* ── Watches: carried, never chosen ── */
+
+    @Test fun a_new_level_copied_from_a_connection_with_watches_keeps_them() {
+        val form = AccessAuthorizationForm.initial(
+            request(),
+            overview(),
+            proposal(match = match(levelId = null, rules = watchesRules)),
+        )
+        assertTrue(form.watchesHeld)
+        val selection = form.selection(request(), overview()) as AccessAuthorizationSelection.NewConnection
+        assertEquals(AccessConnectionLevel.New("Fictional reading", watchesRules), selection.level)
+        val review = reviewSummary(request(), overview(), form)
+        assertEquals("Keep its own watches", review.permissions.watchesSummary(true, overview()))
+    }
+
+    @Test fun narrowing_answer_or_switching_it_off_gives_watches_up_and_the_review_says_so() {
+        val form = AccessAuthorizationForm.initial(
+            request(),
+            overview(),
+            proposal(match = match(levelId = null, rules = watchesRules)),
+        )
+        val known = setOf("notes:fictional", "files:fictional")
+        val narrowed = form.copy(answerSources = form.answerSources.setAllowed("files:fictional", false))
+        val narrowedRules = requireNotNull(narrowed.ownRules(request(), overview()))
+        assertFalse(narrowedRules.any { it.capability == AccessCapability.WATCHES })
+        assertEquals(
+            "Removed: Watches needs Answer over every source",
+            narrowed.watchesSummary(answerOn = true, overview = overview()),
+        )
+        // Unchecking and rechecking returns to every source, so Watches is kept again.
+        val restored = narrowed.copy(answerSources = narrowed.answerSources.setAllowed("files:fictional", true))
+        assertTrue(restored.keepsWatches(answerOn = true, known = known))
+
+        val noAnswer = form.copy(answerEnabled = false, notesEnabled = true)
+        val noAnswerRules = requireNotNull(noAnswer.ownRules(request(), overview()))
+        assertEquals(listOf(AccessGrantRule.notes()), noAnswerRules)
+        assertEquals(
+            "Removed: Watches needs Answer over every source",
+            noAnswer.watchesSummary(answerOn = false, overview = overview()),
+        )
+    }
+
+    @Test fun rules_without_watches_neither_gain_them_nor_show_a_watches_line() {
+        val form = AccessAuthorizationForm.initial(request(), overview(), proposal(match = match(levelId = null)))
+        assertFalse(form.watchesHeld)
+        val rules = requireNotNull(form.ownRules(request(), overview()))
+        assertFalse(rules.any { it.capability == AccessCapability.WATCHES })
+        assertNull(form.watchesSummary(answerOn = true, overview = overview()))
+        // A fresh form, with Answer on over every source, still does not invent Watches.
+        val fresh = AccessAuthorizationForm(
+            answerEnabled = true,
+            answerSources = AccessSourceSelectionState(mode = AccessSourceMode.ALL),
+            policyFamilyId = "policy_example",
+        )
+        assertFalse(fresh.keepsWatches(answerOn = true, known = setOf("notes:fictional")))
+        assertFalse(
+            requireNotNull(fresh.ownRules(request(), overview())).any { it.capability == AccessCapability.WATCHES },
+        )
+    }
+
+    @Test fun an_existing_level_or_a_replaced_connection_with_watches_states_them_read_only() {
+        val watching = overview().let { base ->
+            base.copy(
+                principals = base.principals + principal(
+                    "principal_watch",
+                    "Watch agent",
+                    grant("grant_watch", 4, "level_watch", watchesRules, 4_000),
+                ),
+                levels = base.levels + AccessLevelSummary("level_watch", "Watching", 1, watchesRules, 1),
+            )
+        }
+        val base = AccessAuthorizationForm.initial(request(), watching, proposal())
+        assertFalse(base.watchesHeld)
+
+        val existing = base.copy(connection = base.connection?.copy(levelId = "level_watch"))
+        val existingReview = reviewSummary(request(), watching, existing)
+        assertEquals("Watching", existingReview.accessLevel)
+        assertEquals("Keep its own watches", existingReview.permissions.watchesSummary(true, watching))
+
+        val replace = base.copy(connection = base.connection?.copy(replacing = true, connectionId = "principal_watch"))
+        val replaceReview = reviewSummary(request(), watching, replace)
+        assertEquals("Watch agent", replaceReview.connectionName)
+        assertEquals("Keep its own watches", replaceReview.permissions.watchesSummary(true, watching))
+
+        val research = base.copy(connection = base.connection?.copy(levelId = "level_research"))
+        assertNull(reviewSummary(request(), watching, research).permissions.watchesSummary(true, watching))
+    }
+
+    @Test fun a_gateway_without_proposals_carries_watches_into_the_connect_selection() {
+        val reconnect = AccessReconnectProposal(
+            matchedBy = "client",
+            principal = AccessReconnectPrincipal("principal_example", "Fictional research agent"),
+            grant = grant("grant_example", 2, null, watchesRules, null),
+        )
+        val form = AccessAuthorizationForm.initial(request(), overview(), reconnect = reconnect)
+        val selection = form.selection(request(), overview()) as AccessAuthorizationSelection.Connect
+        assertEquals(watchesRules, selection.rules)
+    }
+
     /* ── A gateway that predates connections ── */
 
     @Test fun a_gateway_without_proposals_keeps_the_connect_flow() {
@@ -452,6 +551,14 @@ class AccessConnectionChoiceTest {
         assertNull(review.accessLevel)
         assertEquals("Fictional assistant", reviewSummary(request(), overview(), form).connectionName)
     }
+
+    private val watchesRules = listOf(
+        AccessGrantRule.answer(
+            AccessSourceBoundary(AccessSourceMode.ALL, emptyList()),
+            AccessAnswerRelease.reviewed("policy_example"),
+        ),
+        AccessGrantRule.watches(),
+    )
 
     private val researchRules = listOf(
         AccessGrantRule.answer(

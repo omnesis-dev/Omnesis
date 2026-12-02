@@ -997,6 +997,43 @@ describe("privacy exchange presentation", () => {
     withDevices.close();
   });
 
+  it("names a watch firing's question after the connection that owns the watch, with its app", () => {
+    const withGrants = new Database(":memory:");
+    withGrants.exec(`
+      CREATE TABLE access_principals (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+      CREATE TABLE access_grants (id TEXT PRIMARY KEY, principal_id TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
+      CREATE TABLE principal_credentials (
+        id TEXT PRIMARY KEY, grant_id TEXT NOT NULL, oauth_client_id TEXT NOT NULL, label TEXT NOT NULL,
+        created_at INTEGER NOT NULL, last_used_at INTEGER, revoked_at INTEGER
+      );
+      CREATE TABLE oauth_clients (client_id TEXT PRIMARY KEY, client_name TEXT);
+      INSERT INTO access_principals VALUES ('principal-1', 'Assistant'), ('principal-2', 'Loner');
+      INSERT INTO access_grants (id, principal_id) VALUES ('grant-1', 'principal-1'), ('grant-2', 'principal-2');
+      INSERT INTO oauth_clients VALUES ('client-old', 'Legacy'), ('client-new', 'Newer');
+      INSERT INTO principal_credentials VALUES
+        ('cred-old', 'grant-1', 'client-old', 'Old laptop', 10, 20, 30),
+        ('cred-new', 'grant-1', 'client-new', 'Work chat', 40, 50, NULL);
+    `);
+    const identities = privacyExternalAgentIdentities(withGrants, [
+      "access-grant:grant-1",
+      "access-grant:grant-2",
+      "access-grant:missing",
+    ]);
+    expect(identities.get("access-grant:grant-1")).toMatchObject({
+      displayName: "Assistant",
+      connectionName: "Work chat",
+      clientName: "Newer",
+      source: "principal",
+    });
+    expect(identities.get("access-grant:grant-2")).toMatchObject({
+      displayName: "Loner",
+      connectionName: null,
+      clientName: null,
+    });
+    expect(identities.get("access-grant:missing")?.source).toBe("fallback");
+    withGrants.close();
+  });
+
   describe("the caller's name", () => {
     function seedPrincipal() {
       db.exec(`

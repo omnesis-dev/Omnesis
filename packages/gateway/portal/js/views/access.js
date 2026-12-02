@@ -118,6 +118,9 @@ export function AccessView({
   // Whether the gateway advertises its own Tailscale device. Only then does
   // the page read the device's state, for the address it gives the gateway.
   tailscaleEmbed = false,
+  // Whether the gateway has the Watches Lab feature on; only then is the
+  // Watches capability offered when permissions are chosen.
+  offerWatches = false,
   completeAuthorization = async (approvalId) => {
     const result = await completeAccessAuthorization(approvalId);
     globalThis.location.assign(result.redirectTo);
@@ -581,6 +584,7 @@ export function AccessView({
         request=${matchingRequest}
         connection=${pending.connection}
         overview=${overview}
+        offerWatches=${offerWatches}
         onDone=${finishDecision}
         onConflict=${reloadPending}
         onClose=${backToAccess}
@@ -593,6 +597,7 @@ export function AccessView({
     return html`<div class="access-view">
       <${NewLevelPage}
         overview=${overview}
+        offerWatches=${offerWatches}
         onClose=${backToAccess}
         headingRef=${detailHeadingRef}
         onCreated=${async (level) => {
@@ -618,6 +623,7 @@ export function AccessView({
         level=${level}
         connections=${entries.filter((entry) => entry.levelId === level.id && isLiveConnection(entry))}
         overview=${overview}
+        offerWatches=${offerWatches}
         onClose=${backToAccess}
         headingRef=${detailHeadingRef}
         onSaved=${async () => {

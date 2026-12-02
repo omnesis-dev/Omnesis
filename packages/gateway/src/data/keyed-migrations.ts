@@ -24,6 +24,7 @@
 
 import { createHash } from "node:crypto";
 import { addRealtimeCallingLabFeature } from "../lab/store.js";
+import { migrateMcpWatchEvents } from "./migration-mcp-watch-events.js";
 import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
 import type { Db } from "./types.js";
 
@@ -126,6 +127,16 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "add the explicit real-time calling Lab opt-in",
     invalidatesSourceCursors: false,
     up: addRealtimeCallingLabFeature,
+  },
+  {
+    key: "2026-12-02-mcp-watch-events",
+    description:
+      "let MCP connections own watches: grant-owned subscriptions, and the MCP Events tables",
+    // Rebuilds `subscriptions`, which other tables reference, so it toggles
+    // foreign keys and owns its transaction.
+    ownTransaction: true,
+    invalidatesSourceCursors: false,
+    up: migrateMcpWatchEvents,
   },
 ];
 

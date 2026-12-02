@@ -1738,6 +1738,26 @@ describe("re-stamping after the ontology moves", () => {
     return id;
   }
 
+  test("re-stamps one watch on its own, leaving the others held", async () => {
+    const id = await addStale("reviewed-one");
+    const other = await addStale("not-reviewed");
+    const res = await req(`/admin/watch/watches/${id}/restamp`, { method: "POST" });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { outcome: { kind: string; resumed?: boolean } };
+    expect(body.outcome).toMatchObject({ kind: "restamped", resumed: true });
+    expect(definitions.get(id)?.status).toBe("active");
+    expect(definitions.get(id)?.referenceDigest).not.toBeNull();
+    expect(definitions.get(other)?.status, "re-stamping one watch touched another").toBe("paused");
+  });
+
+  test("404s re-stamping a watch that does not exist, and refuses a read token", async () => {
+    expect((await req("/admin/watch/watches/nope/restamp", { method: "POST" })).status).toBe(404);
+    const id = await addStale("read-token");
+    expect(
+      (await req(`/admin/watch/watches/${id}/restamp`, { method: "POST" }, READ_TOKEN)).status,
+    ).toBe(403);
+  });
+
   test("records the surface the operator just approved, so the approval sticks", async () => {
     // Re-stamping is the operator saying "yes, I have looked at this surface".
     // Without recording what they looked at, the runtime goes on holding the

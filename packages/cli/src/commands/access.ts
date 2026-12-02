@@ -258,7 +258,7 @@ const auditCommand = defineCommand({
 });
 
 interface AccessLevelRuleDto {
-  capability: "answer" | "direct" | "notes";
+  capability: "answer" | "direct" | "notes" | "watches";
   sources: { mode: "all" | "allowlist" | "denylist"; sourceIds: string[] };
   release?: { mode: "reviewed"; policyFamilyId: string } | { mode: "unreviewed" };
 }
@@ -325,7 +325,9 @@ export function formatAccessLevels(overview: AccessLevelsOverviewDto): string[] 
             ? " · no privacy review"
             : ` · reviewed under “${policyName.get(rule.release.policyFamilyId) ?? "an unavailable policy"}”`;
       const reach =
-        rule.capability === "notes" ? "" : ` from ${ruleSources(rule, overview.sources)}`;
+        rule.capability === "notes" || rule.capability === "watches"
+          ? ""
+          : ` from ${ruleSources(rule, overview.sources)}`;
       lines.push(`  ${rule.capability}${reach}${release}`);
     }
     if (devices.length > 0) {
