@@ -11,7 +11,9 @@ import {
   type HostIdentityVerifier,
   type VerifiedHostCaller,
 } from "./host-identity.js";
+import { canonicalSourceFilters } from "./scope-policy.js";
 import type { Db } from "../data/types.js";
+import type { SourceFilter } from "@omnesis/types";
 import type { AccessCapability, AccessGrantCapability, HostCallerAudit } from "./types.js";
 
 /**
@@ -109,6 +111,9 @@ type SourceRule = Pick<AccessGrantCapability, "sourceMode" | "sourceIds">;
  * every set allows. A delegate's call is cut by each agent that asked it, so
  * it never reaches further than the narrowest of them.
  *
+ * Every set's source filters on the sources that remain apply together: a
+ * record is read only when each of them shares it.
+ *
  * Answer keeps a release mode only when the sets agree: every set unreviewed,
  * or every reviewed set naming the same policy. Two different policies have
  * no common release, so Answer is dropped rather than released under either.
@@ -127,10 +132,12 @@ export function intersectCapabilities(
     const first = normalized(present[0]!.sourceMode, present[0]!.sourceIds);
     const sources = present.slice(1).reduce<SourceRule>(intersectSources, first);
     if (sources.sourceMode === "allowlist" && sources.sourceIds.length === 0) continue;
+    const filters = commonFilters(present, sources);
     if (capability !== "answer") {
       result.push({
         capability,
         ...sources,
+        ...filters,
         releaseMode: null,
         policyFamilyId: null,
         policyRevision: null,
@@ -139,7 +146,7 @@ export function intersectCapabilities(
       continue;
     }
     const release = commonRelease(present);
-    if (release) result.push({ capability, ...sources, ...release });
+    if (release) result.push({ capability, ...sources, ...filters, ...release });
   }
   return result;
 }
@@ -159,12 +166,44 @@ export function exceedsCeiling(
   );
 }
 
+/** What a set of rules allows, without the revisions that say when it last changed. */
 function canonicalCapabilities(capabilities: readonly AccessGrantCapability[]): string {
   return JSON.stringify(
     [...capabilities]
-      .map((capability) => ({ ...capability, sourceIds: [...capability.sourceIds].sort() }))
+      .map(({ filterRevision: _revision, ...capability }) => ({
+        ...capability,
+        sourceIds: [...capability.sourceIds].sort(),
+      }))
       .sort((left, right) => left.capability.localeCompare(right.capability)),
   );
+}
+
+/**
+ * The filters of every rule on a source `sources` keeps, each once. The
+ * revision is the highest of the rules a filter came from, so it is set
+ * whenever a filter is.
+ */
+function commonFilters(
+  rules: readonly AccessGrantCapability[],
+  sources: SourceRule,
+): Pick<AccessGrantCapability, "filterRevision" | "scopePolicies"> {
+  const kept = new Map<string, SourceFilter>();
+  let filterRevision = 0;
+  for (const rule of rules) {
+    for (const filter of rule.scopePolicies ?? []) {
+      if (!allowsSource(sources, filter.sourceId)) continue;
+      kept.set(JSON.stringify(canonicalSourceFilters([filter])[0]), filter);
+      filterRevision = Math.max(filterRevision, rule.filterRevision ?? 0);
+    }
+  }
+  if (kept.size === 0) return {};
+  return { filterRevision, scopePolicies: canonicalSourceFilters([...kept.values()]) };
+}
+
+function allowsSource(sources: SourceRule, sourceId: string): boolean {
+  if (sources.sourceMode === "all") return true;
+  const listed = sources.sourceIds.includes(sourceId);
+  return sources.sourceMode === "allowlist" ? listed : !listed;
 }
 
 function intersectSources(left: SourceRule, right: SourceRule): SourceRule {
