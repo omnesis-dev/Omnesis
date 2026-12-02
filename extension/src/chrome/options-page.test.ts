@@ -315,11 +315,17 @@ describe("options — staged connection and capture setup", () => {
     };
   }
 
-  it("shows only connection choices before profile and capture setup", async () => {
+  it("shows pairing codes first without hiding them before capture setup", async () => {
     const options = openOptions({}, (chrome) => {
       chrome.hostPermission = false;
     });
     await vi.waitFor(() => expect(options.$("pair-form").style.display).toBe("block"));
+    expect(options.$("pair-form").closest("details")).toBeNull();
+    expect(
+      options.$("onboarding-connect").firstElementChild?.contains(options.$("pair-form")),
+    ).toBe(true);
+    expect(options.$("pair-submit").classList.contains("secondary")).toBe(false);
+    expect(options.$("account-sign-in").classList.contains("secondary")).toBe(true);
     expect(options.$("capture-setup-form").hidden).toBe(true);
     expect(options.$("capture-disclosure").hidden).toBe(true);
     expect(options.$("settings-exclusions").hidden).toBe(true);

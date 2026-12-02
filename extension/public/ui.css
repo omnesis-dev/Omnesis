@@ -1026,18 +1026,14 @@ button.secondary:hover {
 .options-page:has(#capture-setup-actions:not([hidden])) .card {
   max-width: 32rem;
 }
-.manual-connection {
+#account-pairing {
   margin-top: 28px;
   padding-top: 20px;
   border-top: 1px solid var(--border-light);
 }
-.manual-connection > summary {
-  font-size: 13px;
-  font-weight: 500;
-}
 .manual-connection #pair-form {
   border: 0;
-  margin-top: 16px;
+  margin-top: 0;
   padding-top: 0;
 }
 #capture-setup-form > label:first-child {

@@ -66,9 +66,6 @@ try {
   await articleOne.goto("https://reader.example.com/article-one");
 
   await options.bringToFront();
-  await options.locator(".manual-connection").evaluate((element) => {
-    element.open = true;
-  });
   await options.fill("#gateway-url", "https://gateway.example.com");
   await options.fill("#pairing-code", "fictional-pairing-code");
   await options.click("#pair-submit");
@@ -117,9 +114,6 @@ try {
     throw new Error("Unpair did not clear the credential and staged captures");
   }
 
-  await options.locator(".manual-connection").evaluate((element) => {
-    element.open = true;
-  });
   await options.fill("#gateway-url", "https://gateway.example.com");
   await options.fill("#pairing-code", "expired-code");
   await options.click("#pair-submit");

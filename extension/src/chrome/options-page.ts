@@ -136,7 +136,7 @@ export function initOptions(
       ? "Manage this browser’s connection and capture settings."
       : setup
         ? "Choose a profile name and confirm what this browser may capture."
-        : "Sign in with Google or a passkey to connect your gateway.";
+        : "Create a Browser extension pairing code in Settings → Devices on your gateway.";
     $("setup-gateway").hidden = !setup;
     $("setup-gateway").textContent =
       setup && pendingConnection ? `Gateway: ${pendingConnection.gatewayUrl}` : "";

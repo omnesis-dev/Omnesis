@@ -222,8 +222,7 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
   ): Promise<void> {
     await options.locator("#onboarding-connect").waitFor({ state: "visible" });
     expect(await options.locator("#capture-setup-form").isVisible()).toBe(false);
-    if (!(await options.locator("#pair-form").isVisible()))
-      await options.locator(".manual-connection > summary").click();
+    expect(await options.locator("#pair-form").isVisible()).toBe(true);
     await options.fill("#gateway-url", gatewayUrl);
     await options.fill("#pairing-code", pairingCode);
     await options.click("#pair-submit");

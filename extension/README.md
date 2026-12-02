@@ -30,13 +30,14 @@ code run under Node in the spawned-gateway E2E and byte for byte in the worker.
 
 ## How it works
 
-- **Account sign-in.** The options page opens Omnesis account sign-in with Google or a passkey,
+- **Account sign-in.** Pairing codes are the primary connection path. For people with an invite-only
+  Omnesis account, the options page opens Omnesis account sign-in with Google or a passkey,
   discovers the account’s gateways and requests approval on an existing device. The user compares
   the code on both devices, then names the Chrome profile and explicitly opts into capture on
   a separate setup screen before committing the pairing. Connection requests access only to the
   account and gateway hosts; broad HTTPS capture access is requested after consent. Closing or reloading Options cancels
   unfinished setup. Authentication state stays in that tab for the duration of setup.
-- **Pairing.** Account approval produces a one-time code; the manual fallback accepts one (`omnesis devices pair --kind browser`)
+- **Pairing.** Account approval produces a one-time code; the primary pairing form accepts one (`omnesis devices pair --kind browser`)
   against `POST /devices/pair` after reading `GET /health` and refusing a gateway older than the fixed capture-contract minimum (0.5.0). Experimental notes and Find use
   explicit capability discovery rather than product-minor comparisons. The gateway returns a `write:web` token, stored under its own key so the content
   script — which imports `pairing-record.ts` only — never sees it (`bundle-boundaries.test.ts`

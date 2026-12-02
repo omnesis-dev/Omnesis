@@ -18,7 +18,7 @@
 
       <h1 id="options-title" class="page-title">Connect to Omnesis</h1>
       <p id="options-description" class="page-description">
-        Sign in with Google or a passkey to find your gateway.
+        Create a Browser extension pairing code in Settings → Devices on your gateway.
       </p>
 
       <p id="setup-gateway" class="setup-destination" hidden></p>
@@ -53,29 +53,7 @@
       </div>
 
       <div id="onboarding-connect">
-        <section id="account-pairing" aria-label="Connect with an Omnesis account">
-          <button id="account-sign-in" type="button">Sign in to Omnesis</button>
-
-          <p id="account-status" class="status" role="status" aria-live="polite" hidden></p>
-          <div id="account-gateways" hidden>
-            <h2>Choose your gateway</h2>
-            <div id="account-gateway-list" class="account-gateway-list"></div>
-          </div>
-          <div id="account-verification" class="status status-info" hidden>
-            <p>
-              Open Omnesis on a device you already use and approve this browser only if its code
-              matches:
-            </p>
-            <p id="account-verification-code" class="account-verification-code"></p>
-            <p id="account-verification-state">Waiting for your approval…</p>
-            <button id="account-confirm" type="button" hidden>Codes match — continue</button>
-          </div>
-          <button id="account-cancel" class="secondary" type="button" hidden>Cancel sign-in</button>
-          <p class="hint setup-lifecycle">Keep this tab open until setup is complete.</p>
-        </section>
-
-        <details class="manual-connection">
-          <summary>Use a pairing code</summary>
+        <section class="manual-connection" aria-label="Connect with a pairing code">
           <form id="pair-form">
             <details class="pairing-help">
               <summary>Where to get a pairing code</summary>
@@ -107,9 +85,32 @@
               required
             />
 
-            <button id="pair-submit" class="secondary" type="submit">Continue</button>
+            <button id="pair-submit" type="submit">Continue</button>
           </form>
-        </details>
+        </section>
+
+        <section id="account-pairing" aria-label="Connect with an Omnesis account">
+          <h2>Have an Omnesis account?</h2>
+          <p class="hint">Accounts are invite-only. Sign in with Google or a passkey.</p>
+          <button id="account-sign-in" class="secondary" type="button">Sign in to Omnesis</button>
+
+          <p id="account-status" class="status" role="status" aria-live="polite" hidden></p>
+          <div id="account-gateways" hidden>
+            <h2>Choose your gateway</h2>
+            <div id="account-gateway-list" class="account-gateway-list"></div>
+          </div>
+          <div id="account-verification" class="status status-info" hidden>
+            <p>
+              Open Omnesis on a device you already use and approve this browser only if its code
+              matches:
+            </p>
+            <p id="account-verification-code" class="account-verification-code"></p>
+            <p id="account-verification-state">Waiting for your approval…</p>
+            <button id="account-confirm" type="button" hidden>Codes match — continue</button>
+          </div>
+          <button id="account-cancel" class="secondary" type="button" hidden>Cancel sign-in</button>
+          <p class="hint setup-lifecycle">Keep this tab open until setup is complete.</p>
+        </section>
       </div>
 
       <form id="capture-setup-form" hidden>

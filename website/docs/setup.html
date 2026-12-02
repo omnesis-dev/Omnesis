@@ -1150,17 +1150,7 @@ omnesis.example.com {
           >
           (Chrome 130 or newer). In the portal, the Sources page links to the listing until the Web
           Pages source exists. Choosing <strong>Web Pages</strong> in <strong>Add a source</strong>
-          also opens the extension installation and pairing guide. In the extension's Options,
-          choose
-          <strong>Sign in to Omnesis</strong>. Use Google or a passkey already linked to your
-          Omnesis account and choose your gateway. On a device you already use, approve the browser
-          only if its code matches, then confirm the comparison in the extension. The next screen
-          sets up capture: enter your Chrome profile name, read and accept the capture disclosure,
-          then choose <strong>Start capturing</strong> and grant Chrome access to HTTPS pages. Keep
-          the Options tab open until connected. Closing or reloading it cancels unfinished setup.
-        </p>
-        <p>
-          You can also connect without account sign-in. Mint a code under
+          also opens the extension installation and pairing guide. Create a code under
           <strong>Settings → Devices → Pair device → Browser extension</strong>, or from the CLI:
         </p>
         <div class="term">
@@ -1185,14 +1175,24 @@ omnesis.example.com {
           <code>unknown</code> otherwise.
         </p>
         <p>
-          For the pairing-code option, enter the gateway URL and code on the extension's Options
-          page and continue to capture setup. Enter the Chrome profile name shown in Chrome's
-          profile menu. Chrome does not tell extensions its profile name, so this label marks every
-          visit from this browser; you can change it later in settings. Signing in requests access
-          only to the account and gateway hosts; capture setup asks Chrome for access to HTTPS
-          pages, which the capture needs; if you decline, pairing stops and says why. The extension
-          stores a token scoped to
-          <code>write:web</code> only.
+          On the extension's Options page, enter the gateway URL and pairing code, then choose
+          <strong>Continue</strong> to set up capture.
+        </p>
+        <p>
+          If you have an Omnesis account, which requires an invite, you can instead choose
+          <strong>Sign in to Omnesis</strong>. Use Google or a passkey already linked to your
+          account and choose your gateway. On a device you already use, approve the browser only if
+          its code matches, then confirm the comparison in the extension. Signing in requests access
+          only to the account and gateway hosts.
+        </p>
+        <p>
+          After either connection method, enter the Chrome profile name shown in Chrome's profile
+          menu, read and accept the capture disclosure, then choose
+          <strong>Start capturing</strong> and grant Chrome access to HTTPS pages. Chrome does not
+          tell extensions its profile name, so this label marks every visit from this browser; you
+          can change it later in settings. If you decline page access, pairing stops and says why.
+          The extension stores a token scoped to <code>write:web</code> only. Keep the Options tab
+          open until connected. Closing or reloading it cancels unfinished setup.
         </p>
         <p>
           A gateway address ending in <code>.ts.net</code> shows Tailscale connection guidance. For
