@@ -1411,11 +1411,23 @@ warn_if_ffmpeg_missing() {
 # earlier, and the same install succeeds once the registry catches up. npm
 # retries a dropped connection or a timeout on its own, but never a 404.
 #
-# The window is usually seconds and has lasted a few minutes. Three tries with
-# 30s and then 60s between them get past most of it, and a version that really
-# is missing still fails within two minutes, with npm's own error.
-NPM_PUBLISH_LAG_ATTEMPTS=3
-NPM_PUBLISH_LAG_RETRY_SECONDS=30
+# The registry usually catches up within seconds, but npm's CDN keeps a 404
+# for a tarball for up to five minutes (it sends `cache-control: public,
+# max-age=300`). Once a 404 is in that cache, every attempt in the next five
+# minutes gets it again, even after the tarball arrives. The pauses below, one
+# after each failed attempt, start short for the common case and add up to
+# five and a half minutes, so the last attempt asks after any cached 404 has
+# expired. A version that really is missing still fails within about six
+# minutes, with npm's own error. packages/cli/src/update/npm-publish-lag.ts
+# waits the same pauses for `omnesis update`.
+NPM_PUBLISH_LAG_WAITS="30 60 120 120"
+# One attempt more than there are pauses.
+NPM_PUBLISH_LAG_ATTEMPTS=5
+
+# The pause in seconds after failed attempt $1, or nothing after the last.
+npm_publish_lag_wait() {
+  printf '%s\n' "$NPM_PUBLISH_LAG_WAITS" | awk -v attempt="$1" '{ print $attempt }'
+}
 
 # Whether the npm logs in directory $1 show a version the registry lists but
 # does not serve yet. packages/cli/src/update/npm-publish-lag.ts matches the
@@ -1445,11 +1457,11 @@ npm_install_global() {
       rmdir "$NPM_LOG_ROOT" 2>/dev/null || true
       return "$NPM_INSTALL_STATUS"
     fi
-    if [ "$NPM_INSTALL_ATTEMPT" -ge "$NPM_PUBLISH_LAG_ATTEMPTS" ]; then
+    NPM_RETRY_WAIT="$(npm_publish_lag_wait "$NPM_INSTALL_ATTEMPT")"
+    if [ -z "$NPM_RETRY_WAIT" ]; then
       warn "npm still could not download a version it lists after $NPM_PUBLISH_LAG_ATTEMPTS attempts. A version published in the last few minutes can do this; wait a few minutes and run the installer again."
       return "$NPM_INSTALL_STATUS"
     fi
-    NPM_RETRY_WAIT=$((NPM_INSTALL_ATTEMPT * NPM_PUBLISH_LAG_RETRY_SECONDS))
     warn "npm lists a version it does not serve yet, which happens for a few minutes after one is published (attempt $NPM_INSTALL_ATTEMPT of $NPM_PUBLISH_LAG_ATTEMPTS); retrying in ${NPM_RETRY_WAIT}s."
     sleep "$NPM_RETRY_WAIT"
     NPM_INSTALL_ATTEMPT=$((NPM_INSTALL_ATTEMPT + 1))

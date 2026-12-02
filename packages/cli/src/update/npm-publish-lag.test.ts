@@ -7,7 +7,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
-import { isNpmPublishLag, runThroughNpmPublishLag } from "./npm-publish-lag.js";
+import {
+  isNpmPublishLag,
+  NPM_PUBLISH_LAG_WAITS_SECONDS,
+  runThroughNpmPublishLag,
+} from "./npm-publish-lag.js";
 import type { CommandSpec } from "./detect.js";
 
 /** npm's own lines, as its debug log records them. */
@@ -99,6 +103,26 @@ describe("isNpmPublishLag", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test("waits the same pauses as the installer's shell copy", () => {
+    const installer = readFileSync(
+      fileURLToPath(new URL("../../../../scripts/install.sh", import.meta.url)),
+      "utf8",
+    );
+    const start = installer.indexOf("NPM_PUBLISH_LAG_WAITS=");
+    expect(start).toBeGreaterThan(0);
+    const fn = installer.indexOf("npm_publish_lag_wait() {", start);
+    const definitions = installer.slice(start, installer.indexOf("\n}\n", fn) + 3);
+    const shell = spawnSync("sh", [
+      "-c",
+      `${definitions}\necho "$NPM_PUBLISH_LAG_ATTEMPTS"\n` +
+        `i=1; while w=$(npm_publish_lag_wait "$i"); [ -n "$w" ]; do echo "$w"; i=$((i + 1)); done`,
+    ]);
+    expect(shell.status, shell.stderr.toString()).toBe(0);
+    const [attempts, ...waits] = shell.stdout.toString().trim().split("\n").map(Number);
+    expect(waits).toEqual([...NPM_PUBLISH_LAG_WAITS_SECONDS]);
+    expect(attempts).toBe(NPM_PUBLISH_LAG_WAITS_SECONDS.length + 1);
+  });
 });
 
 describe("runThroughNpmPublishLag", () => {
@@ -116,7 +140,7 @@ describe("runThroughNpmPublishLag", () => {
     expect(outcome.code).toBe(0);
     expect(npm.specs).toHaveLength(2);
     expect(waits).toEqual([30_000]);
-    expect(notices[0]).toContain("attempt 1 of 3");
+    expect(notices[0]).toContain("attempt 1 of 5");
     // Each attempt logs into its own private directory, removed on success.
     expect(npm.specs[0]!.env!.npm_config_logs_dir).not.toBe(npm.specs[1]!.env!.npm_config_logs_dir);
     expect(npm.specs[0]!.args).toEqual(INSTALL.args);
@@ -133,16 +157,25 @@ describe("runThroughNpmPublishLag", () => {
     expect(npm.specs[0]!.env).toMatchObject({ npm_config_fund: "false" });
   });
 
-  test("stops after three attempts with the last failure, keeping npm's logs", async () => {
-    const npm = scriptedNpm([TARBALL_404, ETARGET, TARBALL_404], [1, 1, 7]);
+  test("stops after five attempts with the last failure, keeping npm's logs", async () => {
+    const npm = scriptedNpm(
+      [TARBALL_404, ETARGET, TARBALL_404, TARBALL_404, TARBALL_404],
+      [1, 1, 1, 1, 7],
+    );
     const { waits, notices, options } = quietOptions();
     const outcome = await runThroughNpmPublishLag(INSTALL, npm.run, options);
     kept.push(logsRoot(npm.specs[0]!));
     expect(outcome.code).toBe(7);
-    expect(npm.specs).toHaveLength(3);
-    expect(waits).toEqual([30_000, 60_000]);
-    expect(notices.at(-1)).toContain("after 3 attempts");
-    expect(existsSync(npm.specs[2]!.env!.npm_config_logs_dir!)).toBe(true);
+    expect(npm.specs).toHaveLength(5);
+    expect(waits).toEqual([30_000, 60_000, 120_000, 120_000]);
+    expect(notices.at(-1)).toContain("after 5 attempts");
+    expect(existsSync(npm.specs[4]!.env!.npm_config_logs_dir!)).toBe(true);
+  });
+
+  test("the last attempt comes after a 404 cached by npm's CDN has expired", () => {
+    // npm's CDN answers a tarball 404 with `cache-control: public, max-age=300`.
+    const total = NPM_PUBLISH_LAG_WAITS_SECONDS.reduce((sum, seconds) => sum + seconds, 0);
+    expect(total).toBeGreaterThan(300);
   });
 
   test.each([
