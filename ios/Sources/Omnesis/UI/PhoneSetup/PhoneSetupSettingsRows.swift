@@ -42,32 +42,6 @@ struct PhoneSetupSettingsRow: View {
     }
 }
 
-/// A source's ledger in Settings, collapsed until opened. It shows the same
-/// copy as the source's setup page.
-struct PhoneSetupWhatsSent: View {
-    let copy: PhoneSetupCopy
-
-    @State private var isExpanded: Bool
-
-    init(copy: PhoneSetupCopy, isExpanded: Bool = false) {
-        self.copy = copy
-        _isExpanded = State(initialValue: isExpanded)
-    }
-
-    var body: some View {
-        if let ledger = copy.ledger {
-            DisclosureGroup(isExpanded: $isExpanded) {
-                PhoneSetupLedgerView(ledger: ledger, style: .plain)
-            } label: {
-                Text("What's sent")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.textPrimary)
-            }
-            .tint(Theme.textSecondary)
-        }
-    }
-}
-
 #if DEBUG
 #Preview("Settings — phone setup rows") {
     Form {
@@ -75,8 +49,10 @@ struct PhoneSetupWhatsSent: View {
             PhoneSetupSettingsRow(summary: PhoneSetupSourceSummary(enabled: 1, available: 4)) {}
         }
         .listRowBackground(Theme.bgSecondary)
-        Section("Photos") {
-            PhoneSetupWhatsSent(copy: PhotosSetupStep.copy, isExpanded: true)
+        Section("What's sent") {
+            if let ledger = PhotosSetupStep.copy.ledger {
+                PhoneSetupLedgerView(ledger: ledger, style: .plain)
+            }
         }
         .listRowBackground(Theme.bgSecondary)
     }

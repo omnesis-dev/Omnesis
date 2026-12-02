@@ -4,7 +4,7 @@
 package dev.omnesis.android.feature.activitysegments.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -47,8 +47,8 @@ class ActivitySegmentsParityScreenshotTest {
         }
     }
 
-    private fun section(state: ActivitySegmentsViewModel.UiState, permanentlyDenied: Boolean = false): @Composable () -> Unit = {
-        Column(
+    private fun section(state: ActivitySegmentsViewModel.UiState, showDetails: Boolean = false, permanentlyDenied: Boolean = false): @Composable () -> Unit = {
+        Box(
             Modifier
                 .fillMaxWidth()
                 .background(OmTheme.colors.bgPrimary)
@@ -56,6 +56,7 @@ class ActivitySegmentsParityScreenshotTest {
         ) {
             ActivitySegmentsSettingsSectionContent(
                 state = state,
+                showDetails = showDetails,
                 onSetUp = {},
                 onSyncNow = {},
                 onOpenAppSettings = {},
@@ -72,6 +73,18 @@ class ActivitySegmentsParityScreenshotTest {
         availability = ActivitySegmentsAvailability.Available,
         lastResult = ActivitySegmentsSyncCoordinator.SyncResult.Success(12),
     )
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h2400dp-xhdpi")
+    fun manage_light() = capture("activity_segments_manage_light", dark = false) {
+        section(enabledState(), showDetails = true)()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h2400dp-xhdpi")
+    fun manage_dark() = capture("activity_segments_manage_dark", dark = true) {
+        section(enabledState(), showDetails = true)()
+    }
 
     @Test
     fun settings_disabled_light() =

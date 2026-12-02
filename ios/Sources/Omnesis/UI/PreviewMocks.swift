@@ -755,25 +755,6 @@ enum PreviewMocks {
 
     static let devices: [DeviceRecord] = [deviceCollector, devicePhone, deviceAgent]
 
-    /// Invented HealthKit sample identities for the developer sample probe.
-    static let healthSampleProbeRows: [HealthSampleProbe.Row] = {
-        let base = Date(timeIntervalSince1970: 1_756_000_000)
-        func row(_ uuid: String, _ type: String, minutesAgo: Double) -> HealthSampleProbe.Row {
-            HealthSampleProbe.Row(uuid: uuid, typeIdentifier: type, endDate: base.addingTimeInterval(-60 * minutesAgo))
-        }
-        let heartRate = "HKQuantityTypeIdentifierHeartRate"
-        let steps = "HKQuantityTypeIdentifierStepCount"
-        let sleep = "HKCategoryTypeIdentifierSleepAnalysis"
-        return [
-            row("7C0E5F1A-2B3D-4E5F-8A9B-0C1D2E3F4A5B", heartRate, minutesAgo: 4),
-            row("1F2E3D4C-5B6A-4798-8877-665544332211", heartRate, minutesAgo: 9),
-            row("A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5D", heartRate, minutesAgo: 14),
-            row("0F1E2D3C-4B5A-4697-8899-AABBCCDDEEFF", steps, minutesAgo: 31),
-            row("9E8D7C6B-5A49-4382-9170-6F5E4D3C2B1A", steps, minutesAgo: 91),
-            row("5D4C3B2A-1908-4F7E-A6D5-C4B3A2918070", sleep, minutesAgo: 480),
-        ]
-    }()
-
     static let deviceForgetImpact = DeviceForgetImpact(
         sources: [
             .init(id: "activity:local", type: "activity", multiDeviceMode: "partitioned", otherDeviceCount: 1, deleteScope: "partition"),
@@ -8490,6 +8471,24 @@ enum PreviewPageArt {
             .foregroundColor: color,
         ]
         NSAttributedString(string: string, attributes: attributes).draw(at: point)
+    }
+}
+#endif
+
+#if DEBUG && canImport(SwiftUI) && canImport(UIKit)
+@available(iOS 17.0, *)
+extension PreviewMocks {
+    @MainActor
+    static func settingsSourcesStore() -> AppStore {
+        AppStore.preview(
+            statusesBySource: syncStatuses,
+            pairedDeviceId: "dev_iphone",
+            statusSnapshot: statusSnapshot,
+            indexStats: indexStats,
+            activitySegmentsEnabled: true,
+            coreLocationVisitsEnabled: true,
+            photosEnabled: true
+        )
     }
 }
 #endif

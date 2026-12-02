@@ -4,7 +4,7 @@
 package dev.omnesis.android.feature.appusage.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -45,8 +45,8 @@ class AppUsageParityScreenshotTest {
         }
     }
 
-    private fun section(state: AppUsageViewModel.UiState): @Composable () -> Unit = {
-        Column(
+    private fun section(state: AppUsageViewModel.UiState, showDetails: Boolean = false): @Composable () -> Unit = {
+        Box(
             Modifier
                 .fillMaxWidth()
                 .background(OmTheme.colors.bgPrimary)
@@ -54,6 +54,7 @@ class AppUsageParityScreenshotTest {
         ) {
             AppUsageSettingsSectionContent(
                 state = state,
+                showDetails = showDetails,
                 onSetUp = {},
                 onSyncNow = {},
                 onOpenSettings = {},
@@ -67,6 +68,18 @@ class AppUsageParityScreenshotTest {
         hasUsageAccess = true,
         lastResult = AppUsageSyncCoordinator.SyncResult.Success(42),
     )
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h2400dp-xhdpi")
+    fun manage_light() = capture("app_usage_manage_light", dark = false) {
+        section(enabledState(), showDetails = true)()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h2400dp-xhdpi")
+    fun manage_dark() = capture("app_usage_manage_dark", dark = true) {
+        section(enabledState(), showDetails = true)()
+    }
 
     @Test
     fun settings_disabled_light() =
