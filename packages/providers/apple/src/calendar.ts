@@ -12,6 +12,7 @@ import {
 import { SourceId, ProviderId, parseSourceId } from "@omnesis/types";
 import { APPLE_CALENDAR_EVENTS_TABLE, appleCalendarEventsSchema } from "./calendar-schema.js";
 import { validateAppleCalendarSyncCursor } from "./types.js";
+import { snapshotRefreshDue } from "./snapshot-refresh.js";
 import { coreDataToISO, isoToCoreData } from "./epoch.js";
 import {
   CALENDAR_EVENTS_FROM,
@@ -494,7 +495,7 @@ export class AppleCalendarSource {
     // Snapshot: emit `presentExternalIds` only on the FINAL page of a sync
     // run (`!hasMore`) — mid-bootstrap emission would tell the gateway to
     // delete every event not yet paged in. Cheap aggregate signature first;
-    // the full ID enumeration only runs when it changed.
+    // the full ID enumeration runs when it changed or its daily refresh is due.
     //
     // The signature's components each catch a change class the others miss:
     // `cnt` (adds/removes), `maxMod` (ordinary edits), `maxRowId`
@@ -506,6 +507,7 @@ export class AppleCalendarSource {
     // gateway dedupes unchanged re-emissions on contentHash.
     let presentExternalIds: string[] | undefined;
     let snapshotSignature = state?.lastSnapshotSignature;
+    let lastSnapshotListedAt = state?.lastSnapshotListedAt;
     let scheduleRescan = false;
     if (!hasMore) {
       const sig = db
@@ -518,7 +520,11 @@ export class AppleCalendarSource {
         )
         .get(...cutoffParams) as { cnt: number; maxMod: number; maxRowId: number; sumMod: number };
       const newSignature = `${sig.cnt}:${sig.maxMod}:${sig.maxRowId}:${sig.sumMod}`;
-      if (newSignature !== state?.lastSnapshotSignature) {
+      const now = Date.now();
+      if (
+        newSignature !== state?.lastSnapshotSignature ||
+        snapshotRefreshDue(lastSnapshotListedAt, now)
+      ) {
         const enumRows = db
           .prepare(
             `SELECT ci.UUID as uuid
@@ -542,6 +548,7 @@ export class AppleCalendarSource {
           }
         }
         snapshotSignature = newSignature;
+        lastSnapshotListedAt = now;
       }
     }
 
@@ -565,6 +572,7 @@ export class AppleCalendarSource {
         cycleQueueTotal: totalEvents,
         cycleProcessed: processed,
         lastSnapshotSignature: snapshotSignature,
+        lastSnapshotListedAt,
       } satisfies AppleCalendarSyncCursor;
     } else {
       // Cycle complete: promote the watermarks and clear the page state.
@@ -584,6 +592,7 @@ export class AppleCalendarSource {
         insertRowIdHighWater: Math.max(insertHighWater, ceiling),
         rescanPending: scheduleRescan ? true : undefined,
         lastSnapshotSignature: snapshotSignature,
+        lastSnapshotListedAt,
       } satisfies AppleCalendarSyncCursor;
     }
 

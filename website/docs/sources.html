@@ -969,7 +969,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   Apple Notes<br /><span class="pill">macOS collector</span>
                   <span class="pill">Full Disk Access</span>
                 </td>
-                <td>Every note as a document.</td>
+                <td>
+                  Every note as a document. A fresh daily inventory confirms deletions even when the
+                  remaining notes have not changed.
+                </td>
               </tr>
               <tr>
                 <td>
@@ -1298,7 +1301,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   Apple Calendar<br /><span class="pill">macOS collector</span>
                   <span class="pill">Full Disk Access</span>
                 </td>
-                <td>Events as documents, plus a typed events table.</td>
+                <td>
+                  Events as documents, plus a typed events table. Quiet calendars are re-listed
+                  daily so deletions can be confirmed.
+                </td>
               </tr>
               <tr>
                 <td>
@@ -1324,7 +1330,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   Apple Contacts<br /><span class="pill">macOS collector</span>
                   <span class="pill">Full Disk Access</span>
                 </td>
-                <td>Contacts as documents; each contact seeds an identity in the people graph.</td>
+                <td>
+                  Contacts as documents; each contact seeds an identity in the people graph. A fresh
+                  daily inventory confirms removals from otherwise quiet address books.
+                </td>
               </tr>
             </tbody>
           </table>

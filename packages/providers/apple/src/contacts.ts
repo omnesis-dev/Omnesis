@@ -13,6 +13,7 @@ import {
 import { emptySync, SnapshotEnumeration } from "@omnesis/source-sdk";
 import { SourceId, ProviderId } from "@omnesis/types";
 import { validateAppleContactsSyncCursor } from "./types.js";
+import { snapshotRefreshDue } from "./snapshot-refresh.js";
 import { coreDataToISO } from "./note-parser.js";
 import { contactsDbFile } from "./paths.js";
 import { throwOnOpenFailure } from "./db-helpers/internal.js";
@@ -665,7 +666,7 @@ export class AppleContactsSource {
     const startedAsBootstrap = lastModified === 0;
     const inBootstrap = startedAsBootstrap || (state?.bootstrapInProgress ?? false);
     // Snapshot reconciliation: only emit on the final page of the sync run,
-    // and only when the snapshot actually changed since last cycle. The
+    // when the snapshot changed or its daily refresh is due. The
     // signature is one `<book>=<addressBookSignature>` term per readable
     // address book, sorted so it does not depend on the order the books
     // happened to open.
@@ -677,6 +678,7 @@ export class AppleContactsSource {
     let issues: SyncIssue[] | undefined;
     let presentClaims: SnapshotClaim[] | undefined;
     let snapshotSignature = state?.lastSnapshotSignature;
+    let lastSnapshotListedAt = state?.lastSnapshotListedAt;
     if (!hasMore) {
       // Keyed by address book so the signature identifies which books it
       // describes, rather than being a positional list of whichever ones were
@@ -695,7 +697,12 @@ export class AppleContactsSource {
       // — a degraded cycle whose readable stores happen to be unchanged would
       // otherwise pass in silence.
       const degraded = stores.some((s) => s.kind === "unavailable");
-      if (degraded || newSignature !== state?.lastSnapshotSignature) {
+      const now = Date.now();
+      if (
+        degraded ||
+        newSignature !== state?.lastSnapshotSignature ||
+        snapshotRefreshDue(lastSnapshotListedAt, now)
+      ) {
         const snapshot = new SnapshotEnumeration(stores.map((s) => s.key));
         for (const store of stores) {
           if (store.kind === "unavailable") {
@@ -727,6 +734,7 @@ export class AppleContactsSource {
           // Only a cycle that vouched for every book advances the signature,
           // so a degraded one keeps comparing against the last complete read.
           snapshotSignature = newSignature;
+          lastSnapshotListedAt = now;
         } else {
           presentClaims = snapshot.claims();
           log.warn(snapshot.withheldReason()!);
@@ -756,6 +764,7 @@ export class AppleContactsSource {
         cycleQueueTotal: hasMore ? pinnedQueueTotal : undefined,
         cycleProcessed: hasMore ? processed : undefined,
         lastSnapshotSignature: snapshotSignature,
+        lastSnapshotListedAt,
       } satisfies AppleContactsSyncCursor,
       hasMore,
       progress: inBootstrap

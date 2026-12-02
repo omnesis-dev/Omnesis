@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { describe, test, expect, beforeEach, afterEach } from "vitest";
+import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import Database from "better-sqlite3";
 import { setDefaultPhoneRegion } from "@omnesis/core";
 import { rowsFor, tablesWritten, writesFor } from "@omnesis/source-sdk/testing";
@@ -472,6 +472,48 @@ describe("AppleCalendarSource", () => {
     expect(second.documents).toHaveLength(0);
     expect(second.deletedExternalIds).toEqual([]);
     expect(second.presentExternalIds).toEqual(["event-uuid-2"]);
+  });
+
+  test("a quiet calendar freshly confirms deletions on later days", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 0, 1));
+    const day = 24 * 60 * 60_000;
+    try {
+      insertEvent(testDb, { pk: 1 });
+      insertEvent(testDb, { pk: 2 });
+      let result = await source.sync(null);
+      testDb.prepare("DELETE FROM CalendarItem WHERE ROWID = 1").run();
+      result = await source.sync(result.cursor);
+      expect(result.presentExternalIds).toEqual(["event-uuid-2"]);
+      const checkpoint = result.cursor;
+      const quiet = await source.sync(checkpoint);
+      expect(quiet.presentExternalIds).toBeUndefined();
+      const legacy = { ...checkpoint };
+      delete legacy.lastSnapshotListedAt;
+      result = await source.sync(legacy);
+      expect(result.documents).toEqual([]);
+      expect(result.presentExternalIds).toEqual(["event-uuid-2"]);
+      expect(result.cursor.lastModifiedTimestamp).toBe(checkpoint.lastModifiedTimestamp);
+      for (let elapsed = 1; elapsed <= 2; elapsed++) {
+        clock.mockReturnValue(Date.UTC(2026, 0, 1) + elapsed * day);
+        result = await source.sync(result.cursor);
+        expect(result.documents).toEqual([]);
+        expect(result.presentExternalIds).toEqual(["event-uuid-2"]);
+      }
+      // UUID replacement leaves the cheap aggregate unchanged. The next
+      // confirmation must read the store again rather than replay old ids.
+      testDb.prepare("UPDATE CalendarItem SET UUID = 'fresh-event' WHERE ROWID = 2").run();
+      clock.mockReturnValue(Date.UTC(2026, 0, 1) + 3 * day);
+      result = await source.sync(result.cursor);
+      expect(result.presentExternalIds).toEqual(["fresh-event"]);
+      testDb.prepare("DELETE FROM CalendarItem").run();
+      result = await source.sync(result.cursor);
+      expect(result.presentExternalIds).toEqual([]);
+      clock.mockReturnValue(Date.UTC(2026, 0, 1) + 4 * day);
+      result = await source.sync(result.cursor);
+      expect(result.presentExternalIds).toEqual([]);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   test("hidden events are excluded from documents and snapshot", async () => {
