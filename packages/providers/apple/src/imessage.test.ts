@@ -887,8 +887,8 @@ describe("AppleIMessageSource", () => {
         return runtimeAvailable ? { text: "recovered voice clip", durationSec: 4 } : null;
       });
       const options = {
-        sourceId: "apple-imessage:test@icloud.com",
-        providerId: "apple:test@icloud.com",
+        sourceId: "apple-imessage:voice@example.com",
+        providerId: "apple:voice@example.com",
         transcribeAudio,
         configDir: tmpDir,
       };
