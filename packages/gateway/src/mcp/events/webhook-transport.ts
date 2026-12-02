@@ -23,6 +23,13 @@ import type { CallbackFailure } from "./protocol.js";
  * Origins listed in `trustedOrigins` skip the address check and may use plain
  * HTTP. That list comes from the operator's environment and exists for test
  * receivers on loopback; nothing a client sends can add to it.
+ *
+ * An address the owner typed — a connection's hook — is the owner's choice,
+ * not a client's, so it may name a private, loopback or tailnet address. It
+ * is still pinned to the address it resolved to, redirects are still never
+ * followed, and plain HTTP is allowed only when every address it resolves to
+ * is not publicly routable, so a hook's payload never crosses the internet
+ * unencrypted.
  */
 
 export const WEBHOOK_TIMEOUT_MS = 10_000;
@@ -52,10 +59,21 @@ export type WebhookPostResult =
   | { ok: true; status: number; body: Buffer }
   | { ok: false; failure: CallbackFailure; status?: number; retryAfterMs?: number };
 
+/** Whose address a POST goes to. */
+export interface WebhookAddressOptions {
+  /** The owner typed this address, as a connection's hook, rather than a client naming it. */
+  ownerEntered?: boolean;
+}
+
 export interface WebhookTransport {
-  post(url: string, headers: Record<string, string>, body: string): Promise<WebhookPostResult>;
+  post(
+    url: string,
+    headers: Record<string, string>,
+    body: string,
+    options?: WebhookAddressOptions,
+  ): Promise<WebhookPostResult>;
   /** Whether a URL may be registered at all, before anything is sent to it. */
-  acceptsUrl(url: string): boolean;
+  acceptsUrl(url: string, options?: WebhookAddressOptions): boolean;
 }
 
 export interface WebhookTransportOptions {
@@ -86,12 +104,12 @@ export function createWebhookTransport(options: WebhookTransportOptions = {}): W
   const resolve = options.resolve ?? defaultPublicFetchDependencies.resolve;
   const timeoutMs = options.timeoutMs ?? WEBHOOK_TIMEOUT_MS;
 
-  const parse = (value: string): URL | null => {
+  const parse = (value: string, ownerEntered: boolean): URL | null => {
     try {
       const url = new URL(value);
       if (url.username || url.password || url.hash) return null;
       if (url.protocol === "https:") return url;
-      if (url.protocol === "http:" && trusted.has(url.origin)) return url;
+      if (url.protocol === "http:" && (ownerEntered || trusted.has(url.origin))) return url;
       return null;
     } catch {
       return null;
@@ -99,9 +117,10 @@ export function createWebhookTransport(options: WebhookTransportOptions = {}): W
   };
 
   return {
-    acceptsUrl: (value) => parse(value) !== null,
-    async post(value, headers, body) {
-      const url = parse(value);
+    acceptsUrl: (value, options) => parse(value, options?.ownerEntered === true) !== null,
+    async post(value, headers, body, options) {
+      const ownerEntered = options?.ownerEntered === true;
+      const url = parse(value, ownerEntered);
       if (!url) return { ok: false, failure: "connection_refused" };
       let addresses: ResolvedAddress[];
       try {
@@ -112,7 +131,15 @@ export function createWebhookTransport(options: WebhookTransportOptions = {}): W
           failure: error instanceof DeadlineError ? "timeout" : "connection_refused",
         };
       }
-      if (!trusted.has(url.origin) && !allPubliclyRoutable(addresses)) {
+      if (ownerEntered) {
+        if (
+          url.protocol === "http:" &&
+          !trusted.has(url.origin) &&
+          addresses.some((address) => allPubliclyRoutable([address]))
+        ) {
+          return { ok: false, failure: "connection_refused" };
+        }
+      } else if (!trusted.has(url.origin) && !allPubliclyRoutable(addresses)) {
         return { ok: false, failure: "connection_refused" };
       }
       const address = addresses[0];

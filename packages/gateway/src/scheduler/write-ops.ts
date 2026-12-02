@@ -559,6 +559,8 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "subscriptions.connectionAnswerEgressFinalize", priority: "user" },
   { name: "mcpEvents.subscribe", priority: "user" },
   { name: "mcpEvents.unsubscribe", priority: "user" },
+  { name: "mcpEvents.setConnectionHook", priority: "user" },
+  { name: "mcpEvents.removeConnectionHook", priority: "user" },
   { name: "mcpEvents.claim", priority: "background" },
   { name: "mcpEvents.settle", priority: "background" },
   { name: "mcpEvents.prune", priority: "background" },

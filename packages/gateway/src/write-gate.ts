@@ -459,6 +459,11 @@ import {
   type FiringFollowUpReason,
 } from "./subscriptions/store-firing-delivery.js";
 import {
+  removeConnectionHook,
+  setConnectionHook,
+  type SetConnectionHookResult,
+} from "./mcp/events/connection-hook.js";
+import {
   claimWebhookDeliveries,
   pruneMcpEvents,
   settleWebhookDelivery,
@@ -2145,6 +2150,21 @@ export interface WriteGate extends KnowledgeWriteGate {
   /** Register or refresh an MCP Events webhook, enqueueing any replay. */
   subscribeWebhook(input: WebhookSubscribeInput): Promise<WebhookSubscribeResult>;
   unsubscribeWebhook(input: { id: string; grantId: string; now: number }): Promise<boolean>;
+  /** Save, move or re-key the hook the owner set on a connection. */
+  setConnectionHook(input: {
+    grantId: string;
+    url: string;
+    secret: string;
+    rotate: boolean;
+    actorTokenId: string | null;
+    now: number;
+  }): Promise<SetConnectionHookResult>;
+  /** Remove the hook the owner set on a connection; whether there was one. */
+  removeConnectionHook(input: {
+    grantId: string;
+    actorTokenId: string | null;
+    now: number;
+  }): Promise<boolean>;
   /** Claim due webhook messages; bounded by `limit`. */
   claimWebhookDeliveries(input: { now: number; limit: number }): Promise<ClaimedWebhookDelivery[]>;
   settleWebhookDelivery(input: {
@@ -3169,6 +3189,8 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
       call("subscriptions.connectionAnswerEgressFinalize", [input]),
     subscribeWebhook: (input) => call("mcpEvents.subscribe", [input]),
     unsubscribeWebhook: (input) => call("mcpEvents.unsubscribe", [input]),
+    setConnectionHook: (input) => call("mcpEvents.setConnectionHook", [input]),
+    removeConnectionHook: (input) => call("mcpEvents.removeConnectionHook", [input]),
     claimWebhookDeliveries: (input) => call("mcpEvents.claim", [input]),
     settleWebhookDelivery: (input) => call("mcpEvents.settle", [input]),
     pruneMcpEvents: (input) => call("mcpEvents.prune", [input]),
@@ -3972,6 +3994,8 @@ export function directWriteGate(db: Db): WriteGate {
       finalizeConnectionFiringAnswerEgress(db, input),
     subscribeWebhook: async (input) => subscribeWebhook(db, input),
     unsubscribeWebhook: async (input) => unsubscribeWebhook(db, input),
+    setConnectionHook: async (input) => setConnectionHook(db, input),
+    removeConnectionHook: async (input) => removeConnectionHook(db, input),
     claimWebhookDeliveries: async (input) => claimWebhookDeliveries(db, input),
     settleWebhookDelivery: async (input) => settleWebhookDelivery(db, input),
     pruneMcpEvents: async (input) => pruneMcpEvents(db, input),

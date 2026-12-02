@@ -134,6 +134,7 @@ export class McpEventDeliveryService {
         "X-MCP-Subscription-Id": delivery.subscriptionId,
       },
       body,
+      { ownerEntered: delivery.ownerEntered },
     );
     if (result.ok) return { kind: "delivered" };
     return {
@@ -177,7 +178,14 @@ export interface WebhookTestResult {
 export async function sendWebhookTest(
   transport: WebhookTransport,
   target: WebhookTestTarget,
-  input: { watchId: string; condition: string; label: string | null; now: number },
+  input: {
+    watchId: string;
+    condition: string;
+    label: string | null;
+    /** The keeper the test names, as a firing of its watch would. */
+    agent?: { person: string; agent: string; thread: string | null } | null;
+    now: number;
+  },
 ): Promise<WebhookTestResult> {
   const firingId = `${TEST_FIRING_PREFIX}${randomBytes(12).toString("base64url")}`;
   const body = JSON.stringify({
@@ -191,6 +199,9 @@ export async function sendWebhookTest(
       condition: input.condition,
       label: input.label,
       matchCount: 0,
+      ...(input.agent
+        ? { person: input.agent.person, agent: input.agent.agent, thread: input.agent.thread }
+        : {}),
       test: true,
     },
     cursor: encodeCursor({ sequence: target.cursor, issuedAt: input.now }),
@@ -218,6 +229,7 @@ export async function sendWebhookTest(
         "X-MCP-Subscription-Id": target.subscriptionId,
       },
       body,
+      { ownerEntered: target.ownerEntered },
     );
     if (result.ok) return { host, delivered: true };
     return {

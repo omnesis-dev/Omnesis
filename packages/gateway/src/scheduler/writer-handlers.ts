@@ -214,6 +214,7 @@ import {
   recordFiringOwnerTold,
   type FiringFollowUpReason,
 } from "../subscriptions/store-firing-delivery.js";
+import { removeConnectionHook, setConnectionHook } from "../mcp/events/connection-hook.js";
 import {
   claimWebhookDeliveries,
   pruneMcpEvents,
@@ -1953,6 +1954,10 @@ export const writerHandlers = {
     subscribeWebhook(db, input),
   "mcpEvents.unsubscribe": (db: Db, input: { id: string; grantId: string; now: number }) =>
     unsubscribeWebhook(db, input),
+  "mcpEvents.setConnectionHook": (db: Db, input: Parameters<typeof setConnectionHook>[1]) =>
+    setConnectionHook(db, input),
+  "mcpEvents.removeConnectionHook": (db: Db, input: Parameters<typeof removeConnectionHook>[1]) =>
+    removeConnectionHook(db, input),
   "mcpEvents.claim": (db: Db, input: { now: number; limit: number }): ClaimedWebhookDelivery[] =>
     claimWebhookDeliveries(db, input),
   "mcpEvents.settle": (

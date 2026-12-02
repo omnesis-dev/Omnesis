@@ -202,6 +202,7 @@ import { mountInstructionsRoutes } from "./http/routes/instructions.js";
 import { OperatorInstructionsStore } from "./instructions/store.js";
 import { DirectMcpExecutionBoundary } from "./mcp/direct-execution-boundary.js";
 import { mountMcpWatchActivityRoutes } from "./http/routes/mcp-watch-activity.js";
+import { mountConnectionHookRoutes } from "./http/routes/connection-hooks.js";
 import { mountMcpStreamableRoutes, type McpHttpRuntime } from "./http/routes/mcp-streamable.js";
 import { mountOAuthAccessRoutes } from "./http/routes/oauth-access.js";
 import { mountLegacyMcpCutoverRoute } from "./http/routes/legacy-mcp-cutover.js";
@@ -2222,6 +2223,14 @@ export function createServer(
       isEnabled: () => labFeatureEnabled(db, "watches"),
       connectionWatches: opts.connectionWatches,
     });
+    if (opts.mcpEventsTransport) {
+      mountConnectionHookRoutes(app, {
+        db,
+        writer: w,
+        transport: opts.mcpEventsTransport,
+        isEnabled: () => labFeatureEnabled(db, "watches"),
+      });
+    }
   }
   opts?.onMcpHttpRuntime?.(mcpHttpRuntime);
   mountPrivacyRoutes(app, agentDeps, () => portalSignals.publish("answers"));

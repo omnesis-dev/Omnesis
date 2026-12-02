@@ -50,6 +50,37 @@ describe("the webhook transport", () => {
     expect(received).toHaveLength(0);
   });
 
+  it("sends to a private address the owner typed, and plain http only where nothing is public", async () => {
+    const loopback = createWebhookTransport({
+      resolve: async () => [{ address: "127.0.0.1", family: 4 }],
+    });
+    expect(loopback.acceptsUrl(`${origin}/hook`)).toBe(false);
+    expect(loopback.acceptsUrl(`${origin}/hook`, { ownerEntered: true })).toBe(true);
+    expect(loopback.acceptsUrl("ftp://hooks.example.com/x", { ownerEntered: true })).toBe(false);
+    expect(
+      loopback.acceptsUrl("https://user:secret@hooks.example.com/x", { ownerEntered: true }),
+    ).toBe(false);
+    // An app's webhook never reaches the owner's network.
+    expect(await loopback.post(`${origin}/hook`, {}, "{}")).toEqual({
+      ok: false,
+      failure: "connection_refused",
+    });
+    expect(await loopback.post(`${origin}/hook`, {}, "{}", { ownerEntered: true })).toMatchObject({
+      ok: true,
+      status: 200,
+    });
+    expect(received).toHaveLength(1);
+
+    // Plain http to a public address would cross the internet unencrypted.
+    const publicHost = createWebhookTransport({
+      resolve: async () => [{ address: "93.184.216.34", family: 4 }],
+    });
+    expect(
+      await publicHost.post("http://hooks.example.com/x", {}, "{}", { ownerEntered: true }),
+    ).toEqual({ ok: false, failure: "connection_refused" });
+    expect(received).toHaveLength(1);
+  });
+
   it("posts to a trusted origin and reports the response", async () => {
     const transport = createWebhookTransport({ trustedOrigins: new Set([origin]) });
     respond = () => ({ status: 200, body: '{"challenge":"abc"}' });

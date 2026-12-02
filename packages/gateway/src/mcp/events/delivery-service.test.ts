@@ -15,6 +15,7 @@ function claimed(overrides: Partial<ClaimedWebhookDelivery> = {}): ClaimedWebhoo
     deliveryId: "delivery-1",
     subscriptionId: "sub_fixture",
     url: "https://hooks.example.com/omnesis",
+    ownerEntered: false,
     secrets: [SECRET],
     dialect: "mcp",
     webhookId: "msg_fixture",
