@@ -414,6 +414,12 @@ export function initPopup(document: Document, chrome: PopupChrome): void {
       granted ? sendControl({ type: "set-screenshots", enabled }) : renderSafely(),
     );
   });
+  ($("allow-screenshots") as HTMLButtonElement).addEventListener("click", () => {
+    // Asked for inside the click, where Chrome allows its permission prompt.
+    void requestScreenshotPermission()
+      .catch(() => false)
+      .then(() => renderSafely());
+  });
   ($("ack-warning") as HTMLButtonElement).addEventListener("click", () => {
     void sendControl({ type: "dismiss-diagnostics" });
   });
