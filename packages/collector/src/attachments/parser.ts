@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { Worker } from "node:worker_threads";
-import { createLogger, resolveWorkerEntry } from "@omnesis/core";
+import { spawn, type ChildProcess } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { createLogger, resolveSubprocessEntry } from "@omnesis/core";
 import type { AttachmentParseReply, AttachmentParseRequest } from "./parser-worker.js";
 import type { ExtractionResult } from "./types.js";
 
@@ -10,25 +11,26 @@ const log = createLogger("collector:attachments:parser");
 const PARSE_TIMEOUT_MS = 30_000;
 const IDLE_SHUTDOWN_MS = 30_000;
 
-interface ParserWorker {
-  thread: Worker;
+interface ParserProcess {
+  child: ChildProcess;
+  joined: Promise<void>;
   failure?: Error;
 }
 
 /**
- * Complex file parsers run serially off the collector's event loop. A file
- * that exhausts its time or JavaScript heap retires only its parser. Every
- * retirement joins before the next file starts, so repeated bad files cannot
- * accumulate workers and the collector keeps answering its gateway.
+ * Complex file parsers run serially outside the collector process. Explicit
+ * Node CLI heap limits take precedence over inherited NODE_OPTIONS. A file
+ * that exhausts its time or heap retires only its parser; every retirement
+ * joins before the next file starts, so bad files cannot accumulate parsers.
  */
 export class AttachmentParser {
-  private current: ParserWorker | undefined;
+  private current: ParserProcess | undefined;
   private idleTimer: NodeJS.Timeout | undefined;
   private queue: Promise<unknown> = Promise.resolve();
   private nextId = 0;
   private closed = false;
 
-  constructor(private readonly workerEntry?: URL) {}
+  constructor(private readonly parserEntry?: URL) {}
 
   parse(
     data: Uint8Array,
@@ -50,25 +52,47 @@ export class AttachmentParser {
     if (handle) await this.retire(handle);
   }
 
-  private spawn(): ParserWorker {
-    const entry = resolveWorkerEntry("./parser-worker.ts", import.meta.url, "../register-tsx.mjs");
-    const thread = new Worker(this.workerEntry ?? entry.url, {
-      execArgv: this.workerEntry ? [] : entry.execArgv,
-      resourceLimits: { maxOldGenerationSizeMb: 256 },
-    });
-    const handle: ParserWorker = { thread };
-    thread.on("error", (error) => {
+  private spawn(): ParserProcess {
+    const entry = resolveSubprocessEntry("./parser-worker.ts", import.meta.url);
+    const args = this.parserEntry
+      ? this.parserEntry.protocol === "data:"
+        ? [
+            "--input-type=module",
+            "--eval",
+            decodeURIComponent(this.parserEntry.href.split(",").slice(1).join(",")),
+          ]
+        : [fileURLToPath(this.parserEntry)]
+      : entry.args;
+    const child = spawn(
+      entry.command,
+      ["--max-old-space-size=256", "--max-semi-space-size=8", ...args],
+      {
+        stdio: ["ignore", "ignore", "inherit", "ipc"],
+        serialization: "advanced",
+        env: { ...process.env, OMNESIS_ATTACHMENT_PARSER_OWNER_PID: String(process.pid) },
+      },
+    );
+    const handle: ParserProcess = {
+      child,
+      joined: new Promise((resolve) => child.once("close", () => resolve())),
+    };
+    child.on("error", (error) => {
       handle.failure = error;
     });
-    thread.once("exit", () => {
+    child.once("close", () => {
       if (this.current === handle) this.current = undefined;
     });
     return handle;
   }
 
-  private async retire(handle: ParserWorker): Promise<void> {
+  private async retire(handle: ParserProcess): Promise<void> {
     if (this.current === handle) this.current = undefined;
-    await handle.thread.terminate();
+    handle.child.ref();
+    handle.child.channel?.ref();
+    if (handle.child.exitCode === null && handle.child.signalCode === null) {
+      handle.child.kill("SIGKILL");
+    }
+    await handle.joined;
   }
 
   private read(
@@ -78,7 +102,8 @@ export class AttachmentParser {
   ): Promise<ExtractionResult | null> {
     clearTimeout(this.idleTimer);
     const handle = (this.current ??= this.spawn());
-    handle.thread.ref();
+    handle.child.ref();
+    handle.child.channel?.ref();
     const id = ++this.nextId;
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -86,12 +111,13 @@ export class AttachmentParser {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        handle.thread.off("message", onMessage);
-        handle.thread.off("exit", onExit);
+        handle.child.off("message", onMessage);
+        handle.child.off("close", onClose);
         try {
           if (retire) await this.retire(handle);
           else {
-            handle.thread.unref();
+            handle.child.unref();
+            handle.child.channel?.unref();
             this.idleTimer = setTimeout(() => {
               const retirement = this.queue.then(async () => {
                 if (this.current === handle) await this.retire(handle);
@@ -113,7 +139,7 @@ export class AttachmentParser {
           log.warn(`Could not parse ${mimeType} attachment (${data.byteLength} bytes)`);
         void finish(reply.ok ? reply.result : null);
       };
-      const onExit = () => {
+      const onClose = () => {
         log.warn(
           `Attachment parser exited for ${mimeType} (${data.byteLength} bytes): ${handle.failure?.message ?? "exited"}`,
         );
@@ -126,19 +152,24 @@ export class AttachmentParser {
         );
         void finish(null, true);
       }, timeoutMs);
-      handle.thread.on("message", onMessage);
-      handle.thread.once("exit", onExit);
-      // Keep the source's bytes intact; only this copy belongs to the parser.
-      const bytes = new Uint8Array(data);
+      handle.child.on("message", onMessage);
+      handle.child.once("close", onClose);
       try {
-        handle.thread.postMessage(
+        // Advanced IPC serialization copies typed arrays without detaching the
+        // source's bytes, which may still be needed for another extraction.
+        handle.child.send(
           {
             id,
-            data: bytes,
+            data,
             mimeType,
             maxTextLength: opts?.maxTextLength,
           } satisfies AttachmentParseRequest,
-          [bytes.buffer],
+          (error) => {
+            if (error) {
+              log.warn(`Could not send ${mimeType} to attachment parser: ${String(error)}`);
+              void finish(null, true);
+            }
+          },
         );
       } catch (error) {
         log.warn(`Could not send ${mimeType} to attachment parser: ${String(error)}`);

@@ -1,9 +1,32 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { parentPort } from "node:worker_threads";
 import { charsetOfContentType } from "@omnesis/core";
+import { Worker } from "node:worker_threads";
 import type { ExtractionResult } from "./types.js";
+
+// A collector can disappear before this module finishes loading. Its original
+// PID is supplied at spawn rather than read from a possibly reparented process.
+if (!process.connected) process.exit(0);
+const ownerPid = Number(process.env.OMNESIS_ATTACHMENT_PARSER_OWNER_PID);
+if (!Number.isSafeInteger(ownerPid) || ownerPid <= 1) process.exit(1);
+
+// A parser can block its own event loop, including its IPC disconnect handler.
+// The independent guard still retires it after its owning collector disappears.
+const ownerGuard = new Worker(
+  `
+  const { workerData } = require("node:worker_threads");
+  setInterval(() => {
+    try { process.kill(workerData, 0); }
+    catch (error) {
+      if (error.code === "ESRCH") process.kill(process.pid, "SIGKILL");
+    }
+  }, 1000);
+`,
+  { eval: true, execArgv: [], workerData: ownerPid },
+);
+ownerGuard.unref();
+ownerGuard.on("error", () => process.exit(1));
 
 export interface AttachmentParseRequest {
   id: number;
@@ -63,10 +86,12 @@ async function parse(request: AttachmentParseRequest): Promise<ExtractionResult 
   }
 }
 
-parentPort?.on("message", (request: AttachmentParseRequest) => {
+process.on("message", (request: AttachmentParseRequest) => {
   void parse(request).then(
-    (result) =>
-      parentPort?.postMessage({ id: request.id, ok: true, result } satisfies AttachmentParseReply),
-    () => parentPort?.postMessage({ id: request.id, ok: false } satisfies AttachmentParseReply),
+    (result) => process.send?.({ id: request.id, ok: true, result } satisfies AttachmentParseReply),
+    () => process.send?.({ id: request.id, ok: false } satisfies AttachmentParseReply),
   );
 });
+
+// A collector that exits must not leave its parser running without an owner.
+process.once("disconnect", () => process.exit(0));
