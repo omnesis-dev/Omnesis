@@ -14,6 +14,16 @@
         },
         "output_map": {
           "doc_id": "$e.docId"
+        },
+        "recall": {
+          "semantic": {
+            "query": "a meeting was cancelled",
+            "threshold": 0.35
+          }
+        },
+        "judge": {
+          "proposition": "A meeting was cancelled.",
+          "output_schema": {}
         }
       },
       {

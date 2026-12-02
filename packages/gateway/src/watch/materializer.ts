@@ -72,6 +72,7 @@ import { declaredMetadata, parseMetadata } from "./declared-metadata.js";
 import { canonicalizeDeclaredTemporals } from "./canonical-row.js";
 import { hashKey, primaryKeyOf, stableEventHash, stableRowHash, type RowKey } from "./row-hash.js";
 import { seenKey } from "./store.js";
+import { newestDocumentDeletionSeq, readDocumentDeletions } from "../data/document-deletions.js";
 import type { AnalyticsTableSchema, DocumentEventProfile } from "@omnesis/source-sdk";
 import type Database from "better-sqlite3";
 import type { Db } from "../data/types.js";
@@ -87,6 +88,8 @@ const DEFAULT_SETTLEMENT_MS = 60_000;
 const SWEEP_PAGE = 200;
 /** Where the indexed sweep and the recovery sweep last reached. */
 const INDEXED_CURSOR = "doc.indexed.cursor";
+/** The last `document_deletions.seq` journaled. */
+const DELETED_CURSOR = "doc.deleted.cursor";
 const DOCUMENT_CHECKPOINT = "documents.checkpoint";
 const ANALYTICS_OUTBOX_CURSOR = "analytics.outbox.cursor";
 
@@ -159,6 +162,8 @@ export interface DrainResult {
   documents: number;
   rows: number;
   indexed: number;
+  /** Documents a sync deleted, journaled from the deleting transaction's record. */
+  deleted: number;
   recovered: number;
   /** Documents held back: deferred for people, or beyond the batch cap. */
   deferred: number;
@@ -226,6 +231,7 @@ export class Materializer {
       documents: 0,
       rows: 0,
       indexed: 0,
+      deleted: 0,
       recovered: 0,
       deferred: 0,
       pending: 0,
@@ -276,6 +282,7 @@ export class Materializer {
       unread = await this.materializeRows(pending.rows, events, seenRows, result, remaining);
       result.pending += unread.length;
       this.sweepIndexed(events, state, result);
+      this.sweepDeleted(events, state, result);
 
       if (
         events.length > 0 ||
@@ -300,6 +307,7 @@ export class Materializer {
       result.documents === 0 &&
       result.rows === 0 &&
       result.indexed === 0 &&
+      result.deleted === 0 &&
       result.pending === 0 &&
       result.recovered === 0 &&
       result.deferred === 0;
@@ -685,6 +693,60 @@ export class Materializer {
     state[INDEXED_CURSOR] = encodeCheckpoint(last);
   }
 
+  /**
+   * Journal the documents a sync has deleted since the last pass.
+   *
+   * Read from the record the deleting transaction wrote, because nothing else
+   * knows: the row is gone, so there is no `updated_at` for the recovery sweep
+   * to find it by, and a bus event would be lost with the process. Like the
+   * other cursors, a journal that has never run starts at the newest record
+   * rather than replaying a week of deletions as though they had just
+   * happened.
+   *
+   * A deleted document's event is never compared with the last one journaled
+   * about it: a deletion is not a redelivery of anything, and the same id can
+   * only be deleted once.
+   */
+  private sweepDeleted(
+    events: NewJournalEvent[],
+    state: Record<string, string>,
+    result: DrainResult,
+  ): void {
+    const stored = this.deps.store.getState(DELETED_CURSOR);
+    if (stored === null) {
+      state[DELETED_CURSOR] = String(newestDocumentDeletionSeq(this.deps.db));
+      return;
+    }
+    const cursor = Number(stored);
+    const rows = readDocumentDeletions(
+      this.deps.db,
+      Number.isSafeInteger(cursor) && cursor >= 0 ? cursor : 0,
+      SWEEP_PAGE,
+    );
+    if (rows.length === 0) return;
+    for (const row of rows) {
+      events.push(
+        this.docEvent(
+          {
+            id: row.documentId,
+            source_id: row.sourceId,
+            provider_id: row.providerId,
+            title: row.title,
+            content_hash: row.contentHash ?? "",
+            metadata: row.metadata,
+            source_created_at: row.sourceCreatedAt ?? "",
+          },
+          "deleted",
+          [],
+          false,
+          row.people,
+        ),
+      );
+      result.deleted += 1;
+    }
+    state[DELETED_CURSOR] = String(rows[rows.length - 1]!.seq);
+  }
+
   /** The canonical people on a document, following the merge chain in SQL. */
   private peopleOf(docId: string): {
     personId: string | null;
@@ -730,7 +792,7 @@ export class Materializer {
       | "metadata"
       | "source_created_at"
     >,
-    op: "created" | "updated",
+    op: "created" | "updated" | "deleted",
     changedFields: readonly string[],
     contentChanged: boolean,
     people: { personId: string | null; role: string; isSelf: boolean }[],
@@ -761,7 +823,7 @@ export class Materializer {
         providerId: row.provider_id,
         documentType: typeof documentType === "string" && documentType ? documentType : null,
         title: row.title,
-        contentHash: row.content_hash,
+        ...(row.content_hash ? { contentHash: row.content_hash } : {}),
         semanticTime,
         changedFields: [...changedFields],
         contentChanged,

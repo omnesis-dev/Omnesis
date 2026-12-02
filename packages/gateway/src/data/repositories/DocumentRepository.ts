@@ -35,6 +35,7 @@ import { extractPeopleFromMetadata, type DocumentProjection } from "../document-
 import { documentsMetadataCodec, type DocumentsMetadata } from "../json-columns.js";
 import { applyDeclaredEdges } from "../../domain/EdgeDeclarationWriter.js";
 import { reviewBrainArtifactsForDeletedDocs } from "../../brain/source-deletion-review.js";
+import { recordDocumentDeletions } from "../document-deletions.js";
 import { sourcePrefixPredicate } from "../source-addressing.js";
 import { getPendingSourcePage } from "./PendingSourcePageRepository.js";
 import {
@@ -816,6 +817,12 @@ export function deleteDocuments(
         matches.map((row) => row.id),
         Date.now(),
       );
+      recordDocumentDeletions(
+        db,
+        `d.provider_id = ? AND d.source_id = ? AND d.stream_id = ? AND d.external_id IN (${placeholders})`,
+        [providerId, sourceId, streamId, ...chunk],
+        Date.now(),
+      );
       db.prepare(
         `DELETE FROM documents WHERE provider_id = ? AND source_id = ? AND stream_id = ? AND external_id IN (${placeholders})`,
       ).run(providerId, sourceId, streamId, ...chunk);
@@ -880,6 +887,7 @@ export function deleteDocumentsByIds(db: Db, documentIds: readonly string[]): st
         matches.map((row) => row.id),
         Date.now(),
       );
+      recordDocumentDeletions(db, `d.id IN (${placeholders})`, chunk, Date.now());
       db.prepare(`DELETE FROM documents WHERE id IN (${placeholders})`).run(...chunk);
       return matches;
     })();

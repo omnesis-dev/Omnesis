@@ -123,15 +123,22 @@ export class SourceChecker {
       });
     }
 
-    node.filter.event.forEach((op, i) => {
-      if (op !== "deleted") return;
-      this.ctx.diag.error(
-        "EVENT_OP_UNSUPPORTED",
-        `${path}/filter/event/${i}`,
-        `Nothing in the substrate emits a document deletion, so a 'deleted' filter can never fire. The spelling is reserved for when it does.`,
-        { op },
-      );
-    });
+    // A deleted document is described by what it last looked like and nothing
+    // more: its row and its index are gone by the time the event is journaled.
+    // A node that waits for the index to answer a semantic match would wait
+    // for an index event that can never arrive, so the watch would look
+    // installed and never fire on a deletion.
+    if (node.recall?.semantic !== undefined) {
+      node.filter.event.forEach((op, i) => {
+        if (op !== "deleted") return;
+        this.ctx.diag.error(
+          "EVENT_OP_UNSUPPORTED",
+          `${path}/filter/event/${i}`,
+          `A deleted document has no index left to match against, so a 'deleted' filter cannot be combined with a semantic recall. Match the deletion structurally, by source, type, metadata or title.`,
+          { op },
+        );
+      });
+    }
 
     const declaredTypes = this.declaredAcrossSources(sourceIds, (s) => s.profile.documentTypes);
     if (node.filter.documentType !== undefined && declaredTypes !== null) {

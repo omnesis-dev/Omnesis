@@ -158,6 +158,7 @@ export function startWatchV2(options: WatchV2HostOptions): WatchV2Host | null {
     documents: 0,
     rows: 0,
     indexed: 0,
+    deleted: 0,
     recovered: 0,
     deferred: 0,
     pending: 0,
@@ -214,7 +215,7 @@ export function startWatchV2(options: WatchV2HostOptions): WatchV2Host | null {
         await pruneOutbox();
         if (!result.idle) {
           log.debug(
-            `materialized ${result.documents} doc, ${result.rows} row, ${result.indexed} indexed ` +
+            `materialized ${result.documents} doc, ${result.rows} row, ${result.indexed} indexed, ${result.deleted} deleted ` +
               `(${result.deferred} deferred, ${result.pending} queued, ${result.degraded} degraded, ` +
               `${result.droppedRedeliveries} redelivered) in ${Date.now() - started}ms`,
           );
@@ -244,6 +245,7 @@ export function startWatchV2(options: WatchV2HostOptions): WatchV2Host | null {
             documents: 0,
             rows: 0,
             indexed: 0,
+            deleted: 0,
             recovered: 0,
             deferred: 0,
             pending: 0,
