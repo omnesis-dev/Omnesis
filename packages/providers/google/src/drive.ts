@@ -645,7 +645,13 @@ export class GoogleDriveSource {
       // (corrupt PDF, unsupported type, genuinely-no-text) also stay null.
       if (isTransientSyncError(error)) throw error;
       const mapped = mapGoogleApiError(error);
-      if (mapped.kind === "network") throw mapped;
+      if (
+        mapped.kind === "network" ||
+        mapped.kind === "transient" ||
+        mapped.kind === "auth" ||
+        mapped.kind === "rate-limit"
+      )
+        throw mapped;
       const msg = error instanceof Error ? error.message : String(error);
       log.warn(`Failed to extract content from file ${fileId} (${mimeType}): ${msg}`);
       return null;

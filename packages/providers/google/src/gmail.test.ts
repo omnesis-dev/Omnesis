@@ -1999,6 +1999,64 @@ describe("GmailSource", () => {
       expect(result.documents[0].metadata.extra?.attachments).toBeUndefined();
     });
 
+    test.each([
+      { status: 500, kind: "transient", reason: undefined },
+      { status: 503, kind: "transient", reason: undefined },
+      { status: 429, kind: "rate-limit", reason: undefined },
+      { status: 403, kind: "rate-limit", reason: "userRateLimitExceeded" },
+      { status: 401, kind: "auth", reason: undefined },
+    ])(
+      "a $status attachment response retains the checkpoint until recovery",
+      async ({ status, kind, reason }) => {
+        const active = createGmailSource(gmail, {
+          attachmentConfig: {
+            enabled: true,
+            maxSizeBytes: 25_000_000,
+            allowedTypes: ["application/pdf"],
+            maxTextLength: 500_000,
+          },
+          extractAttachment: mockExtract,
+        });
+        gmail.users.messages.list = vi.fn(async () => ({ data: { messages: [{ id: "msg-1" }] } }));
+        gmail.users.messages.get = vi.fn(async () => ({
+          data: makeMessageWithAttachments("msg-1"),
+        }));
+        const failure = Object.assign(new Error("Synthetic download refusal"), {
+          code: status,
+          errors: reason ? [{ reason }] : [],
+          response: { status, headers: { "retry-after": "3" } },
+        });
+        gmail.users.messages.attachments.get = vi
+          .fn()
+          .mockRejectedValueOnce(failure)
+          .mockResolvedValue({
+            data: { data: Buffer.from("Recovered attachment").toString("base64url") },
+          });
+        const cursor = {
+          phase: "bootstrap",
+          pageToken: "saved-page",
+          historyId: "saved-history",
+          bootstrapHistoryId: "saved-history",
+          bootstrapStartedAt: "2024-01-02T00:00:00Z",
+        };
+        const before = structuredClone(cursor);
+        await expect(active.sync(cursor)).rejects.toMatchObject({
+          kind,
+          ...(kind === "rate-limit" ? { retryAfterMs: 3000 } : {}),
+          ...(kind === "auth" ? { scope: "connection" } : {}),
+        });
+        expect(cursor).toEqual(before);
+        const recovered = await active.sync(cursor);
+        expect(
+          recovered.documents.some((document) => document.metadata.documentType === "attachment"),
+        ).toBe(true);
+        expect(recovered.cursor).toMatchObject({
+          phase: "incremental",
+          historyId: "saved-history",
+        });
+      },
+    );
+
     test("handles download failure gracefully", async () => {
       const attSource = createGmailSource(gmail, {
         attachmentConfig: {

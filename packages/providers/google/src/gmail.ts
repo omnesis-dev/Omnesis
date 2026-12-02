@@ -1535,7 +1535,13 @@ export class GmailSource {
         // Optional OCR failures are normalized to null before this boundary.
         if (isTransientSyncError(err) || isRateLimit(err)) throw err;
         const mapped = mapGoogleApiError(err);
-        if (mapped.kind === "network") throw mapped;
+        if (
+          mapped.kind === "network" ||
+          mapped.kind === "transient" ||
+          mapped.kind === "auth" ||
+          mapped.kind === "rate-limit"
+        )
+          throw mapped;
         log.warn(
           `Failed to download attachment ${part.filename} from ${messageId}: ${err instanceof Error ? err.message : String(err)}`,
         );

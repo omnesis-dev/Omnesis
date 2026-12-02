@@ -507,6 +507,66 @@ describe("GoogleDriveSource", () => {
       expect(result.documents).toHaveLength(0);
     });
 
+    test.each(
+      [
+        { status: 500, kind: "transient", reason: undefined },
+        { status: 503, kind: "transient", reason: undefined },
+        { status: 429, kind: "rate-limit", reason: undefined },
+        { status: 403, kind: "rate-limit", reason: "userRateLimitExceeded" },
+        { status: 401, kind: "auth", reason: undefined },
+      ].flatMap((failure) => ["text", "export", "binary"].map((route) => ({ ...failure, route }))),
+    )(
+      "a $status response on $route retains the checkpoint until recovery",
+      async ({ status, kind, reason, route }) => {
+        mockDriveFilesList(drive, [
+          makeDriveFile({
+            mimeType:
+              route === "export"
+                ? "application/vnd.google-apps.document"
+                : route === "binary"
+                  ? "application/pdf"
+                  : "text/plain",
+            size: "10",
+          }),
+        ]);
+        const failure = Object.assign(new Error("Synthetic download refusal"), {
+          code: status,
+          errors: reason ? [{ reason }] : [],
+          response: { status, headers: { "retry-after": "3" } },
+        });
+        const download = vi
+          .fn()
+          .mockRejectedValueOnce(failure)
+          .mockResolvedValue({ data: Buffer.from("Recovered content") });
+        if (route === "export") drive.files.export = download;
+        else drive.files.get = download;
+        const active = createDriveSource(drive, {
+          attachmentConfig: resolveAttachmentConfig({ extractAttachments: true }),
+          extractAttachment: async () => ({ text: "Recovered content", truncated: false }),
+        });
+        const cursor = {
+          phase: "bootstrap",
+          pageToken: "saved-page",
+          startPageToken: "saved-checkpoint",
+          listQuery: "trashed=false",
+        };
+        const before = structuredClone(cursor);
+        await expect(active.sync(cursor)).rejects.toMatchObject({
+          kind,
+          ...(kind === "rate-limit" ? { retryAfterMs: 3000 } : {}),
+          ...(kind === "auth" ? { scope: "connection" } : {}),
+        });
+        expect(cursor).toEqual(before);
+        const recovered = await active.sync(cursor);
+        expect(recovered.documents).toHaveLength(1);
+        expect(recovered.documents[0]!.content).toContain("Recovered content");
+        expect(recovered.cursor).toMatchObject({
+          phase: "incremental",
+          startPageToken: "saved-checkpoint",
+        });
+      },
+    );
+
     test("handles export errors gracefully", async () => {
       mockDriveFilesList(drive, [makeDriveFile()]);
       drive.files.export = vi.fn(() => Promise.reject(new Error("Export failed")));
