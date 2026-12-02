@@ -3,7 +3,7 @@
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { GATEWAY_SHUTDOWN_BUDGET_MS } from "../../packages/core/src/gateway-lock.js";
+import { GATEWAY_SHUTDOWN_BUDGET_MS } from "@omnesis/core";
 import { GATEWAY_STOP_GRACE_SECONDS, stopContainer } from "../lib/docker-stop.mjs";
 
 /** Simulate the Docker deadline without sleeping or starting a daemon. */
