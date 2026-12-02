@@ -147,6 +147,11 @@ async function startReceiver(secret: string): Promise<{
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
+interface RpcReply {
+  result?: Record<string, unknown>;
+  error?: { code: number; message: string };
+}
+
 interface ToolResult {
   isError?: boolean;
   structuredContent?: unknown;
@@ -176,7 +181,7 @@ interface FiringDelivery {
   firingId: string;
   subscriptionId: string;
   state: string;
-  followedUpAt: number | null;
+  ownerToldAt: number | null;
 }
 
 interface WatchDetail {
@@ -282,10 +287,7 @@ describe("a connection's watches under the privacy policy, and their firings", (
   }
 
   /** One `events/*` call, as a client declaring the published Events extension makes it. */
-  async function eventsRpc(
-    method: string,
-    params: Record<string, unknown>,
-  ): Promise<{ result?: Record<string, unknown>; error?: { code: number; message: string } }> {
+  async function eventsRpc(method: string, params: Record<string, unknown>): Promise<RpcReply> {
     const token = connection.provider.savedTokens?.access_token;
     if (!token) throw new Error("The connection holds no access token.");
     const response = await fetch(`${harness.gatewayUrl}/mcp`, {
@@ -315,10 +317,10 @@ describe("a connection's watches under the privacy policy, and their firings", (
       }),
     });
     const text = await response.text();
-    if (text.trimStart().startsWith("{")) return JSON.parse(text);
+    if (text.trimStart().startsWith("{")) return JSON.parse(text) as RpcReply;
     for (const line of text.split("\n")) {
       if (!line.startsWith("data:")) continue;
-      const message = JSON.parse(line.slice(5)) as { id?: unknown };
+      const message = JSON.parse(line.slice(5)) as RpcReply & { id?: unknown };
       if (message.id === 1) return message;
     }
     throw new Error(`${method} returned HTTP ${response.status}: ${text.slice(0, 300)}`);
@@ -600,7 +602,7 @@ describe("a connection's watches under the privacy policy, and their firings", (
       },
       60_000,
     );
-    expect(delivered.followedUpAt).toBeNull();
+    expect(delivered.ownerToldAt).toBeNull();
 
     const answered = await callTool(connection, "ask_omnesis", {
       question: QUESTION,
@@ -654,7 +656,7 @@ describe("a connection's watches under the privacy policy, and their firings", (
         const firing = (await watchDetail(allowedId)).delivery?.firings.find(
           (candidate) => candidate.firingId === unrouted.firingId,
         );
-        return firing?.followedUpAt ? firing : undefined;
+        return firing?.ownerToldAt ? firing : undefined;
       },
       30_000,
     );

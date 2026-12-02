@@ -34,6 +34,7 @@ import {
   ConnectionWatchError,
   ConnectionWatchService,
   MAX_CONNECTION_WATCHES,
+  ROUTE_TEST_SPACING_MS,
   connectionFiringAnswerRequestId,
   type ConnectionCaller,
   type ConnectionWatchView,
@@ -189,9 +190,9 @@ function setup(): Harness {
     compileGate: null,
     compileCalls: 0,
     noCompiler: false,
-    noRoute: [],
-    routeTests: [],
-  } as Harness;
+    noRoute: [] as string[],
+    routeTests: [] as string[],
+  } as Partial<Harness> as Harness;
   harness.subscriptions = new SubscriptionService({
     db,
     writeGate: directWriteGate(db),
@@ -447,11 +448,27 @@ describe("a connected app's watches", () => {
     expect(h.service.get(maya, view.watchId).status).toBe("pending_approval");
   });
 
-  it("names the route a watch takes, and tells the owner once about one created with none", async () => {
+  it("names the route a watch takes, and tells the owner once about one that runs with none", async () => {
+    // A watch waiting for the owner has no firings to lose yet.
+    const waiting = await h.service.create(maya, {
+      condition: "A parcel ships.",
+      idempotencyKey: "waiting",
+    });
+    expect(waiting.status).toBe("pending_approval");
+    expect(h.noRoute).toEqual([]);
+
+    // The privacy policy lets this one start at once, with nowhere to go.
+    h.db
+      .prepare(
+        "UPDATE access_grant_capabilities SET watches = 'policy' WHERE grant_id = 'grant-maya'",
+      )
+      .run();
+    h.verdict = "allow";
     const created = await h.service.create(maya, {
       condition: "A readout lands.",
       idempotencyKey: "k",
     });
+    expect(created.status).toBe("active");
     expect(created.route).toEqual({ kind: "none" });
     await h.service.create(maya, { condition: "A readout lands.", idempotencyKey: "k" });
     expect(h.noRoute).toEqual([created.watchId]);
@@ -481,8 +498,17 @@ describe("a connected app's watches", () => {
     expect((await h.service.testRoute(maya, view.watchId)).results).toEqual([
       { host: "hooks.example.com", delivered: true },
     ]);
+    // Tests of one watch are spaced, whoever asks.
+    await expect(h.service.ownerTestRoute(view.watchId)).rejects.toMatchObject({ code: "busy" });
+    h.now += ROUTE_TEST_SPACING_MS;
     expect((await h.service.ownerTestRoute(view.watchId))?.results).toHaveLength(1);
     expect(h.routeTests).toEqual([view.watchId, view.watchId]);
+
+    // A revoked connection's webhook gets no test, from the owner either.
+    h.now += ROUTE_TEST_SPACING_MS;
+    h.db.prepare("UPDATE access_grants SET revoked_at = ? WHERE id = 'grant-maya'").run(h.now);
+    expect((await h.service.ownerTestRoute(view.watchId))?.results).toEqual([]);
+    expect(h.routeTests).toHaveLength(2);
     await expect(h.service.testRoute(jamie, view.watchId)).rejects.toMatchObject({
       code: "not_found",
     });

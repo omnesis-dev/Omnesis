@@ -12,7 +12,8 @@ import type { Db } from "../data/types.js";
  * Tells the owner about watch firings no agent handled: one that had no
  * route, one Omnesis gave up delivering, and one nobody asked about within
  * half an hour. Each firing is taken off the worklist before its
- * notification is sent, so the owner hears about it at most once.
+ * notification is sent, so the owner hears about it at most once, and is
+ * recorded as told only once the notification went out.
  *
  * The banner says only that a watch needs a look, never what it saw: a
  * notification can show on a locked screen. A tap opens the firing.
@@ -22,6 +23,11 @@ export interface FiringFollowUpDeps {
   db: Db;
   writer: {
     claimFiringFollowUps(input: { now: number; limit: number }): Promise<FiringFollowUp[]>;
+    recordFiringOwnerTold(input: {
+      firingId: string;
+      reason: FiringFollowUpReason;
+      now: number;
+    }): Promise<void>;
   };
   publisher: NotificationPublisher;
   isEnabled(): boolean;
@@ -110,6 +116,11 @@ export class FiringFollowUpService {
           { idempotencyKey: `watch-follow-up:${followUp.firingId}` },
         );
         notified += 1;
+        await this.deps.writer.recordFiringOwnerTold({
+          firingId: followUp.firingId,
+          reason: followUp.reason,
+          now: this.now(),
+        });
       } catch (error) {
         this.log.warn(
           `Could not tell the owner about firing ${followUp.firingId}: ${error instanceof Error ? error.message : String(error)}`,

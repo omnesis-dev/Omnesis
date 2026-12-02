@@ -35,20 +35,22 @@ function followUp(input: Partial<FiringFollowUp> = {}): FiringFollowUp {
 function service(followUps: FiringFollowUp[], enabled = true) {
   const publish = vi.fn().mockResolvedValue(undefined);
   const claim = vi.fn().mockResolvedValue(followUps);
+  const told = vi.fn().mockResolvedValue(undefined);
   const svc = new FiringFollowUpService({
     db: {} as Db,
-    writer: { claimFiringFollowUps: claim },
+    writer: { claimFiringFollowUps: claim, recordFiringOwnerTold: told },
     publisher: { publish } as never,
     isEnabled: () => enabled,
     now: () => NOW,
   });
-  return { svc, publish, claim };
+  return { svc, publish, claim, told };
 }
 
 describe("following up watch firings", () => {
   it("sends one content-free notification per firing that opens it", async () => {
-    const { svc, publish } = service([followUp()]);
+    const { svc, publish, told } = service([followUp()]);
     expect(await svc.runOnce()).toEqual({ claimed: 1, notified: 1 });
+    expect(told).toHaveBeenCalledWith({ firingId: "sf_1", reason: "unhandled", now: NOW });
     expect(publish).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: "watch",
@@ -73,19 +75,24 @@ describe("following up watch firings", () => {
   });
 
   it("skips a firing whose watch it cannot name, and does nothing while Watches is off", async () => {
-    const { svc, publish } = service([followUp({ subscriptionId: "gone" })]);
+    const { svc, publish, told } = service([followUp({ subscriptionId: "gone" })]);
     expect(await svc.runOnce()).toEqual({ claimed: 1, notified: 0 });
     expect(publish).not.toHaveBeenCalled();
+    expect(told).not.toHaveBeenCalled();
 
     const off = service([followUp()], false);
     expect(await off.svc.runOnce()).toEqual({ claimed: 0, notified: 0 });
     expect(off.claim).not.toHaveBeenCalled();
   });
 
-  it("keeps going when one notification fails", async () => {
-    const { svc, publish } = service([followUp({ firingId: "a" }), followUp({ firingId: "b" })]);
+  it("keeps going when one notification fails, and records only the one that went out", async () => {
+    const { svc, publish, told } = service([
+      followUp({ firingId: "a" }),
+      followUp({ firingId: "b" }),
+    ]);
     publish.mockRejectedValueOnce(new Error("queue full"));
     expect(await svc.runOnce()).toEqual({ claimed: 2, notified: 1 });
+    expect(told.mock.calls.map((call) => call[0].firingId)).toEqual(["b"]);
   });
 });
 

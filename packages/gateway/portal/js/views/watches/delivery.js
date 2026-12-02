@@ -32,11 +32,14 @@ const FIRING_STATES = {
   handled: { label: "Handled", tone: "success" },
   gave_up: { label: "Not delivered", tone: "error" },
   no_route: { label: "Nowhere to go", tone: "error" },
+  untracked: { label: "Not tracked", tone: "muted" },
 };
 
-/** The chip for one firing's delivery state. */
+const UNKNOWN_STATE = { label: "Unknown", tone: "muted" };
+
+/** The chip for one firing's delivery state; a state this build does not know reads as unknown. */
 export function firingStateChip(state) {
-  return FIRING_STATES[state] ?? FIRING_STATES.sending;
+  return FIRING_STATES[state] ?? UNKNOWN_STATE;
 }
 
 /** What a firing's state means, said in full for the chip's title. */
@@ -45,31 +48,38 @@ export function firingStateDetail(firing) {
     case "handled":
       return `An agent asked Omnesis about it ${formatPrivacyDate(firing.handledAt)}.`;
     case "delivered":
-      return firing.followedUpAt
+      return firing.ownerToldAt
         ? "Received, but no agent asked Omnesis about it within 30 minutes, so you were told."
         : "Received; no agent has asked Omnesis about it yet.";
     case "gave_up":
-      return "Every try to deliver it failed, so you were told.";
+      return firing.ownerToldAt
+        ? "Every try to deliver it failed, so you were told."
+        : "Every try to deliver it failed.";
     case "no_route":
-      return "Nothing received it, so you were told.";
-    default:
+      return firing.ownerToldAt ? "Nothing received it, so you were told." : "Nothing received it.";
+    case "untracked":
+      return "It fired before Omnesis recorded what became of firings.";
+    case "sending":
       return "Omnesis is still trying to deliver it.";
+    default:
+      return "This gateway reported a state this page can't read.";
   }
 }
 
 /** What a Send test came back with, as one line. */
 export function routeTestSummary(test) {
   if (!test) return null;
-  if (test.route?.kind !== "webhook" || test.results.length === 0) {
+  const results = test.results ?? [];
+  if (test.route?.kind !== "webhook" || results.length === 0) {
     return { tone: "error", text: "Nothing was sent: this watch has no working route." };
   }
-  const failed = test.results.filter((result) => !result.delivered);
+  const failed = results.filter((result) => !result.delivered);
   if (failed.length === 0) {
     return {
       tone: "success",
-      text: test.results.length === 1
-        ? `The webhook at ${test.results[0].host} accepted the test.`
-        : `All ${test.results.length} webhooks accepted the test.`,
+      text: results.length === 1
+        ? `The webhook at ${results[0].host} accepted the test.`
+        : `All ${results.length} webhooks accepted the test.`,
     };
   }
   return {
@@ -89,6 +99,7 @@ function openInPlace(event, href) {
 export function WatchDeliverySection({ delivery, onTest = null, testing = false, test = null, testError = null }) {
   if (!delivery) return null;
   const summary = routeTestSummary(test);
+  const firings = delivery.firings ?? [];
   const canTest = onTest && delivery.route?.kind === "webhook";
   return html`<section class="privacy-section watch-delivery">
     <header class="privacy-section-head"><h2>Delivery</h2></header>
@@ -104,9 +115,9 @@ export function WatchDeliverySection({ delivery, onTest = null, testing = false,
           ${testError ? html`<span class="privacy-item-status error" role="alert">${testError}</span>` : null}
         </div>`
       : null}
-    ${delivery.firings.length > 0
+    ${firings.length > 0
       ? html`<ul class="watch-delivery-firings">
-          ${delivery.firings.map((firing) => {
+          ${firings.map((firing) => {
             const chip = firingStateChip(firing.state);
             const href = subscriptionFiringHref(firing.subscriptionId, firing.firingId);
             return html`<li key=${firing.firingId}>

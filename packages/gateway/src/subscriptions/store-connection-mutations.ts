@@ -21,6 +21,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { recordMcpToolInvocationAudit } from "../access/store-audit.js";
 import { recordAnswerEgress } from "../privacy/store-audit.js";
+import { cancelOpenWebhookDeliveries } from "../mcp/events/store.js";
 import { audit, cancelOpenSubscriptionDeliveries } from "./store-mutation-helpers.js";
 import { connectionGrantLiveSql } from "./connection-owner.js";
 import { validateConnectionFiringAnswerAuthority } from "./connection-firing-authority.js";
@@ -120,11 +121,6 @@ export function retireConnectionSubscriptions(
           SET terminated_at = ?, terminated_reason = ?, active = 0, updated_at = ?
         WHERE id = ?`,
     );
-    const cancelEndpointDeliveries = db.prepare<[number, string, string]>(
-      `UPDATE mcp_event_deliveries
-          SET status = 'cancelled', settled_at = ?, last_error = ?
-        WHERE event_subscription_id = ? AND status IN ('pending', 'claimed')`,
-    );
     const queueTerminated = db.prepare<[string, string, string, string, number, number]>(
       `INSERT INTO mcp_event_deliveries
          (id, event_subscription_id, event_sequence, kind, webhook_id, control_json,
@@ -159,7 +155,12 @@ export function retireConnectionSubscriptions(
         terminatedEndpoints < limit ? endpointsOf.all(grantId, limit - terminatedEndpoints) : [];
       for (const endpoint of endpoints) {
         terminateEndpoint.run(now, ENDPOINT_TERMINATED_REASON, now, endpoint.id);
-        cancelEndpointDeliveries.run(now, ENDPOINT_TERMINATED_REASON, endpoint.id);
+        cancelOpenWebhookDeliveries(db, {
+          subscriptionId: endpoint.id,
+          now,
+          lastError: ENDPOINT_TERMINATED_REASON,
+          eventsOnly: false,
+        });
         // A ChatGPT endpoint has no control envelope to receive; a standard MCP
         // webhook is told, once, that the subscription is over.
         if (endpoint.dialect === "mcp") {

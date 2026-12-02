@@ -209,7 +209,11 @@ import {
   retireConnectionSubscriptions,
   finalizeConnectionFiringAnswerEgress,
 } from "../subscriptions/store-mutations.js";
-import { claimFiringFollowUps } from "../subscriptions/store-firing-delivery.js";
+import {
+  claimFiringFollowUps,
+  recordFiringOwnerTold,
+  type FiringFollowUpReason,
+} from "../subscriptions/store-firing-delivery.js";
 import {
   claimWebhookDeliveries,
   pruneMcpEvents,
@@ -1958,6 +1962,10 @@ export const writerHandlers = {
   "mcpEvents.prune": (db: Db, input: { now: number; limit: number }) => pruneMcpEvents(db, input),
   "subscriptions.claimFiringFollowUps": (db: Db, input: { now: number; limit: number }) =>
     claimFiringFollowUps(db, input),
+  "subscriptions.recordFiringOwnerTold": (
+    db: Db,
+    input: { firingId: string; reason: FiringFollowUpReason; now: number },
+  ) => recordFiringOwnerTold(db, input),
   "subscriptions.reconcilePolicy": (db: Db, policyRevision: string, reconciledAt: number): number =>
     reconcileSubscriptionsPolicy(db, policyRevision, reconciledAt),
   "cognition.bootstrapMarkProcessed": (db: Db, docIds: readonly string[], nowIso: string): number =>

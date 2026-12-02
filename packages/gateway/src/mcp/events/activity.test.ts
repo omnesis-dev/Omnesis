@@ -8,6 +8,7 @@ import { runSchemaSetup } from "../../data/schema.js";
 import {
   UNHANDLED_AFTER_MS,
   claimFiringFollowUps,
+  recordFiringOwnerTold,
   recordFiringHandled,
 } from "../../subscriptions/store-firing-delivery.js";
 import { listWatchAgentActivity, listWatchAgentWebhooks } from "./activity.js";
@@ -113,7 +114,17 @@ describe("agent watch activity", () => {
       ).run(WATCH_FIRED_EVENT, `evt_${id}`, id, NOW, NOW);
     }
     recordFiringHandled(db, "firing-h", NOW + 10);
-    claimFiringFollowUps(db, { now: NOW + UNHANDLED_AFTER_MS, limit: 10 });
+    // Claimed for the sweep, but told only once the notification went out.
+    for (const followUp of claimFiringFollowUps(db, { now: NOW + UNHANDLED_AFTER_MS, limit: 10 })) {
+      expect(
+        listWatchAgentActivity(db, { limit: 10 }).items.filter((i) => i.kind === "outcome"),
+      ).toHaveLength(1);
+      recordFiringOwnerTold(db, {
+        firingId: followUp.firingId,
+        reason: followUp.reason,
+        now: NOW + UNHANDLED_AFTER_MS,
+      });
+    }
 
     const outcomes = listWatchAgentActivity(db, { limit: 10 }).items.filter(
       (item) => item.kind === "outcome",

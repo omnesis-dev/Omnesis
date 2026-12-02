@@ -454,7 +454,9 @@ import {
 } from "./subscriptions/store-mutations.js";
 import {
   claimFiringFollowUps,
+  recordFiringOwnerTold,
   type FiringFollowUp,
+  type FiringFollowUpReason,
 } from "./subscriptions/store-firing-delivery.js";
 import {
   claimWebhookDeliveries,
@@ -2154,6 +2156,11 @@ export interface WriteGate extends KnowledgeWriteGate {
   /** Bounded retention for the MCP event log and webhook outbox. */
   pruneMcpEvents(input: { now: number; limit: number }): Promise<number>;
   claimFiringFollowUps(input: { now: number; limit: number }): Promise<FiringFollowUp[]>;
+  recordFiringOwnerTold(input: {
+    firingId: string;
+    reason: FiringFollowUpReason;
+    now: number;
+  }): Promise<void>;
   reconcileSubscriptionsPolicy(policyRevision: string, reconciledAt: number): Promise<number>;
   /**
    * LLM temporal-annotation ops. This is the only mutable temporal store:
@@ -3166,6 +3173,7 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     settleWebhookDelivery: (input) => call("mcpEvents.settle", [input]),
     pruneMcpEvents: (input) => call("mcpEvents.prune", [input]),
     claimFiringFollowUps: (input) => call("subscriptions.claimFiringFollowUps", [input]),
+    recordFiringOwnerTold: (input) => call("subscriptions.recordFiringOwnerTold", [input]),
     reconcileSubscriptionsPolicy: (policyRevision, reconciledAt) =>
       call("subscriptions.reconcilePolicy", [policyRevision, reconciledAt]),
     markDocsBootstrapProcessed: (docIds, nowIso) =>
@@ -3968,6 +3976,7 @@ export function directWriteGate(db: Db): WriteGate {
     settleWebhookDelivery: async (input) => settleWebhookDelivery(db, input),
     pruneMcpEvents: async (input) => pruneMcpEvents(db, input),
     claimFiringFollowUps: async (input) => claimFiringFollowUps(db, input),
+    recordFiringOwnerTold: async (input) => recordFiringOwnerTold(db, input),
     reconcileSubscriptionsPolicy: async (policyRevision, reconciledAt) =>
       reconcileSubscriptionsPolicy(db, policyRevision, reconciledAt),
     markDocsBootstrapProcessed: async (docIds, nowIso) =>

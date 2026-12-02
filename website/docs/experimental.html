@@ -3281,11 +3281,12 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           access level; it is off by default. It requires Answer over every source, because the
           agent learns what a watch saw only by asking Answer about the firing. An agent that
           declares Events support in its requests, or that Omnesis recognises as delivering Events
-          without declaring them (ChatGPT does this), then gets five tools:
-          <code>create_watch</code> (one sentence describing what to watch for),
-          <code>list_watches</code>, <code>get_watch</code>, <code>update_watch</code> (pause or
-          resume) and <code>delete_watch</code>. It sees and changes only the watches its own
-          connection created.
+          without declaring them (ChatGPT does this), then gets six tools:
+          <code>create_watch</code> (one sentence describing what to watch for, and optionally the
+          purpose it is for), <code>list_watches</code>, <code>get_watch</code>,
+          <code>update_watch</code> (pause or resume), <code>delete_watch</code> and
+          <code>test_watch_route</code>. It sees and changes only the watches its own connection
+          created.
         </p>
         <p>
           Turning a sentence into a watch runs the model assigned to the background agent, so assign
@@ -3302,8 +3303,14 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           watch's page links to how it was compiled; none of this needs the Brain.
         </p>
         <p>
-          Every new watch waits for your approval on the Watches page; your privacy policy's
-          reviewer does not approve watches for MCP agents. They share the agent-wake daily limits.
+          When you turn on <strong>Let agents keep watches</strong>, you choose who decides each
+          watch. With <strong>Follow the privacy policy</strong>, the default, your privacy policy's
+          reviewer checks each new watch the way it checks an answer: it allows the watch, which
+          then starts at once, refuses it, or asks you. With
+          <strong>Ask me for every watch</strong>, every new watch waits for your approval on the
+          Watches page. Either way, <strong>Audit → Watches</strong> lists each request with the
+          agent's stated purpose, the reviewer's findings and who decided. Watches share the
+          agent-wake daily limits.
         </p>
         <p>
           To be woken, the agent registers a webhook with <code>events/subscribe</code>: an HTTPS
@@ -3324,6 +3331,18 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           That answer is reviewed under the agent's own Answer rule and recorded like any other.
         </p>
         <p>
+          Each watch names its route: the webhook its firings go to, or none. A watch's page shows
+          the route and its latest firings, each one sending, delivered (a webhook accepted it),
+          handled (the agent asked Omnesis about it), not delivered (every try failed) or with
+          nowhere to go. <strong>Send test</strong> on that page, like the agent's own
+          <code>test_watch_route</code>, posts a signed test event marked <code>test: true</code>
+          through the route and reports what each webhook answered; tests of one watch are at least
+          ten seconds apart. Omnesis notifies you once about a watch that starts with nowhere to go,
+          and once about each firing that had no route, could not be delivered, or that no agent
+          asked about within 30 minutes. The notification says only that a watch needs a look, never
+          what it saw.
+        </p>
+        <p>
           The gateway speaks both the published extension
           (<code>io.modelcontextprotocol/events</code>) and the earlier form ChatGPT implements, and
           picks the one each request declares. The agent needs to reach the gateway's MCP address
@@ -3333,8 +3352,9 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
         <p>
           <strong>Audit → Watches</strong> shows the webhooks each agent registered and a timeline
           of its watch calls and of each event the gateway sent, with whether the agent's endpoint
-          accepted it. A question an agent asks about a firing appears under
-          <strong>Audit → Answer</strong>, named after that agent.
+          accepted it, which firings an agent handled, and which ones you were told about. A
+          question an agent asks about a firing appears under <strong>Audit → Answer</strong>, named
+          after that agent.
         </p>
         <p>
           Turning watches off on the connection's level, or removing its Answer access, holds its

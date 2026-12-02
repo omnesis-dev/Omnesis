@@ -49,11 +49,9 @@ for (const decider of DECIDERS) {
     EXPECTED[key("approved")] =
       decider === "policy"
         ? { label: "Allowed by your privacy policy", tone: "released" }
-        : decider === "owner"
+        : decider === "owner" || decider === "operator"
           ? { label: "You approved", tone: "released" }
-          : decider === "operator"
-            ? { label: "You created it", tone: "released" }
-            : { label: "Approved", tone: "released" };
+          : { label: "Approved", tone: "released" };
     EXPECTED[key("denied")] =
       decider === "policy"
         ? { label: "Refused by your privacy policy", tone: "kept" }

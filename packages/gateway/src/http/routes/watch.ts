@@ -75,9 +75,11 @@ import {
 import {
   BadRequestError,
   ConflictError,
+  HttpError,
   NotFoundError,
   ServiceUnavailableError,
 } from "../errors.js";
+import { ConnectionWatchError } from "../../subscriptions/connection-watches.js";
 import { scope } from "../scope.js";
 import { withFingerprint } from "../../watch/definitions.js";
 import type { CompilesInFlight } from "../../watch/in-flight-requests.js";
@@ -949,7 +951,22 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
   app.post("/admin/watch/watches/:id/route-test", scope.admin(), async (c) => {
     const watchId = c.req.param("id");
     if (!deps.definitions.get(watchId)) throw new NotFoundError("no such watch");
-    const test = await deps.testRoute?.(watchId);
+    let test: WatchRouteTest | null | undefined;
+    try {
+      test = await deps.testRoute?.(watchId);
+    } catch (error) {
+      if (!(error instanceof ConnectionWatchError)) throw error;
+      switch (error.code) {
+        case "not_found":
+          throw new NotFoundError(error.message);
+        case "unavailable":
+          throw new ServiceUnavailableError(error.message);
+        case "busy":
+          throw new HttpError(429, "TOO_MANY_REQUESTS", error.message);
+        default:
+          throw new ConflictError(error.message);
+      }
+    }
     if (!test) throw new NotFoundError("This watch is not kept by a connected app.");
     return c.json({ test });
   });

@@ -197,7 +197,12 @@ export async function sendWebhookTest(
   });
   const webhookId = newWebhookMessageId("test");
   const timestamp = Math.floor(input.now / 1000);
-  const host = new URL(target.url).host;
+  let host: string;
+  try {
+    host = new URL(target.url).host;
+  } catch {
+    return { host: "an unreadable address", delivered: false, failure: "connection_refused" };
+  }
   try {
     const result = await transport.post(
       target.url,

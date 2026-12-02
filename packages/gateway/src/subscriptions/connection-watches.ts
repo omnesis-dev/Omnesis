@@ -159,8 +159,8 @@ export interface ConnectionWatchServiceDeps {
     label: string | null;
   }) => Promise<WebhookTestResult[]>;
   /**
-   * Tell the owner that a watch just created has no route, so its firings
-   * would reach no agent. Called once per created watch.
+   * Tell the owner that a watch just created started with no route, so its
+   * firings would reach no agent. Called once per created watch that runs.
    */
   readonly onCreatedWithoutRoute?: (watchId: string) => Promise<void>;
   /** Whether Watches is enabled in Omnesis Lab. */
@@ -171,6 +171,8 @@ export interface ConnectionWatchServiceDeps {
 }
 
 const MAX_CONDITION_CHARS = 4_000;
+/** The least time between two route tests of one watch. */
+export const ROUTE_TEST_SPACING_MS = 10_000;
 /**
  * How long `start` waits for a compile before answering that it is still
  * compiling. Agents give up on a tool call long before a compile can take, and
@@ -181,19 +183,19 @@ export const CREATE_WAIT_MS = 20_000;
 /** How long a finished compile's outcome is kept for the retry that collects it. */
 const SETTLED_KEEP_MS = 10 * 60_000;
 
-/** What `start` hands back: the watch, or word that it is still compiling. */
-/** What a route test did: the route it used and each receiver's answer. */
 /** A connection watch's route and latest firings, as the owner's watch page shows them. */
 export interface ConnectionWatchDelivery {
   route: WatchRoute;
   firings: FiringDeliveryView[];
 }
 
+/** What a route test did: the route it used and each receiver's answer. */
 export interface WatchRouteTest {
   route: WatchRoute;
   results: WebhookTestResult[];
 }
 
+/** What `start` hands back: the watch, or word that it is still compiling. */
 export type ConnectionWatchStart =
   { status: "ready"; watch: ConnectionWatchView } | { status: "compiling"; requestId: string };
 
@@ -239,6 +241,8 @@ export class ConnectionWatchService {
   /** Compiles in progress or recently finished, by request key and by sentence. */
   private readonly compiles = new Map<string, CompileInFlight>();
   private readonly compilesByCondition = new Map<string, string>();
+  /** When each watch last had a route test sent, to space them. Bounded by the watches kept. */
+  private readonly lastRouteTestAt = new Map<string, number>();
 
   constructor(private readonly deps: ConnectionWatchServiceDeps) {
     this.now = deps.now ?? Date.now;
@@ -450,7 +454,9 @@ export class ConnectionWatchService {
       case "unarmed":
       case "installed": {
         const created = this.viewOne(caller.grantId, result.watch);
-        if (retried === null && created.route.kind === "none")
+        // Only a running watch has firings to lose; one that waits for the
+        // owner or was refused is not worth a notification.
+        if (retried === null && created.status === "active" && created.route.kind === "none")
           this.tellOwnerNoRoute(created.watchId);
         return created;
       }
@@ -501,9 +507,25 @@ export class ConnectionWatchService {
   }
 
   private async sendTest(grantId: string, watch: ConnectionWatchView): Promise<WatchRouteTest> {
-    if (watch.route.kind === "none" || !this.deps.sendRouteTest) {
+    // A revoked connection's webhook gets nothing, a test included.
+    if (
+      watch.route.kind === "none" ||
+      !this.deps.sendRouteTest ||
+      !connectionGrantLive(this.deps.db, grantId, this.now())
+    ) {
       return { route: watch.route, results: [] };
     }
+    // Each test makes the gateway POST to the app's own address; spacing them
+    // keeps an agent from turning that into a stream.
+    const now = this.now();
+    const last = this.lastRouteTestAt.get(watch.watchId);
+    if (last !== undefined && now - last < ROUTE_TEST_SPACING_MS) {
+      throw new ConnectionWatchError(
+        "busy",
+        "A test of this watch was just sent. Try again in a few seconds.",
+      );
+    }
+    this.lastRouteTestAt.set(watch.watchId, now);
     const results = await this.deps.sendRouteTest({
       grantId,
       watchId: watch.watchId,

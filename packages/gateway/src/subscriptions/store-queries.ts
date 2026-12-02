@@ -459,17 +459,10 @@ export function projectApprovalSummary(
 
 /**
  * The decision columns of an approval row aliased `alias`: whether a privacy
- * review is stored, and who resolved it, from its latest resolution in the
- * audit trail (served by the trail's per-subscription index).
+ * review is stored, and who resolved it.
  */
 function approvalDecisionColumns(alias: string): string {
-  return `${alias}.privacy_review_json IS NOT NULL AS reviewed,
-         (SELECT json_extract(e.payload_json, '$.resolvedBy')
-            FROM subscription_audit_events e
-           WHERE e.subscription_id = ${alias}.subscription_id
-             AND e.event_type = 'approval_resolved'
-             AND json_extract(e.payload_json, '$.approvalId') = ${alias}.id
-           ORDER BY e.sequence DESC LIMIT 1) AS resolved_by`;
+  return `${alias}.privacy_review_json IS NOT NULL AS reviewed, ${alias}.resolved_by`;
 }
 
 function projectSubscriptionDetail(

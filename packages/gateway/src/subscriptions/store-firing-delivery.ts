@@ -12,7 +12,9 @@ import type { Db } from "../data/types.js";
  * try fails (`gave_up_at`); it is `handled` once an agent got an answer about
  * it from Omnesis (`handled_at`). A firing nobody handled within
  * {@link UNHANDLED_AFTER_MS}, one that went nowhere, and one Omnesis gave up
- * delivering are each brought to the owner exactly once (`followed_up_at`).
+ * delivering are each taken off the follow-up worklist once
+ * (`followed_up_at`), and recorded as told (`owner_told_at`, with an audit
+ * event) only once the owner's notification was sent.
  *
  * The writers run on the writer and touch one firing, or a bounded batch. Each
  * change is written to the watch's audit trail as it happens.
@@ -173,9 +175,6 @@ export function claimFiringFollowUps(
           : row.gave_up_at !== null || row.status === "failed"
             ? "gave_up"
             : "unhandled";
-      auditFiring(db, row.id, "firing_followed_up", "Told the owner about the firing", input.now, {
-        reason,
-      });
       followUps.push({
         firingId: row.id,
         subscriptionId: row.subscription_id,
@@ -189,8 +188,37 @@ export function claimFiringFollowUps(
   })();
 }
 
-/** A firing's delivery as the owner reads it. */
-export type FiringDeliveryState = "sending" | "delivered" | "handled" | "gave_up" | "no_route";
+/**
+ * The owner's notification about a firing was sent. Recorded after the send,
+ * so the trail never says the owner was told when they were not.
+ */
+export function recordFiringOwnerTold(
+  db: Db,
+  input: { firingId: string; reason: FiringFollowUpReason; now: number },
+): void {
+  const changed = db
+    .prepare(
+      "UPDATE subscription_firings SET owner_told_at = ? WHERE id = ? AND owner_told_at IS NULL",
+    )
+    .run(input.now, input.firingId).changes;
+  if (changed > 0) {
+    auditFiring(
+      db,
+      input.firingId,
+      "firing_followed_up",
+      "Told the owner about the firing",
+      input.now,
+      { reason: input.reason },
+    );
+  }
+}
+
+/**
+ * A firing's delivery as the owner reads it. `untracked` is a firing from
+ * before delivery was recorded.
+ */
+export type FiringDeliveryState =
+  "sending" | "delivered" | "handled" | "gave_up" | "no_route" | "untracked";
 
 export function firingDeliveryState(row: {
   delivery_route: FiringDeliveryRoute | null;
@@ -199,6 +227,7 @@ export function firingDeliveryState(row: {
   gave_up_at: number | null;
 }): FiringDeliveryState {
   if (row.handled_at !== null) return "handled";
+  if (row.delivery_route === null) return "untracked";
   if (row.delivery_route === "none") return "no_route";
   if (row.gave_up_at !== null) return "gave_up";
   if (row.delivered_at !== null) return "delivered";
@@ -216,7 +245,7 @@ export interface FiringDeliveryView {
   handledAt: number | null;
   gaveUpAt: number | null;
   /** When the owner was told nobody handled it, if they were. */
-  followedUpAt: number | null;
+  ownerToldAt: number | null;
 }
 
 /** A connection watch's most recent firings, newest first, through its event log. */
@@ -235,12 +264,11 @@ export function recentConnectionFiringDeliveries(
         delivered_at: number | null;
         handled_at: number | null;
         gave_up_at: number | null;
-        followed_up_at: number | null;
-        status: string;
+        owner_told_at: number | null;
       }
     >(
       `SELECT f.id, f.subscription_id, f.fired_at, f.delivery_route, f.delivered_at,
-              f.handled_at, f.gave_up_at, f.followed_up_at, f.status
+              f.handled_at, f.gave_up_at, f.owner_told_at
          FROM mcp_events ev
          JOIN subscription_firings f ON f.id = ev.firing_id
         WHERE ev.access_grant_id = ? AND ev.watch_id = ?
@@ -256,11 +284,6 @@ export function recentConnectionFiringDeliveries(
       deliveredAt: row.delivered_at,
       handledAt: row.handled_at,
       gaveUpAt: row.gave_up_at,
-      // A firing from before delivery was tracked counts as followed up at its
-      // firing, which told the owner nothing.
-      followedUpAt:
-        row.followed_up_at !== null && row.followed_up_at !== row.fired_at
-          ? row.followed_up_at
-          : null,
+      ownerToldAt: row.owner_told_at,
     }));
 }

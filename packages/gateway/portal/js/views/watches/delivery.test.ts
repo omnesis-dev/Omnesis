@@ -34,14 +34,15 @@ describe("a firing's delivery state", () => {
     expect(firingStateChip("handled")).toEqual({ label: "Handled", tone: "success" });
     expect(firingStateChip("gave_up").tone).toBe("error");
     expect(firingStateChip("no_route").tone).toBe("error");
-    expect(firingStateChip("something new")).toEqual(firingStateChip("sending"));
+    expect(firingStateChip("something new").label).toBe("Unknown");
+    expect(firingStateChip("untracked").label).toBe("Not tracked");
   });
 
   test("a received firing nobody handled says the owner was told", () => {
-    expect(firingStateDetail({ state: "delivered", followedUpAt: null })).toBe(
+    expect(firingStateDetail({ state: "delivered", ownerToldAt: null })).toBe(
       "Received; no agent has asked Omnesis about it yet.",
     );
-    expect(firingStateDetail({ state: "delivered", followedUpAt: 1_800_000_000_000 })).toContain(
+    expect(firingStateDetail({ state: "delivered", ownerToldAt: 1_800_000_000_000 })).toContain(
       "you were told",
     );
   });

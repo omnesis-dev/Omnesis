@@ -9,6 +9,7 @@ import {
   migrateWatchFiringDelivery,
 } from "../data/migration-watch-firing-delivery.js";
 import { WATCH_FIRED_EVENT } from "../mcp/events/protocol.js";
+import { cancelOpenWebhookDeliveries } from "../mcp/events/store.js";
 import {
   UNHANDLED_AFTER_MS,
   claimFiringFollowUps,
@@ -18,6 +19,7 @@ import {
   recordFiringDelivered,
   recordFiringGaveUp,
   recordFiringHandled,
+  recordFiringOwnerTold,
   stampFiringRoute,
 } from "./store-firing-delivery.js";
 import type { Db } from "../data/types.js";
@@ -49,9 +51,10 @@ function row(id: string) {
         handled_at: number | null;
         gave_up_at: number | null;
         followed_up_at: number | null;
+        owner_told_at: number | null;
       }
     >(
-      `SELECT delivery_route, delivered_at, handled_at, gave_up_at, followed_up_at
+      `SELECT delivery_route, delivered_at, handled_at, gave_up_at, followed_up_at, owner_told_at
          FROM subscription_firings WHERE id = ?`,
     )
     .get(id);
@@ -137,6 +140,7 @@ describe("a firing's delivery record", () => {
     expect(firingDeliveryState({ ...base, delivered_at: NOW })).toBe("delivered");
     expect(firingDeliveryState({ ...base, gave_up_at: NOW })).toBe("gave_up");
     expect(firingDeliveryState({ ...base, delivery_route: "none" })).toBe("no_route");
+    expect(firingDeliveryState({ ...base, delivery_route: null })).toBe("untracked");
     expect(firingDeliveryState({ ...base, delivered_at: NOW, handled_at: NOW })).toBe("handled");
     // An agent can ask about a firing it read from its event log, with no webhook.
     expect(firingDeliveryState({ ...base, delivery_route: "none", handled_at: NOW })).toBe(
@@ -167,6 +171,30 @@ describe("a connection event's webhook messages settling", () => {
   });
 });
 
+describe("a connection event's webhook messages cancelled", () => {
+  it("gives up on a firing once its last open message is cancelled", () => {
+    firing("f1", NOW, { route: "webhook" });
+    connectionEvent("f1", ["pending", "pending"]);
+    cancelOpenWebhookDeliveries(db, {
+      subscriptionId: "hook_0",
+      now: NOW + 1,
+      lastError: null,
+      eventsOnly: true,
+    });
+    expect(row("f1")?.gave_up_at).toBeNull();
+    cancelOpenWebhookDeliveries(db, {
+      subscriptionId: "hook_1",
+      now: NOW + 2,
+      lastError: null,
+      eventsOnly: true,
+    });
+    expect(row("f1")?.gave_up_at).toBe(NOW + 2);
+    expect(claimFiringFollowUps(db, { now: NOW + 3, limit: 10 })).toEqual([
+      expect.objectContaining({ firingId: "f1", reason: "gave_up" }),
+    ]);
+  });
+});
+
 describe("following up firings nobody handled", () => {
   it("tells the owner at once about a firing with no route or one Omnesis gave up on", () => {
     firing("nowhere", NOW, { route: "none" });
@@ -178,6 +206,17 @@ describe("following up firings nobody handled", () => {
       ["failed", "gave_up"],
       ["nowhere", "no_route"],
     ]);
+    // Taken off the worklist, but not yet told: the notification may still fail.
+    expect(auditTypes("nowhere")).toEqual([]);
+    expect(row("nowhere")?.owner_told_at).toBeNull();
+  });
+
+  it("records the owner as told once, when the notification went out", () => {
+    firing("nowhere", NOW, { route: "none" });
+    claimFiringFollowUps(db, { now: NOW + 1, limit: 10 });
+    recordFiringOwnerTold(db, { firingId: "nowhere", reason: "no_route", now: NOW + 2 });
+    recordFiringOwnerTold(db, { firingId: "nowhere", reason: "no_route", now: NOW + 3 });
+    expect(row("nowhere")?.owner_told_at).toBe(NOW + 2);
     expect(auditTypes("nowhere")).toEqual(["firing_followed_up"]);
   });
 
@@ -253,12 +292,31 @@ describe("the migration", () => {
     migrateWatchFiringDelivery(db);
     expect(row("history")?.followed_up_at).toBe(NOW);
     expect(claimFiringFollowUps(db, { now: NOW + UNHANDLED_AFTER_MS * 2, limit: 10 })).toEqual([]);
-    // Shown on the watch page as never followed up.
+    // Shown on the watch page as from before tracking, the owner never told.
     connectionEvent("history", [], NOW);
     expect(
-      recentConnectionFiringDeliveries(db, { grantId: "grant-a", watchId: "watch-1", limit: 1 })[0]
-        ?.followedUpAt,
-    ).toBeNull();
+      recentConnectionFiringDeliveries(db, { grantId: "grant-a", watchId: "watch-1", limit: 1 })[0],
+    ).toMatchObject({ state: "untracked", ownerToldAt: null });
+  });
+
+  it("copies each decided request's decider from its audit trail", () => {
+    db.exec(`
+      INSERT INTO subscription_approvals (id, subscription_id, revision, status, created_at, expires_at)
+      VALUES ('appr-1', 'sub-1', 1, 'approved', ${NOW}, ${NOW + 1}),
+             ('appr-2', 'sub-2', 1, 'pending', ${NOW}, ${NOW + 1});
+      INSERT INTO subscription_audit_events (id, subscription_id, revision, event_type, display_json, payload_json, created_at)
+      VALUES ('ev-1', 'sub-1', 1, 'approval_resolved', '{}', '{"approvalId":"appr-1","resolvedBy":"policy"}', ${NOW});
+    `);
+    migrateWatchFiringDelivery(db);
+    const decided = db
+      .prepare<[], { id: string; resolved_by: string | null }>(
+        "SELECT id, resolved_by FROM subscription_approvals ORDER BY id",
+      )
+      .all();
+    expect(decided).toEqual([
+      { id: "appr-1", resolved_by: "policy" },
+      { id: "appr-2", resolved_by: null },
+    ]);
   });
 
   it("adds the columns idempotently", () => {
@@ -274,6 +332,7 @@ describe("the migration", () => {
       "handled_at",
       "gave_up_at",
       "followed_up_at",
+      "owner_told_at",
     ]) {
       expect(names.filter((n) => n === name)).toHaveLength(1);
     }

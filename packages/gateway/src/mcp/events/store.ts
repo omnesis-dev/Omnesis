@@ -411,10 +411,33 @@ export function unsubscribeWebhook(
 }
 
 function cancelPending(db: Db, subscriptionId: string, now: number): void {
+  cancelOpenWebhookDeliveries(db, { subscriptionId, now, lastError: null, eventsOnly: true });
+}
+
+/**
+ * Cancel a webhook's open messages, and settle each firing they carried: a
+ * firing with no message left open and none accepted is given up on, so the
+ * owner hears why it went undelivered.
+ */
+export function cancelOpenWebhookDeliveries(
+  db: Db,
+  input: { subscriptionId: string; now: number; lastError: string | null; eventsOnly: boolean },
+): void {
+  const kindFilter = input.eventsOnly ? "AND kind = 'event'" : "";
+  const sequences = db
+    .prepare<[string], { event_sequence: number }>(
+      `SELECT DISTINCT event_sequence FROM mcp_event_deliveries
+        WHERE event_subscription_id = ? AND kind = 'event' AND status IN ('pending', 'claimed')`,
+    )
+    .all(input.subscriptionId)
+    .map((row) => row.event_sequence);
   db.prepare(
-    `UPDATE mcp_event_deliveries SET status = 'cancelled', settled_at = ?
-      WHERE event_subscription_id = ? AND kind = 'event' AND status IN ('pending', 'claimed')`,
-  ).run(now, subscriptionId);
+    `UPDATE mcp_event_deliveries SET status = 'cancelled', settled_at = ?, last_error = ?
+      WHERE event_subscription_id = ? ${kindFilter} AND status IN ('pending', 'claimed')`,
+  ).run(input.now, input.lastError, input.subscriptionId);
+  for (const eventSequence of sequences) {
+    recordConnectionEventSettled(db, { eventSequence, delivered: false, now: input.now });
+  }
 }
 
 /** A message ready to sign and POST. */

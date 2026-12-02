@@ -121,15 +121,8 @@ export function watchReviewOutcome(approval) {
           sentence: "Your privacy policy allowed this watch without asking you.",
         };
       }
-      if (by === "owner") {
+      if (by === "owner" || by === "operator") {
         return { label: "You approved", tone: "released", sentence: "You approved this watch." };
-      }
-      if (by === "operator") {
-        return {
-          label: "You created it",
-          tone: "released",
-          sentence: "You wrote this watch yourself, so it needed no approval.",
-        };
       }
       return { label: "Approved", tone: "released", sentence: "This watch was approved." };
     case "denied":
@@ -188,7 +181,7 @@ function nonEmpty(value) {
 }
 
 /** The outcome as a chip, for a list row or a page header. */
-export function WatchReviewOutcomeChip({ approval }) {
+function WatchReviewOutcomeChip({ approval }) {
   const outcome = watchReviewOutcome(approval);
   return html`<span class=${`privacy-chip privacy-chip--${outcome.tone}`}>${outcome.label}</span>`;
 }

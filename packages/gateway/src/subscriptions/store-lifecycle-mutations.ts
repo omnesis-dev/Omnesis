@@ -641,9 +641,17 @@ function resolveSubscriptionApprovalInTransaction(
   const attribution = approvalResolutionAttribution(input.resolvedBy);
   db.prepare(
     `UPDATE subscription_approvals
-          SET status = ?, resolved_at = ?, resolved_by_device_id = ?, resolved_by_token_id = ?
+          SET status = ?, resolved_at = ?, resolved_by = ?,
+              resolved_by_device_id = ?, resolved_by_token_id = ?
         WHERE id = ?`,
-  ).run(status, input.resolvedAt, attribution.deviceId, attribution.tokenId, input.approvalId);
+  ).run(
+    status,
+    input.resolvedAt,
+    input.resolvedBy.kind,
+    attribution.deviceId,
+    attribution.tokenId,
+    input.approvalId,
+  );
   if (input.decision === "approve") {
     const disclosureCategories =
       row.disclosure_categories_json === "[]"

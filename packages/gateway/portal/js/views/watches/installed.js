@@ -517,7 +517,7 @@ export function InstalledWatchDetail({
   routeTestError = null,
 }) {
   const request = installedWatchRequest(watch);
-  const delivery = installedWatchDelivery(watch);
+  const pushDelivery = installedWatchDelivery(watch);
   const disclosure = watchDisclosure(watch);
   const addedAt = watchInstant(watch.addedAt);
   const drifted = isDriftedWatch(watch);
@@ -629,15 +629,15 @@ export function InstalledWatchDetail({
           // integration.
           html`<${WatchDisclosureSection}
             disclosure=${disclosure}
-            bindings=${delivery.bindings}
+            bindings=${pushDelivery.bindings}
             onRevoke=${onRevoke}
             onPurge=${onPurge}
           />`
         : html`<section class="privacy-section">
             <header class="privacy-section-head"><h2>When it fires</h2></header>
-            <p class="privacy-subscription-exact">${delivery.text}</p>
-            <${WatchWakeBindings} bindings=${delivery.bindings} />
-            ${delivery.delivers
+            <p class="privacy-subscription-exact">${pushDelivery.text}</p>
+            <${WatchWakeBindings} bindings=${pushDelivery.bindings} />
+            ${pushDelivery.delivers
               ? null
               : html`<p class="privacy-subscription-note">
                   Delivery is off by default. Turn it on for this watch with
@@ -853,13 +853,18 @@ export function InstalledWatchRoute({ watch }) {
       const payload = await testWatchV2Route(watchId);
       if (!mounted.current) return;
       setRouteTest(payload?.test ?? null);
-      // The test may have resumed a suspended webhook or found it gone.
-      const refreshed = await getWatchV2Watch(watchId);
-      if (mounted.current && refreshed?.watch) setCurrentWatch(refreshed.watch);
     } catch (err) {
       if (mounted.current) setRouteTestError(errorMessage(err));
     } finally {
       if (mounted.current) setRouteTesting(false);
+    }
+    // The test may have resumed a suspended webhook or found it gone. A failed
+    // re-read leaves the page as it was; it says nothing about the test.
+    try {
+      const refreshed = await getWatchV2Watch(watchId);
+      if (mounted.current && refreshed?.watch) setCurrentWatch(refreshed.watch);
+    } catch {
+      // The next load shows the current route.
     }
   }
 
