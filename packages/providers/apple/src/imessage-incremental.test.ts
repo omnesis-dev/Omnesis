@@ -758,12 +758,16 @@ describe("AppleIMessageSource incremental snapshot", () => {
       fx.deleteChat(chat.rowId);
       const expected = await freshSync();
       const listedAt: number[] = [];
+      let lastListedIds: string[] | undefined;
       // Half-hourly syncs over a day and a half with nothing new.
       for (let step = 0; step <= 72; step++) {
         const result = await source.sync(cursor);
         gateway.apply(result);
         cursor = result.cursor;
-        if (result.presentExternalIds) listedAt.push(Date.now());
+        if (result.presentExternalIds) {
+          listedAt.push(Date.now());
+          lastListedIds = result.presentExternalIds;
+        }
         vi.setSystemTime(Date.now() + 30 * 60_000);
       }
       expect(describeDifference(gateway.sorted(), expected)).toBe("");
@@ -772,11 +776,57 @@ describe("AppleIMessageSource incremental snapshot", () => {
       for (let i = 1; i < listedAt.length; i++) {
         expect(listedAt[i]! - listedAt[i - 1]!).toBeGreaterThanOrEqual(60 * 60_000);
       }
-      // Some days after the change, a quiet Mac stops listing.
+      // After the burst, a quiet Mac reaffirms the ids daily instead of
+      // forgetting omission evidence while the collector was offline.
       vi.setSystemTime(Date.now() + 3 * DAY_MS);
       const later = await source.sync(cursor);
-      expect(later.presentExternalIds).toBeUndefined();
+      expect(later.presentExternalIds?.sort()).toEqual(lastListedIds?.sort());
+      vi.setSystemTime(Date.now() + 60 * 60_000);
+      expect((await source.sync(later.cursor)).presentExternalIds).toBeUndefined();
     }, 120_000);
+
+    test("an offline gap cannot strand deletion evidence after the initial relisting window", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NOW);
+      const chat = fx.chat(PEERS[0]!, [PEERS[0]!]);
+      fx.message({
+        chats: [chat],
+        date: imessageNs(new Date(NOW - 120 * DAY_MS)),
+        fromMe: true,
+        text: "An item deleted before the collector goes offline",
+      });
+      provider = await fx.provider();
+      const gateway = new GatewayModel({ minObservations: 3, minAgeMs: DAY_MS });
+      const original = newSource();
+      let { cursor } = await syncUntilQuiet(original, null, gateway);
+      const id = gateway.sorted()[0]!.externalId;
+      fx.deleteChat(chat);
+      const omitted = await original.sync(cursor);
+      gateway.apply(omitted);
+      cursor = omitted.cursor;
+      expect(omitted.presentExternalIds).toEqual([]);
+      expect(gateway.docs.has(id)).toBe(true);
+
+      // The collector returns after the original three-day burst expired.
+      vi.setSystemTime(NOW + 4 * DAY_MS);
+      const restarted = newSource();
+      const second = await restarted.sync(cursor);
+      gateway.apply(second);
+      cursor = second.cursor;
+      expect(second.presentExternalIds).toEqual([]);
+      expect(gateway.docs.has(id)).toBe(true);
+      vi.setSystemTime(Date.now() + 60 * 60_000);
+      const quiet = await restarted.sync(cursor);
+      expect(quiet.presentExternalIds).toBeUndefined();
+      cursor = quiet.cursor;
+
+      vi.setSystemTime(NOW + 5 * DAY_MS);
+      const corroborated = await restarted.sync(cursor);
+      gateway.apply(corroborated);
+      expect(corroborated.presentExternalIds).toEqual([]);
+      expect(gateway.docs.has(id)).toBe(false);
+      expect(gateway.deleted).toContain(id);
+    });
 
     test("a data cutoff moving later and then earlier reads only the days between", async () => {
       const at = (days: number) => new Date(NOW - days * DAY_MS).toISOString();
@@ -1003,6 +1053,17 @@ describe("AppleIMessageSource incremental snapshot", () => {
         .pluck()
         .get(imessageNs(new Date(NOW - 9 * DAY_MS))) as number;
       expect(read()).toBeLessThan(recent + 100 + 150);
+
+      // Daily reaffirmation builds only the id inventory, not a full
+      // message scan, even after the initial relisting burst expired.
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NOW + 4 * DAY_MS);
+      const beforeDaily = read();
+      const daily = await source.sync(quiet.cursor);
+      expect(daily.documents).toEqual([]);
+      expect(daily.presentExternalIds?.length).toBeGreaterThan(0);
+      expect(scopes).not.toContain("all");
+      expect(read() - beforeDaily).toBeLessThan(recent + 100 + 150);
     }, 60_000);
 
     test("the walk reaches every month and starts over", async () => {

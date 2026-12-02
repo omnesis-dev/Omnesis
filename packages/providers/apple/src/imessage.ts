@@ -158,13 +158,13 @@ const TAPBACK_LOOKUP_BATCH = 5000;
  */
 const DAY_INDEX_VERSION = 2;
 /**
- * After a sync that changed what the gateway should hold, how often the ids
- * are sent again, and for how long. The gateway deletes a document a snapshot
- * left out only once several snapshots, a day apart by default, all left it
- * out, so on a Mac with nothing new the ids must keep coming for a while.
+ * How often the ids are sent after a change and while quiet. The gateway
+ * deletes a document only once several snapshots corroborate its absence,
+ * so confirmations must continue after an offline gap as well.
  */
 const RELIST_INTERVAL_MS = 60 * 60_000;
 const RELIST_WINDOW_MS = 3 * 24 * 60 * 60_000;
+const QUIET_RELIST_INTERVAL_MS = 24 * 60 * 60_000;
 /**
  * Thumbnails offered per sync pass, newest first. A first sync of a long
  * history finds thousands; the rest wait in the preview ledger, due at once,
@@ -1608,7 +1608,9 @@ export class AppleIMessageSource {
    *
    * The gateway deletes a document only once several snapshots, some time
    * apart, have left it out, so after a run that changed anything the ids go
-   * again every `RELIST_INTERVAL_MS` until `RELIST_WINDOW_MS` has passed.
+   * again every `RELIST_INTERVAL_MS` until `RELIST_WINDOW_MS` has passed,
+   * then every `QUIET_RELIST_INTERVAL_MS`. A collector offline during the
+   * initial burst must still corroborate omissions when it comes back.
    *
    * With `mediaBackfill`, the run also takes a share of the media backfill
    * from where its `progress` left off and returns where it got to; without
@@ -1668,11 +1670,11 @@ export class AppleIMessageSource {
       rebuilt.rendered.length > 0 ||
       vanished.length > 0;
     const changedAt = changed ? now : coverage?.changedAt;
-    const relist =
-      changed ||
-      (changedAt !== undefined &&
-        now - changedAt <= RELIST_WINDOW_MS &&
-        now - (coverage?.listedAt ?? 0) >= RELIST_INTERVAL_MS);
+    const relistInterval =
+      changedAt !== undefined && now - changedAt <= RELIST_WINDOW_MS
+        ? RELIST_INTERVAL_MS
+        : QUIET_RELIST_INTERVAL_MS;
+    const relist = changed || now - (coverage?.listedAt ?? 0) >= relistInterval;
     let inventory: Map<string, IMessageAttachmentEntry[]> | undefined;
     const readInventory = () => (inventory ??= this.attachmentInventory(db, cutoffNs));
 
@@ -1681,8 +1683,15 @@ export class AppleIMessageSource {
       // Every day known, pending ones included: they are current documents.
       const days = new Set(index.keys());
       const ids = [...days];
+      await nextTurn();
+      let expanded = 0;
       for (const [key, entries] of readInventory()) {
+        if (expanded >= PAGE_SIZE) {
+          await nextTurn();
+          expanded = 0;
+        }
         if (days.has(key)) ids.push(...enumerateAttachmentExternalIdsForDay(key, entries));
+        expanded += entries.length;
       }
       presentExternalIds = ids.sort();
     }
