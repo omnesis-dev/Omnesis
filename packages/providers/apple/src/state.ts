@@ -131,21 +131,17 @@ export const appleImessageStateSpec: SourceStateSpec<AppleIMessageSyncCursor> = 
   /**
    * A runaway guard, not a capacity limit.
    *
-   * `lastDaySignatures` holds one entry per `chatIdentifier:date` pair ever
-   * seen, and is never cleared — a heavy multi-thread account can carry far
-   * more of these than `apple-call-log` or `apple-voicemail` carry of their
-   * own per-day entries, so the ceiling is set higher to match. Tripping it
-   * means the map stopped being one signature per chat-day, not that the
-   * conversation history grew.
+   * `dayIndex` holds an 18-byte record per conversation day that still
+   * exists, so a history of hundreds of thousands of messages over many
+   * years stays within a few megabytes. Tripping the ceiling means a record
+   * stopped being a short per-day digest, not that the history grew.
    */
   maxBytes: 32 * 1024 * 1024,
   /**
-   * chat.db is re-read from ROWID 0 on a lost cursor, and the corpus-wide
-   * day-key snapshot this source already builds on every settled cycle
-   * reconciles the result against what iMessage currently holds — the same
-   * reconciliation a normal cycle performs whenever its cheap signature
-   * check detects a change. A rebootstrap costs a full re-scan of chat.db,
-   * not a gap nothing will notice.
+   * chat.db is re-read from ROWID 0 on a lost cursor, and the first sync
+   * without a day index checks the whole history and lists every current id,
+   * so the result is reconciled against what iMessage holds. A rebootstrap
+   * costs a full re-read of chat.db, not a gap nothing will notice.
    */
   onUnreadable: "rebootstrap",
 };
