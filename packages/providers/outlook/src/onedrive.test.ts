@@ -182,42 +182,50 @@ describe("OneDriveSource — error handling", () => {
     },
   );
 
-  test.each(["network", "abort", "unavailable", "redirect network", "redirect unavailable"])(
-    "a content request failure (%s) leaves its page retryable",
-    async (failure) => {
-      const graph = makeMockGraph();
-      graph.get.mockResolvedValue({
-        value: [makeFile("retryable", { size: 1 })],
-        "@odata.deltaLink": "delta-next",
-      });
-      const client = new GraphClient(async () => "test-token");
-      graph.getBytes.mockImplementation(client.getBytes.bind(client));
-      const fetch = vi.fn(async (url: string) => {
-        if (failure.startsWith("redirect") && url.startsWith("https://graph.microsoft.com/")) {
-          return new Response(null, {
-            status: 302,
-            headers: { Location: "https://download.example.com/content" },
-          });
-        }
-        if (failure.endsWith("network")) throw new TypeError("fetch failed");
-        if (failure === "abort") throw new DOMException("download aborted", "AbortError");
-        return new Response(null, { status: 503, headers: { "Retry-After": "0" } });
-      });
-      vi.stubGlobal("fetch", fetch);
-      const source = createSource(graph);
-      const cursor: OneDriveCursor = { phase: "incremental", link: "delta-original", seen: {} };
-      const before = structuredClone(cursor);
-      try {
-        await expect(source.sync(cursor)).rejects.toMatchObject({ kind: "transient" });
-        expect(cursor).toEqual(before);
-        fetch.mockResolvedValue(new Response("valid text"));
-        const recovered = await source.sync(cursor);
-        expect(recovered.documents.map((document) => document.externalId)).toEqual(["retryable"]);
-      } finally {
-        vi.unstubAllGlobals();
+  test.each([
+    "network",
+    "abort",
+    "internal error",
+    "unavailable",
+    "redirect network",
+    "redirect internal error",
+    "redirect unavailable",
+  ])("a content request failure (%s) leaves its page retryable", async (failure) => {
+    const graph = makeMockGraph();
+    graph.get.mockResolvedValue({
+      value: [makeFile("retryable", { size: 1 })],
+      "@odata.deltaLink": "delta-next",
+    });
+    const client = new GraphClient(async () => "test-token");
+    graph.getBytes.mockImplementation(client.getBytes.bind(client));
+    const fetch = vi.fn(async (url: string) => {
+      if (failure.startsWith("redirect") && url.startsWith("https://graph.microsoft.com/")) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: "https://download.example.com/content" },
+        });
       }
-    },
-  );
+      if (failure.endsWith("network")) throw new TypeError("fetch failed");
+      if (failure === "abort") throw new DOMException("download aborted", "AbortError");
+      return new Response(null, {
+        status: failure.endsWith("internal error") ? 500 : 503,
+        headers: { "Retry-After": "0" },
+      });
+    });
+    vi.stubGlobal("fetch", fetch);
+    const source = createSource(graph);
+    const cursor: OneDriveCursor = { phase: "incremental", link: "delta-original", seen: {} };
+    const before = structuredClone(cursor);
+    try {
+      await expect(source.sync(cursor)).rejects.toMatchObject({ kind: "transient" });
+      expect(cursor).toEqual(before);
+      fetch.mockResolvedValue(new Response("valid text"));
+      const recovered = await source.sync(cursor);
+      expect(recovered.documents.map((document) => document.externalId)).toEqual(["retryable"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   test("a permanently absent content response remains an item skip", async () => {
     const graph = makeMockGraph();

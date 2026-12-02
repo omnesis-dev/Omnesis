@@ -57,7 +57,7 @@ export function toConnectionAuthError(error: AuthError): SyncError {
 }
 
 /**
- * Internal retry signal — thrown for the 429/502/503/504 statuses
+ * Internal retry signal — thrown for the 429/500/502/503/504 statuses
  * Graph emits transiently. The `@omnesis/core` retry primitive
  * inspects the error class to decide whether to retry, and reads the
  * (optional) parsed `Retry-After` to override the exponential
@@ -92,7 +92,7 @@ async function fetchGraphResponse(url: string, init: RequestInit): Promise<Respo
 }
 
 function isTransientStatus(status: number): boolean {
-  return status === 429 || status === 502 || status === 503 || status === 504;
+  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
 }
 
 /**
