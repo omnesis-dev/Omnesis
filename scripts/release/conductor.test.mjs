@@ -25,7 +25,19 @@ function runConductor(args) {
 test("parses the subcommand, its version argument and every flag", () => {
   expect(parseArgs(["version", "1.2.3", "--dry-run"])).toEqual({
     subcommand: "version",
-    options: { dryRun: true, sign: false, allowFailedInstallE2e: false, requestedVersion: "1.2.3" },
+    options: {
+      dryRun: true,
+      sign: false,
+      allowFailedInstallE2e: false,
+      allowSchemaChange: false,
+      requestedVersion: "1.2.3",
+    },
+  });
+  expect(parseArgs(["tag", "--allow-schema-change"]).options.allowSchemaChange).toBe(true);
+  expect(parseArgs(["pr", "--base", "release/0.8"]).options.base).toBe("release/0.8");
+  expect(parseArgs(["sync-main", "0.8.2", "--dry-run"])).toMatchObject({
+    subcommand: "sync-main",
+    options: { requestedVersion: "0.8.2", dryRun: true },
   });
   expect(parseArgs(["tag", "--sign"]).options.sign).toBe(true);
   expect(parseArgs(["tag", "--allow-failed-install-e2e"]).options.allowFailedInstallE2e).toBe(true);
@@ -44,6 +56,7 @@ test("parses the subcommand, its version argument and every flag", () => {
 test("rejects an unknown flag and a second positional argument", () => {
   expect(() => parseArgs(["plan", "--publish"])).toThrow(/Unknown flag/u);
   expect(() => parseArgs(["tag", "1.2.3", "1.2.4"])).toThrow(/Unexpected argument/u);
+  expect(() => parseArgs(["pr", "--base"])).toThrow(/--base needs a value/u);
 });
 
 test("a version dry run prints the exact sequence the real run would execute", () => {
@@ -90,6 +103,9 @@ test("a tag dry run never suggests pushing, and says whether it would sign", () 
   expect(unsigned).toContain("never pushed by this script");
   expect(unsigned).not.toContain("git push");
   expect(formatTagDryRun({ tag: "v0.5.0", version: "0.5.0", sign: true })).toContain("git tag -s");
+  expect(
+    formatTagDryRun({ tag: "v0.8.2", version: "0.8.2", sign: false, allowSchemaChange: true }),
+  ).toContain("preflight-tag.mjs v0.8.2 --allow-schema-change");
 });
 
 test("the PR body carries the changelog section and what merging sets in motion", () => {
@@ -98,6 +114,13 @@ test("the PR body carries the changelog section and what merging sets in motion"
   expect(body).toContain("- Something shipped.");
   expect(body).toContain("npm run release -- tag");
   expect(formatReleasePrBody("0.5.0", null)).toContain("No changelog section for this version yet");
+  expect(body).toContain("lands the release commit on `main`");
+});
+
+test("a patch release's PR body names its branch and the dispatch that validates it", () => {
+  const body = formatReleasePrBody("0.8.2", "- A fix.", "release/0.8");
+  expect(body).toContain("lands the release commit on `release/0.8`");
+  expect(body).toContain("gh workflow run full-validation.yml --ref release/0.8");
 });
 
 test("an unknown subcommand prints the usage and exits non-zero", () => {
@@ -108,7 +131,17 @@ test("an unknown subcommand prints the usage and exits non-zero", () => {
 });
 
 test("no subcommand prints the usage", () => {
-  expect(runConductor([]).out).toMatch(/plan \[x\.y\.z\]/u);
+  const { out } = runConductor([]);
+  expect(out).toMatch(/plan \[x\.y\.z\]/u);
+  expect(out).toMatch(/sync-main <x\.y\.z>/u);
+  expect(out).toMatch(/--base <branch>/u);
+  expect(out).toMatch(/--allow-schema-change/u);
+});
+
+test("sync-main needs the patch release's version", () => {
+  const result = runConductor(["sync-main"]);
+  expect(result.code).toBe(1);
+  expect(result.out).toMatch(/Usage: release sync-main <x\.y\.z>/u);
 });
 
 test("the tag dry run changes nothing in the repository", () => {

@@ -17,10 +17,17 @@
  * the local verdaccio for an E2E test" and "publish to npmjs for a release"
  * the same deliberate command with no implicit default. `--dry-run` stops
  * after packing, leaving tarballs in release/tarballs/ for inspection.
+ *
+ * Without `--tag`, the dist-tag follows the highest-version rule against this
+ * checkout's `vX.Y.Z` tags (highest-version.mjs): `latest` for the highest
+ * stable version, `release-X.Y` for a lower one. A checkout without its tags
+ * cannot tell, so the release workflow decides once and passes `--tag`.
  */
 
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { localReleaseTags, npmDistTag } from "./highest-version.mjs";
 import { publishGraph } from "./publish-graph.mjs";
 import { assertPublishPolicy, normalizePublishAccess } from "./publish-policy.mjs";
 import { listPublishablePackages, stagePackage } from "./stage-packages.mjs";
@@ -33,7 +40,14 @@ function arg(name) {
 }
 
 const registry = arg("--registry");
-const tag = arg("--tag") ?? "latest";
+function defaultDistTag() {
+  const { version } = JSON.parse(
+    readFileSync(join(repoRoot, "packages", "cli", "package.json"), "utf8"),
+  );
+  return npmDistTag(version, localReleaseTags(repoRoot));
+}
+
+const tag = arg("--tag") ?? defaultDistTag();
 // Fail closed: npmjs publishes default to org-private artifacts, and public
 // npmjs publishes require an explicit env override in addition to
 // --access public.

@@ -116,6 +116,19 @@ describe("site build", () => {
     expect(() => resolveNewestStableTag(repo, GIT_ENV)).toThrow(/No stable release/);
   });
 
+  it("keeps the highest release when a patch to an older line is tagged after it", () => {
+    git(repo, "tag", "-a", "v0.2.0", "-m", "0.2.0");
+    git(repo, "switch", "-q", "-c", "release/0.1", "v0.1.0");
+    write(repo, { "website/docs/install.html": page("Install", "<p>patched</p>") });
+    git(repo, "commit", "-q", "-am", "Patch the 0.1 line");
+    // Annotated a day later, so by date it is the newest tag.
+    execFileSync("git", ["tag", "-a", "v0.1.1", "-m", "0.1.1"], {
+      cwd: repo,
+      env: { ...GIT_ENV, GIT_COMMITTER_DATE: "2099-01-02T00:00:00Z" },
+    });
+    expect(resolveNewestStableTag(repo, GIT_ENV)).toBe("v0.2.0");
+  });
+
   it("publishes the release-bound files from the tag and the checkout's docs at docs-edge", () => {
     const out = join(root, "out");
     const built = build({ repo, out });

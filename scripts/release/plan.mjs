@@ -80,6 +80,23 @@ export function buildReleasePlan(state) {
   const bump = maxBump(pending.flatMap((entry) => entry.bumps));
   const steps = [];
 
+  // A minor line is released from one branch (preflight-tag.mjs refuses the
+  // tag); saying so here comes before any release commit is made.
+  const foreign = state.foreignLineTags ?? [];
+  if (foreign.length > 0) {
+    const [major, minor] = target.split(".").map(Number);
+    steps.push(
+      step(
+        "line",
+        "Release in a line this branch owns",
+        "blocked",
+        `${foreign.join(", ")} came from a branch this one does not contain, in ${target}'s ` +
+          `${major}.${minor} line. Release v${major}.${minor + 1}.0 from main instead, or patch ` +
+          `from the branch that holds ${foreign.at(-1)}.`,
+      ),
+    );
+  }
+
   if (pending.length > 0) {
     const produced = nextVersion(state.productVersion, bump);
     const summaries = pending
@@ -149,16 +166,16 @@ export function buildReleasePlan(state) {
     ),
   );
 
-  const onMain = state.branch === "main";
+  const base = state.base ?? "main";
+  const prRefusal = releasePrRefusal(state.branch, base);
   steps.push(
     step(
       "pr",
       "Open the release pull request",
-      onMain ? "blocked" : "todo",
-      onMain
-        ? "HEAD is on main — a release commit lands through a pull request; branch first."
-        : `${state.branch} → main, body from the ${target} changelog section` +
-            (state.changelogSection ? "" : " (no section for this version yet)"),
+      prRefusal ? "blocked" : "todo",
+      prRefusal ??
+        `${state.branch} → ${base}, body from the ${target} changelog section` +
+          (state.changelogSection ? "" : " (no section for this version yet)"),
     ),
   );
 
@@ -180,7 +197,7 @@ export function buildReleasePlan(state) {
         ? tagBlockers.join("; ")
         : state.localTagExists
           ? `${tag} already exists locally.`
-          : "After main CI is green at the release commit. The tag is never pushed by this script.",
+          : "After full validation is green at the release commit. The tag is never pushed by this script.",
     ),
   );
 
@@ -252,8 +269,16 @@ export function formatVersionDryRun({
   return lines.join("\n");
 }
 
-export function formatTagDryRun({ tag, version, sign, allowFailedInstallE2e = false }) {
-  const override = allowFailedInstallE2e ? " --allow-failed-install-e2e" : "";
+export function formatTagDryRun({
+  tag,
+  version,
+  sign,
+  allowFailedInstallE2e = false,
+  allowSchemaChange = false,
+}) {
+  const override =
+    (allowFailedInstallE2e ? " --allow-failed-install-e2e" : "") +
+    (allowSchemaChange ? " --allow-schema-change" : "");
   return [
     `Would preflight and create ${tag} on HEAD:`,
     `  node scripts/release/preflight-tag.mjs ${tag}${override}`,
@@ -264,10 +289,14 @@ export function formatTagDryRun({ tag, version, sign, allowFailedInstallE2e = fa
 
 /**
  * Body of the release pull request: the changelog section this release
- * generated, plus what merging it sets in motion. Kept next to the plan so the
- * PR describes the same sequence `plan` prints.
+ * generated, plus what merging it into `base` sets in motion. Kept next to the
+ * plan so the PR describes the same sequence `plan` prints.
  */
-export function formatReleasePrBody(version, section) {
+export function formatReleasePrBody(version, section, base = "main") {
+  const validation =
+    base === "main"
+      ? "Once a full validation is green at that commit (the twice-daily schedule, or"
+      : "Once a full validation is green at that commit (dispatched on the branch with";
   return [
     `Release \`v${version}\`.`,
     "",
@@ -275,9 +304,10 @@ export function formatReleasePrBody(version, section) {
     "",
     "---",
     "",
-    "Merging this lands the release commit on `main`. Once main CI is green at that",
-    "commit, cut the tag with `npm run release -- tag` and push it; the tag-triggered",
-    "release workflow creates the GitHub Release and, when armed, publishes the packages and images.",
+    `Merging this lands the release commit on \`${base}\`. ${validation}`,
+    `\`gh workflow run full-validation.yml --ref ${base}\`), cut the tag with`,
+    "`npm run release -- tag` and push it; the tag-triggered release workflow creates the",
+    "GitHub Release and, when armed, publishes the packages and images.",
   ].join("\n");
 }
 
@@ -295,9 +325,15 @@ export function decideTag({ existingSha, headSha }) {
   return { kind: "exists", sha: existingSha };
 }
 
-/** Why this branch cannot carry a release PR, or `null` when it can. */
-export function releasePrRefusal(branch) {
-  if (branch === "main") return "Cannot open a release PR from main; work on a branch.";
+/**
+ * Why this branch cannot carry a release PR into `base`, or `null` when it
+ * can. The release commit lands on `base` through the pull request, so the
+ * branch must be another one.
+ */
+export function releasePrRefusal(branch, base = "main") {
+  if (branch === base) {
+    return `Cannot open a release PR from ${base} into itself; work on a branch off ${base}.`;
+  }
   if (branch === "(detached)") {
     return "Cannot open a release PR from a detached HEAD; check out a branch.";
   }
