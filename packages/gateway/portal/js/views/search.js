@@ -482,9 +482,9 @@ function SearchHelp({ anchors, onSearch }) {
   // case-insensitive substring match on `name`-type aliases, so a
   // first name is enough). Fall back to a non-loaded placeholder
   // that's clearly a placeholder ("Sarah"), not a real corpus value.
-  const firstName = person?.canonicalName?.split(/\s+/)?.[0] ?? "Maya";
-  const fullName = person?.canonicalName ?? "Maya Reeves";
-  const email = pickPersonEmail(person) ?? "maya@example.com";
+  const firstName = person?.canonicalName?.split(/\s+/)?.[0] ?? "Sarah";
+  const fullName = person?.canonicalName ?? "Sarah Connor";
+  const email = pickPersonEmail(person) ?? "sarah@work.com";
   const fullSource = anchors?.topAccountSource ?? "gmail:user@example.com";
   // Derive a bare-type example by stripping the account half off the
   // top account-bearing source. Defaults to `gmail` so users always
