@@ -411,43 +411,59 @@ test.describe("Portal", () => {
     }
   });
 
-  test("sidebar reveals conversation actions on hover", async ({ page }) => {
-    await page.route("**/agent/conversations?*", (route) =>
-      route.fulfill({
-        json: {
-          conversations: [
-            {
-              id: "sidebar-layout-example",
-              title: "Quarterly planning notes with a deliberately long conversation title",
-              updatedAt: "2026-01-15T12:00:00.000Z",
-              messageCount: 2,
-              pinned: false,
-            },
-          ],
-          nextCursor: null,
-        },
-      }),
-    );
+  for (const theme of ["light", "dark"]) {
+    test(`sidebar reveals visible conversation actions in ${theme} mode`, async ({
+      page,
+    }, testInfo) => {
+      await page.addInitScript((value) => localStorage.setItem("omnesis.theme", value), theme);
+      await page.route("**/agent/conversations?*", (route) =>
+        route.fulfill({
+          json: {
+            conversations: [
+              {
+                id: "sidebar-layout-example",
+                title: "Quarterly planning notes with a deliberately long conversation title",
+                updatedAt: "2026-01-15T12:00:00.000Z",
+                messageCount: 2,
+                pinned: false,
+              },
+            ],
+            nextCursor: null,
+          },
+        }),
+      );
 
-    await loginToPortal(page);
+      await loginToPortal(page);
 
-    const sidebar = page.locator(".app-sidebar");
-    const row = page.locator(".sidebar-convo-row");
-    const actions = row.locator(".sidebar-convo-actions");
+      const sidebar = page.locator(".app-sidebar");
+      const row = page.locator(".sidebar-convo-row");
+      const actions = row.locator(".sidebar-convo-actions");
 
-    await expect(sidebar).toHaveCSS("width", "260px");
-    await expect(page.locator(".sidebar-section, .sidebar-section-gap")).toHaveCount(0);
-    await expect(row).toBeVisible();
-    await expect(actions).toHaveCSS("opacity", "0");
+      await expect(sidebar).toHaveCSS("width", "260px");
+      await expect(page.locator(".sidebar-section, .sidebar-section-gap")).toHaveCount(0);
+      await expect(row).toBeVisible();
+      await expect(actions).toHaveCSS("opacity", "0");
 
-    await row.hover();
-    await expect(actions).toHaveCSS("opacity", "1");
+      await row.hover();
+      await expect(actions).toHaveCSS("opacity", "1");
+      const icon = actions.locator("svg");
+      await expect(icon).toBeVisible();
+      await expect(icon).toHaveCSS("width", "16px");
+      await expect(icon).toHaveCSS("height", "16px");
+      await expect(icon.locator("circle")).toHaveCount(3);
+      await page.screenshot({ path: testInfo.outputPath(`conversation-menu-${theme}.png`) });
+      await actions.click();
+      await expect(row.getByRole("menuitem", { name: "Pin", exact: true })).toBeVisible();
+      await expect(row.getByRole("menuitem", { name: "Delete", exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await actions.evaluate((element) => (element as HTMLElement).blur());
 
-    await page.locator(".app-main").hover();
-    await expect(actions).toHaveCSS("opacity", "0");
-    await actions.focus();
-    await expect(actions).toHaveCSS("opacity", "1");
-  });
+      await page.locator(".app-main").hover();
+      await expect(actions).toHaveCSS("opacity", "0");
+      await actions.focus();
+      await expect(actions).toHaveCSS("opacity", "1");
+    });
+  }
 
   test("direct live-research resume keeps an SSE researcher card", async ({ page }) => {
     await page.addInitScript(() => {

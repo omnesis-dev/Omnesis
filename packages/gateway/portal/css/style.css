@@ -452,7 +452,7 @@ a:hover { text-decoration: underline; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sidebar-convo-actions {
+.sidebar-convo-actions.btn-tiny {
   position: absolute;
   top: 50%;
   right: 4px;
