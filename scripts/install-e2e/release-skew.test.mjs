@@ -44,6 +44,15 @@ describe("the recorded release surface", () => {
     );
   });
 
+  test("on a release branch without the newest release, may be its own line's latest release", () => {
+    const patch = surface("0.7.3", {});
+    const onBranch = { stored: patch, newest, tree: patch, tagExists: () => true };
+    expect(storedSurfaceProblem({ ...onBranch, branchRelease: "0.7.3" })).toBeNull();
+    expect(storedSurfaceProblem({ ...onBranch, branchRelease: "0.7.2" })).toMatch(
+      /records v0\.7\.3, which is neither/u,
+    );
+  });
+
   test("is refused when it is an older release's", () => {
     const older = surface("0.7.3", {});
     expect(

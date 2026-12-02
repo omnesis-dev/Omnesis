@@ -1411,11 +1411,23 @@ warn_if_ffmpeg_missing() {
 # earlier, and the same install succeeds once the registry catches up. npm
 # retries a dropped connection or a timeout on its own, but never a 404.
 #
-# The window is usually seconds and has lasted a few minutes. Three tries with
-# 30s and then 60s between them get past most of it, and a version that really
-# is missing still fails within two minutes, with npm's own error.
-NPM_PUBLISH_LAG_ATTEMPTS=3
-NPM_PUBLISH_LAG_RETRY_SECONDS=30
+# The registry usually catches up within seconds, but npm's CDN keeps a 404
+# for a tarball for up to five minutes (it sends `cache-control: public,
+# max-age=300`). Once a 404 is in that cache, every attempt in the next five
+# minutes gets it again, even after the tarball arrives. The pauses below, one
+# after each failed attempt, start short for the common case and add up to
+# five and a half minutes, so the last attempt asks after any cached 404 has
+# expired. A version that really is missing still fails within about six
+# minutes, with npm's own error. packages/cli/src/update/npm-publish-lag.ts
+# waits the same pauses for `omnesis update`.
+NPM_PUBLISH_LAG_WAITS="30 60 120 120"
+# One attempt more than there are pauses.
+NPM_PUBLISH_LAG_ATTEMPTS=5
+
+# The pause in seconds after failed attempt $1, or nothing after the last.
+npm_publish_lag_wait() {
+  printf '%s\n' "$NPM_PUBLISH_LAG_WAITS" | awk -v attempt="$1" '{ print $attempt }'
+}
 
 # Whether the npm logs in directory $1 show a version the registry lists but
 # does not serve yet. packages/cli/src/update/npm-publish-lag.ts matches the
@@ -1445,11 +1457,11 @@ npm_install_global() {
       rmdir "$NPM_LOG_ROOT" 2>/dev/null || true
       return "$NPM_INSTALL_STATUS"
     fi
-    if [ "$NPM_INSTALL_ATTEMPT" -ge "$NPM_PUBLISH_LAG_ATTEMPTS" ]; then
+    NPM_RETRY_WAIT="$(npm_publish_lag_wait "$NPM_INSTALL_ATTEMPT")"
+    if [ -z "$NPM_RETRY_WAIT" ]; then
       warn "npm still could not download a version it lists after $NPM_PUBLISH_LAG_ATTEMPTS attempts. A version published in the last few minutes can do this; wait a few minutes and run the installer again."
       return "$NPM_INSTALL_STATUS"
     fi
-    NPM_RETRY_WAIT=$((NPM_INSTALL_ATTEMPT * NPM_PUBLISH_LAG_RETRY_SECONDS))
     warn "npm lists a version it does not serve yet, which happens for a few minutes after one is published (attempt $NPM_INSTALL_ATTEMPT of $NPM_PUBLISH_LAG_ATTEMPTS); retrying in ${NPM_RETRY_WAIT}s."
     sleep "$NPM_RETRY_WAIT"
     NPM_INSTALL_ATTEMPT=$((NPM_INSTALL_ATTEMPT + 1))
@@ -1808,16 +1820,36 @@ function discardStaleClaim(candidate) {
   } catch {}
 }
 function releaseGuard(claim) { try { fs.unlinkSync(claim); } catch {} }
-function retire(expectedId, requireStale = false, observedUpdated = Number.POSITIVE_INFINITY) {
+function lockGeneration() {
+  try {
+    const stat = fs.lstatSync(lockDir);
+    return stat.isDirectory()
+      ? { dev: stat.dev, ino: stat.ino, birthtimeMs: stat.birthtimeMs, mtimeMs: stat.mtimeMs }
+      : null;
+  } catch { return null; }
+}
+function sameGeneration(a, b) {
+  return !!a && !!b && a.dev === b.dev && a.ino === b.ino && a.birthtimeMs === b.birthtimeMs;
+}
+// Retire the lock directory under the claim guard. A caller that judged the
+// lock stale passes what it observed: the directory, its owner and its age.
+// The guard then retires only that same directory with that same owner, still
+// stale, so a successor that replaced it in between, even one that has not
+// written its owner file yet, is never retired on an older observation.
+function retire(expectedId, stale = null, generation = stale?.generation) {
   const claim = claimGuard();
   if (!claim) return expectedId && readOwner()?.id !== expectedId ? "not-owner" : "busy";
   const owner = readOwner();
   if (expectedId && owner?.id !== expectedId) { releaseGuard(claim); return "not-owner"; }
-  const updated = owner ? Date.parse(owner.updatedAt) : observedUpdated;
-  const age = Date.now() - updated;
-  if (requireStale && ((Number.isFinite(updated) && age < staleMs) || (owner && (alive(owner) || groupAlive(owner))))) {
-    releaseGuard(claim);
-    return "busy";
+  if (generation && !sameGeneration(lockGeneration(), generation)) { releaseGuard(claim); return "busy"; }
+  if (stale) {
+    const updated = owner ? Date.parse(owner.updatedAt) : stale.updated;
+    const age = Date.now() - updated;
+    if ((owner?.id ?? null) !== stale.ownerId || (Number.isFinite(updated) && age < staleMs) ||
+        (owner && (alive(owner) || groupAlive(owner)))) {
+      releaseGuard(claim);
+      return "busy";
+    }
   }
   const retired = lockDir + ".retired-" + process.pid + "-" + crypto.randomUUID();
   try {
@@ -1830,7 +1862,8 @@ function retire(expectedId, requireStale = false, observedUpdated = Number.POSIT
     releaseGuard(claim);
     return expectedId && readOwner()?.id !== expectedId ? "not-owner" : "busy";
   }
-  fs.rmSync(retired, { recursive: true, force: true });
+  // The lock is free once renamed; a leftover retired directory is only litter.
+  try { fs.rmSync(retired, { recursive: true, force: true }); } catch {}
   return "retired";
 }
 if (command === "adopt") {
@@ -1890,10 +1923,12 @@ if (command !== "acquire" || !configDir || !value || !/^\d+$/.test(pidArg || "")
 fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
 function tryAcquire() {
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    let created = false;
+    let made = false;
+    let created = null;
     try {
       fs.mkdirSync(lockDir, { mode: 0o700 });
-      created = true;
+      made = true;
+      created = lockGeneration();
       const now = new Date().toISOString();
       const pid = Number(pidArg);
       const owner = { version: 1, id: crypto.randomUUID(), owner: value, pid,
@@ -1902,18 +1937,25 @@ function tryAcquire() {
       process.stdout.write(owner.id);
       process.exit(0);
     } catch (error) {
-      if (error?.code !== "EEXIST") {
-        if (created) retire();
+      if (made) {
+        // A directory that vanished before it held its owner was retired by
+        // another process: contend again instead of failing.
+        if (error?.code === "ENOENT") continue;
+        if (created) retire(undefined, null, created);
         throw error;
       }
+      if (error?.code !== "EEXIST") throw error;
+      const generation = lockGeneration();
       const owner = readOwner();
-      let updated = Number.POSITIVE_INFINITY;
-      try { updated = owner ? Date.parse(owner.updatedAt) : fs.lstatSync(lockDir).mtimeMs; } catch {}
+      // Another process retired the lock between the two steps above: contend
+      // again rather than judge a directory that is no longer there.
+      if (!generation) continue;
+      const updated = owner ? Date.parse(owner.updatedAt) : generation.mtimeMs;
       const age = Date.now() - updated;
       if ((Number.isFinite(updated) && age < staleMs) || (owner && (alive(owner) || groupAlive(owner)))) {
         return { owner, exhausted: false };
       }
-      if (retire(owner?.id, true, updated) !== "retired") continue;
+      if (retire(owner?.id, { ownerId: owner?.id ?? null, updated, generation }) !== "retired") continue;
     }
   }
   return { owner: null, exhausted: true };

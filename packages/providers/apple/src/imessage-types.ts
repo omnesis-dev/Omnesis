@@ -23,20 +23,23 @@ export interface AppleIMessageSyncCursor extends Record<string, unknown> {
    */
   cycleProcessed?: number;
   /**
-   * Signature of the snapshot ID set we last reported to the gateway —
-   * a content hash over the current day-doc signatures and attachment child IDs.
-   * iMessage rows are mutable (edits, unsends, tapback removals, attachment
-   * metadata), so this must track more than `COUNT/MAX(ROWID)`.
+   * Written by releases before `dayIndex`: the signature of the last
+   * snapshot they sent. Accepted so their cursors still read, and not used.
    */
   lastSnapshotSignature?: string;
   /**
-   * Per parent day-doc signature keyed by externalId (`chatIdentifier:YYYY-MM-DD`).
-   * Lets the source re-emit just the days whose rendered content changed when
-   * there are no new ROWIDs to pull. A day whose handles the Mac's Contacts
-   * name carries `<messages>+<names>`, so a day whose only change is a contact
-   * name can be told apart from one whose messages changed.
+   * Written by releases before `dayIndex`, and read only to carry a cursor
+   * they wrote over: every day-chat's full signature, keyed by its
+   * externalId (`chatIdentifier:YYYY-MM-DD`).
    */
   lastDaySignatures?: Record<string, string>;
+  /**
+   * A short record of every day-chat rendered, and what the source needs to
+   * tell cheaply where `chat.db` changed since (see `imessage-day-index.ts`).
+   * An `IMessageDayIndexData`, typed `unknown` on purpose: the source reads
+   * it with `readDayIndex`, which keeps whatever parts of it read cleanly.
+   */
+  dayIndex?: unknown;
   /**
    * How far the re-rendering of older day-chats that hold photos, videos or
    * PDFs has got. A day rendered before `version` lacks what a later
@@ -85,6 +88,9 @@ export function isAppleIMessageSyncCursor(v: unknown): v is AppleIMessageSyncCur
     if (backfill.before !== undefined && typeof backfill.before !== "string") return false;
   }
   if (c.thumbnailsOff !== undefined && typeof c.thumbnailsOff !== "boolean") return false;
+  // `dayIndex` is deliberately unchecked here: the source reads a malformed
+  // one as absent and checks the whole history once, rather than starting
+  // the source over.
   return true;
 }
 
