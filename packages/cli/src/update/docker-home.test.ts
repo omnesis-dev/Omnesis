@@ -210,15 +210,21 @@ test("refuses symlink projects and never rewrites files when compose resolution 
   expect(readdirSync(join(path, ".."))).toEqual(["docker-compose.yml", "link.yml"]);
 });
 
-test("a concurrent permission change is preserved rather than widened by replacement", async () => {
-  const path = file(),
-    original = readFileSync(path, "utf8"),
-    plan = await planDockerDaemonHomes(path, runner(path));
-  chmodSync(path, 0o600);
-  expect(() => applyDockerDaemonHomes(plan!)).toThrow("changed");
-  expect(lstatSync(path).mode & 0o777).toBe(0o600);
-  expect(readFileSync(path, "utf8")).toBe(original);
-});
+test.skipIf(process.platform === "win32")(
+  "a concurrent permission change is preserved rather than widened by replacement",
+  async () => {
+    const path = file();
+    // Explicitly establish the starting mode even under a private process umask.
+    chmodSync(path, 0o640);
+    const original = readFileSync(path, "utf8"),
+      plan = await planDockerDaemonHomes(path, runner(path));
+    expect(plan!.mode).toBe(0o640);
+    chmodSync(path, 0o600);
+    expect(() => applyDockerDaemonHomes(plan!)).toThrow("changed");
+    expect(lstatSync(path).mode & 0o777).toBe(0o600);
+    expect(readFileSync(path, "utf8")).toBe(original);
+  },
+);
 
 test("malformed resolved output never leaks resolved values or rewrites configuration", async () => {
   const path = file(),
