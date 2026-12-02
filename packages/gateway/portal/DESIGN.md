@@ -1,15 +1,16 @@
 # Portal design contract
 
-The portal is an operating interface: help the owner find information, understand collection health and control access. Preserve the existing identity, compact expert tools and complete configuration. Improve hierarchy and disclosure without changing gateway contracts.
+The portal is an operating interface: help the owner find information, understand collection health and control access. Preserve the existing identity, compact expert tools and complete configuration. Refine typography, spacing and controls while preserving established layouts, explanatory copy and gateway contracts.
 
 ## Theme roles
 
 `css/tokens.css` owns both palettes and common geometry. The browser-local appearance preference is System, Light or Dark; explicit choices win over the system and are applied before paint.
 
 - Canvas frames content. Surface holds readable content. Inset groups supporting information. Inputs and popups have their own roles.
-- Hover is temporary; selection persists. Neither replaces a visible keyboard focus ring.
+- Hover is temporary; selection persists. Keyboard focus remains visible: text fields change their existing rounded border, while buttons and navigation retain a focus ring. Composite composers use their outer border without a second outline inside.
 - Accent is a link/identity color. Filled actions use action-primary with on-action, including hover. Do not pair fixed white text with arbitrary accent colors.
 - Feedback uses a semantic text, soft surface and border together. A label or icon carries the meaning in addition to color.
+- Progress percentages contrast independently against the unfilled track and the filled region; remove text shadows rather than relying on them for legibility.
 - Necessary field boundaries use border-control. Quiet separators are structural, not a substitute for a distinguishable field.
 - Document, source, editor and graph colors retain their established meaning. Source identity and unit names come from descriptors.
 
@@ -21,7 +22,7 @@ Use the shared spacing, type and control-height tokens. Titles name the task; su
 
 Every route uses the same mobile navigation shell. Keep the primary task above the fold, contain wide data locally and preserve accessible navigation/focus at intermediate widths as well as phone and desktop.
 
-Settings starts with task groups: Agent, Data, Connections and Advanced. Every existing detail URL remains available. Advanced configuration retains complete field search; matching/invalid sections reveal their controls. Sources prioritizes health and operations, with collection suggestions below the list and dismissible in this browser.
+Settings retains its horizontal top tabs, opens Config by default, and keeps every detail URL available. The structured configuration form stays expanded with complete field search. Models retains its capability card grid and full explanatory text; roles remain visible together without an advanced disclosure. Theme and shared control improvements preserve these established layouts. Sources prioritizes health and operations, with collection suggestions below the list and dismissible in this browser.
 
 ## Shared behavior
 

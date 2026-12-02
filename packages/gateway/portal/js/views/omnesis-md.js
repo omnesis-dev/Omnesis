@@ -206,7 +206,7 @@ export function OmnesisMdView() {
 
   return html`<div class="omnesis-md-view">
     <header class="omnesis-md-header">
-      <h2>Standing instructions</h2>
+      <h2>OMNESIS.md</h2>
       <p class="omnesis-md-lede">
         Your standing instructions to the agent — who you are, how you want to be
         answered, conventions you expect it to keep. Every agent run reads them,

@@ -25,7 +25,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("Settings page tabs", () => {
   test("the bare path opens the default tab, with or without a trailing slash", () => {
-    const expected = { view: "settings", tab: "overview", modelsSection: null };
+    const expected = { view: "settings", tab: "config", modelsSection: null };
     expect(route("/portal/settings")).toEqual(expected);
     expect(route("/portal/settings/")).toEqual(expected);
   });
@@ -299,9 +299,9 @@ describe("Settings page tabs", () => {
   });
 });
 
-test("Lab stays addressable and Sweeps requires the Brain", () => {
+test("Lab follows Config and Sweeps requires the Brain", () => {
   const tabs = settingsTabs({ experimental: true, brain: false, labAvailable: true });
-  expect(tabs.map((tab: {key: string}) => tab.key)).toEqual(expect.arrayContaining(["overview", "config", "lab"]));
+  expect(tabs.slice(0, 2).map((tab: {key: string}) => tab.key)).toEqual(["config", "lab"]);
   expect(tabs.map((tab: {key: string}) => tab.key)).not.toContain("sweeps");
   expect(settingsTabs({ experimental: false }).map((tab: {key: string}) => tab.key)).not.toContain("lab");
 });

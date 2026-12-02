@@ -19,7 +19,7 @@ import { AttentionIcon } from "../components/attention-icon.js";
 import { settingsTabAttention } from "../lib/attention.js";
 import { TabBar } from "../components/tab-bar.js";
 import {
-  settingsGroups,
+  settingsTabs,
   settingsTabAvailable,
   settingsTabParent,
   DEFAULT_SETTINGS_TAB,
@@ -83,9 +83,8 @@ export function SettingsView({
   // A detail page (the Omnesis account, the Tailscale device) shows its parent tab as current.
   const parent = settingsTabParent(page);
   const activeTab = parent ?? page;
-  const groups = settingsGroups({ experimental, brain: lab.brain, labAvailable, tailscaleEmbed });
 
-  // Substantial page changes push history; editor leave guards run in navigate.
+  // Page changes push history; route navigation preserves editor leave guards.
   const switchTab = (next) => {
     const pageOpen = Boolean(
       parent
@@ -106,7 +105,10 @@ export function SettingsView({
         <div>
           <h1 class="settings-title">Settings</h1>
           <p class="settings-sub">
-            Manage your agent, data, and connections.
+            Set up this gateway: its configuration file, the standing
+            instructions its agent runs under, the models behind each
+            capability, delegated agent access, the policies that review it, and
+            the devices that operate it.
           </p>
         </div>
         <div class="settings-actions">
@@ -120,33 +122,22 @@ export function SettingsView({
           </button>
         </div>
       </div>
-      <div class="settings-workspace">
-      <label class="settings-mobile-navigation">Settings page
-        <select value=${activeTab} onChange=${(event) => switchTab(event.target.value)}>
-          ${groups.map((group) => html`<optgroup label=${group.label}>${group.tabs.map((item) => html`<option value=${item.key} selected=${activeTab === item.key}>${item.label}</option>`)}</optgroup>`)}
-        </select>
-      </label>
-      <aside class="settings-navigation" aria-label="Settings navigation">
-        ${groups.map((group) => html`
-          <div class="settings-nav-group">
-            <h2>${group.label}</h2>
-            <${TabBar} label=${group.label} active=${activeTab} onSelect=${switchTab}
-              tabs=${group.tabs.map((item) => {
-                const link = { ...item, href: `/portal/settings/${item.key}` };
-                if (item.key === "models" && modelHealth?.warnings?.length) {
-                  return { ...link, label: html`${item.label} <${WarningTriangle} label="Models need attention" />` };
-                }
-                if (item.key === "storage" && storagePressure && storagePressure.state !== "normal") {
-                  return { ...link, label: html`${item.label} <${WarningTriangle} label="Storage needs attention" />` };
-                }
-                const waiting = settingsTabAttention(item.key, attention);
-                return waiting ? { ...link, label: html`${item.label} <${AttentionIcon} label=${waiting} />` } : link;
-              })} />
-          </div>
-        `)}
-      </aside>
-      <div class="settings-content">
-      ${page === "overview" && html`<${SettingsOverview} modelHealth=${modelHealth} storagePressure=${storagePressure} attention=${attention} />`}
+      <${TabBar}
+        label="Settings sections"
+        style="margin-bottom:16px;"
+        active=${activeTab}
+        onSelect=${switchTab}
+        tabs=${settingsTabs({ experimental, brain: lab.brain, labAvailable, tailscaleEmbed }).map((item) => {
+          if (item.key === "models" && modelHealth?.warnings?.length) {
+            return { ...item, href: `/portal/settings/${item.key}`, label: html`${item.label} <${WarningTriangle} label="Models need attention" />` };
+          }
+          if (item.key === "storage" && storagePressure && storagePressure.state !== "normal") {
+            return { ...item, href: `/portal/settings/${item.key}`, label: html`${item.label} <${WarningTriangle} label="Storage needs attention" />` };
+          }
+          const waiting = settingsTabAttention(item.key, attention);
+          return waiting ? { ...item, href: `/portal/settings/${item.key}`, label: html`${item.label} <${AttentionIcon} label=${waiting} />` } : { ...item, href: `/portal/settings/${item.key}` };
+        })}
+      />
       ${activeTab === "lab" && html`<${LabView} onChange=${onLabChange} />`}
       ${activeTab === "config" && html`<${ConfigView} />`}
       ${activeTab === "storage" && html`<${StorageView} onChange=${onStorageRefresh} />`}
@@ -171,37 +162,6 @@ export function SettingsView({
       />`}
       ${activeTab === "policies" && html`<${PoliciesView} policyId=${policyId ?? null} />`}
       ${activeTab === "devices" && html`<${DevicesView} pairKindRequest=${pair ?? null} focusDeviceId=${device ?? null} deviceActionRequest=${deviceAction ?? null} tailscaleEmbed=${tailscaleEmbed} />`}
-      </div>
-      </div>
     </div>
   `;
-}
-
-function SettingsOverview({ modelHealth, storagePressure, attention }) {
-  const groups = [
-    { title: "Your agent", description: "Choose how Omnesis responds and which models power it.", links: [
-      ["omnesis-md", "Standing instructions", "Guide your agent in plain language."],
-      ["models", "Models", modelHealth?.warnings?.length ? "Model assignments need attention." : "Assign models for chat, search, and processing."],
-    ] },
-    { title: "Your data", description: "Manage storage and how answers are reviewed before release.", links: [
-      ["storage", "Storage", storagePressure && storagePressure.state !== "normal" ? "Storage needs attention." : "Review usage and retention."],
-      ["policies", "Privacy policies", "Set the rules for privacy-reviewed answers."],
-    ] },
-    { title: "Connect to Omnesis", description: "Manage who can connect and how they reach this gateway.", links: [
-      ["devices", "Devices", attention?.devices?.count ? `${attention.devices.count} waiting for your approval.` : "Pair and manage your devices."],
-      ["access", "Agent access", attention?.access?.count ? `${attention.access.count} waiting for your approval.` : "Grant agents access to your data."],
-      ["connectivity", "Connectivity", "Manage gateway addresses and remote connections."],
-    ] },
-  ];
-  return html`<div class="settings-overview">
-    <h2>Your settings</h2>
-    <p class="settings-overview-intro">Start with a task. Every setting is available in the navigation.</p>
-    ${groups.map((group) => html`<section class="settings-task-group">
-      <div><h3>${group.title}</h3><p>${group.description}</p></div>
-      <div class="settings-task-links">${group.links.map(([key, label, description]) => html`
-        <a href=${`/portal/settings/${key}`} class="settings-task-link"><strong>${label}</strong><span>${description}</span></a>
-      `)}</div>
-    </section>`)}
-    <p class="settings-advanced-link">Need a specific field? <a href="/portal/settings/config">Search advanced config</a>.</p>
-  </div>`;
 }

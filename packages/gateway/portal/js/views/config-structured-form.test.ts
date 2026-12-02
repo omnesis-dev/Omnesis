@@ -25,20 +25,19 @@ const schema = { children: [
 function form(props = {}) {
   return h(StructuredForm, { schema, config: {}, onPatch: vi.fn(), dirtyPaths: new Set(), ...props });
 }
-test("config starts indexed and collapsed, while search reveals matching fields", async () => {
+test("config keeps every section expanded while search filters complete field content", async () => {
   await act(async () => { render(form(), host); });
-  expect([...host.querySelectorAll(".config-section-toggle")].map((button) => button.getAttribute("aria-expanded"))).toEqual(["false", "false"]);
-  await act(async () => { host.querySelector(".config-section-toggle").click(); });
-  expect(host.querySelector(".config-section-toggle").getAttribute("aria-expanded")).toBe("true");
+  expect(host.querySelectorAll(".config-card")).toHaveLength(2);
+  expect(host.querySelectorAll(".config-card input")).toHaveLength(2);
   const input = host.querySelector("input[type=search]");
   await act(async () => { input.value = "data directory"; input.dispatchEvent(new window.Event("input", { bubbles: true })); });
-  expect(host.querySelectorAll(".config-section-disclosure")).toHaveLength(1);
-  expect(host.querySelector(".config-section-toggle").textContent).toContain("Storage");
-  expect(host.querySelector(".config-section-fields").hasAttribute("hidden")).toBe(false);
-  expect(host.querySelector('#config-section-storage input')).not.toBeNull();
+  expect(host.querySelectorAll(".config-card")).toHaveLength(1);
+  expect(host.querySelector(".config-card h3").textContent).toBe("Storage");
+  expect(host.querySelector(".config-card input")).not.toBeNull();
 });
-test("server validation reveals the affected section without opening unrelated sections", async () => {
+test("server validation remains visible alongside the expanded form", async () => {
   await act(async () => { render(form({ serverErrors: [{ path: "/storage/path", message: "Choose a directory" }] }), host); });
-  expect([...host.querySelectorAll(".config-section-toggle")].map((button) => button.getAttribute("aria-expanded"))).toEqual(["false", "true"]);
-  expect(host.querySelector("#config-section-storage").textContent).toContain("Choose a directory");
+  expect(host.querySelectorAll(".config-card")).toHaveLength(2);
+  expect(host.querySelectorAll(".config-card input")).toHaveLength(2);
+  expect(host.textContent).toContain("Choose a directory");
 });

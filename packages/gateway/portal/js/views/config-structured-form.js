@@ -19,6 +19,7 @@ import { Segmented } from "../components/segmented.js";
 import {
   Field,
   LeafField,
+  SectionCard,
   ValueState,
   buildPatch,
   coerceLeaf,
@@ -307,21 +308,18 @@ function RecordEntry({ k, node, resolved, config, patch, busy, pushBasedSources,
 }
 
 function TopSection({ node, config, patch, busy, pushBasedSources, serverErrors, query, overridesOnly, reconcileToken, dirtyPaths }) {
-  const [expanded, setExpanded] = useState(false);
-  const hasErrors = errorsForPath(serverErrors, [node.key]).length > 0;
-  const reveal = Boolean(query || overridesOnly || hasErrors);
-  const open = reveal || expanded;
+  const title = humanize(node.key);
+  if (node.ownedBy) {
+    return html`
+      <${SectionCard} title=${title} subtitle=${node.description}>
+        <${OwnedNote} node=${node} />
+      </${SectionCard}>
+    `;
+  }
   return html`
-    <section class="config-section-disclosure">
-      <h3><button type="button" class="config-section-toggle" aria-expanded=${open}
-        aria-controls=${`config-section-${node.key}`} onClick=${() => setExpanded(!expanded)} disabled=${reveal}>
-        <span>${humanize(node.key)}</span><svg class=${`config-section-indicator ${open ? "is-open" : ""}`} aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 4 4 4-4 4" /></svg>
-      </button></h3>
-      ${node.description ? html`<p class="config-section-description">${node.description}</p>` : null}
-      <div id=${`config-section-${node.key}`} hidden=${!open} class="config-section-fields">
-        <${NodeView} node=${node} resolved=${[node.key]} config=${config} patch=${patch} busy=${busy} pushBasedSources=${pushBasedSources} serverErrors=${serverErrors} query=${query} overridesOnly=${overridesOnly} reconcileToken=${reconcileToken} dirtyPaths=${dirtyPaths} />
-      </div>
-    </section>
+    <${SectionCard} title=${title} subtitle=${node.description}>
+      <${NodeView} node=${node} resolved=${[node.key]} config=${config} patch=${patch} busy=${busy} pushBasedSources=${pushBasedSources} serverErrors=${serverErrors} query=${query} overridesOnly=${overridesOnly} reconcileToken=${reconcileToken} dirtyPaths=${dirtyPaths} />
+    </${SectionCard}>
   `;
 }
 
@@ -386,7 +384,6 @@ export function StructuredForm({ schema, config, onPatch, busy, lastError, pushB
         </div>
       </div>
 
-      <p class="config-section-help">Open a section to edit its fields. Search reveals matching settings across all sections.</p>
       ${visibleNodes.map((node) => html`
         <${TopSection}
           key=${node.key}

@@ -145,9 +145,9 @@ describe("portal Settings actions", () => {
 
   test("all routes have a compact menu, current destination, and a skip link", async () => {
     expect(host.querySelector(".app-layout")?.classList.contains("portal-mobile-shell")).toBe(true);
-    expect(host.querySelector(".mobile-location")?.textContent).toBe("Advanced config · Settings");
+    expect(host.querySelector(".mobile-location")?.textContent).toBe("Config · Settings");
     expect(host.querySelector('.sidebar-item[aria-current="page"]')?.textContent).toContain("Settings");
-    expect(document.title).toBe("Advanced config · Settings · Omnesis");
+    expect(document.title).toBe("Config · Settings · Omnesis");
     expect(host.querySelector(".skip-link")?.getAttribute("href")).toBe("#portal-main");
     expect(host.querySelector("#portal-main")?.getAttribute("tabindex")).toBe("-1");
     expect(host.querySelector(".sidebar-brand")?.getAttribute("aria-label")).toBe("Omnesis home");

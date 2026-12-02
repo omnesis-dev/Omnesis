@@ -25,7 +25,7 @@ test("destination identity preserves focus for filter changes and detects detail
 });
 
 test("titles name destinations without including filters or identifiers", () => {
-  expect(routeLabel({ view: "settings", tab: "omnesis-md" })).toBe("Standing instructions · Settings");
+  expect(routeLabel({ view: "settings", tab: "omnesis-md" })).toBe("OMNESIS.md · Settings");
   expect(routeLabel({ view: "debug", tab: "sql" })).toBe("SQL · Debug");
   expect(routeLabel({ view: "debug", tab: "brain", cognitionTab: "runs" })).toBe("Runs · Brain · Debug");
   expect(routeLabel({ view: "settings", tab: "models", modelsSection: "backends" })).toBe("Backends · Models · Settings");

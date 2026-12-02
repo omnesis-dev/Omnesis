@@ -373,10 +373,7 @@ test.describe("Portal", () => {
       // Search recurses into object-valued records instead of showing an empty
       // Sources card when only a nested setting matches.
       await search.fill("Sync interval");
-      const sourcesCard = page.locator("#config-section-sources");
-      await expect(
-        page.locator('.config-section-toggle[aria-controls="config-section-sources"]'),
-      ).toHaveAttribute("aria-expanded", "true");
+      const sourcesCard = page.locator(".config-card").filter({ hasText: /^Sources/ });
       const defaultEntry = sourcesCard
         .locator(".config-record-head")
         .filter({ hasText: "default" });
@@ -718,9 +715,12 @@ test.describe("Portal", () => {
     // The tab bar is rendered from the route itself, so an active Models tab
     // proves the alias resolved without waiting on the Models tab's own
     // overview fetch against a bare test gateway.
-    await expect(page.locator('.settings-navigation a[aria-current="page"]')).toHaveText("Models", {
-      timeout: 15000,
-    });
+    await expect(page.locator('.settings-view > .config-tabs a[aria-current="page"]')).toHaveText(
+      "Models",
+      {
+        timeout: 15000,
+      },
+    );
     await expect(page).toHaveURL(/\/portal\/settings\/models$/);
   });
 
@@ -761,18 +761,18 @@ test.describe("Portal", () => {
     await expect(page.locator(".devices-header")).toBeVisible();
   });
 
-  test("Settings links push destinations and Back returns to the overview", async ({ page }) => {
+  test("Settings tabs push destinations and Back returns to Config", async ({ page }) => {
     await loginToPortal(page);
     await page.goto("/portal/settings");
 
-    await expect(page.getByRole("heading", { name: "Your settings", exact: true })).toBeVisible();
-    await expect(page.locator('.settings-navigation a[aria-current="page"]')).toHaveText(
-      "Overview",
+    await expect(page.locator(".config-toolbar-mode")).toBeVisible();
+    await expect(page.locator('.settings-view > .config-tabs a[aria-current="page"]')).toHaveText(
+      "Config",
     );
     await expect(page).toHaveURL(/\/portal\/settings$/);
 
     await page
-      .locator(".settings-navigation")
+      .locator(".settings-view > .config-tabs")
       .getByRole("link", { name: "Devices", exact: true })
       .click();
     await expect(page.locator(".devices-header")).toBeVisible({ timeout: 30000 });
@@ -782,12 +782,12 @@ test.describe("Portal", () => {
     await expect(page.locator(".sidebar-item.active .sidebar-label")).toHaveText("Settings");
 
     // Settings destinations are ordinary history entries: Back returns to
-    // the overview, rather than skipping the page the owner just visited.
+    // Config, rather than skipping the page the owner just visited.
     await page.goBack();
     await expect(page).toHaveURL(/\/portal\/settings$/);
-    await expect(page.getByRole("heading", { name: "Your settings", exact: true })).toBeVisible();
-    await expect(page.locator('.settings-navigation a[aria-current="page"]')).toHaveText(
-      "Overview",
+    await expect(page.locator(".config-toolbar-mode")).toBeVisible();
+    await expect(page.locator('.settings-view > .config-tabs a[aria-current="page"]')).toHaveText(
+      "Config",
     );
   });
 

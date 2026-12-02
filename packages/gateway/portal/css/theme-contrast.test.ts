@@ -44,6 +44,9 @@ for (const theme of ["dark", "light"]) {
     for (const tone of ["success", "warning", "danger"]) {
       test(`${tone} feedback is readable on its soft surface`, () => expect(contrast(color(`--${tone}`), color(`--${tone}-soft`))).toBeGreaterThanOrEqual(4.5));
     }
+    test("partial progress labels are readable on their fill", () => expect(contrast(color("--on-warning"), color("--warning"))).toBeGreaterThanOrEqual(4.5));
+    test("unfilled progress labels are readable on their track", () => expect(contrast(color("--text-primary"), color("--bg-tertiary"))).toBeGreaterThanOrEqual(4.5));
+    test("completed progress labels are readable on their fill", () => expect(contrast(color("--on-success"), color("--success"))).toBeGreaterThanOrEqual(4.5));
     test("necessary field boundaries remain distinguishable", () => expect(contrast(color("--border-control"), color("--surface-input"))).toBeGreaterThanOrEqual(3));
     test("selected controls have readable labels", () => expect(contrast(color("--text-primary"), color("--surface-selected"))).toBeGreaterThanOrEqual(4.5));
   });

@@ -13,9 +13,9 @@
 //                                        backend or choose a model.
 //   /portal/settings/models/backends   → manage HTTP + Anthropic backends.
 //
-// Capability titles, full descriptions, and icon slugs come from the gateway.
-// Landing rows add short purpose summaries; detail preserves the full metadata.
-// Live updates come from a 1s poll while a download
+// Capability titles, descriptions, and icon slugs come from the gateway
+// (`overview.capabilities`, sourced from CAPABILITY_METADATA) — the portal
+// never hardcodes that copy. Live updates come from a 1s poll while a download
 // or backend probe is in flight.
 
 import { html } from "htm/preact";
@@ -100,19 +100,6 @@ function hasBehaviorControls(role, assignment) {
   return BEHAVIOR_KINDS.includes(assignment?.kind) && !NO_BEHAVIOR_ROLES.includes(role);
 }
 
-const CAPABILITY_PURPOSE = {
-  embedder: "Find documents by meaning.",
-  agent: "Chat, Tell Omnesis notes, and Deep Research.",
-  "privacy-reviewer": "Review answers against your privacy policy before release.",
-  transcriber: "Turn voice notes and audio into searchable text.",
-  ocr: "Read text in images and scanned PDFs.",
-  "background-agent": "Power autonomous Brain work and compile Watches.",
-  "watch-judge": "Judge semantic conditions for Watches.",
-  "entailment-verifier": "Check memory claims against their quoted evidence.",
-  "speech-to-speech": "Live voice calls. Audio is sent to OpenAI.",
-  decision: "Make small routing and scoring decisions.",
-};
-
 function CapabilityCard({ cap, assignment, display, behaviorSummary, warning, onOpen }) {
   // "on" → green tick; "warn" → configured but unavailable (needs attention);
   // "off" → not configured.
@@ -138,9 +125,9 @@ function CapabilityCard({ cap, assignment, display, behaviorSummary, warning, on
           ? html`<span class="experimental-tag" title="Experimental feature">Experimental</span>`
           : null}
       </div>
-      <p class="cap-card-desc">${CAPABILITY_PURPOSE[cap.role] ?? cap.description}</p>
+      <p class="cap-card-desc">${cap.description}</p>
       <div class="cap-card-foot">
-        ${isConfigured(assignment) && display
+        ${enabled && display
           ? html`<span class="cap-card-model">
               ${assignment.kind === "decision"
                 ? html`<${ProviderLogo} providerId=${display.providerId} fallback=${html`<${Monogram} name=${display.providerLabel} />`} />`
@@ -149,8 +136,9 @@ function CapabilityCard({ cap, assignment, display, behaviorSummary, warning, on
               ${display.confidential ? html`<${ConfidentialShield} focusable />` : null}
               <span class="cap-card-provider">${display.providerLabel}</span>
             </span>`
-          : null}
-        <span class=${`cap-card-state ${warn ? "warn" : ""}`}>${warn ? "Needs attention" : enabled ? "Available" : "Not configured"}</span>
+          : warn
+          ? html`<span class="cap-card-state warn">Needs attention</span>`
+          : html`<span class="cap-card-state">Not configured</span>`}
         ${behaviorSummary ? html`<span class="cap-card-behavior">${behaviorSummary}</span>` : null}
       </div>
     </button>
@@ -176,25 +164,23 @@ export function CapabilityGrid({ overview, onConfigureBackends }) {
     onOpen=${() => open(cap.role)}
   />`;
 
-  const essentials = capabilities.filter((cap) => !cap.experimental && cap.role !== "decision");
-  const advanced = capabilities.filter((cap) => cap.experimental || cap.role === "decision");
-  const advancedWarnings = advanced.filter((cap) => capabilityCardState(assignments[cap.role]) === "warn"
-    || overview.inference.health?.warnings?.some((warning) => warning.role === cap.role)).length;
+  // Preserve the served grouping order: the core pipeline first, then the
+  // roles that reason over the corpus. The gateway withholds experimental
+  // capabilities in non-experimental mode, so this group renders whatever is
+  // actually available — no client-side experimental logic. It is not labelled
+  // experimental: the interactive Agent lives here and has shipped.
+  const core = capabilities.filter((cap) => cap.section !== "cognition");
+  const cognition = capabilities.filter((cap) => cap.section === "cognition");
 
   return html`
     <div class="models-overview">
-      <div class="models-overview-header"><p>Open a role to change its assignment or review compatibility details.</p>
-        <button class="btn-secondary models-configure-backends" onClick=${onConfigureBackends}>Configure backends</button>
+      <button class="btn-secondary models-configure-backends" onClick=${onConfigureBackends}>
+        Configure backends
+      </button>
+      <div class="cap-grid">
+        ${core.map(card)}
+        ${cognition.map(card)}
       </div>
-      <section class="models-role-group" aria-label="Everyday capabilities">
-        <h3>Everyday capabilities</h3>
-        <div class="cap-grid">${essentials.map(card)}</div>
-      </section>
-      ${advanced.length ? html`<details class="models-advanced" open=${advancedWarnings > 0}>
-        <summary>Advanced capabilities <span>${advanced.length} roles${advancedWarnings ? ` · ${advancedWarnings} need attention` : ""}</span></summary>
-        <p>Routing, autonomous work, and additional checks. Experimental roles keep their independent feature controls.</p>
-        <div class="cap-grid">${advanced.map(card)}</div>
-      </details>` : null}
     </div>
   `;
 }
@@ -1635,7 +1621,6 @@ export function ModelsView({ section, onModelsRefresh }) {
 
   return html`
     <div class="config-view models-view">
-      ${view === "grid" ? html`<header><h2 class="settings-page-title">Models</h2><p class="config-subtitle">Choose a model for each job Omnesis does.</p></header>` : null}
       ${view !== "grid"
         ? html`<header class="config-header">
             <div>

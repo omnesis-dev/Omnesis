@@ -29,7 +29,7 @@ describe("models landing layout", () => {
     else globalThis.window = originalWindow;
   });
 
-  it("renders everyday capabilities with a separate backend action", async () => {
+  it("renders one capability grid with a separate backend action", async () => {
     const onConfigureBackends = vi.fn();
     const capabilities = [
       { role: "embedder", title: "Embedder", description: "Indexes meaning.", icon: "binary", section: "core" },
@@ -53,7 +53,7 @@ describe("models landing layout", () => {
     expect(
       [...host.querySelectorAll(".cap-card-title")].map((node) => node.textContent?.trim()),
     ).toEqual(["Embedder", "Transcriber", "Agent"]);
-    expect(host.querySelector(".models-role-group h3")?.textContent).toBe("Everyday capabilities");
+    expect(host.querySelector(".cap-section-title")).toBeNull();
 
     const button = host.querySelector(".models-configure-backends") as HTMLButtonElement;
     expect(button.textContent?.trim()).toBe("Configure backends");
@@ -61,22 +61,17 @@ describe("models landing layout", () => {
     expect(onConfigureBackends).toHaveBeenCalledOnce();
   });
 
-  it("keeps advanced roles in a disclosure and opens it when an assignment needs attention", async () => {
-    const overview = {
-      capabilities: [
-        { role: "agent", title: "Agent", description: "Full chat capability description.", icon: "bot" },
-        { role: "decision", title: "Decision model", description: "Full routing capability description.", icon: "scale" },
-      ],
-      inference: { assignments: {} },
-    };
-    await act(async () => { render(h(CapabilityGrid, { overview }), host); });
-    expect(host.querySelector(".models-role-group .cap-card-title")?.textContent?.trim()).toBe("Agent");
-    expect(host.querySelector(".models-advanced .cap-card-title")?.textContent?.trim()).toBe("Decision model");
-    expect(host.querySelector(".models-advanced")?.hasAttribute("open")).toBe(false);
-    overview.inference.assignments = { decision: { kind: "http", available: false, reason: "Backend offline" } };
-    await act(async () => { render(h(CapabilityGrid, { overview }), host); });
-    expect(host.querySelector(".models-advanced")?.hasAttribute("open")).toBe(true);
-    expect(host.querySelector(".models-advanced summary")?.textContent).toContain("1 need attention");
+  it("keeps advanced capabilities and their complete gateway descriptions in the same card grid", async () => {
+    const capabilities = [
+      { role: "agent", title: "Agent", description: "Chats and notes with the complete provider explanation.", icon: "bot", section: "cognition" },
+      { role: "decision", title: "Decision model", description: "Complete routing and scoring explanation with provider compatibility.", icon: "scale", section: "cognition" },
+    ];
+    await act(async () => { render(h(CapabilityGrid, {
+      overview: { capabilities, inference: { assignments: {} } },
+      onConfigureBackends: vi.fn(),
+    }), host); });
+    expect(host.querySelectorAll(".cap-grid .cap-card")).toHaveLength(2);
+    expect([...host.querySelectorAll(".cap-card-desc")].map((node) => node.textContent)).toEqual(capabilities.map((cap) => cap.description));
   });
 
   it("shows the saved model-native behavior on a configured capability card", async () => {

@@ -180,3 +180,41 @@ input::placeholder, textarea::placeholder { color: var(--text-secondary); opacit
 @media (max-width: 480px) {
   .debug-queue-cards { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Text fields express focus through their existing rounded border. Composite
+   editors/composers use their container, never a second inner rectangle. */
+:root :is(input, textarea, select):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):is(:focus, :focus-visible),
+:root [contenteditable="true"]:is(:focus, :focus-visible) {
+  outline: none;
+  box-shadow: none;
+}
+:root :is(input, textarea, select):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([aria-invalid="true"]):not(.invalid):not(.error):not(.is-invalid):focus {
+  border-color: color-mix(in srgb, var(--border-control) 65%, var(--accent));
+}
+.agent-composer:focus-within, .agent-composer-hero:focus-within,
+:root[data-theme="light"] .agent-composer-hero:focus-within, .sql-cm:focus-within {
+  border-color: color-mix(in srgb, var(--border-control) 65%, var(--accent));
+}
+.settings-theme-control select {
+  appearance: none;
+  padding-inline: 12px 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%2396a0ab' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 16px;
+}
+:root[data-theme="light"] .settings-theme-control select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%23526174' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+}
+/* Match each text fragment to the track beneath it, including partial fills.
+   The second copy is clipped to the fill and hidden from assistive technology. */
+.index-pctbar-fill-label { color: var(--on-warning); transition: clip-path 200ms; }
+.index-pctbar.ok .index-pctbar-fill-label { color: var(--on-success); }
+@media (prefers-reduced-motion: reduce) {
+  .index-pctbar-fill, .index-pctbar-fill-label { transition: none; }
+}
+.row-action-trigger svg { display: block; flex-shrink: 0; }
+/* Error fields keep their error meaning and still change visibly on focus. */
+:root :is(input, textarea, select):is([aria-invalid="true"], .invalid, .error, .is-invalid):focus {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--text-primary));
+}

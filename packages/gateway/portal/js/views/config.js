@@ -519,7 +519,6 @@ export function ConfigView() {
     <div class="config-view">
       <header class="config-header">
         <div>
-          <h2 class="settings-page-title">Advanced configuration</h2>
           <p class="config-subtitle">
             The single source of truth for Omnesis settings, served from
             ${" "}<code>~/.config/omnesis/omnesis.json</code>. Edits made here,

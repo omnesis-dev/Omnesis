@@ -18,8 +18,8 @@ const LABELS = {
   "browser-find": "Authorize browser search", "browser-notes": "Authorize browser notes",
 };
 const SECTIONS = {
-  sql: "SQL", "omnesis-md": "Standing instructions", "background-jobs": "Background jobs",
-  config: "Advanced config", "host-tailscale": "Tailscale on this computer", mcp: "MCP server",
+  sql: "SQL", "omnesis-md": "OMNESIS.md", "background-jobs": "Background jobs",
+  config: "Config", "host-tailscale": "Tailscale on this computer", mcp: "MCP server",
   "own-address": "Your own domain", lab: "Omnesis Lab", overview: "Overview",
 };
 const sectionLabel = (value) => SECTIONS[value] ?? value?.replaceAll("-", " ").replace(/^./, (s) => s.toUpperCase());

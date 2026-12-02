@@ -1329,14 +1329,7 @@ a:hover { text-decoration: underline; }
   background: transparent;
   color: var(--text-secondary);
 }
-.access-level-group .row-action-trigger::after {
-  content: "";
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: currentColor;
-  box-shadow: -5px 0 currentColor, 5px 0 currentColor;
-}
+
 .access-connection-row .row-action-trigger { width: 26px; height: 26px; border-color: transparent; }
 .access-level-group .row-action-trigger:hover,
 .access-level-group .row-action-trigger:focus-visible {
@@ -10979,7 +10972,7 @@ div.source-activity-popover-link:hover {
 .index-pctbar.ok .index-pctbar-fill { background: var(--text-success, #34c759); }
 .index-pctbar.partial .index-pctbar-fill { background: var(--text-warning, #ff9f0a); }
 .index-pctbar.zero .index-pctbar-fill { background: var(--text-muted); }
-.index-pctbar-label {
+.index-pctbar-label, .index-pctbar-fill-label {
   position: absolute;
   inset: 0;
   display: flex;
@@ -10989,7 +10982,7 @@ div.source-activity-popover-link:hover {
   font-weight: 500;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 0 3px var(--bg-secondary);
+  text-shadow: none;
 }
 /* The catalogue: one grid across the page's width. */
 .add-source-grid {

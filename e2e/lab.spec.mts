@@ -19,7 +19,7 @@ test("Lab opt-ins persist and independently control portal navigation", async ({
     for (const toggle of [brain, tasks, watches])
       await expect(toggle).toHaveAttribute("aria-checked", "false");
     const nav = page.locator("nav.sidebar-nav");
-    const settingsNav = page.locator(".settings-navigation");
+    const settingsNav = page.locator(".settings-view > .config-tabs");
     const sweeps = settingsNav.getByRole("link", { name: "Sweeps", exact: true });
     await expect(nav.locator('[href="/portal/tasks"]')).toHaveCount(0);
     await expect(nav.locator('[href="/portal/watches"]')).toHaveCount(0);
@@ -45,7 +45,9 @@ test("Lab opt-ins persist and independently control portal navigation", async ({
     await expect(watches).toHaveAttribute("aria-checked", "true");
     await page.goto(`${harness.gatewayUrl}/portal/settings/sweeps`);
     await expect(
-      page.locator(".settings-navigation").getByRole("link", { name: "Overview", exact: true }),
+      page
+        .locator(".settings-view > .config-tabs")
+        .getByRole("link", { name: "Config", exact: true }),
     ).toHaveAttribute("aria-current", "page");
   } finally {
     await harness.destroy();
@@ -61,10 +63,14 @@ test("a stable gateway does not offer Omnesis Lab", async ({ page }) => {
     await expect(page.locator("nav.sidebar-nav")).toBeVisible();
     await page.goto(`${harness.gatewayUrl}/portal/settings/lab`);
     await expect(
-      page.locator(".settings-navigation").getByRole("link", { name: "Overview", exact: true }),
+      page
+        .locator(".settings-view > .config-tabs")
+        .getByRole("link", { name: "Config", exact: true }),
     ).toHaveAttribute("aria-current", "page");
     await expect(
-      page.locator(".settings-navigation").getByRole("link", { name: "Omnesis Lab", exact: true }),
+      page
+        .locator(".settings-view > .config-tabs")
+        .getByRole("link", { name: "Omnesis Lab", exact: true }),
     ).toHaveCount(0);
     await expect(page.getByRole("switch")).toHaveCount(0);
   } finally {

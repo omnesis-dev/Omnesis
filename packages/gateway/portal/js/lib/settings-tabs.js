@@ -7,7 +7,12 @@
 // the default tab, and knows which tabs address a section below themselves —
 // a second copy of any of that would drift.
 //
-// Task groups guide navigation; detail pages retain their own stable paths.
+// Order runs from the gateway outward: the config file that defines it, the
+// standing instructions its agent runs under, the models that power its
+// capabilities, the scheduled passes it makes over the corpus, delegated data
+// access, the privacy policies that access is reviewed under, the
+// operational devices allowed to talk to it, then how those devices reach it
+// from away from home.
 //
 // `experimental` marks a tab that only exists when the gateway runs in
 // experimental mode. It stays in `SETTINGS_TAB_KEYS` regardless, so the router
@@ -26,14 +31,13 @@
 // to know one tab's shape by name.
 
 const TABS = [
-  { key: "overview", label: "Overview" },
-  { key: "config", label: "Advanced config" },
+  { key: "config", label: "Config" },
   { key: "lab", label: "Omnesis Lab", experimental: true },
   { key: "storage", label: "Storage" },
   // Keyed `omnesis-md` rather than `omnesis.md`: the router's tab segment
   // pattern accepts lower-case letters and hyphens only, so a dot in the key
   // would make the tab unreachable by URL.
-  { key: "omnesis-md", label: "Standing instructions" },
+  { key: "omnesis-md", label: "OMNESIS.md" },
   { key: "models", label: "Models", ownsSection: true },
   { key: "sweeps", label: "Sweeps", experimental: true },
   { key: "access", label: "Access" },
@@ -84,17 +88,4 @@ export function settingsTabs({ experimental = false, brain = experimental, labAv
     key,
     label,
   }));
-}
-
-/** Navigation groups share the same availability rules as the route registry. */
-export function settingsGroups(options = {}) {
-  const tabs = settingsTabs(options);
-  return [
-    { label: "Settings", keys: ["overview"] },
-    { label: "Agent", keys: ["omnesis-md", "models", "sweeps"] },
-    { label: "Data", keys: ["storage", "policies"] },
-    { label: "Connections", keys: ["devices", "access", "connectivity"] },
-    { label: "Advanced", keys: ["config", "lab"] },
-  ].map(({ label, keys }) => ({ label, tabs: keys.map((key) => tabs.find((tab) => tab.key === key)).filter(Boolean) }))
-    .filter((group) => group.tabs.length);
 }
