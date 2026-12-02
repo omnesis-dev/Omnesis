@@ -68,6 +68,13 @@ function watching(events: readonly string[]) {
 }
 
 async function firings(definition: unknown, journal: JournalEvent[]): Promise<number> {
+  return (await fired(definition, journal)).length;
+}
+
+async function fired(
+  definition: unknown,
+  journal: JournalEvent[],
+): Promise<readonly { documentIds: readonly string[] }[]> {
   const result = validateWatch(definition, ontology);
   expect(result.valid, result.diagnostics.map((d) => d.code).join(", ")).toBe(true);
   const analytics = await AnalyticsDatabase.materialize(ontology, analyticsDir(), "projections");
@@ -83,7 +90,7 @@ async function firings(definition: unknown, journal: JournalEvent[]): Promise<nu
       judge: new CountingJudge(),
       recall: new ScriptedRecall([], 0),
     }).run();
-    return trace.firings.length;
+    return trace.firings;
   } finally {
     store.close();
     analytics.close();
@@ -108,6 +115,18 @@ describe("a deleted document", () => {
   it("does not fire a watch that asked only for arrivals", async () => {
     expect(await firings(watching(["created"]), journal())).toBe(1);
     expect(await firings(watching(["created"]), [mail(1, "deleted", 0)])).toBe(0);
+  });
+
+  it("names no document as evidence, because there is none left to offer", async () => {
+    // A host hands a firing's documents to an agent as what it may read, and
+    // holds a reference to each. A deleted document can be neither read nor
+    // referenced, so the firing claims none.
+    const [created, , deleted] = await fired(
+      watching(["created", "updated", "deleted"]),
+      journal(),
+    );
+    expect(created?.documentIds).toEqual(["d0c00000-0000-4000-8000-000000000001"]);
+    expect(deleted?.documentIds, "a deleted document was offered as evidence").toEqual([]);
   });
 
   it("is one of several things a watch can ask for at once", async () => {

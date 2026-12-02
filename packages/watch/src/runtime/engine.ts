@@ -1751,7 +1751,14 @@ export class WatchEngine {
     // A document source knows which document it fired on even when the author's
     // `output_map` never mentions it. That is what makes a firing answerable
     // afterwards, so it is recorded whether or not the watch asked for it.
-    const documentId = scope.event?.docId;
+    //
+    // Unless the event is the document's deletion. Then there is nothing left
+    // to answer with: the id names no row, and a host that offers a firing's
+    // documents to an agent as evidence would be offering one it cannot hold a
+    // reference to, let alone show. The firing still says what happened through
+    // its payload; it simply does not claim a document that is gone.
+    const removed = (scope.event as { op?: unknown } | undefined)?.op === "deleted";
+    const documentId = removed ? undefined : scope.event?.docId;
     await this.propagate(node.id, {
       seq,
       atMs,
