@@ -25,7 +25,11 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { createDatabase } from "../db.js";
 import { createLegacyBriefClaimsTables, createLegacyBriefTables } from "./legacy-brief-tables.js";
-import { CURSOR_COMPAT_SCHEMA_VERSION, LATEST_SCHEMA_VERSION } from "./migrations.js";
+import {
+  CURSOR_COMPAT_SCHEMA_VERSION,
+  LATEST_SCHEMA_VERSION,
+  LEGACY_SCHEMA_HEAD,
+} from "./migrations.js";
 import { retractAliasAssertions } from "./repositories/PersonAliasRepository.js";
 import type Database from "better-sqlite3";
 import type { Db } from "./types.js";
@@ -40,7 +44,7 @@ const BEFORE_TAIL = 171;
  * rather than as a property to check.
  */
 const TAIL_VERSIONS = Array.from(
-  { length: LATEST_SCHEMA_VERSION - BEFORE_TAIL },
+  { length: LEGACY_SCHEMA_HEAD - BEFORE_TAIL },
   (_, index) => BEFORE_TAIL + 1 + index,
 );
 

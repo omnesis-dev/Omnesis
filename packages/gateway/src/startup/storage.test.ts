@@ -7,7 +7,12 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { LATEST_SCHEMA_VERSION, type MigrationProgress } from "../data/migrations.js";
+import {
+  KEYED_MIGRATIONS,
+  LATEST_SCHEMA_VERSION,
+  LEGACY_SCHEMA_HEAD,
+  type MigrationProgress,
+} from "../data/migrations.js";
 import { createDatabase, closeDrainingWal, openReadOnlyDatabase } from "../db.js";
 import { createIndexDatabase, enqueueSourceIndexPurge } from "../indexer/db.js";
 import { resolveActiveUsearchTarget } from "../indexer/usearch-read-registry.js";
@@ -51,7 +56,12 @@ describe("startup storage worker", () => {
       db.close();
     }
     expect(events[0]).toMatchObject({ phase: "planned", completed: 0 });
-    expect(events.at(-1)).toMatchObject({ phase: "committed", version: LATEST_SCHEMA_VERSION });
+    // The numbered chain, then every keyed migration.
+    expect(
+      events.filter((e) => e.phase === "committed" && e.version !== undefined).at(-1),
+    ).toMatchObject({ version: LEGACY_SCHEMA_HEAD });
+    expect(events.at(-1)).toMatchObject({ phase: "committed", key: KEYED_MIGRATIONS.at(-1)!.key });
+    expect(events.at(-1)).toMatchObject({ current: events[0]!.total, completed: events[0]!.total });
     const restart: MigrationProgress[] = [];
     await initializeGatewayDatabase({ path }, { onMigration: (event) => restart.push(event) });
     expect(restart).toEqual([{ phase: "planned", current: 0, total: 0, completed: 0 }]);

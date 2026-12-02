@@ -65,3 +65,7 @@ packages/gateway/src/domain/merge/__fixtures__/rule-groups-parity.*.json
 # models.dev's decision catalog, kept byte-for-byte as served so its recorded
 # sha256 (decision-snapshot.json) matches upstream.
 packages/gateway/models-dev/decision.json
+
+# Written by `npm run release -- version` and `release -- sync-main`;
+# scripts/release/released-migrations.mjs owns its serialization.
+scripts/release/released-migrations.json

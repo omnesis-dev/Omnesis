@@ -194,6 +194,9 @@ const FORBIDDEN_TABLES = new Set([
 // explicit classification here or above so schema drift cannot silently move
 // credentials, delivery payloads, leases, or other live authority into a seed.
 const SAFE_TABLES = new Set([
+  // Which keyed migrations the copied schema has applied; it travels with
+  // the `user_version` the artifact records, so a clone runs none twice.
+  "applied_migrations",
   "agent_messages",
   "brief_citations",
   "brief_claims",
@@ -817,6 +820,10 @@ export function installSeededStateArtifact(artifactDirectory, stateDirectory, op
   if (manifest.productVersion !== options?.productVersion) {
     throw new Error("seeded-state product version does not match this runtime");
   }
+  // Every build with keyed migrations reports the same schema version, so this
+  // guards only against a numbered schema newer than the runtime; the exact
+  // product-version match above is what ties an artifact to the migrations
+  // its database applied.
   if (
     !Number.isSafeInteger(options?.maxSchemaVersion) ||
     manifest.schemaVersion > options.maxSchemaVersion

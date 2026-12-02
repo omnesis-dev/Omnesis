@@ -161,6 +161,7 @@ export function buildReleasePlan(state) {
               ? `native project files → ${staleNative.join(", ")}`
               : "native project files already current",
             "cli-surface → scripts/release/released-cli-surface.json, the CLI surface the installer is held to",
+            "released-migrations → scripts/release/released-migrations.json, the migrations this release applies",
             "release:check-version → the lockstep guard",
           ].join("; "),
     ),

@@ -27,7 +27,7 @@ import { setLabFlag } from "./lab/store.js";
 
 import { computeSnapshotAbsencePlan, getSyncState, getWipeEpoch } from "./db.js";
 import { createFreshTestDatabase } from "./testing/fresh-database.js";
-import { LATEST_SCHEMA_VERSION } from "./data/migrations.js";
+import { KEYED_MIGRATIONS, LATEST_SCHEMA_VERSION, LEGACY_SCHEMA_HEAD } from "./data/migrations.js";
 import { fixedPublicAddress } from "./public-address.js";
 import { createServer as createGatewayServer } from "./server.js";
 import { StatusCache } from "./http/services/StatusCache.js";
@@ -468,10 +468,17 @@ describe("health endpoint", () => {
     const res = await app.request("/health");
     const body = (await res.json()) as {
       experimental: boolean;
-      compat: { schema: number; ws: number; pairing: number; watchPrivacyPolicy: number };
+      compat: {
+        schema: number;
+        schemaHead: string | null;
+        ws: number;
+        pairing: number;
+        watchPrivacyPolicy: number;
+      };
     };
     expect(typeof body.experimental).toBe("boolean");
     expect(body.compat.schema).toBe(LATEST_SCHEMA_VERSION);
+    expect(body.compat.schemaHead).toBe(KEYED_MIGRATIONS.at(-1)!.key);
     expect(body.compat.ws).toBe(PROTOCOL_VERSION);
     expect(body.compat.pairing).toBe(PAIRING_PROTOCOL_VERSION);
     expect(body.compat.watchPrivacyPolicy).toBe(1);
@@ -639,14 +646,25 @@ describe("compat manifest endpoint", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       productVersion: string;
-      stores: { mainDb: { policy: string; version: number } };
+      stores: {
+        mainDb: {
+          policy: string;
+          version: number;
+          migrations: { numberedHead: number; head: string | null; count: number };
+        };
+      };
       protocols: { ws: number; pairing: number };
       httpApi: { versionedUrl: string | null };
     };
     expect(body.productVersion).toMatch(/^\d+\.\d+\.\d+/);
     expect(body.stores.mainDb).toEqual({
-      policy: "numbered-migrations",
+      policy: "keyed-migrations",
       version: LATEST_SCHEMA_VERSION,
+      migrations: {
+        numberedHead: LEGACY_SCHEMA_HEAD,
+        head: KEYED_MIGRATIONS.at(-1)!.key,
+        count: KEYED_MIGRATIONS.length,
+      },
     });
     expect(body.protocols.ws).toBe(PROTOCOL_VERSION);
     expect(body.protocols.pairing).toBe(PAIRING_PROTOCOL_VERSION);

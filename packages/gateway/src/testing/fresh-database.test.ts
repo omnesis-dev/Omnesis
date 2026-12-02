@@ -44,7 +44,9 @@ function rowsOf(db: GatewayDb): Record<string, unknown[]> {
     const query =
       table === "schema_migrations"
         ? "SELECT version, description FROM schema_migrations ORDER BY version"
-        : `SELECT * FROM "${table}"`;
+        : table === "applied_migrations"
+          ? "SELECT key, description FROM applied_migrations ORDER BY key"
+          : `SELECT * FROM "${table}"`;
     rows[table] = db.prepare(query).raw().all();
   }
   return rows;

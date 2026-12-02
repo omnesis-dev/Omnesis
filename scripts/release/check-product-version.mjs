@@ -117,6 +117,13 @@ export function checkProductVersion(root = defaultRoot, expectedTag) {
     mismatches.push(`scripts/release/released-cli-surface.json: ${surfaceVersion}`);
   }
 
+  // Every release records the migrations it applies, in its order, for the
+  // convergence test (`npm run release -- version`).
+  const releasedMigrations = readJson(root, "scripts/release/released-migrations.json");
+  if (!releasedMigrations.releases?.[`v${productVersion}`]) {
+    mismatches.push(`scripts/release/released-migrations.json: no v${productVersion} entry`);
+  }
+
   if (expectedTag !== `v${productVersion}`) {
     mismatches.push(`tag=${expectedTag}, product=v${productVersion}`);
   }
