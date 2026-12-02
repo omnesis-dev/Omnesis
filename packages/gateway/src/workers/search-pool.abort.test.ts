@@ -126,23 +126,38 @@ describe("SearchWorkerPool — callers that give up", () => {
   });
 
   test("the next queued call runs as soon as a worker frees, past the withdrawn one", async () => {
-    const p = await start(1);
-    const first = p.candidateGen(call("first", 300));
-    await waitFor("the first call to start", logged("took first:300"));
-    const controller = new AbortController();
-    const abandoned = p.candidateGen(call("abandoned"), controller.signal);
-    const next = p.candidateGen(call("next"));
-    controller.abort(new Error("gone"));
-    await expect(abandoned).rejects.toThrow("gone");
+    // The spy passes every message through; `sent` reads back the calls the
+    // pool has handed a worker so far, in order.
+    const postMessage = vi.spyOn(Worker.prototype, "postMessage");
+    const sent = (): string[] =>
+      postMessage.mock.calls.flatMap(([msg]) => {
+        const m = msg as { type?: string; request?: { bm25Text?: string } };
+        return m.type === "call" && m.request?.bm25Text ? [m.request.bm25Text] : [];
+      });
+    try {
+      const p = await start(1);
+      const first = p.candidateGen(call("first", 300));
+      await waitFor("the first call to start", logged("took first:300"));
+      const controller = new AbortController();
+      const abandoned = p.candidateGen(call("abandoned"), controller.signal);
+      const next = p.candidateGen(call("next"));
+      controller.abort(new Error("gone"));
+      await expect(abandoned).rejects.toThrow("gone");
 
-    let firstAt = 0;
-    void first.then(() => (firstAt = Date.now()));
-    await next;
-    const nextAt = Date.now();
-    expect(firstAt).toBeGreaterThan(0);
-    expect(nextAt - firstAt).toBeLessThan(250);
-    expect(poolLog()).toContain("took next:0");
-    expect(poolLog()).not.toContain("took abandoned");
+      // The first call's answer frees the worker, and the pool hands it the
+      // next call in the same turn that settles the first: by the time the
+      // first caller hears back, `next` has already been sent and nothing is
+      // left waiting. A pool that deferred the hand-off to a later tick, or
+      // sent the withdrawn call, fails here rather than on a clock.
+      const sentWhenFirstSettled = await first.then(() => sent());
+      expect(sentWhenFirstSettled).toEqual(["first:300", "next:0"]);
+      expect(textOf(await next)).toBe("next:0");
+      expect(sent()).toEqual(["first:300", "next:0"]);
+      expect(poolLog()).toContain("took next:0");
+      expect(poolLog()).not.toContain("took abandoned");
+    } finally {
+      postMessage.mockRestore();
+    }
   });
 
   test("a queued call goes to whichever worker frees first, not behind a slow one", async () => {
