@@ -186,6 +186,74 @@ describe("iOS build identities", () => {
     );
   });
 
+  it("verifies built background task identities and rejects missing or extra registrations", () => {
+    const fixture = mkdtempSync(join(tmpdir(), "ios-built-identities-"));
+    const base = "org.example.companion";
+    const array = read("ios/Info.plist").match(
+      /<key>BGTaskSchedulerPermittedIdentifiers<\/key>\s*<array>([\s\S]*?)<\/array>/,
+    )?.[1];
+    expect(array).toBeTruthy();
+    const declared = [...array.matchAll(/<string>([^<]+)<\/string>/g)].map((match) =>
+      match[1].replaceAll("$(PRODUCT_BUNDLE_IDENTIFIER)", base),
+    );
+    const python = process.platform === "win32" ? "python" : "python3";
+    const writeFixture = (identifiers) => {
+      const result = spawnSync(
+        python,
+        [
+          "-c",
+          `import json, plistlib, sys
+from pathlib import Path
+root, base = Path(sys.argv[1]), sys.argv[2]
+def write(relative, value):
+    bundle = root / relative
+    bundle.mkdir(parents=True, exist_ok=True)
+    (bundle / "Info.plist").write_bytes(plistlib.dumps(value))
+common = {"NSLocalNetworkUsageDescription": "Connect to your gateway."}
+group = "EXAMPLETEAM." + base + ".notifications"
+write("Omnesis.app", {**common, "CFBundleIdentifier": base,
+    "BGTaskSchedulerPermittedIdentifiers": json.loads(sys.argv[3]),
+    "OmnesisKeychainAccessGroup": group,
+    "OmnesisGoogleClientID": "fictional-ios.apps.googleusercontent.com",
+    "CFBundleURLTypes": [{"CFBundleURLSchemes": ["omnesis", "com.googleusercontent.apps.fictional-ios"]}],
+    "OmnesisCloudRelayURL": "https://relay.example.com"})
+for name, suffix in [("OmnesisNotificationService", "notification-service"), ("OmnesisWidgets", "widgets")]:
+    write("Omnesis.app/PlugIns/" + name + ".appex", {**common,
+        "CFBundleIdentifier": base + "." + suffix, "OmnesisKeychainAccessGroup": group})
+write("Omnesis.app/Watch/OmnesisWatch.app", {"CFBundleIdentifier": base + ".watchkitapp",
+    "WKCompanionAppBundleIdentifier": base})
+write("Omnesis.app/Watch/OmnesisWatch.app/PlugIns/OmnesisWatchWidgets.appex",
+    {"CFBundleIdentifier": base + ".watchkitapp.widgets"})`,
+          fixture,
+          base,
+          JSON.stringify(identifiers),
+        ],
+        { encoding: "utf8" },
+      );
+      expect(result.status, result.stderr).toBe(0);
+    };
+    const verify = () =>
+      spawnSync(python, [join(root, "ios/scripts/verify-built-identities.py"), fixture, base], {
+        encoding: "utf8",
+      });
+    try {
+      writeFixture(declared);
+      const complete = verify();
+      expect(complete.status, complete.stderr).toBe(0);
+      expect(complete.stdout).toContain(
+        `Verified processed app, extension, widget and Watch identities for ${base}`,
+      );
+      for (const invalid of [declared.slice(0, -1), [...declared, `${base}.unexpected`]]) {
+        writeFixture(invalid);
+        const rejected = verify();
+        expect(rejected.status).not.toBe(0);
+        expect(rejected.stderr).toContain("app background task IDs");
+      }
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+
   it("uses only Apple encryption in both calling-capable apps", () => {
     const packages = (target) =>
       spec.targets[target].dependencies.flatMap((dependency) => dependency.package ?? []);
