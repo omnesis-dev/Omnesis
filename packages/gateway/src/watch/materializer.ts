@@ -432,7 +432,7 @@ export class Materializer {
       }
 
       const people = settled
-        ? this.peopleOf(projection.id)
+        ? withUnlinkedRoles(this.peopleOf(projection.id), projection.people)
         : projection.people.map((mention) => ({
             personId: null,
             role: mention.role,
@@ -820,4 +820,34 @@ function semanticTimeOf(
   if (typeof value !== "string" && typeof value !== "number") return null;
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
+/**
+ * The people resolution linked, plus a placeholder for every role the document
+ * named that it linked nobody to.
+ *
+ * Resolution declines to make a person out of an address that identifies
+ * nobody — a no-reply mailbox, a list server — so a settled document can have a
+ * sender in its headers and none in `document_people`. Journaled as it stands,
+ * that message has no sender at all, and a watch that asks for mail "from
+ * someone other than me" never sees it: the filter needs a sender to test.
+ * Automated mail is a large share of any inbox, so that is a large share of
+ * what such a watch exists to catch.
+ *
+ * The placeholder says only that the role was filled, by nobody the graph
+ * knows: no person id, and not the owner, whose own addresses always resolve.
+ * It is the same shape an unsettled document ships with for every mention.
+ */
+function withUnlinkedRoles(
+  linked: { personId: string | null; role: string; isSelf: boolean }[],
+  mentions: readonly { role: string }[],
+): { personId: string | null; role: string; isSelf: boolean }[] {
+  const filled = new Set(linked.map((person) => person.role));
+  const unlinked = [...new Set(mentions.map((mention) => mention.role))].filter(
+    (role) => !filled.has(role),
+  );
+  if (unlinked.length === 0) return linked;
+  return [...linked, ...unlinked.map((role) => ({ personId: null, role, isSelf: false }))].sort(
+    (a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0),
+  );
 }

@@ -244,6 +244,34 @@ describe("a document whose people have not settled", () => {
     ]);
   });
 
+  it("keeps a role resolution linked nobody to, so the event still says the message had a sender", async () => {
+    // A no-reply address identifies nobody, so resolution links no sender. The
+    // message was still sent by someone who is not the owner, and a watch for
+    // mail from anyone else has to be able to see that.
+    const after = projection({
+      people: [
+        { role: "sender", personId: null },
+        { role: "recipient", personId: null },
+        { role: "recipient", personId: null },
+      ],
+    });
+    insertDocument(after, true);
+    insertPerson(SELF, "Self", true);
+    link(after.id, SELF, "recipient");
+    queue.pushDocument(upserted(after, null));
+
+    const result = await build().drain();
+    expect(result.documents).toBe(1);
+
+    const [event] = store.read(0, 10);
+    if (event?.kind !== "doc.event") throw new Error("expected a document event");
+    expect(event.payload.degraded, "a settled document was marked degraded").toBeUndefined();
+    expect(event.payload.people, "the unlinked sender was dropped from the event").toEqual([
+      { personId: SELF, role: "recipient", isSelf: true },
+      { personId: null, role: "sender", isSelf: false },
+    ]);
+  });
+
   it("ships degraded once the deadline runs out, rather than waiting forever", async () => {
     const after = projection();
     insertDocument(after, false);
