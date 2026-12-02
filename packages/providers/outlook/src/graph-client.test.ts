@@ -157,6 +157,15 @@ describe("GraphClient.getBytes", () => {
     );
   });
 
+  it("does not label unrelated exceptions as transport failures", async () => {
+    const failure = new Error("unexpected token supplier failure");
+    const client = new GraphClient(async () => {
+      throw failure;
+    });
+    await expect(client.getBytes("/me/drive/items/x/content", 4)).rejects.toBe(failure);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("maps 401 to AuthError (shared with get)", async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 401, text: async () => "" });
     const client = new GraphClient(getToken);

@@ -5,7 +5,7 @@ import { describe, test, expect, beforeEach, vi } from "vitest";
 import { SourceId, ProviderId, SyncError } from "@omnesis/types";
 import { resolveAttachmentConfig } from "@omnesis/core";
 import { OneDriveSource } from "./onedrive.js";
-import { DeltaExpiredError, AuthError } from "./graph-client.js";
+import { GraphClient, DeltaExpiredError, AuthError } from "./graph-client.js";
 import {
   ONEDRIVE_MAX_CONTENT_SIZE,
   type DriveDeltaResponse,
@@ -101,6 +101,143 @@ describe("OneDriveSource — error handling", () => {
     expect((error as SyncError).kind).toBe("auth");
     expect((error as SyncError).scope).toBe("connection");
     expect((error as SyncError).cause).toBeInstanceOf(AuthError);
+  });
+
+  test.each(["text/plain", "application/pdf"])(
+    "a content download interrupted midstream (%s) fails the page and retries its original cursor",
+    async (mimeType) => {
+      const failure = new Error("download connection interrupted");
+      const graph = makeMockGraph();
+      const page = {
+        value: [makeFile("interrupted", { name: "report", file: { mimeType } })],
+        "@odata.deltaLink": "delta-next",
+      };
+      graph.get.mockResolvedValue(page);
+      const client = new GraphClient(async () => "test-token");
+      graph.getBytes.mockImplementation(client.getBytes.bind(client));
+      let reads = 0;
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            if (reads++ === 0) controller.enqueue(new Uint8Array([1, 2]));
+            else controller.error(failure);
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(new Response(stream))
+        .mockResolvedValueOnce(new Response("valid file text"));
+      vi.stubGlobal("fetch", fetch);
+      const extractAttachment = vi.fn(async () => ({ text: "File text", truncated: false }));
+      const source = createSource(graph, { extractAttachment });
+      const cursor: OneDriveCursor = { phase: "incremental", link: "delta-original", seen: {} };
+      const before = structuredClone(cursor);
+      try {
+        await expect(source.sync(cursor)).rejects.toMatchObject({
+          kind: "transient",
+          cause: failure,
+        });
+        expect(cursor).toEqual(before);
+        expect(extractAttachment).not.toHaveBeenCalled();
+        const recovered = await source.sync(cursor);
+        expect(recovered.documents.map((document) => document.externalId)).toEqual(["interrupted"]);
+        expect(graph.get.mock.calls.map(([url]) => url)).toEqual([
+          "delta-original",
+          "delta-original",
+        ]);
+        expect(recovered.cursor.link).toBe("delta-next");
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  test.each(["text/plain", "application/pdf"])(
+    "an auth failure from a content download (%s) escapes with connection scope",
+    async (mimeType) => {
+      const graph = makeMockGraph();
+      graph.get.mockResolvedValue({
+        value: [makeFile("refused", { name: "report", file: { mimeType } })],
+        "@odata.deltaLink": "delta-next",
+      });
+      const client = new GraphClient(async () => "expired-token");
+      graph.getBytes.mockImplementation(client.getBytes.bind(client));
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response(null, { status: 401 })),
+      );
+      const source = createSource(graph, {
+        extractAttachment: async () => ({ text: "File text", truncated: false }),
+      });
+      try {
+        const error = await source.sync(null).catch((caught: unknown) => caught);
+        expect(error).toBeInstanceOf(SyncError);
+        expect(error).toMatchObject({ kind: "auth", scope: "connection" });
+        expect((error as SyncError).cause).toBeInstanceOf(AuthError);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  test.each(["network", "abort", "unavailable", "redirect network", "redirect unavailable"])(
+    "a content request failure (%s) leaves its page retryable",
+    async (failure) => {
+      const graph = makeMockGraph();
+      graph.get.mockResolvedValue({
+        value: [makeFile("retryable", { size: 1 })],
+        "@odata.deltaLink": "delta-next",
+      });
+      const client = new GraphClient(async () => "test-token");
+      graph.getBytes.mockImplementation(client.getBytes.bind(client));
+      const fetch = vi.fn(async (url: string) => {
+        if (failure.startsWith("redirect") && url.startsWith("https://graph.microsoft.com/")) {
+          return new Response(null, {
+            status: 302,
+            headers: { Location: "https://download.example.com/content" },
+          });
+        }
+        if (failure.endsWith("network")) throw new TypeError("fetch failed");
+        if (failure === "abort") throw new DOMException("download aborted", "AbortError");
+        return new Response(null, { status: 503, headers: { "Retry-After": "0" } });
+      });
+      vi.stubGlobal("fetch", fetch);
+      const source = createSource(graph);
+      const cursor: OneDriveCursor = { phase: "incremental", link: "delta-original", seen: {} };
+      const before = structuredClone(cursor);
+      try {
+        await expect(source.sync(cursor)).rejects.toMatchObject({ kind: "transient" });
+        expect(cursor).toEqual(before);
+        fetch.mockResolvedValue(new Response("valid text"));
+        const recovered = await source.sync(cursor);
+        expect(recovered.documents.map((document) => document.externalId)).toEqual(["retryable"]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  test("a permanently absent content response remains an item skip", async () => {
+    const graph = makeMockGraph();
+    graph.get.mockResolvedValue({
+      value: [makeFile("absent")],
+      "@odata.deltaLink": "delta-next",
+    });
+    const client = new GraphClient(async () => "test-token");
+    graph.getBytes.mockImplementation(client.getBytes.bind(client));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 404 })),
+    );
+    try {
+      const result = await createSource(graph).sync(null);
+      expect(result.documents).toEqual([]);
+      expect(result.cursor.link).toBe("delta-next");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

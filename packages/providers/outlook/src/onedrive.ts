@@ -660,7 +660,7 @@ export class OneDriveSource {
       // A DeltaExpiredError can't arrive here (content paths aren't delta), but
       // an AuthError should propagate too. Permanent failures stay a null drop.
       if (isTransientSyncError(error)) throw error;
-      if (error instanceof DeltaExpiredError) throw error;
+      if (error instanceof DeltaExpiredError || error instanceof AuthError) throw error;
       const msg = error instanceof Error ? error.message : String(error);
       log.warn(`Failed to extract content from OneDrive item ${item.id} (${mimeType}): ${msg}`);
       return null;
