@@ -641,5 +641,37 @@ describe("popup — page screenshots", () => {
     );
     await waitForState(popup, "ready");
     await vi.waitFor(() => expect(popup.$("screenshots-grant").hidden).toBe(false));
+    expect(popup.text("screenshots-grant")).not.toContain("off and on");
+  });
+
+  it("asks Chrome for the grant from its button and hides the notice once allowed", async () => {
+    const popup = openPopup(
+      pairedStorage({
+        [CAPTURE_POLICY_KEY]: cachedPolicy(policyBody({ screenshots: { enabled: true } })),
+      }),
+    );
+    await waitForState(popup, "ready");
+    await vi.waitFor(() => expect(popup.$("screenshots-grant").hidden).toBe(false));
+    (popup.$("allow-screenshots") as HTMLButtonElement).click();
+    expect(popup.chrome.permissionRequests).toEqual([{ origins: ["<all_urls>"] }]);
+    await vi.waitFor(() => expect(popup.$("screenshots-grant").hidden).toBe(true));
+    expect(popup.chrome.sent("set-screenshots")).toEqual([]);
+  });
+
+  it("keeps the notice when Chrome refuses the grant from its button", async () => {
+    const popup = openPopup(
+      pairedStorage({
+        [CAPTURE_POLICY_KEY]: cachedPolicy(policyBody({ screenshots: { enabled: true } })),
+      }),
+      (chrome) => {
+        chrome.grantScreenshots = false;
+      },
+    );
+    await waitForState(popup, "ready");
+    await vi.waitFor(() => expect(popup.$("screenshots-grant").hidden).toBe(false));
+    (popup.$("allow-screenshots") as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(popup.chrome.permissionRequests).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(popup.$("screenshots-grant").hidden).toBe(false);
   });
 });
