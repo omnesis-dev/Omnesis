@@ -1020,19 +1020,18 @@ describe("install.sh package channel while npm catches up with a publish", () =>
     expect(attempts(result)).toBe(2);
   });
 
-  test("a tarball that never arrives stops after three attempts with npm's error", () => {
+  test("a tarball that never arrives stops after five attempts with npm's error", () => {
     const name = "publish-lag-always";
     const result = install(["--method", "package"], name, {
       npmInstallError: "tarball-404",
       tmpDir: tmpFor(name),
     });
     expect(result.status).not.toBe(0);
-    expect(attempts(result)).toBe(3);
-    const waits = sleeps(name);
-    expect(waits.indexOf("30")).toBeGreaterThanOrEqual(0);
-    expect(waits.indexOf("60")).toBeGreaterThan(waits.indexOf("30"));
+    expect(attempts(result)).toBe(5);
+    // Past the five minutes npm's CDN keeps a tarball 404.
+    expect(sleeps(name).filter(Boolean)).toEqual(["30", "60", "120", "120"]);
     expect(result.output).toContain(tarball404);
-    expect(result.output).toContain("after 3 attempts");
+    expect(result.output).toContain("after 5 attempts");
     expect(existsSync(join(result.prefix, "installed-spec"))).toBe(false);
     // npm's error points at its debug log, so the logs outlive the failure.
     const [logs] = npmLogs(name);
@@ -1040,6 +1039,8 @@ describe("install.sh package channel while npm catches up with a publish", () =>
       "attempt-1",
       "attempt-2",
       "attempt-3",
+      "attempt-4",
+      "attempt-5",
     ]);
   });
 
