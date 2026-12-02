@@ -87,7 +87,7 @@ class HealthSetupScreenshotTest {
 
     private val disclosure: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().background(OmTheme.colors.bgPrimary).padding(OmSpacing.lg)) {
-            SetupWhatsSentDisclosure(HealthSetupCopy, initiallyExpanded = true)
+            SetupWhatsSentDisclosure(HealthSetupCopy)
         }
     }
 

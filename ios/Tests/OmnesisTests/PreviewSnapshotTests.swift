@@ -4026,6 +4026,77 @@ final class PreviewSnapshotTests: XCTestCase {
         )
     }
 
+    // MARK: - Settings hierarchy
+
+    func testSettingsHierarchyOverview() {
+        snapshot(
+            SettingsView(initialDestination: .root, previewData: true)
+                .environment(PreviewMocks.settingsSourcesStore()),
+            name: "settings-hierarchy-overview",
+            size: CGSize(width: 393, height: 2300)
+        )
+    }
+
+    func testSettingsHierarchySources() {
+        for source in PhoneSourceSettings.allCases {
+            snapshot(
+                SettingsView(initialDestination: .source(source), previewData: true)
+                    .environment(PreviewMocks.settingsSourcesStore()),
+                name: "settings-manage-\(source.rawValue.components(separatedBy: ":")[0])",
+                size: CGSize(width: 393, height: source == .appleHealth ? 1800 : 1300)
+            )
+        }
+    }
+
+    func testSettingsHierarchySafari() {
+        snapshot(
+            SettingsView(initialDestination: .safari, previewData: true)
+                .environment(PreviewMocks.settingsSourcesStore()),
+            name: "settings-manage-safari",
+            size: CGSize(width: 393, height: 1300)
+        )
+    }
+
+    func testSettingsHierarchyDisabledSources() {
+        for source in PhoneSourceSettings.allCases {
+            let store = AppStore.preview(pairedDeviceId: "dev_iphone", appleHealthEnabled: false)
+            snapshot(
+                SettingsView(initialDestination: .source(source), previewData: true).environment(store),
+                name: "settings-manage-off-\(source.rawValue.components(separatedBy: ":")[0])",
+                size: CGSize(width: 393, height: 1300)
+            )
+        }
+    }
+
+    func testSettingsHierarchyStatusVariants() {
+        let health = PreviewMocks.localSourceStatus(sourceId: "apple-health:local", state: "syncing")
+        let movement = PreviewMocks.localSourceStatus(sourceId: "activity-segments:local", state: "error")
+        let photos = PreviewMocks.localSourceStatus(sourceId: "photos:local", state: "permission-degraded")
+        snapshot(
+            SettingsView(initialDestination: .root, previewData: true)
+                .environment(AppStore.preview(
+                    statusesBySource: [health.sourceId: health, movement.sourceId: movement, photos.sourceId: photos],
+                    pairedDeviceId: "dev_iphone",
+                    statusSnapshot: PreviewMocks.statusSnapshot,
+                    activitySegmentsEnabled: true,
+                    coreLocationVisitsEnabled: true,
+                    photosEnabled: true
+                )),
+            name: "settings-hierarchy-status-variants",
+            size: CGSize(width: 393, height: 2300)
+        )
+    }
+
+    func testSettingsHierarchyLargeText() {
+        snapshot(
+            SettingsView(initialDestination: .source(.photos), previewData: true)
+                .environment(PreviewMocks.settingsSourcesStore())
+                .dynamicTypeSize(.accessibility2),
+            name: "settings-manage-photos-large-text",
+            size: CGSize(width: 393, height: 2000)
+        )
+    }
+
     // MARK: - Settings
 
     func testSettingsConnected() async throws {
@@ -4133,7 +4204,8 @@ final class PreviewSnapshotTests: XCTestCase {
         )
         snapshot(
             SettingsView(initialDestination: .root, previewData: true).environment(store),
-            name: "50c-settings-source-status-loading"
+            name: "50c-settings-source-status-loading",
+            size: CGSize(width: 393, height: 2000)
         )
     }
 
@@ -4164,7 +4236,8 @@ final class PreviewSnapshotTests: XCTestCase {
         )
         snapshot(
             SettingsView(initialDestination: .root, previewData: true).environment(store),
-            name: "50d-settings-source-status-syncing"
+            name: "50d-settings-source-status-syncing",
+            size: CGSize(width: 393, height: 2000)
         )
     }
 
@@ -4213,7 +4286,8 @@ final class PreviewSnapshotTests: XCTestCase {
         )
         snapshot(
             SettingsView(initialDestination: .root, previewData: true).environment(store),
-            name: "52-settings-apple-health-disabled"
+            name: "52-settings-apple-health-disabled",
+            size: CGSize(width: 393, height: 2300)
         )
     }
 
@@ -4739,11 +4813,11 @@ final class PreviewSnapshotTests: XCTestCase {
             }
             .listRowBackground(Theme.bgSecondary)
             Section("Photos") {
-                PhoneSetupWhatsSent(copy: PhotosSetupStep.copy, isExpanded: true)
+                PhoneSetupLedgerView(ledger: PhotosSetupStep.copy.ledger!, style: .plain)
             }
             .listRowBackground(Theme.bgSecondary)
             Section("Movement") {
-                PhoneSetupWhatsSent(copy: MovementSetupStep.copy)
+                PhoneSetupLedgerView(ledger: MovementSetupStep.copy.ledger!, style: .plain)
             }
             .listRowBackground(Theme.bgSecondary)
         }
@@ -4974,22 +5048,6 @@ final class PreviewSnapshotTests: XCTestCase {
         )
     }
 
-    func testSettingsDeveloperMode() {
-        // Paired to a gateway in developer mode: the Gateway section grows a
-        // "Health sample probe" entry under Configure Devices. Tall canvas so
-        // the render reaches that row — on the default one it sits below the
-        // fold and the case would assert nothing.
-        let store = AppStore.preview(
-            statusSnapshot: PreviewMocks.statusSnapshotDeveloper,
-            indexStats: PreviewMocks.indexStats
-        )
-        snapshot(
-            SettingsView(initialDestination: .root, previewData: true).environment(store),
-            name: "193-settings-developer-mode",
-            size: CGSize(width: 393, height: 1300)
-        )
-    }
-
     func testSettingsPhotosEnabledFooter() {
         // Photos on: its section's footer carries the leave-the-source copy.
         // Tall canvas so the render reaches the Photos section at the bottom.
@@ -5007,33 +5065,6 @@ final class PreviewSnapshotTests: XCTestCase {
             name: "193b-settings-photos-enabled",
             size: CGSize(width: 393, height: 1300)
         )
-    }
-
-    func testHealthSampleProbe() {
-        // The developer probe: samples grouped per HealthKit type, uuid + end
-        // date in monospace, Copy all in the toolbar, and a read-access
-        // request at the foot of the list — a type with no grant reads the
-        // same as a type with no data. Then the empty state, which names both
-        // causes, and the same screen mid-request.
-        let store = AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotDeveloper)
-        let populated = NavigationStack {
-            HealthSampleProbeView(previewRows: PreviewMocks.healthSampleProbeRows)
-        }
-        // Tall canvas so the render reaches the request section under the
-        // last type group.
-        snapshot(
-            populated.environment(store),
-            name: "194-health-sample-probe",
-            size: CGSize(width: 393, height: 1100)
-        )
-        let empty = NavigationStack {
-            HealthSampleProbeView(previewRows: [])
-        }
-        snapshot(empty.environment(store), name: "194b-health-sample-probe-empty")
-        let requesting = NavigationStack {
-            HealthSampleProbeView(previewRows: [], previewRequesting: true)
-        }
-        snapshot(requesting.environment(store), name: "194c-health-sample-probe-requesting")
     }
 
     // MARK: - HomeView (full app shell)
@@ -9258,14 +9289,12 @@ final class PreviewSnapshotTests: XCTestCase {
     func testSafariCaptureSettingsStates() {
         struct SafariCase {
             let status: SafariCaptureStatus
-            var expanded = false
             var outcome: SafariCaptureConfirmation?
-            var height: CGFloat = 620
+            var height: CGFloat = 1300
             let name: String
         }
         let cases = [
             SafariCase(status: .ready, name: "ready"),
-            SafariCase(status: .ready, expanded: true, height: 860, name: "whats-sent"),
             SafariCase(status: .preparing, name: "connecting"),
             SafariCase(status: .blocked(.confirmWithPasskey), name: "confirm-with-passkey"),
             SafariCase(status: .blocked(.confirmWithPasskey), outcome: .cancelled, name: "passkey-page-closed"),
@@ -9280,7 +9309,6 @@ final class PreviewSnapshotTests: XCTestCase {
                 SafariCaptureSettingsSection(
                     pairing: nil,
                     status: safariCase.status,
-                    showsWhatsSent: safariCase.expanded,
                     outcome: safariCase.outcome
                 )
             }

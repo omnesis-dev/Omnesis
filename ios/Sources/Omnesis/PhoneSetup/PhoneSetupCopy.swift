@@ -23,7 +23,7 @@ public struct PhoneSetupHighlight: Equatable, Sendable, Identifiable {
 }
 
 /// Everything one step says during phone setup. The same value feeds the
-/// setup page and the source's "What's sent" disclosure in Settings, so the
+/// setup page and the source's "What's sent" section in Settings, so the
 /// two never disagree about what a source sends.
 public struct PhoneSetupCopy: Equatable, Sendable {
     public static let notAvailableReason = "Not available on this iPhone"
