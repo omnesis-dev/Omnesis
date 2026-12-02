@@ -3,9 +3,9 @@
 
 import {
   captureAbsenceImportPolicy,
-  resolveAbsenceImportWindow,
   type AbsenceImportPolicy,
 } from "../../absence/import-window.js";
+import { planRestorerSnapshot } from "../../absence/restorer-snapshot.js";
 import type { RestorerSnapshot } from "../../data/repositories/ReplicaDeletionClaimRepository.js";
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -29,7 +29,6 @@ import {
   listDocumentIds,
   checkExistingExternalIds,
   listClaimedExternalIds,
-  listRestoredExternalIdsByDevice,
   computeSnapshotAbsencePlan,
   lookupDocumentIdsBySourceUrl,
   getSourceStats,
@@ -858,26 +857,14 @@ export class DocumentService {
       vouchesForWholeSource(snapshot) &&
       !args.body.hasMore
     ) {
-      const restored = listRestoredExternalIdsByDevice(
-        this.deps.db,
+      restorerSnapshot = await this.restorerSnapshot(
         args.body.providerId,
         args.body.sourceId,
         args.replicaClaimDeviceId,
+        snapshot.presentExternalIds,
+        args.streamId ?? "",
+        args.body.deletedExternalIds,
       );
-      if (restored.length > 0) {
-        const present = new Set(snapshot.presentExternalIds);
-        const tombstoned = new Set(args.body.deletedExternalIds ?? []);
-        restorerSnapshot = {
-          importWindow: resolveAbsenceImportWindow(
-            this.deps.db,
-            args.body.sourceId,
-            this.absenceImportPolicy(),
-            args.replicaClaimDeviceId,
-          ),
-          named: restored.filter((id) => present.has(id)),
-          omitted: restored.filter((id) => !present.has(id) && !tombstoned.has(id)),
-        };
-      }
     }
     const reconcileDeferred =
       args.reconcileAuthority === false && snapshot.presentExternalIds !== undefined;
@@ -1037,6 +1024,14 @@ export class DocumentService {
       !body.hasMore &&
       (body.wipeEpoch === undefined ||
         body.wipeEpoch === getWipeEpoch(this.deps.db, body.sourceId, args.cursorDeviceId ?? ""));
+    if (restorerSnapshot && documents.length > 0) {
+      const arriving = new Set(documents.map((doc) => doc.externalId));
+      restorerSnapshot = {
+        ...restorerSnapshot,
+        named: [...new Set([...restorerSnapshot.named, ...arriving])],
+        omitted: restorerSnapshot.omitted.filter((id) => !arriving.has(id)),
+      };
+    }
     let absencePlan: SnapshotAbsencePlan | undefined;
     if (offWriterAbsence) {
       absencePlan = await runWithPriority("realtime", () =>
@@ -1197,6 +1192,41 @@ export class DocumentService {
       ...(reconcileDeferred ? { reconcileDeferred: true as const } : {}),
       ...(disputed.length > 0 ? { deletionDisputed: disputed.length } : {}),
     };
+  }
+
+  private async restorerSnapshot(
+    providerId: string,
+    sourceId: string,
+    deviceId: string,
+    present: readonly string[],
+    streamId: string,
+    tombstones: readonly string[] = [],
+  ): Promise<RestorerSnapshot> {
+    const policy = this.absenceImportPolicy();
+    return runWithPriority("background", () =>
+      this.deps.ioGate?.restorerSnapshot
+        ? this.deps.ioGate.restorerSnapshot(
+            providerId,
+            sourceId,
+            deviceId,
+            present,
+            policy,
+            streamId,
+            tombstones,
+          )
+        : Promise.resolve(
+            planRestorerSnapshot(
+              this.deps.db,
+              providerId,
+              sourceId,
+              deviceId,
+              present,
+              policy,
+              streamId,
+              tombstones,
+            ),
+          ),
+    );
   }
 
   /** Capture import authority before dispatching snapshot reads to a worker. */
@@ -1363,31 +1393,21 @@ export class DocumentService {
       let deletedIds: string[] = [];
       let deletionDisputed: number | undefined;
       if (replicaClaimDeviceId !== undefined) {
-        const restored = listRestoredExternalIdsByDevice(
-          this.deps.db,
-          providerId,
-          sourceId,
-          replicaClaimDeviceId,
-        );
-        // Same rule as the cursor path: a partition-scoped snapshot gives no
-        // verdict about the partitions it did not name.
-        if (restored.length > 0 && claimedPartitions === undefined) {
-          const present = new Set(presentExternalIds);
+        // Partition claims cannot express a whole-source restorer verdict.
+        if (claimedPartitions === undefined) {
+          const restorerSnapshot = await this.restorerSnapshot(
+            providerId,
+            sourceId,
+            replicaClaimDeviceId,
+            presentExternalIds,
+            streamId,
+          );
           const outcome = await runWithPriority("background", () =>
             w.applyReplicaOmissions({
               providerId,
               sourceId,
               deviceId: replicaClaimDeviceId,
-              restorerSnapshot: {
-                importWindow: resolveAbsenceImportWindow(
-                  this.deps.db,
-                  sourceId,
-                  this.absenceImportPolicy(),
-                  replicaClaimDeviceId,
-                ),
-                named: restored.filter((id) => present.has(id)),
-                omitted: restored.filter((id) => !present.has(id)),
-              },
+              restorerSnapshot,
               absencePolicy: policy,
               wipeEpoch: currentWriteEpoch,
               cursorRow,

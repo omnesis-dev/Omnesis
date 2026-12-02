@@ -32,6 +32,14 @@ const PROVIDER = "apple";
 const SOURCE = "apple-notes:local";
 const T0 = 1_700_000_000_000;
 
+function createLedger(db: Db): void {
+  createReplicaDeletionClaimsTable(db);
+  // Reader projections share the source's existing absence revision fence.
+  db.exec(
+    "CREATE TABLE document_absence_scopes (provider_id TEXT NOT NULL, source_id TEXT NOT NULL, stream_id TEXT NOT NULL DEFAULT '', generation INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (provider_id,source_id,stream_id))",
+  );
+}
+
 function rows(db: Db) {
   return db
     .prepare<[], { external_id: string; device_id: string; role: string; at: number }>(
@@ -45,9 +53,8 @@ describe("replica deletion claims", () => {
 
   beforeEach(() => {
     db = new SqliteDatabase(":memory:") as unknown as Db;
-    createReplicaDeletionClaimsTable(db);
-    // The prune consults the members' cursor rows; the ledger otherwise
-    // stands alone.
+    createLedger(db);
+    // The prune consults the members' cursor rows.
     db.exec(
       "CREATE TABLE sync_state (source_id TEXT NOT NULL, device_id TEXT NOT NULL DEFAULT '', last_synced_at TEXT, PRIMARY KEY (source_id, device_id))",
     );
@@ -402,7 +409,7 @@ describe("replica deletion claims", () => {
     const writer = new SqliteDatabase(path) as unknown as Db;
     const reader = new SqliteDatabase(path, { readonly: true }) as unknown as Db;
     try {
-      createReplicaDeletionClaimsTable(writer);
+      createLedger(writer);
       expect(hasAnyReplicaClaims(reader)).toBe(false);
       expect(listClaimedExternalIds(reader, PROVIDER, SOURCE, ["n-1"])).toEqual([]);
 
@@ -425,7 +432,7 @@ describe("replica deletion claims", () => {
 describe("histories of the two planes never touch", () => {
   test("a detached deleter's document restore is not kept alive by a row's deleter", () => {
     const db = new SqliteDatabase(":memory:") as unknown as Db;
-    createReplicaDeletionClaimsTable(db);
+    createLedger(db);
     // A document and a row share an id, as a structured source's do.
     recordDeletionClaims(db, "things", "things:local", "mac-a", ["task-1"], 1);
     recordPresenceClaims(db, "things", "things:local", "mac-b", ["task-1"], 2);

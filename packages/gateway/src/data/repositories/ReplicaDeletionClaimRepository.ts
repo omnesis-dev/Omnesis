@@ -48,11 +48,7 @@
  * member — detach, wipe, reset, the status counts — covers both at once.
  */
 
-import {
-  importWindowIsCurrent,
-  protectedByImportWindow,
-  type AbsenceImportWindow,
-} from "../../absence/import-window.js";
+import { importWindowIsCurrent, type AbsenceImportWindow } from "../../absence/import-window.js";
 import type { Db } from "../types.js";
 
 export type ReplicaClaimRole = "deleted" | "restored";
@@ -177,9 +173,48 @@ export interface RestorerOmissionPolicy {
   spacingMs: number;
 }
 
+/** Ledger-only verdict changes revoke reader projections even without a document arrival. */
+function advanceClaimScope(db: Db, namespace: string, sourceId: string): void {
+  db.prepare(
+    `INSERT INTO document_absence_scopes(provider_id, source_id, stream_id, generation, revision)
+    VALUES (?, ?, '', 0, 1) ON CONFLICT(provider_id, source_id, stream_id)
+    DO UPDATE SET revision = document_absence_scopes.revision + 1`,
+  ).run(namespace, sourceId);
+}
+
+export interface RestorerSnapshotScope {
+  providerId: string;
+  sourceId: string;
+  streamId: string;
+  generation: number;
+  revision: number;
+}
+
+export function readRestorerSnapshotScope(
+  db: Db,
+  providerId: string,
+  sourceId: string,
+  streamId: string,
+): RestorerSnapshotScope {
+  const row = db
+    .prepare<[string, string, string], { generation: number; revision: number }>(
+      "SELECT generation, revision FROM document_absence_scopes WHERE provider_id = ? AND source_id = ? AND stream_id = ?",
+    )
+    .get(providerId, sourceId, streamId);
+  return {
+    providerId,
+    sourceId,
+    streamId,
+    generation: row?.generation ?? 0,
+    revision: row?.revision ?? 0,
+  };
+}
+
 /** What a member's full snapshot said about the items it keeps alive. */
 export interface RestorerSnapshot {
   importWindow?: AbsenceImportWindow;
+  /** Reader projection authority, advanced by every document arrival in this stream. */
+  scope?: RestorerSnapshotScope;
   /** Items the snapshot still names: positive evidence. */
   named: readonly string[];
   /** Items the snapshot no longer names and the page did not tombstone. */
@@ -196,8 +231,8 @@ export interface RestorerSnapshot {
  * absence, which the sweep spends on its own once the age has passed, an
  * omission matures on the first spaced snapshot after both currencies are
  * met — one snapshot more than the sweep would need. Both halves are set
- * statements per id chunk, so the writer's work is a handful of statements
- * however many items the member keeps alive.
+ * statements per id chunk. Import eligibility is projected on a reader; the
+ * writer checks its scope and updates only claims that are still restored.
  */
 export function recordRestorerOmissions(
   db: Db,
@@ -210,33 +245,15 @@ export function recordRestorerOmissions(
 ): string[] {
   if (!hasAnyReplicaClaims(db)) return [];
   if (snapshot.importWindow) {
-    if (!importWindowIsCurrent(db, snapshot.importWindow)) return [];
-    const protectedIds = new Set<string>();
-    for (
-      let i = 0;
-      snapshot.importWindow.cutoff !== null && i < snapshot.omitted.length;
-      i += CLAIM_IN_LIST_CHUNK
-    ) {
-      const chunk = snapshot.omitted.slice(i, i + CLAIM_IN_LIST_CHUNK);
-      const rows = db
-        .prepare<
-          unknown[],
-          { external_id: string; source_created_at: string; document_type: string | null }
-        >(
-          `SELECT d.external_id, d.source_created_at, (SELECT json_extract(t.metadata, '$.documentType') FROM documents t INDEXED BY idx_documents_id_document_type WHERE t.id = d.id) AS document_type FROM documents d WHERE provider_id = ? AND source_id = ? AND external_id IN (${chunk.map(() => "?").join(", ")})`,
-        )
-        .all(namespace, sourceId, ...chunk);
-      for (const row of rows)
-        if (
-          protectedByImportWindow(snapshot.importWindow, row.source_created_at, row.document_type)
-        )
-          protectedIds.add(row.external_id);
-    }
-    snapshot = {
-      ...snapshot,
-      named: [...snapshot.named, ...protectedIds],
-      omitted: snapshot.omitted.filter((id) => !protectedIds.has(id)),
-    };
+    if (!snapshot.scope || !importWindowIsCurrent(db, snapshot.importWindow)) return [];
+    const current = readRestorerSnapshotScope(db, namespace, sourceId, snapshot.scope.streamId);
+    if (
+      snapshot.scope.providerId !== namespace ||
+      snapshot.scope.sourceId !== sourceId ||
+      current.generation !== snapshot.scope.generation ||
+      current.revision !== snapshot.scope.revision
+    )
+      return [];
   }
   for (let i = 0; i < snapshot.named.length; i += CLAIM_IN_LIST_CHUNK) {
     const chunk = snapshot.named.slice(i, i + CLAIM_IN_LIST_CHUNK);
@@ -349,6 +366,7 @@ export function judgeTombstones(
     judgement.disputed.push(externalId);
     if (mine?.role !== "deleted") judgement.newlyDisputed += 1;
   }
+  if (history.size > 0) advanceClaimScope(db, namespace, sourceId);
   return judgement;
 }
 
@@ -364,6 +382,7 @@ export function recordDeletionClaims(
   for (const externalId of externalIds) {
     upsertClaim(db, namespace, sourceId, externalId, deviceId, "deleted", now);
   }
+  if (externalIds.length > 0) advanceClaimScope(db, namespace, sourceId);
 }
 
 /**
@@ -379,6 +398,7 @@ export function recordPresenceClaims(
   deviceId: string,
   externalIds: readonly string[],
   now: number,
+  opts?: { deferScopeRevision: true },
 ): void {
   if (externalIds.length === 0 || !hasAnyReplicaClaims(db)) return;
   const history = loadClaims(db, namespace, sourceId, [...new Set(externalIds)]);
@@ -394,6 +414,7 @@ export function recordPresenceClaims(
     // restore — whether this member had deleted it before or not.
     upsertClaim(db, namespace, sourceId, externalId, deviceId, "restored", now);
   }
+  if (history.size > 0 && !opts?.deferScopeRevision) advanceClaimScope(db, namespace, sourceId);
 }
 
 /** The subset of `externalIds` with a history in this source. */

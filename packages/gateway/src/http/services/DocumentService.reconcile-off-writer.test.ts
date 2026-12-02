@@ -16,6 +16,11 @@
  * All fixture data is invented — never corpus-derived.
  */
 
+import { planRestorerSnapshot } from "../../absence/restorer-snapshot.js";
+import {
+  recordDeletionClaims,
+  recordPresenceClaims,
+} from "../../data/repositories/ReplicaDeletionClaimRepository.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, unlinkSync } from "node:fs";
 import { join as fixtureJoin } from "node:path";
@@ -120,6 +125,10 @@ function makeService(opts: {
     events: new EventService(db, undefined, false),
     ioGate: opts.ioGate
       ? {
+          restorerSnapshot: async (...args) => {
+            calls.sequence.push("restorerSnapshot");
+            return planRestorerSnapshot(db, ...args);
+          },
           snapshotAbsencePlan: async (
             providerId,
             sourceId,
@@ -646,4 +655,63 @@ test("cursor-page snapshots receive the import-window guard off the writer", asy
   });
   expect(calls.upsertWithCursorArgs.at(-1)?.absencePlan?.importWindow?.cutoff).not.toBeNull();
   expect(countPendingAbsences(db)).toBe(0);
+});
+
+test("a replicated cursor page projects restorer protection through IO and treats its arrivals as present", async () => {
+  const { service, calls } = makeService({ ioGate: true });
+  await seed(service, ["arriving", "absent"]);
+  recordDeletionClaims(db, "google", "gmail", "member-a", ["arriving", "absent"], 1);
+  recordPresenceClaims(db, "google", "gmail", "member-b", ["arriving", "absent"], 2);
+  await service.upsertWithCursor({
+    callerScopes: [SCOPE_WRITE_ALL],
+    replicaClaimDeviceId: "member-b",
+    body: {
+      providerId: "google",
+      sourceId: "gmail",
+      documents: [doc("arriving")],
+      presentExternalIds: [],
+      hasMore: false,
+      cursor: { page: 2 },
+    },
+  });
+  expect(calls.sequence).toContain("restorerSnapshot");
+  const claims = db
+    .prepare(
+      "SELECT external_id, omissions FROM replica_deletion_claims WHERE device_id='member-b' ORDER BY external_id",
+    )
+    .all();
+  expect(claims).toEqual([
+    { external_id: "absent", omissions: 1 },
+    { external_id: "arriving", omissions: 0 },
+  ]);
+});
+
+test("a standalone replicated snapshot projects through IO after its absence write", async () => {
+  const { service, calls } = makeService({ ioGate: true });
+  await seed(service, ["named", "absent"]);
+  recordDeletionClaims(db, "google", "gmail", "member-a", ["named", "absent"], 1);
+  recordPresenceClaims(db, "google", "gmail", "member-b", ["named", "absent"], 2);
+  calls.sequence.length = 0;
+  await service.reconcile(
+    "google",
+    "gmail",
+    ["named"],
+    undefined,
+    false,
+    "",
+    "",
+    "fixture-snapshot",
+    "member-b",
+  );
+  expect(calls.sequence).toEqual(["applySnapshotAbsencePlan", "restorerSnapshot"]);
+  expect(
+    db
+      .prepare(
+        "SELECT external_id, omissions FROM replica_deletion_claims WHERE device_id='member-b' ORDER BY external_id",
+      )
+      .all(),
+  ).toEqual([
+    { external_id: "absent", omissions: 1 },
+    { external_id: "named", omissions: 0 },
+  ]);
 });

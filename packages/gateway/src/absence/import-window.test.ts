@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { planRestorerSnapshot } from "./restorer-snapshot.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createDatabase, upsertDocuments, deleteDocumentsByIds } from "../db.js";
 import {
@@ -239,7 +240,10 @@ test("a restorer's filtered omission resets prior evidence instead of maturing a
       PROVIDER,
       SOURCE,
       "member-b",
-      { named: [], omitted: ["old"], importWindow },
+      planRestorerSnapshot(db, PROVIDER, SOURCE, "member-b", [], {
+        config: importWindow.cutoff === null ? {} : limited.config,
+        authority: importWindow.authority,
+      }),
       omissionPolicy,
       NOW + 2 * DAY,
     ),
@@ -380,7 +384,10 @@ test.each(["file", "contact"])(
           providerId: PROVIDER,
           sourceId: SOURCE,
           deviceId: "member-b",
-          restorerSnapshot: { named: [], omitted: ["old"], importWindow },
+          restorerSnapshot: planRestorerSnapshot(db, PROVIDER, SOURCE, "member-b", [], {
+            config: importWindow.cutoff === null ? {} : limited.config,
+            authority: importWindow.authority,
+          }),
           absencePolicy: POLICY,
           cursorRow: "",
           streamId: "",
@@ -431,7 +438,10 @@ test("a revision change during a non-maturing restorer omission rolls back evide
       hasMore: false,
       replicaClaimDeviceId: "member-b",
       absencePolicy: POLICY,
-      restorerSnapshot: { named: [], omitted: ["old"], importWindow },
+      restorerSnapshot: planRestorerSnapshot(db, PROVIDER, SOURCE, "member-b", [], {
+        config: importWindow.cutoff === null ? {} : limited.config,
+        authority: importWindow.authority,
+      }),
     }),
   ).toThrow("Import window changed");
   expect(
