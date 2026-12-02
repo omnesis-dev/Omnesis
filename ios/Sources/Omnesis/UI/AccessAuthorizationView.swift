@@ -246,17 +246,15 @@ struct AccessAuthorizationSheet: View {
                     store: store
                 )
             }
-            if form.answerActive(request: request),
-               let watchesError = form.watchesError(request: request, overview: overview) {
-                Section {
-                    Text(watchesError)
-                        .font(.footnote)
-                        .foregroundStyle(Theme.danger)
-                }
-                .listRowBackground(Theme.bgSecondary)
-            }
             if form.answerActive(request: request) {
                 AccessAnswerReleaseSection(form: $form, overview: overview)
+            }
+            if form.showsWatches(request: request) {
+                AccessAnswerWatchesSection(
+                    form: $form,
+                    everySource: form.answerReadsEverySource(overview: overview),
+                    error: form.watchesError(request: request, overview: overview)
+                )
             }
         case .review:
             AccessAuthorizationReviewSection(
@@ -307,14 +305,6 @@ struct AccessAuthorizationSheet: View {
             }
             if !form.holdings(request: request).holdsAnything {
                 Text(accessNoCapabilityMessage)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.danger)
-            }
-            // Only Answer being off is fixed here; a narrowed Answer list
-            // says so on the step that draws it.
-            if !form.answerActive(request: request),
-               let watchesError = form.watchesError(request: request, overview: overview) {
-                Text(watchesError)
                     .font(.footnote)
                     .foregroundStyle(Theme.danger)
             }
@@ -473,7 +463,6 @@ extension AccessAuthorizationSheet {
             } ?? true
         case .permissions:
             form.holdings(request: request).holdsAnything
-                && (form.answerActive(request: request) || !form.watchesEnabled)
         case .data, .review:
             selection(request: request, overview: overview) != nil
         }
@@ -680,7 +669,8 @@ extension AccessAuthorizationSheet {
             overview: loaded,
             connection: envelope.connection,
             reconnect: envelope.reconnect,
-            nowMillis: Int64(Date().timeIntervalSince1970 * 1000)
+            nowMillis: Int64(Date().timeIntervalSince1970 * 1000),
+            offerWatches: store.watchesEnabled
         )
         reconnect = envelope.reconnect
         overview = loaded

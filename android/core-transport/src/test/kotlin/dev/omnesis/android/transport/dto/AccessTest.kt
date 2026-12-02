@@ -19,13 +19,31 @@ class AccessTest {
         }
     }
 
-    @Test fun watches_rules_round_trip_without_corpus_read_access() {
-        val json = """{"capability":"watches","sources":{"mode":"all","sourceIds":[]}}"""
-        val rule = OmnesisJson.decodeFromString<AccessGrantRule>(json)
-        assertEquals(AccessGrantRule.watches(), rule)
-        assertEquals(OmnesisJson.parseToJsonElement(json), OmnesisJson.parseToJsonElement(OmnesisJson.encodeToString(AccessGrantRule.serializer(), rule)))
+    @Test fun answer_watches_round_trip_exactly_and_off_is_never_sent() {
+        val head = """{"capability":"answer","sources":{"mode":"all","sourceIds":[]},"release":{"mode":"unreviewed"}"""
+        for (value in listOf("policy", "ask")) {
+            val json = """$head,"watches":"$value"}"""
+            val rule = OmnesisJson.decodeFromString<AccessGrantRule>(json)
+            assertEquals(value, rule.watches.wire)
+            assertEquals(
+                OmnesisJson.parseToJsonElement(json),
+                OmnesisJson.parseToJsonElement(OmnesisJson.encodeToString(AccessGrantRule.serializer(), rule)),
+            )
+        }
+        val absent = OmnesisJson.decodeFromString<AccessGrantRule>("$head}")
+        assertEquals(AccessWatchApproval.OFF, absent.watches)
+        assertEquals(
+            OmnesisJson.parseToJsonElement("$head}"),
+            OmnesisJson.parseToJsonElement(OmnesisJson.encodeToString(AccessGrantRule.serializer(), absent)),
+        )
+        // A value this app does not know reads as off, as the portal reads it.
+        assertEquals(absent, OmnesisJson.decodeFromString<AccessGrantRule>("""$head,"watches":"later"}"""))
         assertThrows(IllegalArgumentException::class.java) {
-            AccessGrantRule(AccessCapability.WATCHES, AccessSourceBoundary(AccessSourceMode.ALLOWLIST, listOf("example:source")))
+            AccessGrantRule(
+                AccessCapability.DIRECT,
+                AccessSourceBoundary(AccessSourceMode.ALL, emptyList()),
+                watches = AccessWatchApproval.ASK,
+            )
         }
     }
 

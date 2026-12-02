@@ -10231,6 +10231,50 @@ final class PreviewSnapshotTests: XCTestCase {
         )
     }
 
+    /// Answer's watches box where Omnesis Lab's Watches is on, checked with
+    /// Answer over every source.
+    func testAccessAuthorizationWatches() {
+        snapshot(
+            AccessAuthorizationSheet(
+                previewRequest: PreviewMocks.accessAuthorizationRequest,
+                overview: PreviewMocks.accessOverview,
+                mode: .watches
+            )
+            .environment(AppStore.preview()),
+            name: "193i-access-authorization-watches",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// The watches box disabled, with the reason, while Answer is narrower
+    /// than every source.
+    func testAccessAuthorizationWatchesBlocked() {
+        snapshot(
+            AccessAuthorizationSheet(
+                previewRequest: PreviewMocks.accessAuthorizationRequest,
+                overview: PreviewMocks.accessOverview,
+                mode: .watchesBlocked
+            )
+            .environment(AppStore.preview()),
+            name: "193j-access-authorization-watches-blocked",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// The review's line under Answer for a grant that keeps watches.
+    func testAccessAuthorizationWatchesReview() {
+        snapshot(
+            AccessAuthorizationSheet(
+                previewRequest: PreviewMocks.accessAuthorizationRequest,
+                overview: PreviewMocks.accessOverview,
+                mode: .watchesReview
+            )
+            .environment(AppStore.preview()),
+            name: "193k-access-authorization-watches-review",
+            size: CGSize(width: 393, height: 800)
+        )
+    }
+
     /// The review of a new connection on a new access level.
     func testAccessAuthorizationReview() {
         snapshot(

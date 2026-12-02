@@ -94,6 +94,42 @@ struct AccessAnswerReleaseSection: View {
     }
 }
 
+/// Whether Answer's connections may keep watches: ask Omnesis to tell them
+/// when something happens. Turning it on asks the owner to approve each watch;
+/// turning it off removes the option. Watches need Answer over every source,
+/// so the toggle is disabled, with the reason, while Answer is narrower and
+/// watches are off; with watches on, a narrower Answer shows the refusal.
+struct AccessAnswerWatchesSection: View {
+    @Binding var form: AccessAuthorizationFormState
+    let everySource: Bool
+    let error: String?
+
+    var body: some View {
+        let blocked = !everySource && !form.keepsWatches
+        Section("Watches") {
+            Toggle(isOn: Binding(
+                get: { form.keepsWatches },
+                set: { form.watches = $0 ? .ask : .off }
+            )) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Let agents keep watches").fontWeight(.semibold)
+                    Text(blocked ? accessWatchesBlockedDetail : accessWatchesDetail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .disabled(blocked)
+            .accessibilityIdentifier("access-answer-watches")
+            if let error {
+                Text(error)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.danger)
+            }
+        }
+        .listRowBackground(Theme.bgSecondary)
+    }
+}
+
 /// The final review of what approval connects: the connection, the access
 /// level it uses, and the permissions that come with it.
 struct AccessAuthorizationReviewSection: View {
@@ -128,13 +164,14 @@ struct AccessAuthorizationReviewSection: View {
                     .foregroundStyle(
                         form.answerRelease == .unreviewed ? Theme.warning : Theme.textPrimary
                     )
+                if form.keepsWatches {
+                    Text(accessWatchesReviewSummary)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.textSecondary)
+                }
             }
             if form.notesEnabled {
                 LabeledContent("Notes", value: "Save notes; the agent’s name is recorded")
-            }
-            // Read-only: the app does not offer Watches, it only keeps it.
-            if form.watchesEnabled {
-                LabeledContent("Watches", value: accessWatchesReviewSummary)
             }
             if let footnote = connection.levelFootnote {
                 Text(footnote)

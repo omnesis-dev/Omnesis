@@ -52,19 +52,27 @@ extension AccessAnswerRelease: Codable {
     }
 }
 
+/// Whether an Answer rule lets its connections keep watches, and who approves
+/// each watch: `off` keeps none, `ask` waits for the owner, `policy` is
+/// approved by the privacy policy. Absent on the wire means `off`, and `off`
+/// is never sent.
+public enum AccessWatchApproval: String, Codable, Equatable, Sendable {
+    case off
+    case policy
+    case ask
+}
+
 public enum AccessGrantRule: Equatable, Sendable {
     case notes
-    /// The connection may keep its own watches; an Omnesis Lab capability the
-    /// app does not offer. An approval carries a held one through unchanged,
-    /// and the review lists it as a read-only row.
-    case watches
     case direct(sources: AccessSourceBoundary)
-    case answer(sources: AccessSourceBoundary, release: AccessAnswerRelease)
+    /// `watches` is an option on Answer rather than a capability of its own:
+    /// a connection learns what a watch saw only by asking Answer.
+    case answer(sources: AccessSourceBoundary, release: AccessAnswerRelease, watches: AccessWatchApproval = .off)
 }
 
 extension AccessGrantRule: Codable {
-    private enum CodingKeys: String, CodingKey { case capability, sources, release }
-    private enum Capability: String, Codable { case direct, answer, notes, watches }
+    private enum CodingKeys: String, CodingKey { case capability, sources, release, watches }
+    private enum Capability: String, Codable { case direct, answer, notes }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -79,21 +87,16 @@ extension AccessGrantRule: Codable {
                 )
             }
             self = .notes
-        case .watches:
-            guard sources == AccessSourceBoundary(mode: .all, sourceIds: []), !values.contains(.release) else {
-                throw DecodingError.dataCorruptedError(
-                    forKey: .sources,
-                    in: values,
-                    debugDescription: "Watches has no source boundary or release policy"
-                )
-            }
-            self = .watches
         case .direct:
             self = .direct(sources: sources)
         case .answer:
+            // A value this app does not know reads as off, as the portal reads it.
+            let watches = try values.decodeIfPresent(String.self, forKey: .watches)
+                .flatMap(AccessWatchApproval.init(rawValue:)) ?? .off
             self = try .answer(
                 sources: sources,
-                release: values.decode(AccessAnswerRelease.self, forKey: .release)
+                release: values.decode(AccessAnswerRelease.self, forKey: .release),
+                watches: watches
             )
         }
     }
@@ -104,16 +107,16 @@ extension AccessGrantRule: Codable {
         case .notes:
             try values.encode(Capability.notes, forKey: .capability)
             try values.encode(AccessSourceBoundary(mode: .all, sourceIds: []), forKey: .sources)
-        case .watches:
-            try values.encode(Capability.watches, forKey: .capability)
-            try values.encode(AccessSourceBoundary(mode: .all, sourceIds: []), forKey: .sources)
         case .direct(let sources):
             try values.encode(Capability.direct, forKey: .capability)
             try values.encode(sources, forKey: .sources)
-        case .answer(let sources, let release):
+        case .answer(let sources, let release, let watches):
             try values.encode(Capability.answer, forKey: .capability)
             try values.encode(sources, forKey: .sources)
             try values.encode(release, forKey: .release)
+            if watches != .off {
+                try values.encode(watches, forKey: .watches)
+            }
         }
     }
 }

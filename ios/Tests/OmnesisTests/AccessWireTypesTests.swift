@@ -17,16 +17,30 @@ final class AccessWireTypesTests: XCTestCase {
         XCTAssertThrowsError(try JSONDecoder().decode(AccessGrantRule.self, from: invalid))
     }
 
-    func testWatchesRuleRoundTripsWithoutReadingOrReleaseAuthority() throws {
-        let rule = AccessGrantRule.watches
-        let data = try JSONEncoder().encode(rule)
-        XCTAssertEqual(try JSONDecoder().decode(AccessGrantRule.self, from: data), rule)
-        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertEqual(object["capability"] as? String, "watches")
-        XCTAssertNil(object["release"])
-        XCTAssertEqual((object["sources"] as? [String: Any])?["mode"] as? String, "all")
-        let invalid = Data(#"{"capability":"watches","sources":{"mode":"allowlist","sourceIds":["example:source"]}}"#.utf8)
-        XCTAssertThrowsError(try JSONDecoder().decode(AccessGrantRule.self, from: invalid))
+    func testAnswerWatchesRoundTripExactlyAndOffIsNeverSent() throws {
+        let sources = #""sources":{"mode":"all","sourceIds":[]},"release":{"mode":"unreviewed"}"#
+        for value in ["policy", "ask"] {
+            let wire = Data(#"{"capability":"answer",\#(sources),"watches":"\#(value)"}"#.utf8)
+            let rule = try JSONDecoder().decode(AccessGrantRule.self, from: wire)
+            let object = try XCTUnwrap(
+                JSONSerialization.jsonObject(with: JSONEncoder().encode(rule)) as? [String: Any]
+            )
+            XCTAssertEqual(object["watches"] as? String, value)
+        }
+        let absent = try JSONDecoder().decode(
+            AccessGrantRule.self,
+            from: Data(#"{"capability":"answer",\#(sources)}"#.utf8)
+        )
+        XCTAssertEqual(absent, .answer(sources: AccessSourceBoundary(mode: .all, sourceIds: []), release: .unreviewed))
+        let unknown = try JSONDecoder().decode(
+            AccessGrantRule.self,
+            from: Data(#"{"capability":"answer",\#(sources),"watches":"later"}"#.utf8)
+        )
+        XCTAssertEqual(unknown, absent, "A value the app does not know reads as off")
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(absent)) as? [String: Any])
+        XCTAssertNil(object["watches"])
+        let capability = Data(#"{"capability":"watches","sources":{"mode":"all","sourceIds":[]}}"#.utf8)
+        XCTAssertThrowsError(try JSONDecoder().decode(AccessGrantRule.self, from: capability))
     }
 
     func testEmptyEffectiveSourceSelectionDoesNotPermitApproval() {

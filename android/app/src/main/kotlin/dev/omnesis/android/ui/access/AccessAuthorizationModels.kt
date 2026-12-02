@@ -15,6 +15,7 @@ import dev.omnesis.android.transport.dto.AccessOverview
 import dev.omnesis.android.transport.dto.AccessReconnectProposal
 import dev.omnesis.android.transport.dto.AccessSourceBoundary
 import dev.omnesis.android.transport.dto.AccessSourceMode
+import dev.omnesis.android.transport.dto.AccessWatchApproval
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
@@ -331,10 +332,16 @@ data class AccessAuthorizationForm(
     /** Whether one source list stands for both Answer and Direct. */
     val linkedSources: Boolean = true,
     /**
-     * Whether the rules this form was opened from let the connection keep its own watches. The
-     * app offers no switch for Watches, so it is carried, never chosen: see [keepsWatches].
+     * Answer's watches option: whether its connections may keep watches and who approves each
+     * one. The box only turns it off or to [AccessWatchApproval.ASK]; a prefilled
+     * [AccessWatchApproval.POLICY] is sent back unchanged unless the box is touched.
      */
-    val watchesHeld: Boolean = false,
+    val watches: AccessWatchApproval = AccessWatchApproval.OFF,
+    /**
+     * Whether the watches box is shown beside Answer: the gateway has Omnesis Lab's Watches on,
+     * or the rules the form opened from already keep watches, so they can be turned off.
+     */
+    val watchesOffered: Boolean = false,
     /**
      * The Connection step's answers, or null on a gateway that predates connections, where
      * the wizard opens on Permissions and approves with a `connect` selection.
@@ -383,23 +390,27 @@ data class AccessAuthorizationForm(
     fun sources(scope: AccessSourceScope): AccessSourceSelectionState =
         if (scope == AccessSourceScope.DIRECT) directSources else answerSources
 
-    /**
-     * Whether the decision keeps the Watches capability the rules held. Watches needs Answer
-     * over every source, so narrowing Answer or switching it off gives Watches up with it,
-     * as the review states.
-     */
-    fun keepsWatches(answerOn: Boolean, known: Set<String>): Boolean {
-        if (!watchesHeld || !answerOn) return false
-        val boundary = answerSources.boundary(known)
+    /** Whether Answer's connections may keep watches, whoever approves them. */
+    val keepsWatches: Boolean get() = watches != AccessWatchApproval.OFF
+
+    /** Whether the watches box belongs on screen: beside an active Answer, where it is offered. */
+    fun showsWatches(answerOn: Boolean): Boolean = watchesOffered && answerOn
+
+    /** Whether Answer reads every source, which keeping watches requires. */
+    fun answerReadsEverySource(overview: AccessOverview): Boolean {
+        val boundary = answerSources.boundary(knownSourceIds(overview))
         return boundary.mode == AccessSourceMode.ALL ||
             (boundary.mode == AccessSourceMode.DENYLIST && boundary.sourceIds.isEmpty())
     }
 
-    /** The review's read-only Watches line, or null when the rules never held Watches. */
-    fun watchesSummary(answerOn: Boolean, overview: AccessOverview): String? = when {
-        !watchesHeld -> null
-        keepsWatches(answerOn, knownSourceIds(overview)) -> "Keep its own watches"
-        else -> "Removed: Watches needs Answer over every source"
+    /**
+     * Why the form cannot keep the watches it holds, or null when it can. Without Answer there is
+     * no rule to carry them, so switching Answer off drops them rather than refusing.
+     */
+    fun watchesError(answerOn: Boolean, overview: AccessOverview): String? = when {
+        !keepsWatches || !answerOn -> null
+        answerReadsEverySource(overview) -> null
+        else -> WATCHES_NEED_ANSWER_MESSAGE
     }
 
     /** How answers are released, as the review states it: the policy that reviews them, or none. */
@@ -434,6 +445,7 @@ data class AccessAuthorizationForm(
         val known = knownSourceIds(overview)
         val answerOn = answerEnabled || request.requiresAnswer
         if (!answerOn && !directEnabled && !notesEnabled) return null
+        if (watchesError(answerOn, overview) != null) return null
         val result = mutableListOf<AccessGrantRule>()
         if (notesEnabled) result += AccessGrantRule.notes()
         if (answerOn) {
@@ -446,7 +458,7 @@ data class AccessAuthorizationForm(
                 } ?: return null
                 AccessAnswerReleaseChoice.UNREVIEWED -> AccessAnswerRelease.unreviewed()
             }
-            result += AccessGrantRule.answer(boundary, release)
+            result += AccessGrantRule.answer(boundary, release, watches)
         }
         if (directEnabled) {
             val direct = directBoundary(answerOn)
@@ -455,7 +467,6 @@ data class AccessAuthorizationForm(
             if (boundary.sourceIds.size > MAX_ACCESS_SOURCE_IDS) return null
             result += AccessGrantRule.direct(boundary)
         }
-        if (keepsWatches(answerOn, known)) result += AccessGrantRule.watches()
         return result
     }
 
@@ -469,6 +480,8 @@ data class AccessAuthorizationForm(
          * predates connections, a client it already knows starts from the rules its grant
          * holds today. Anything else starts with Answer on, reviewed by the default policy.
          * [nowMillis] decides which connections are still live enough to preselect.
+         * [offerWatches] is whether the gateway has Omnesis Lab's Watches on, so Answer offers to
+         * keep watches.
          */
         fun initial(
             request: AccessAuthorizationRequest,
@@ -476,6 +489,7 @@ data class AccessAuthorizationForm(
             connection: AccessConnectionProposal? = null,
             reconnect: AccessReconnectProposal? = null,
             nowMillis: Long = System.currentTimeMillis(),
+            offerWatches: Boolean = false,
         ): AccessAuthorizationForm {
             val choice = connection?.let { AccessConnectionChoice.initial(request, overview, it, nowMillis) }
             val prefill = if (choice == null) {
@@ -485,7 +499,7 @@ data class AccessAuthorizationForm(
             }
             val form = prefill?.let { describing(it, overview, publishedPolicyOnly = true) }
                 ?: AccessAuthorizationForm(policyFamilyId = defaultPolicy(overview))
-            return form.copy(connection = choice)
+            return form.copy(connection = choice, watchesOffered = offerWatches || form.keepsWatches)
         }
 
         /**
@@ -524,7 +538,7 @@ data class AccessAuthorizationForm(
                     ?.takeIf { id -> !publishedPolicyOnly || overview.policyFamilies.any { it.id == id } }
                     ?: defaultPolicy,
                 linkedSources = answer == null || direct == null || answerSources.sameAccessAs(directSources),
-                watchesHeld = rules.any { it.capability == AccessCapability.WATCHES },
+                watches = answer?.watches ?: AccessWatchApproval.OFF,
             )
         }
 
@@ -533,6 +547,25 @@ data class AccessAuthorizationForm(
 
         private fun defaultPolicy(overview: AccessOverview): String =
             overview.defaultPolicyFamilyId ?: overview.policyFamilies.firstOrNull()?.id.orEmpty()
+
+        /**
+         * Why Answer cannot keep watches as drawn. A connection learns what a watch saw only by
+         * asking Answer, and a watch's evidence cannot be narrowed to selected sources, so watches
+         * need Answer over every source. The gateway refuses the same combination.
+         */
+        const val WATCHES_NEED_ANSWER_MESSAGE =
+            "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer."
+
+        /** What the watches box says while Answer is narrower than every source. */
+        const val WATCHES_BLOCKED_DETAIL = WATCHES_NEED_ANSWER_MESSAGE +
+            " Allow every source above and choose \u201cAllow it automatically\u201d for new sources."
+
+        /** What the watches box says when it can be checked. */
+        const val WATCHES_DETAIL =
+            "An agent can ask Omnesis to tell it when something happens. You approve each watch."
+
+        /** The review's line under Answer for a grant that keeps watches. */
+        const val WATCHES_REVIEW_SUMMARY = "Keeps watches; you approve each one."
 
         /** The credential's label is the client's name, cut to what the gateway accepts. */
         internal fun credentialLabel(request: AccessAuthorizationRequest): String =

@@ -274,12 +274,13 @@ internal fun ReviewStep(
         }
         if (answerOn) {
             ReviewRow("Answer privacy", permissions.answerPrivacySummary(overview), warning = unreviewed)
+            if (permissions.keepsWatches) {
+                Text(AccessAuthorizationForm.WATCHES_REVIEW_SUMMARY, color = OmTheme.colors.textSecondary)
+            }
         }
         if (permissions.notesEnabled) {
             ReviewRow("Notes", "Save notes; the agent\u2019s name is recorded")
         }
-        // The app offers no Watches choice; a level that already holds it is stated read-only.
-        permissions.watchesSummary(answerOn, overview)?.let { ReviewRow("Watches", it) }
         sharedLevelFootnote(review.otherConnections)?.let {
             Text(it, color = OmTheme.colors.textSecondary)
         }

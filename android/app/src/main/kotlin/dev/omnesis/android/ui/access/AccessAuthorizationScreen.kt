@@ -85,6 +85,7 @@ import dev.omnesis.android.access.AccessAuthorizationPairingIdentity
 import dev.omnesis.android.transport.dto.AccessAuthorizationRequest
 import dev.omnesis.android.transport.dto.AccessOverview
 import dev.omnesis.android.transport.dto.AccessReconnectProposal
+import dev.omnesis.android.transport.dto.AccessWatchApproval
 import kotlinx.coroutines.delay
 
 /**
@@ -846,5 +847,32 @@ private fun DataAndPrivacyStep(
                 warning = true,
             ) { update(form.copy(answerRelease = AccessAnswerReleaseChoice.UNREVIEWED)) }
         }
+        if (form.showsWatches(answerOn)) {
+            HorizontalDivider(color = OmTheme.colors.border)
+            AnswerWatches(form, overview, update)
+        }
     }
+}
+
+/**
+ * Whether Answer's connections may keep watches: ask Omnesis to tell them when something
+ * happens. Checking it asks the owner to approve each watch; unchecking removes the option.
+ * Watches need Answer over every source, so the box is disabled, with the reason, while Answer
+ * is narrower and watches are off; with watches on, a narrower Answer shows the refusal.
+ */
+@Composable
+private fun AnswerWatches(
+    form: AccessAuthorizationForm,
+    overview: AccessOverview,
+    update: (AccessAuthorizationForm) -> Unit,
+) {
+    val blocked = !form.answerReadsEverySource(overview) && !form.keepsWatches
+    SectionTitle("Watches")
+    CapabilityCard(
+        "Let agents keep watches",
+        if (blocked) AccessAuthorizationForm.WATCHES_BLOCKED_DETAIL else AccessAuthorizationForm.WATCHES_DETAIL,
+        form.keepsWatches,
+        locked = blocked,
+    ) { update(form.copy(watches = if (it) AccessWatchApproval.ASK else AccessWatchApproval.OFF)) }
+    form.watchesError(answerOn = true, overview = overview)?.let { FieldError(it) }
 }
