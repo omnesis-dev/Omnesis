@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ensureInstallRootKey } from "./secret-store.js";
 import {
   clearSecretFileKeyCacheForTests,
@@ -262,6 +262,9 @@ describe("writing secrets while the keyring directory is unreadable", () => {
 
       const path = join(configDir, "creds.json");
       chmodSync(join(configDir, "keyring"), 0o000);
+      // Automatic selection reuses the primed file key, independently of a
+      // backend override inherited from the parent test runner.
+      vi.stubEnv("OMNESIS_SECRET_STORE", "auto");
       try {
         const result = await writeSecretTextFile(path, JSON.stringify({ token: "abc" }), {
           configDir,
@@ -269,6 +272,7 @@ describe("writing secrets while the keyring directory is unreadable", () => {
         expect(result.encrypted).toBe(true);
         expect(isEncryptedSecretFile(readFileSync(path, "utf8"))).toBe(true);
       } finally {
+        vi.unstubAllEnvs();
         chmodSync(join(configDir, "keyring"), 0o700);
         clearSecretFileKeyCacheForTests();
         rmSync(configDir, { recursive: true, force: true });
