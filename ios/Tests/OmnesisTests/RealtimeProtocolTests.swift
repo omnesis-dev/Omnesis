@@ -105,7 +105,7 @@ final class RealtimeCapabilityTests: XCTestCase {
         XCTAssertEqual(session.request?.value(forHTTPHeaderField: "Authorization"), "Bearer test-token")
     }
 
-    func testProductionBuildOffersVoiceOnlyAfterExplicitLabOptIn() async throws {
+    func testProductionBuildOffersVoiceOnlyAfterExplicitLabOptIn() async {
         let session = Session(body: #"{"live":{"version":2,"transport":"websocket","model":"gpt-live-1","configuredAgent":true}}"#)
         XCTAssertTrue(RealtimeCapability.includedInBuild)
         let disabled = await RealtimeCapability.offered(pairing: pairing, experimental: true, session: session)

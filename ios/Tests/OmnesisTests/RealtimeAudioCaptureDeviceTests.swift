@@ -98,10 +98,14 @@ final class RealtimeAudioCaptureDeviceTests: XCTestCase {
     }
 
     private func appleMedia() throws -> LiveAppleMedia {
-        LiveAppleMedia(pairing: try Pairing(
-            url: XCTUnwrap(URL(string: "https://gateway.example.com")), token: "test-token",
-            accountId: "test-account", deviceId: "test-device", gatewayName: "Example gateway"
-        ))
+        let pairing = try Pairing(
+            url: XCTUnwrap(URL(string: "https://gateway.example.com")),
+            token: "test-token",
+            accountId: "test-account",
+            deviceId: "test-device",
+            gatewayName: "Example gateway"
+        )
+        return LiveAppleMedia(pairing: pairing)
     }
 
     func testAppleMediaActualCaptureReadinessCleanupAndReopen() async throws {

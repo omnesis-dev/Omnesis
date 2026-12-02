@@ -34,14 +34,24 @@ final class LiveAppleMedia: LiveVoiceMedia {
     private static var audioLease = AudioSessionLease()
     private var leaseGeneration: UUID?
 
-    init(pairing: Pairing) { self.pairing = pairing }
+    init(pairing: Pairing) {
+        self.pairing = pairing
+    }
 
     #if DEBUG
     /// Replaces only the network write; microphone capture and PCM serialization stay live.
     var sendForTesting: (@MainActor (String) async throws -> Void)?
-    var captureReadyForTesting: Bool { captureReady }
-    var resourcesHeldForTesting: Bool { engine != nil || socket != nil || leaseGeneration != nil }
-    var playbackBytesForTesting: Int { playback.retainedPCMBytes }
+    var captureReadyForTesting: Bool {
+        captureReady
+    }
+
+    var resourcesHeldForTesting: Bool {
+        engine != nil || socket != nil || leaseGeneration != nil
+    }
+
+    var playbackBytesForTesting: Int {
+        playback.retainedPCMBytes
+    }
 
     func receiveForTesting(_ data: Data) throws {
         guard !closed else { throw CancellationError() }
@@ -51,7 +61,7 @@ final class LiveAppleMedia: LiveVoiceMedia {
 
     func connect(path: String) async throws {
         guard !closed, socket == nil else { throw CancellationError() }
-        let socket = OmnesisURLSession.shared.webSocketTask(with: try LiveAudioProtocol.mediaRequest(pairing: pairing, path: path))
+        let socket = try OmnesisURLSession.shared.webSocketTask(with: LiveAudioProtocol.mediaRequest(pairing: pairing, path: path))
         self.socket = socket
         socket.maximumMessageSize = LiveAudioProtocol.maximumPlaybackBytes
         socket.resume()
@@ -129,7 +139,13 @@ final class LiveAppleMedia: LiveVoiceMedia {
         guard let playbackFormat = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1) else {
             throw URLError(.cannotDecodeContentData)
         }
-        captureMixer = RealtimeAudioGraph.connect(input: input, inputFormat: format, playback: player, playbackFormat: playbackFormat, engine: engine)
+        captureMixer = RealtimeAudioGraph.connect(
+            input: input,
+            inputFormat: format,
+            playback: player,
+            playbackFormat: playbackFormat,
+            engine: engine
+        )
         let generation = epoch
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             do {
@@ -154,15 +170,7 @@ final class LiveAppleMedia: LiveVoiceMedia {
             }
         }
         captureTapInstalled = true
-        for name in [AVAudioSession.interruptionNotification, Notification.Name.AVAudioEngineConfigurationChange] {
-            observers.append(NotificationCenter.default.addObserver(forName: name, object: name == Notification.Name.AVAudioEngineConfigurationChange ? engine : session, queue: .main) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    guard let self, !closed, epoch == generation else { return }
-                    if name == Notification.Name.AVAudioEngineConfigurationChange, self.engine?.isRunning == true { return }
-                    fail(RealtimeCallFailure(code: "audio_interrupted", fatal: true, retryable: true))
-                }
-            })
-        }
+        observeInterruptions(engine: engine, generation: generation)
         engine.prepare()
         try engine.start()
         player.play()
@@ -179,7 +187,23 @@ final class LiveAppleMedia: LiveVoiceMedia {
         }
     }
 
-    nonisolated private static func level(_ data: Data) -> Double {
+    private func observeInterruptions(engine: AVAudioEngine, generation: UUID) {
+        for name in [AVAudioSession.interruptionNotification, Notification.Name.AVAudioEngineConfigurationChange] {
+            observers.append(NotificationCenter.default.addObserver(
+                forName: name,
+                object: name == Notification.Name.AVAudioEngineConfigurationChange ? engine : AVAudioSession.sharedInstance(),
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, !closed, epoch == generation else { return }
+                    if name == Notification.Name.AVAudioEngineConfigurationChange, self.engine?.isRunning == true { return }
+                    fail(RealtimeCallFailure(code: "audio_interrupted", fatal: true, retryable: true))
+                }
+            })
+        }
+    }
+
+    private nonisolated static func level(_ data: Data) -> Double {
         data.withUnsafeBytes { bytes in
             var peak = 0.0
             for offset in stride(from: 0, to: data.count, by: 2) {
@@ -205,8 +229,14 @@ final class LiveAppleMedia: LiveVoiceMedia {
                 while let self, !closed, !Task.isCancelled, !pending.isEmpty {
                     let pcm = pending.removeFirst()
                     pendingBytes -= pcm.count
-                    let data = try JSONSerialization.data(withJSONObject: ["type": "session.input_audio.append", "audio": pcm.base64EncodedString()])
-                    try await sendMessage(String(decoding: data, as: UTF8.self))
+                    let data = try JSONSerialization.data(withJSONObject: [
+                        "type": "session.input_audio.append",
+                        "audio": pcm.base64EncodedString(),
+                    ])
+                    guard let message = String(data: data, encoding: .utf8) else {
+                        throw URLError(.cannotDecodeContentData)
+                    }
+                    try await sendMessage(message)
                 }
             } catch {
                 guard let self, !closed else { return }
@@ -217,7 +247,9 @@ final class LiveAppleMedia: LiveVoiceMedia {
 
     private func sendMessage(_ message: String) async throws {
         #if DEBUG
-        if let sendForTesting { try await sendForTesting(message); return }
+        if let sendForTesting { try await sendForTesting(message)
+            return
+        }
         #endif
         guard let socket, !closed else { throw CancellationError() }
         try await socket.send(.string(message))
@@ -225,12 +257,13 @@ final class LiveAppleMedia: LiveVoiceMedia {
 
     private func pumpPlayback() {
         guard let player, let format = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1) else { return }
-        let frame: Int64
-        if let time = player.lastRenderTime, let position = player.playerTime(forNodeTime: time), position.sampleRate > 0 {
-            frame = max(0, Int64(Double(position.sampleTime) * 24000 / position.sampleRate))
-        } else { frame = 0 }
+        let frame: Int64 = if let time = player.lastRenderTime, let position = player.playerTime(forNodeTime: time),
+                              position.sampleRate > 0 {
+            max(0, Int64(Double(position.sampleTime) * 24000 / position.sampleRate))
+        } else { 0 }
         while let packet = playback.nextPacket(renderedFrame: frame) {
-            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(packet.frameCount)), let samples = buffer.floatChannelData?[0] else {
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(packet.frameCount)),
+                  let samples = buffer.floatChannelData?[0] else {
                 fail(RealtimeCallFailure(code: "playback_failed", fatal: true, retryable: true))
                 return
             }
@@ -241,7 +274,11 @@ final class LiveAppleMedia: LiveVoiceMedia {
                 }
             }
             let generation = epoch
-            player.scheduleBuffer(buffer, at: AVAudioTime(sampleTime: packet.startFrame, atRate: 24000), completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            player.scheduleBuffer(
+                buffer,
+                at: AVAudioTime(sampleTime: packet.startFrame, atRate: 24000),
+                completionCallbackType: .dataPlayedBack
+            ) { [weak self] _ in
                 Task { @MainActor [weak self] in
                     guard let self, !closed, epoch == generation else { return }
                     playback.complete(token: packet.token)
@@ -254,7 +291,9 @@ final class LiveAppleMedia: LiveVoiceMedia {
 
     func enableMicrophone(_ enabled: Bool) {
         muted = !enabled
-        if !enabled { pending.removeAll(); pendingBytes = 0 }
+        if !enabled { pending.removeAll()
+            pendingBytes = 0
+        }
     }
 
     private func fail(_ error: Error) {

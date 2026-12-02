@@ -57,7 +57,13 @@ enum RealtimeCapability {
     static let includedInBuild = true
 
     /// Experimental mode alone never opts a gateway into calling.
-    static func offered(pairing: Pairing, experimental: Bool, enabled: Bool = false, session: URLSessionLike = OmnesisURLSession.client) async -> Bool {
+    static func offered(
+        pairing: Pairing,
+        experimental: Bool,
+        enabled: Bool = false,
+        session: URLSessionLike = OmnesisURLSession.client
+    ) async
+        -> Bool {
         guard experimental, enabled else { return false }
         return await (try? available(pairing: pairing, session: session)) ?? false
     }

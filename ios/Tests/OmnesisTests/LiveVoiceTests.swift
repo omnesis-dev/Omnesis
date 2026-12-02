@@ -30,7 +30,8 @@ private actor LiveVoiceHTTPFixture: URLSessionLike {
         } else {
             body = #"""
             {"id":"00000000-0000-4000-8000-000000000001","conversationId":"same-chat",
-             "model":"configured-model","backend":"configured-backend","transport":{"type":"websocket","path":"/agent/realtime/sessions/00000000-0000-4000-8000-000000000001/media"},
+             "model":"configured-model","backend":"configured-backend",
+             "transport":{"type":"websocket","path":"/agent/realtime/sessions/00000000-0000-4000-8000-000000000001/media"},
              "voice":{"model":"gpt-live-1"},"future":true}
             """#
         }
@@ -391,7 +392,8 @@ final class LiveVoiceTests: XCTestCase {
         await http.advertise("{" + legacy + #", "live":{"version":2,"transport":"future"}}"#)
         let future = try await RealtimeCapability.connectionKind(pairing: pairing, session: http)
         XCTAssertEqual(future, .realtime)
-        await http.advertise(#"{"available":false,"live":{"version":2,"transport":"websocket","model":"gpt-live-1","configuredAgent":false}}"#)
+        await http
+            .advertise(#"{"available":false,"live":{"version":2,"transport":"websocket","model":"gpt-live-1","configuredAgent":false}}"#)
         let disabled = try await RealtimeCapability.connectionKind(pairing: pairing, session: http)
         XCTAssertNil(disabled)
     }
@@ -506,7 +508,9 @@ extension LiveVoiceTests {
             XCTAssertFalse(states.contains { $0.connected })
         }
     }
+}
 
+extension LiveVoiceTests {
     func testMediaRequestStaysOnPairedGatewayAndRequiresOpaqueCallIdentity() throws {
         let path = "/agent/realtime/sessions/00000000-0000-4000-8000-000000000001/media"
         let request = try LiveAudioProtocol.mediaRequest(pairing: pairing, path: path)
@@ -514,7 +518,12 @@ extension LiveVoiceTests {
         XCTAssertEqual(request.url?.host, pairing.url.host)
         XCTAssertEqual(request.url?.path, path)
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer test-token")
-        for invalid in ["https://other.example.com" + path, "/agent/realtime/sessions/not-an-id/media", path + "?token=elsewhere", "/admin/config"] {
+        for invalid in [
+            "https://other.example.com" + path,
+            "/agent/realtime/sessions/not-an-id/media",
+            path + "?token=elsewhere",
+            "/admin/config",
+        ] {
             XCTAssertThrowsError(try LiveAudioProtocol.mediaRequest(pairing: pairing, path: invalid))
         }
     }
