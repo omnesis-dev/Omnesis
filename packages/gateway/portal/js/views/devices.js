@@ -28,6 +28,7 @@ import {
   setDeviceAccessLevel,
 } from "../api.js";
 import { DeviceForgetDialog } from "./device-forget.js";
+import { RowActionMenu } from "../components/row-action-menu.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { CopyBlock, CopyValue } from "../components/copy-button.js";
 import { navigate, replaceRoute } from "../lib/router.js";
@@ -157,130 +158,15 @@ const KIND_LABELS = {
 };
 
 
-/**
- * ARIA menu keyboard navigation. Wired on the `role="menu"` container —
- * arrow keys cycle focus across the visible `role="menuitem"` buttons,
- * Home/End jump to the first/last, Escape closes the popover. Matches
- * the WAI-ARIA Authoring Practices recommendation for a vertical
- * `menu`.
- */
-function handleMenuKeyNav(event, onClose) {
-  const items = Array.from(event.currentTarget.querySelectorAll('[role="menuitem"]'));
-  if (items.length === 0) return;
-  const idx = items.indexOf(document.activeElement);
-  if (event.key === "ArrowDown") {
-    event.preventDefault();
-    items[(idx + 1 + items.length) % items.length]?.focus();
-  } else if (event.key === "ArrowUp") {
-    event.preventDefault();
-    items[(idx - 1 + items.length) % items.length]?.focus();
-  } else if (event.key === "Home") {
-    event.preventDefault();
-    items[0]?.focus();
-  } else if (event.key === "End") {
-    event.preventDefault();
-    items[items.length - 1]?.focus();
-  } else if (event.key === "Escape" && onClose) {
-    event.preventDefault();
-    onClose();
-  }
-}
-
-/**
- * Kebab (⋯) popover for per-device actions. Mirrors `SourceActionMenu`
- * on the Sources view — fixed-positioned so the popover escapes the
- * table wrapper's overflow clipping; flips above the trigger when there
- * isn't room below; closes on outside-click / Escape / scroll. Reuses
- * the `.source-action-*` styles which are layout-only, not source-
- * specific.
- */
 function DeviceActionMenu({ onRepair, repairDisabled, onRevoke, onForget, onUpdate, revoked }) {
-  const [open, setOpen] = useState(false);
-  const [style, setStyle] = useState(null);
-  const triggerRef = useRef(null);
-  const menuRef = useRef(null);
-
-  function toggle() {
-    if (open) { setOpen(false); return; }
-    const rect = triggerRef.current.getBoundingClientRect();
-    const menuH = 48; // approximate height of the single-item menu
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const flipped = spaceBelow < menuH && rect.top > menuH;
-    const right = window.innerWidth - rect.right;
-    setStyle(flipped
-      ? { bottom: (window.innerHeight - rect.top + 4) + "px", right: right + "px" }
-      : { top: (rect.bottom + 4) + "px", right: right + "px" });
-    setOpen(true);
-  }
-
-  useEffect(() => {
-    if (!open) return;
-    const onDocMouse = (e) => {
-      if (menuRef.current?.contains(e.target)) return;
-      if (triggerRef.current?.contains(e.target)) return;
-      setOpen(false);
-    };
-    const onKey = (e) => { if (e.key === "Escape") setOpen(false); };
-    const onScroll = () => setOpen(false);
-    document.addEventListener("mousedown", onDocMouse);
-    document.addEventListener("keydown", onKey);
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", onScroll);
-    return () => {
-      document.removeEventListener("mousedown", onDocMouse);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", onScroll);
-    };
-  }, [open]);
-
-  const run = (fn) => () => { setOpen(false); fn(); };
-  const styleStr = style ? Object.entries(style).map(([k, v]) => `${k}:${v}`).join(";") : "";
-
-  return html`
-    <div class="source-action-menu">
-      <button
-        ref=${triggerRef}
-        class="btn-tiny source-action-trigger"
-        title="Actions"
-        aria-label="Device actions"
-        aria-haspopup="menu"
-        aria-expanded=${open}
-        onClick=${toggle}
-      >⋯</button>
-      ${open && html`
-        <div ref=${menuRef} class="source-action-popover" role="menu" style=${styleStr}
-          onKeyDown=${(e) => handleMenuKeyNav(e, () => setOpen(false))}>
-          ${onUpdate && html`
-            <button class="source-action-item" role="menuitem" onClick=${run(onUpdate)}>
-              Update device
-            </button>
-          `}
-          ${onRepair && html`
-            <button
-              class="source-action-item"
-              role="menuitem"
-              disabled=${repairDisabled}
-              title=${repairDisabled ? "Stop or revoke this device before repairing it." : undefined}
-              onClick=${run(onRepair)}
-            >
-              Repair device
-            </button>
-          `}
-          ${!revoked && html`
-            <button class="source-action-item danger" role="menuitem" onClick=${run(onRevoke)}>
-              Revoke device
-            </button>
-          `}
-          ${revoked && html`
-            <button class="source-action-item danger" role="menuitem" onClick=${run(onForget)}>
-              Forget device
-            </button>
-          `}
-        </div>
-      `}
-    </div>
-  `;
+  const items = [
+    ...(onUpdate ? [{ label: "Update device", onSelect: onUpdate }] : []),
+    ...(onRepair ? [{ label: "Repair device", onSelect: onRepair, disabled: repairDisabled, title: repairDisabled ? "Stop or revoke this device before repairing it." : undefined }] : []),
+    revoked ? { label: "Forget device", danger: true, onSelect: onForget } : { label: "Revoke device", danger: true, onSelect: onRevoke },
+  ];
+  return html`<${RowActionMenu} label="Device actions"
+    className="source-action-menu" triggerClass="source-action-trigger"
+    popoverClass="source-action-popover" itemClass="source-action-item" items=${items} />`;
 }
 
 /**

@@ -13,14 +13,16 @@
 // filesystem), so they render as text inputs — not a browser file upload.
 
 import { html } from "htm/preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useDialogFocus } from "./dialog-focus.js";
 import { startSourceHistoryImport, cancelSourceHistoryImport } from "../api.js";
 import { hasMissingRequired, importValues, visibleImportFields } from "./import-history-fields.js";
 
-function FieldInput({ field, value, onInput }) {
+function FieldInput({ field, value, onInput, id }) {
+  const metadata = { id, required: Boolean(field.required), "aria-describedby": field.help ? `${id}-help` : undefined };
   if (field.type === "select") {
     return html`
-      <select value=${value} onChange=${(e) => onInput(e.target.value)}>
+      <select ...${metadata} value=${value} onChange=${(e) => onInput(e.target.value)}>
         <option value="" disabled selected=${!value}>Choose…</option>
         ${(field.options || []).map(
           (o) => html`<option value=${o.value} selected=${o.value === value}>${o.label}</option>`,
@@ -31,9 +33,9 @@ function FieldInput({ field, value, onInput }) {
   const type = field.type === "secret" ? "password" : "text";
   return html`
     <input
+      ...${metadata}
       type=${type}
       value=${value}
-      placeholder=${field.help || ""}
       autocomplete=${field.type === "secret" ? "off" : undefined}
       onInput=${(e) => onInput(e.target.value)}
     />
@@ -56,15 +58,11 @@ export function ImportHistoryModal({ sourceId, spec, onClose, onComplete }) {
   // Tear down the event stream on unmount.
   useEffect(() => () => esRef.current?.close(), []);
 
-  // Escape closes when nothing is in flight (mid-import requires explicit
-  // Cancel so a stray keypress can't silently abandon a running import).
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key === "Escape" && phase !== "running") onClose?.();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [phase, onClose]);
+  const modalRef = useRef(null);
+  const titleId = useId();
+  const descriptionId = useId();
+  const fieldsId = useId();
+  useDialogFocus({ panelRef: modalRef, onClose, closeDisabled: phase === "running" });
 
   const missingRequired = hasMissingRequired(spec.fields, values);
 
@@ -159,14 +157,11 @@ export function ImportHistoryModal({ sourceId, spec, onClose, onComplete }) {
   return html`
     <div
       class="confirm-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="import-modal-title"
-      onClick=${() => phase !== "running" && onClose?.()}
+      onClick=${(event) => { event.stopPropagation(); if (phase !== "running") onClose?.(); }}
     >
-      <div class="confirm-modal import-modal" onClick=${(e) => e.stopPropagation()}>
-        <div id="import-modal-title" class="confirm-modal-title">${spec.label}</div>
-        <div class="confirm-modal-body">${spec.description}</div>
+      <div ref=${modalRef} tabindex="-1" role="dialog" aria-modal="true" aria-labelledby=${titleId} aria-describedby=${descriptionId} class="confirm-modal import-modal" onClick=${(e) => e.stopPropagation()}>
+        <div id=${titleId} class="confirm-modal-title">${spec.label}</div>
+        <div id=${descriptionId} class="confirm-modal-body">${spec.description}</div>
 
         ${phase === "form" &&
         html`
@@ -174,9 +169,9 @@ export function ImportHistoryModal({ sourceId, spec, onClose, onComplete }) {
             ${visibleImportFields(spec.fields, values).map(
               (f) => html`
                 <div class="form-group" key=${f.key}>
-                  <label>${f.label}${f.required ? "" : html` <span class="dim">(optional)</span>`}</label>
-                  <${FieldInput} field=${f} value=${values[f.key]} onInput=${(v) => setField(f.key, v)} />
-                  ${f.help && html`<div class="form-hint">${f.help}</div>`}
+                  <label for=${`${fieldsId}-${f.key}`}>${f.label}${f.required ? "" : html` <span class="dim">(optional)</span>`}</label>
+                  <${FieldInput} field=${f} id=${`${fieldsId}-${f.key}`} value=${values[f.key]} onInput=${(v) => setField(f.key, v)} />
+                  ${f.help && html`<div id=${`${fieldsId}-${f.key}-help`} class="form-hint">${f.help}</div>`}
                 </div>
               `,
             )}
@@ -188,13 +183,13 @@ export function ImportHistoryModal({ sourceId, spec, onClose, onComplete }) {
 
         ${phase === "running" &&
         html`
-          <div class="import-progress">
+          <div class="import-progress" role="status" aria-live="polite">
             <div class="import-progress-phase">
               ${progress?.phase ? `${progress.phase}…` : "Starting…"}
             </div>
             ${pct != null
               ? html`
-                  <div class="index-pctbar ${tone}" title=${`${Math.round(pct)}%`}>
+                  <div class="index-pctbar ${tone}" role="progressbar" aria-label="Import progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${Math.round(pct)} title=${`${Math.round(pct)}%`}>
                     <div class="index-pctbar-fill" style=${`width:${pct}%`}></div>
                   </div>
                   <div class="import-progress-text">${progress.processed} / ${progress.total}</div>
@@ -208,7 +203,7 @@ export function ImportHistoryModal({ sourceId, spec, onClose, onComplete }) {
 
         ${phase === "done" &&
         html`
-          <div class="import-result ok">
+          <div class="import-result ok" role="status">
             <div class="import-result-headline">Import complete</div>
             <div class="import-result-stats">
               <span><strong>${summary.imported}</strong> imported</span>
@@ -219,7 +214,7 @@ export function ImportHistoryModal({ sourceId, spec, onClose, onComplete }) {
         `}
 
         ${phase === "error" &&
-        html`<div class="sources-banner-v2 error import-result-error">${errorMsg}</div>`}
+        html`<div class="sources-banner-v2 error import-result-error" role="alert">${errorMsg}</div>`}
 
         <div class="confirm-modal-actions">
           ${phase === "form" &&

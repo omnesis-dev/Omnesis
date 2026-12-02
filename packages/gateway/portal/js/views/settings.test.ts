@@ -5,10 +5,12 @@ import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-const router = vi.hoisted(() => ({ replaceRoute: vi.fn() }));
+const router = vi.hoisted(() => ({ navigate: vi.fn() }));
 
 vi.mock("../lib/lazy.js", () => ({
-  lazy: () => () => h("div", { class: "stub-settings-tab" }),
+  lazy: () => (props: { focusDeviceId?: string; deviceActionRequest?: string }) => h("div", {
+    class: "stub-settings-tab", "data-device-id": props.focusDeviceId, "data-device-action": props.deviceActionRequest,
+  }),
 }));
 vi.mock("../lib/router.js", () => router);
 
@@ -52,7 +54,7 @@ describe("Settings header actions", () => {
       '.config-tab .attention-icon[aria-label="2 devices are waiting for your approval to pair to this gateway."]',
     );
     expect(mark).not.toBeNull();
-    expect(mark?.closest("button")?.textContent).toContain("Devices");
+    expect(mark?.closest("a")?.textContent).toContain("Devices");
     expect(host.querySelectorAll(".config-tab .attention-icon")).toHaveLength(1);
     await act(async () => {
       render(h(SettingsView, { tab: "config", attention: attention(0, 0) }), host);
@@ -67,7 +69,7 @@ describe("Settings header actions", () => {
     const access = host.querySelector(
       '.config-tab .attention-icon[aria-label="3 agents are waiting for your approval to connect."]',
     );
-    expect(access?.closest("button")?.textContent).toContain("Access");
+    expect(access?.closest("a")?.textContent).toContain("Access");
     expect(host.querySelectorAll(".config-tab .attention-icon")).toHaveLength(2);
   });
 
@@ -84,9 +86,9 @@ describe("Settings header actions", () => {
     });
     const warning = host.querySelector('.config-tab [aria-label="Models need attention"]');
     expect(warning).not.toBeNull();
-    const tab = warning?.closest("button") as HTMLButtonElement;
+    const tab = warning?.closest("a") as HTMLAnchorElement;
     await act(async () => { tab.click(); });
-    expect(router.replaceRoute).toHaveBeenCalledWith("/portal/settings/models");
+    expect(router.navigate).toHaveBeenCalledWith("/portal/settings/models");
     await act(async () => {
       render(h(SettingsView, { tab: "config", modelHealth: { warnings: [] } }), host);
     });
@@ -97,8 +99,8 @@ describe("Settings header actions", () => {
     await act(async () => { render(h(SettingsView, { tab: "config", storagePressure: { state: "blocked" } }), host); });
     const warning = host.querySelector('[aria-label="Storage needs attention"]');
     expect(warning).not.toBeNull();
-    await act(async () => { (warning?.closest("button") as HTMLButtonElement).click(); });
-    expect(router.replaceRoute).toHaveBeenCalledWith("/portal/settings/storage");
+    await act(async () => { (warning?.closest("a") as HTMLAnchorElement).click(); });
+    expect(router.navigate).toHaveBeenCalledWith("/portal/settings/storage");
     await act(async () => { render(h(SettingsView, { tab: "config", storagePressure: { state: "normal" } }), host); });
     expect(host.querySelector('[aria-label="Storage needs attention"]')).toBeNull();
   });
@@ -114,12 +116,12 @@ describe("Settings header actions", () => {
     expect(host.querySelectorAll(".config-tab .warning-triangle")).toHaveLength(2);
   });
 
-  test("every gateway has the Connectivity tab, last, and the pages behind it that need no feature", async () => {
+  test("every gateway has the Connectivity tab, and the pages behind it that need no feature", async () => {
     const labels = () => [...host.querySelectorAll(".config-tab")].map((tab) => tab.textContent?.trim());
     for (const flags of [{}, { tailscaleEmbed: true }]) {
       await act(async () => { render(h(SettingsView, { tab: "connectivity", ...flags }), host); });
       expect(host.querySelector(".settings-view")?.getAttribute("class")).toBe("settings-view");
-      expect(labels().at(-1)).toBe("Connectivity");
+      expect(labels()).toContain("Connectivity");
       for (const detail of ["Omnesis account", "Omnesis relay", "Tailscale", "Tailscale on this computer", "Your own domain", "MCP server"]) {
         expect(labels()).not.toContain(detail);
       }
@@ -143,30 +145,37 @@ describe("Settings header actions", () => {
       ["mcp", {}],
     ] as const;
     for (const [tab, flags] of pages) {
-      router.replaceRoute.mockClear();
+      router.navigate.mockClear();
       await act(async () => { render(h(SettingsView, { tab, ...flags }), host); });
       expect(host.querySelector(".config-tab.active")?.textContent).toBe("Connectivity");
       const back = host.querySelector(".remote-access-back") as HTMLButtonElement;
       expect(back.textContent).toBe("← Connectivity");
       await act(async () => { back.click(); });
-      expect(router.replaceRoute).toHaveBeenCalledWith("/portal/settings/connectivity");
+      expect(router.navigate).toHaveBeenCalledWith("/portal/settings/connectivity");
       // The tab itself walks back up from its detail page too.
-      router.replaceRoute.mockClear();
-      const current = host.querySelector(".config-tab.active") as HTMLButtonElement;
+      router.navigate.mockClear();
+      const current = host.querySelector(".config-tab.active") as HTMLAnchorElement;
       await act(async () => { current.click(); });
-      expect(router.replaceRoute).toHaveBeenCalledWith("/portal/settings/connectivity");
+      expect(router.navigate).toHaveBeenCalledWith("/portal/settings/connectivity");
     }
-    // A page that needs a feature the gateway lacks lands on Config.
+    // A page that needs a feature the gateway lacks lands on Overview.
     for (const [tab, flags] of [["tailscale", {}]] as const) {
       await act(async () => { render(h(SettingsView, { tab, ...flags }), host); });
-      expect(host.querySelector(".config-tab.active")?.textContent).toBe("Config");
+      expect(host.querySelector(".config-tab.active")?.textContent).toBe("Overview");
       expect(host.querySelector(".remote-access-back")).toBeNull();
     }
     // On the Connectivity tab itself, re-selecting the tab stays put.
-    router.replaceRoute.mockClear();
+    router.navigate.mockClear();
     await act(async () => { render(h(SettingsView, { tab: "connectivity" }), host); });
-    await act(async () => { (host.querySelector(".config-tab.active") as HTMLButtonElement).click(); });
-    expect(router.replaceRoute).not.toHaveBeenCalled();
+    await act(async () => { (host.querySelector(".config-tab.active") as HTMLAnchorElement).click(); });
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
+
+  test("forwards a device action deep link to the devices view", async () => {
+    await act(async () => { render(h(SettingsView, { tab: "devices", device: "device-example", deviceAction: "repair" }), host); });
+    const devices = host.querySelector(".stub-settings-tab");
+    expect(devices?.getAttribute("data-device-id")).toBe("device-example");
+    expect(devices?.getAttribute("data-device-action")).toBe("repair");
   });
 
   test("renders logout in the settings header and invokes the app handler", async () => {
@@ -183,29 +192,40 @@ describe("Settings header actions", () => {
     expect(onLogout).toHaveBeenCalledOnce();
   });
 
-  test("renders the theme toggle immediately left of logout", async () => {
-    const onThemeToggle = vi.fn();
+  test("offers System, Light, and Dark appearance preferences", async () => {
+    const onThemeChange = vi.fn();
+    await act(async () => { render(h(SettingsView, { onThemeChange, themePreference: "system" }), host); });
+    const select = host.querySelector('[aria-label="Appearance"]') as HTMLSelectElement;
+    expect([...select.querySelectorAll("option")].map((option) => option.value)).toEqual(["system", "light", "dark"]);
     await act(async () => {
-      render(h(SettingsView, { tab: "config", theme: "dark", onThemeToggle }), host);
+      select.querySelector('[value="light"]')!.setAttribute("selected", "");
+      select.querySelector('[value="system"]')!.removeAttribute("selected");
+      select.dispatchEvent(new window.Event("change", { bubbles: true }));
     });
-
-    const buttons = host.querySelectorAll(".settings-actions > button");
-    expect(buttons).toHaveLength(2);
-    expect(buttons[0]?.classList.contains("settings-theme-btn")).toBe(true);
-    expect(buttons[0]?.textContent?.trim()).toBe("Light mode");
-    expect(buttons[0]?.getAttribute("aria-label")).toBe("Switch to light mode");
-    expect(buttons[1]?.classList.contains("settings-logout-btn")).toBe(true);
-
-    (buttons[0] as HTMLButtonElement).click();
-    expect(onThemeToggle).toHaveBeenCalledOnce();
-
-    await act(async () => {
-      render(h(SettingsView, { tab: "config", theme: "light", onThemeToggle }), host);
-    });
-    expect(host.querySelector(".settings-theme-btn")?.textContent?.trim()).toBe("Dark mode");
+    expect(onThemeChange).toHaveBeenCalledWith("light");
   });
 
-  test("offers the Policies tab between Access and Devices, and walks back to the list from an editor", async () => {
+  test("opens a task overview by default, keeping advanced config and standing instructions findable", async () => {
+    await act(async () => { render(h(SettingsView, {}), host); });
+    expect(host.querySelector(".settings-overview h2")?.textContent).toBe("Your settings");
+    expect(host.querySelector('.settings-task-link[href="/portal/settings/omnesis-md"]')?.textContent).toContain("Standing instructions");
+    expect(host.querySelector('.settings-navigation [href="/portal/settings/config"]')?.textContent).toBe("Advanced config");
+    expect([...host.querySelectorAll(".settings-nav-group h2")].map((node) => node.textContent)).toEqual(["Settings", "Agent", "Data", "Connections", "Advanced"]);
+  });
+
+  test("mobile page picker retains grouped destinations and pushes a page selection", async () => {
+    await act(async () => { render(h(SettingsView, { tab: "config" }), host); });
+    const select = host.querySelector(".settings-mobile-navigation select") as HTMLSelectElement;
+    expect(select.querySelector('optgroup[label="Agent"] option[value="omnesis-md"]')?.textContent).toBe("Standing instructions");
+    await act(async () => {
+      select.querySelector('[value="config"]')!.removeAttribute("selected");
+      select.querySelector('[value="models"]')!.setAttribute("selected", "");
+      select.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+    expect(router.navigate).toHaveBeenCalledWith("/portal/settings/models");
+  });
+
+  test("offers Policies alongside connection controls, and walks back to the list from an editor", async () => {
     await act(async () => {
       render(h(SettingsView, { tab: "policies", policyId: "policy-a" }), host);
     });
@@ -214,20 +234,20 @@ describe("Settings header actions", () => {
       .map((tab) => tab.textContent?.trim());
     const access = labels.indexOf("Access");
     expect(access).toBeGreaterThan(-1);
-    expect(labels[access + 1]).toBe("Policies");
-    expect(labels[access + 2]).toBe("Devices");
+    expect(labels).toContain("Policies");
+    expect(labels).toContain("Devices");
 
     // This tab labels both the list and one policy's editor, so
     // clicking it from the editor walks back to the list.
-    const policiesTab = [...host.querySelectorAll("button")]
-      .find((button) => button.textContent?.trim() === "Policies") as HTMLButtonElement;
+    const policiesTab = [...host.querySelectorAll("a")]
+      .find((button) => button.textContent?.trim() === "Policies") as HTMLAnchorElement;
     await act(async () => { policiesTab.click(); });
-    expect(router.replaceRoute).toHaveBeenCalledWith("/portal/settings/policies");
+    expect(router.navigate).toHaveBeenCalledWith("/portal/settings/policies");
   });
 
   test("walks back to the access inventory from every page the Access tab opens", async () => {
-    const accessTab = () => [...host.querySelectorAll("button")]
-      .find((button) => button.textContent?.trim() === "Access") as HTMLButtonElement;
+    const accessTab = () => [...host.querySelectorAll("a")]
+      .find((button) => button.textContent?.trim() === "Access") as HTMLAnchorElement;
 
     for (const page of [
       { accessLevelId: "level-1" },
@@ -238,7 +258,7 @@ describe("Settings header actions", () => {
       vi.clearAllMocks();
       await act(async () => { render(h(SettingsView, { tab: "access", ...page }), host); });
       await act(async () => { accessTab().click(); });
-      expect(router.replaceRoute).toHaveBeenCalledWith("/portal/settings/access");
+      expect(router.navigate).toHaveBeenCalledWith("/portal/settings/access");
     }
 
     // The inventory itself is where the tab already is: clicking it there
@@ -246,16 +266,16 @@ describe("Settings header actions", () => {
     vi.clearAllMocks();
     await act(async () => { render(h(SettingsView, { tab: "access" }), host); });
     await act(async () => { accessTab().click(); });
-    expect(router.replaceRoute).not.toHaveBeenCalled();
+    expect(router.navigate).not.toHaveBeenCalled();
   });
-  test("offers Lab after Config and withholds Sweeps when Brain is off", async () => {
+  test("offers Lab under Advanced and withholds Sweeps when Brain is off", async () => {
     await act(async () => {
       render(h(SettingsView, { tab: "sweeps", experimental: true, labAvailable: true, lab: { brain: false } }), host);
     });
     const labels = [...host.querySelectorAll(".config-tab")].map((tab) => tab.textContent?.trim());
-    expect(labels.slice(0, 2)).toEqual(["Config", "Omnesis Lab"]);
+    expect(labels).toContain("Omnesis Lab");
     expect(labels).not.toContain("Sweeps");
-    expect(host.querySelector('.config-tab.active')?.textContent).toBe("Config");
+    expect(host.querySelector('.config-tab.active')?.textContent).toBe("Overview");
     await act(async () => {
       render(h(SettingsView, { tab: "lab", experimental: false, lab: { brain: false } }), host);
     });
@@ -266,14 +286,14 @@ describe("Settings header actions", () => {
     const flags = { experimental: true, labAvailable: true, lab: { brain: false } };
     await act(async () => { render(h(SettingsView, { tab: "account", ...flags }), host); });
     const labels = [...host.querySelectorAll(".config-tab")].map((tab) => tab.textContent?.trim());
-    expect(labels.slice(0, 2)).toEqual(["Config", "Omnesis Lab"]);
+    expect(labels).toContain("Omnesis Lab");
     expect(labels).not.toContain("Sweeps");
     expect(host.querySelector(".config-tab.active")?.textContent).toBe("Connectivity");
     for (const tab of ["sweeps", "lab"]) {
       await act(async () => {
         render(h(SettingsView, { ...flags, tab, labAvailable: false }), host);
       });
-      expect(host.querySelector(".config-tab.active")?.textContent).toBe("Config");
+      expect(host.querySelector(".config-tab.active")?.textContent).toBe("Overview");
     }
   });
 

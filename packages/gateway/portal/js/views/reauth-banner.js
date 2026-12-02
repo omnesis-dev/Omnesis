@@ -18,7 +18,7 @@
 //      with the fresh credentials.
 
 import { html } from "htm/preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import {
   finalizeReauth,
   getCredentialsStatus,
@@ -27,6 +27,7 @@ import {
 } from "../api.js";
 import { sourceLabel } from "../lib/format.js";
 import { AuthStep, useAuthFlow } from "../components/auth-flow.js";
+import { dialogControls, useDialogFocus } from "../components/dialog-focus.js";
 import { CredentialsWizard } from "./credentials-wizard.js";
 import {
   groupExpiringSourcesByProvider,
@@ -337,20 +338,16 @@ function ReauthModal({ group, descriptors, descLoadError, providerName, onClose,
     setPhase("auth");
   }
 
-  // Escape closes the dialog, as it closes the portal's other dialogs.
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === "Escape") handleClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const panelRef = useRef(null);
+  const titleId = useId();
+  useDialogFocus({ panelRef, initialFocus: () => dialogControls(panelRef.current?.querySelector(".reauth-body"))[0] ?? panelRef.current, onClose: handleClose });
 
   return html`
     <div class="reauth-backdrop" onClick=${handleClose}>
-      <div class="reauth-modal" onClick=${(e) => e.stopPropagation()}>
+      <div ref=${panelRef} tabindex="-1" role="dialog" aria-modal="true" aria-labelledby=${titleId} class="reauth-modal" onClick=${(e) => e.stopPropagation()}>
         <div class="reauth-header">
           <div>
-            <h3>Re-authenticate ${providerName}</h3>
+            <h3 id=${titleId}>Re-authenticate ${providerName}</h3>
             <div class="reauth-breadcrumb">${group.accountId}</div>
           </div>
           <button class="btn-tiny" onClick=${handleClose}>close</button>

@@ -16,6 +16,7 @@ import {
   searchAgentContext,
   getDocumentSummariesBulk,
 } from "../api.js";
+import { Loading } from "../components/loading.js";
 import { ResultCard } from "../components/result-card.js";
 import { FacetPanel } from "../components/facets.js";
 import { PipelineDebug } from "../components/pipeline-debug.js";
@@ -365,11 +366,12 @@ export function SearchView({ initialQuery = "" } = {}) {
         <div class="search-controls">
           <label class="toggle-label">
             <input type="checkbox" checked=${verbose} onChange=${(e) => setVerbose(e.target.checked)} />
-            Verbose
+            Show search diagnostics
           </label>
         </div>
       </form>
 
+      <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">${loading ? "Searching…" : !error && hasSearched ? `${results?.length ?? 0} results found.` : ""}</div>
       <${IndexerWarmingCard} readiness=${readiness} />
 
       ${!loading && error && html`
@@ -382,7 +384,7 @@ export function SearchView({ initialQuery = "" } = {}) {
         </div>
       `}
 
-      ${loading && html`<div class="loading"><span class="spinner"></span> Searching...</div>`}
+      ${loading && html`<${Loading} label="Searching…" />`}
 
       ${!loading && !error && hasSearched && results.length === 0 && html`
         <div class="empty-state">
@@ -392,7 +394,7 @@ export function SearchView({ initialQuery = "" } = {}) {
       `}
 
       ${!loading && !hasSearched && html`
-        <${SearchHelp} anchors=${exampleAnchors} />
+        <${SearchHelp} anchors=${exampleAnchors} onSearch=${(text) => { setQuery(text); doSearch(text, verbose); }} />
       `}
 
       ${!loading && results && results.length > 0 && html`
@@ -474,15 +476,15 @@ function pickPersonEmail(person) {
  * be added over time (negation, `has:`, `is:`, person-graph traversal,
  * etc.).
  */
-function SearchHelp({ anchors }) {
+function SearchHelp({ anchors, onSearch }) {
   const person = anchors?.topPerson ?? null;
   // Pick a one-word name fragment (the people graph does a
   // case-insensitive substring match on `name`-type aliases, so a
   // first name is enough). Fall back to a non-loaded placeholder
   // that's clearly a placeholder ("Sarah"), not a real corpus value.
-  const firstName = person?.canonicalName?.split(/\s+/)?.[0] ?? "Sarah";
-  const fullName = person?.canonicalName ?? "Sarah Connor";
-  const email = pickPersonEmail(person) ?? "sarah@work.com";
+  const firstName = person?.canonicalName?.split(/\s+/)?.[0] ?? "Maya";
+  const fullName = person?.canonicalName ?? "Maya Reeves";
+  const email = pickPersonEmail(person) ?? "maya@example.com";
   const fullSource = anchors?.topAccountSource ?? "gmail:user@example.com";
   // Derive a bare-type example by stripping the account half off the
   // top account-bearing source. Defaults to `gmail` so users always
@@ -490,9 +492,17 @@ function SearchHelp({ anchors }) {
   const bareType = sourceTypeOf(fullSource) || "gmail";
 
   return html`
-    <div class="empty-state">
-      <h2>Search your data</h2>
-      <p>Type a query and press Enter. Mix plain text with the filter tokens below.</p>
+    <div class="search-start">
+      <h2>Find something in your data</h2>
+      <p>Start with a few words, a person or a date. Use filters when you want to narrow it down.</p>
+      <div class="search-examples">
+        ${[
+          { text: 'after:"last week"', label: "From last week" },
+          { text: `from:${firstName}`, label: `From ${firstName}` },
+          { text: "type:note", label: "Your notes" },
+        ].map((example) => html`<button type="button" class="search-example" onClick=${() => onSearch(example.text)}>${example.label}</button>`)}
+      </div>
+      <details><summary>Search filters and syntax</summary>
       <dl class="syntax-help">
         <dt>from:${firstName}</dt>
         <dd>By sender — name fragment (case-insensitive substring match against the people graph)</dd>
@@ -523,6 +533,7 @@ function SearchHelp({ anchors }) {
         Filters of the same intent OR (<code>from:alice from:bob</code> → either). Different filters AND.
         Boolean operators (<code>AND</code>/<code>OR</code>/<code>NOT</code>) aren't supported — quote a phrase to match it literally.
       </p>
+      </details>
     </div>
   `;
 }

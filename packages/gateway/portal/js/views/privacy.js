@@ -21,7 +21,7 @@ import { getPrivacyReviewerHealth } from "../api.js";
 import { AttentionIcon } from "../components/attention-icon.js";
 import { TabBar } from "../components/tab-bar.js";
 import { attentionText } from "../lib/attention.js";
-import { replaceRoute } from "../lib/router.js";
+import { navigate } from "../lib/router.js";
 import { PrivacyActivityPane, PrivacyApprovalRoute } from "./audit/activity.js";
 import { DirectAuditPane, DirectSessionDetailRoute } from "./audit/direct.js";
 import { PrivacyExchangeDetailRoute } from "./audit/exchange-detail.js";
@@ -42,13 +42,11 @@ function AuditDashboard({ directTab, waitingAnswers }) {
     return () => { cancelled = true; };
   }, []);
 
-  // The tab is route state, not local state, so a refresh or bookmark lands
-  // where the operator left off. Toggles replace the URL (matching Settings)
-  // while drilling into a session pushes, so Browser Back walks back up.
+  // Route links preserve the selected audit and normal browser history.
   const tab = directTab ? "direct" : "answer";
   const switchTab = (next) => {
     if (next === tab) return;
-    replaceRoute(next === "direct" ? "/portal/audit/direct" : "/portal/audit");
+    navigate(next === "direct" ? "/portal/audit/direct" : "/portal/audit");
   };
 
   return html`
@@ -64,11 +62,12 @@ function AuditDashboard({ directTab, waitingAnswers }) {
         tabs=${[
           {
             key: "answer",
+            href: "/portal/audit",
             label: waitingAnswers > 0
               ? html`Answer <${AttentionIcon} label=${attentionText("answers", waitingAnswers)} />`
               : "Answer",
           },
-          { key: "direct", label: "Direct" },
+          { key: "direct", label: "Direct", href: "/portal/audit/direct" },
         ]}
         active=${tab}
         onSelect=${switchTab}

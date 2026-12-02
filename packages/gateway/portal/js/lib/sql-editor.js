@@ -12,7 +12,7 @@
 // blocks, since the static helper emits the same class names).
 
 import { html } from "htm/preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { EditorState } from "@codemirror/state";
 import {
   EditorView,
@@ -193,7 +193,8 @@ export function SqlEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
+  // Synchronize before another input event can overtake an earlier value echo.
+  useLayoutEffect(() => {
     const view = viewRef.current;
     if (!view) return;
     const current = view.state.doc.toString();

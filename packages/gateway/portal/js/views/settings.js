@@ -12,14 +12,14 @@
 // off the critical path until they're actually asked for.
 
 import { html } from "htm/preact";
-import { replaceRoute } from "../lib/router.js";
+import { navigate } from "../lib/router.js";
 import { lazy } from "../lib/lazy.js";
 import { WarningTriangle } from "../components/model-health.js";
 import { AttentionIcon } from "../components/attention-icon.js";
 import { settingsTabAttention } from "../lib/attention.js";
 import { TabBar } from "../components/tab-bar.js";
 import {
-  settingsTabs,
+  settingsGroups,
   settingsTabAvailable,
   settingsTabParent,
   DEFAULT_SETTINGS_TAB,
@@ -42,9 +42,6 @@ const OwnAddressView = lazy(() => import("./remote-access/own-pages.js").then((m
 const McpView = lazy(() => import("./remote-access/own-pages.js").then((m) => m.McpView));
 const RemoteAccessView = lazy(() => import("./remote-access.js").then((m) => m.RemoteAccessView));
 const SweepsView = lazy(() => import("./sweeps.js").then((m) => m.SweepsView));
-
-const SUN_ICON = html`<svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="3.25"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3.05 3.05l1.05 1.05M11.9 11.9l1.05 1.05M3.05 12.95l1.05-1.05M11.9 4.1l1.05-1.05"/></svg>`;
-const MOON_ICON = html`<svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 9.3A5.6 5.6 0 0 1 6.7 2.5 5.6 5.6 0 1 0 13.5 9.3z"/></svg>`;
 
 export function SettingsView({
   tab,
@@ -69,8 +66,8 @@ export function SettingsView({
   tailscaleEmbed = false,
   // What waits for the owner's decision (`useAttention`), marked on the Devices and Access tabs.
   attention = null,
-  theme = "dark",
-  onThemeToggle,
+  themePreference = "system",
+  onThemeChange,
   onLogout,
 } = {}) {
   // The URL is the single source of truth for which tab is open — no mirrored
@@ -86,20 +83,9 @@ export function SettingsView({
   // A detail page (the Omnesis account, the Tailscale device) shows its parent tab as current.
   const parent = settingsTabParent(page);
   const activeTab = parent ?? page;
+  const groups = settingsGroups({ experimental, brain: lab.brain, labAvailable, tailscaleEmbed });
 
-  // Mirror the chosen tab into the path so a refresh lands in the same place.
-  // `replaceRoute` (replaceState + re-parse) keeps tab toggles out of the back
-  // stack — matching the Debug page — while still re-deriving the route, so a
-  // tab's URL-carried state resets to its defaults on a fresh visit.
-  //
-  // Re-selecting the tab already on screen is a no-op UNLESS that tab has a
-  // page open below it, in which case clicking it walks back up to the tab's
-  // own list rather than sitting inert. Four tabs open pages: Connectivity
-  // labels its summary and the pages behind it (the Omnesis account and
-  // relay, either Tailscale, the owner's own domain, the MCP server), Models both the capability grid and every capability's
-  // detail, Policies both the list and one policy's editor, and Access both the
-  // inventory and each of an access level's editor, a new level, an
-  // authorization review, and the connect dialog.
+  // Substantial page changes push history; editor leave guards run in navigate.
   const switchTab = (next) => {
     const pageOpen = Boolean(
       parent
@@ -111,7 +97,7 @@ export function SettingsView({
         || accessConnect,
     );
     if (next === activeTab && !pageOpen) return;
-    replaceRoute(`/portal/settings/${next}`);
+    navigate(`/portal/settings/${next}`);
   };
 
   return html`
@@ -120,43 +106,47 @@ export function SettingsView({
         <div>
           <h1 class="settings-title">Settings</h1>
           <p class="settings-sub">
-            Set up this gateway: its configuration file, the standing
-            instructions its agent runs under, the models behind each
-            capability, delegated agent access, the policies that review it, and
-            the devices that operate it.
+            Manage your agent, data, and connections.
           </p>
         </div>
         <div class="settings-actions">
-          <button
-            type="button"
-            class="btn-secondary settings-theme-btn"
-            onClick=${onThemeToggle}
-            title=${theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
-            aria-label=${theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
-          >
-            ${theme === "light" ? MOON_ICON : SUN_ICON}
-            <span>${theme === "light" ? "Dark mode" : "Light mode"}</span>
-          </button>
+          <label class="settings-theme-control">Appearance
+            <select value=${themePreference} onChange=${(event) => onThemeChange?.(event.target.value)} aria-label="Appearance">
+              ${["system", "light", "dark"].map((value) => html`<option value=${value} selected=${themePreference === value}>${value[0].toUpperCase() + value.slice(1)}</option>`)}
+            </select>
+          </label>
           <button type="button" class="btn-secondary settings-logout-btn" onClick=${onLogout}>
             Logout
           </button>
         </div>
       </div>
-      <${TabBar}
-        style="margin-bottom:16px;"
-        active=${activeTab}
-        onSelect=${switchTab}
-        tabs=${settingsTabs({ experimental, brain: lab.brain, labAvailable, tailscaleEmbed }).map((item) => {
-          if (item.key === "models" && modelHealth?.warnings?.length) {
-            return { ...item, label: html`${item.label} <${WarningTriangle} label="Models need attention" />` };
-          }
-          if (item.key === "storage" && storagePressure && storagePressure.state !== "normal") {
-            return { ...item, label: html`${item.label} <${WarningTriangle} label="Storage needs attention" />` };
-          }
-          const waiting = settingsTabAttention(item.key, attention);
-          return waiting ? { ...item, label: html`${item.label} <${AttentionIcon} label=${waiting} />` } : item;
-        })}
-      />
+      <div class="settings-workspace">
+      <label class="settings-mobile-navigation">Settings page
+        <select value=${activeTab} onChange=${(event) => switchTab(event.target.value)}>
+          ${groups.map((group) => html`<optgroup label=${group.label}>${group.tabs.map((item) => html`<option value=${item.key} selected=${activeTab === item.key}>${item.label}</option>`)}</optgroup>`)}
+        </select>
+      </label>
+      <aside class="settings-navigation" aria-label="Settings navigation">
+        ${groups.map((group) => html`
+          <div class="settings-nav-group">
+            <h2>${group.label}</h2>
+            <${TabBar} label=${group.label} active=${activeTab} onSelect=${switchTab}
+              tabs=${group.tabs.map((item) => {
+                const link = { ...item, href: `/portal/settings/${item.key}` };
+                if (item.key === "models" && modelHealth?.warnings?.length) {
+                  return { ...link, label: html`${item.label} <${WarningTriangle} label="Models need attention" />` };
+                }
+                if (item.key === "storage" && storagePressure && storagePressure.state !== "normal") {
+                  return { ...link, label: html`${item.label} <${WarningTriangle} label="Storage needs attention" />` };
+                }
+                const waiting = settingsTabAttention(item.key, attention);
+                return waiting ? { ...link, label: html`${item.label} <${AttentionIcon} label=${waiting} />` } : link;
+              })} />
+          </div>
+        `)}
+      </aside>
+      <div class="settings-content">
+      ${page === "overview" && html`<${SettingsOverview} modelHealth=${modelHealth} storagePressure=${storagePressure} attention=${attention} />`}
       ${activeTab === "lab" && html`<${LabView} onChange=${onLabChange} />`}
       ${activeTab === "config" && html`<${ConfigView} />`}
       ${activeTab === "storage" && html`<${StorageView} onChange=${onStorageRefresh} />`}
@@ -181,6 +171,37 @@ export function SettingsView({
       />`}
       ${activeTab === "policies" && html`<${PoliciesView} policyId=${policyId ?? null} />`}
       ${activeTab === "devices" && html`<${DevicesView} pairKindRequest=${pair ?? null} focusDeviceId=${device ?? null} deviceActionRequest=${deviceAction ?? null} tailscaleEmbed=${tailscaleEmbed} />`}
+      </div>
+      </div>
     </div>
   `;
+}
+
+function SettingsOverview({ modelHealth, storagePressure, attention }) {
+  const groups = [
+    { title: "Your agent", description: "Choose how Omnesis responds and which models power it.", links: [
+      ["omnesis-md", "Standing instructions", "Guide your agent in plain language."],
+      ["models", "Models", modelHealth?.warnings?.length ? "Model assignments need attention." : "Assign models for chat, search, and processing."],
+    ] },
+    { title: "Your data", description: "Manage storage and how answers are reviewed before release.", links: [
+      ["storage", "Storage", storagePressure && storagePressure.state !== "normal" ? "Storage needs attention." : "Review usage and retention."],
+      ["policies", "Privacy policies", "Set the rules for privacy-reviewed answers."],
+    ] },
+    { title: "Connect to Omnesis", description: "Manage who can connect and how they reach this gateway.", links: [
+      ["devices", "Devices", attention?.devices?.count ? `${attention.devices.count} waiting for your approval.` : "Pair and manage your devices."],
+      ["access", "Agent access", attention?.access?.count ? `${attention.access.count} waiting for your approval.` : "Grant agents access to your data."],
+      ["connectivity", "Connectivity", "Manage gateway addresses and remote connections."],
+    ] },
+  ];
+  return html`<div class="settings-overview">
+    <h2>Your settings</h2>
+    <p class="settings-overview-intro">Start with a task. Every setting is available in the navigation.</p>
+    ${groups.map((group) => html`<section class="settings-task-group">
+      <div><h3>${group.title}</h3><p>${group.description}</p></div>
+      <div class="settings-task-links">${group.links.map(([key, label, description]) => html`
+        <a href=${`/portal/settings/${key}`} class="settings-task-link"><strong>${label}</strong><span>${description}</span></a>
+      `)}</div>
+    </section>`)}
+    <p class="settings-advanced-link">Need a specific field? <a href="/portal/settings/config">Search advanced config</a>.</p>
+  </div>`;
 }

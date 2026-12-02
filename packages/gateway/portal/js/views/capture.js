@@ -9,6 +9,7 @@
 
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { readCaptureDraft, writeCaptureDraft, clearCaptureDraft } from "../lib/capture-draft.js";
 import { navigate } from "../lib/router.js";
 import { createNote, deleteNoteEntry, getNotesHistory, getNotesForDay, getStatus, patchNoteEntry } from "../api.js";
 import { NoteAgentReceipt } from "../components/note-agent-receipt.js";
@@ -77,7 +78,9 @@ export function CaptureView({ day, experimental = false } = {}) {
   // A Manage-notes link seeds the history at that day; anything else
   // (including a malformed value) opens the latest notes.
   const seedDay = typeof day === "string" && NOTE_DAY_RE.test(day) ? day : null;
-  const [text, setText] = useState("");
+  const [initialDraft] = useState(readCaptureDraft);
+  const [text, setText] = useState(initialDraft?.text ?? "");
+  const [draftStored, setDraftStored] = useState(Boolean(initialDraft));
   // The entry the last capture returned. The history consumes it once:
   // prepended when unseeded, reloaded-from-server when seeded.
   const [lastCapture, setLastCapture] = useState(null);
@@ -88,7 +91,7 @@ export function CaptureView({ day, experimental = false } = {}) {
   const confirmationTimer = useRef(null);
   // The request of the attempt that last failed. A retry with the same
   // text re-sends it unchanged, so its idempotency key holds.
-  const pendingRef = useRef(null);
+  const pendingRef = useRef(initialDraft?.pending ?? null);
   // Whether the gateway's note agent reads what is told here.
   const [status, setStatus] = useState(null);
   const agentActive = noteAgentActive(status);
@@ -108,6 +111,10 @@ export function CaptureView({ day, experimental = false } = {}) {
     };
   }, []);
 
+  useEffect(() => {
+    setDraftStored(writeCaptureDraft(text, pendingRef.current));
+  }, [text]);
+
   const saving = phase === "saving";
 
   async function tell(e) {
@@ -123,11 +130,13 @@ export function CaptureView({ day, experimental = false } = {}) {
     const request =
       pendingRef.current?.text === trimmed ? pendingRef.current : captureRequest(trimmed);
     pendingRef.current = request;
+    setDraftStored(writeCaptureDraft(text, request));
     setPhase("saving");
     setError(null);
     try {
       const entry = await createNote(request);
       pendingRef.current = null;
+      clearCaptureDraft(request);
       setText("");
       setLastCapture(entry);
       setPhase("told");
@@ -155,6 +164,7 @@ export function CaptureView({ day, experimental = false } = {}) {
         </p>
         ${agentActive && html`<p class="capture-agent-hint">Omnesis will act on what you tell it</p>`}
         ${agentNotice && html`<p class="capture-agent-hint" role="status">${agentNotice} <a href="/portal/settings/models/agent">Open Agent settings</a></p>`}
+        ${text && html`<p class="capture-draft-status" role="status">${draftStored ? "Draft saved in this browser tab." : "Draft stays here while this page is open. Keep it open until saved."}</p>`}
         <form class="capture-composer" onSubmit=${tell}>
           <!-- Read-only rather than disabled while saving, so focus stays in the field for the next note. -->
           <textarea
@@ -165,7 +175,11 @@ export function CaptureView({ day, experimental = false } = {}) {
             rows="5"
             value=${text}
             readonly=${saving}
-            onInput=${(e) => setText(e.target.value)}
+            onInput=${(e) => {
+              const next = e.currentTarget.value;
+              setText(next);
+              setDraftStored(writeCaptureDraft(next, pendingRef.current));
+            }}
             onKeyDown=${onKeyDown}
           ></textarea>
           ${error

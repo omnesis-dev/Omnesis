@@ -27,6 +27,8 @@
  * `lib/tasks-model.js`.
  */
 
+import { PageState } from "../components/page-state.js";
+import { Loading } from "../components/loading.js";
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { getStatus, getTask, listTasks, openTaskConversation, taskAction, undoTask } from "../api.js";
@@ -267,9 +269,9 @@ ${countLabel(v.label, count)}</a>`;
       </section>`}
 
       ${loading && !data
-        ? html`<div class="tasks-empty">Loading tasks…</div>`
+        ? html`<${Loading} label="Loading tasks…" />`
         : error
-          ? html`<div class="debug-error" role="alert">Couldn't load tasks: ${error}</div>`
+          ? html`<${PageState} title="Couldn't load tasks" message="Check the connection to your gateway and try again." error=${error} onRetry=${load} />`
           : html`<div class="tasks-groups">
               ${groups.map((group) => html`
                 <section key=${group.key} class="tasks-group" aria-label=${group.label ?? TASK_VIEWS.find((v) => v.key === view)?.label}>
@@ -588,7 +590,7 @@ function TaskHistory({ id, lastUpdate, onUndo }) {
     return () => { live = false; };
   }, [id, lastUpdate]);
   const undoable = autoAppliedUndoSeq(state.history, state.undoSeq);
-  if (state.loading) return html`<div class="tasks-history-empty">Loading history…</div>`;
+  if (state.loading) return html`<${Loading} label="Loading history…" />`;
   if (state.error) return html`<div class="debug-error">${state.error}</div>`;
   if (state.history.length === 0) return html`<div class="tasks-history-empty">No history yet.</div>`;
   return html`<ol class="tasks-history" aria-label="Task history">

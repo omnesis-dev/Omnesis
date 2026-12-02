@@ -14,7 +14,8 @@
 // it a key per source, so every opening starts from that default.
 
 import { html } from "htm/preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useId, useRef, useState } from "preact/hooks";
+import { useDialogFocus, handleRadioKey } from "./dialog-focus.js";
 import { KindIcon } from "../lib/device-kind-icon.js";
 import { RESYNC_FROM_SCRATCH, defaultResyncMode } from "../lib/resync-options.js";
 
@@ -38,35 +39,29 @@ export function ResyncModal({ title, scopes, optionsFor, onConfirm, onCancel }) 
   const mode = modes.some((m) => m.id === chosenMode) ? chosenMode : defaultResyncMode(modes);
   const cancelRef = useRef(null);
 
-  useEffect(() => {
-    cancelRef.current?.focus();
-    const onKey = (e) => {
-      if (e.key === "Escape") onCancel?.();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  const modalRef = useRef(null);
+  const titleId = useId();
+  const scopeLabelId = useId();
+  useDialogFocus({ panelRef: modalRef, initialFocus: () => cancelRef.current, onClose: onCancel });
 
   return html`
     <div
       class="confirm-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="resync-modal-title"
-      onClick=${onCancel}
+      onClick=${(event) => { event.stopPropagation(); onCancel?.(); }}
     >
-      <div class="confirm-modal resync-modal" onClick=${(e) => e.stopPropagation()}>
-        <div id="resync-modal-title" class="confirm-modal-title">${title}</div>
+      <div ref=${modalRef} tabindex="-1" role="dialog" aria-modal="true" aria-labelledby=${titleId} class="confirm-modal resync-modal" onClick=${(e) => e.stopPropagation()}>
+        <div id=${titleId} class="confirm-modal-title">${title}</div>
         ${scopes.length > 1 &&
         html`
-          <div class="resync-section-label" id="resync-scope-label">What to resync</div>
-          <div class="member-picker-list" role="radiogroup" aria-labelledby="resync-scope-label">
+          <div class="resync-section-label" id=${scopeLabelId}>What to resync</div>
+          <div class="member-picker-list" role="radiogroup" aria-labelledby=${scopeLabelId} onKeyDown=${handleRadioKey}>
             ${scopes.map(
               (s) => html`
                 <button
                   type="button"
                   role="radio"
                   aria-checked=${s.id === scope?.id}
+                  tabindex=${s.id === scope?.id ? 0 : -1}
                   class=${`member-picker-item${s.id === scope?.id ? " selected" : ""}`}
                   onClick=${() => setScopeId(s.id)}
                 >
@@ -77,7 +72,7 @@ export function ResyncModal({ title, scopes, optionsFor, onConfirm, onCancel }) 
               `,
             )}
           </div>
-          <div class="resync-section-label" id="resync-mode-label">How</div>
+          <div class="resync-section-label" >How</div>
         `}
         ${modes.length === 1
           ? html`<div class="confirm-modal-body resync-single-mode">${modes[0].body}</div>`
@@ -86,6 +81,7 @@ export function ResyncModal({ title, scopes, optionsFor, onConfirm, onCancel }) 
                 class="resync-mode-list"
                 role="radiogroup"
                 aria-label="How to resync"
+                onKeyDown=${handleRadioKey}
               >
                 ${modes.map(
                   (m) => html`
@@ -93,6 +89,7 @@ export function ResyncModal({ title, scopes, optionsFor, onConfirm, onCancel }) 
                       type="button"
                       role="radio"
                       aria-checked=${m.id === mode}
+                      tabindex=${m.id === mode ? 0 : -1}
                       data-mode=${m.id}
                       class=${`resync-mode${m.id === mode ? " selected" : ""}`}
                       onClick=${() => setChosenMode(m.id)}
