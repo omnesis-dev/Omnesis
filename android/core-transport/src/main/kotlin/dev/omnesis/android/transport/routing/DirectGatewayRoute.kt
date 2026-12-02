@@ -101,7 +101,7 @@ class DirectGatewayRoute private constructor(
         }
     }
     internal fun track(socket: Socket): List<InetSocketAddress> = synchronized(lock) {
-        check(!retired) { "gateway route is retired" }
+        if (retired) throw SocketException("gateway route is retired")
         sockets += socket
         currentEndpoints
     }
