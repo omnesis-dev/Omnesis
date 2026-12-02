@@ -1370,6 +1370,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   formats and images OCR'd
                   <a href="operating#models">when an OCR model is assigned</a>. Files other people
                   have shared with you are not included, nor are SharePoint or Teams libraries.
+                  Completed delta reads confirm the drive's inventory daily so deletions missed
+                  during an expired token can settle without downloading unchanged files again.
                 </td>
               </tr>
               <tr>

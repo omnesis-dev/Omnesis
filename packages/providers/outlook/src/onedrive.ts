@@ -183,6 +183,8 @@ export class OneDriveSource {
     const nextLink = page["@odata.nextLink"];
     const deltaLink = page["@odata.deltaLink"];
     const hasMore = !!nextLink;
+    const inventoryComplete = !hasMore && typeof deltaLink === "string" && deltaLink.length > 0;
+    const presentExternalIds = inventoryComplete ? Object.keys(seen) : undefined;
 
     return syncPage<OneDriveCursor>(
       documents,
@@ -190,9 +192,12 @@ export class OneDriveSource {
         phase: hasMore ? "bootstrap" : "incremental",
         link: nextLink ?? deltaLink,
         seen,
+        inventoryComplete,
+        lastSnapshotListedAt: inventoryComplete ? Date.now() : state.lastSnapshotListedAt,
       },
       {
         deletedExternalIds,
+        presentExternalIds,
         hasMore,
         progress: { phase: "bootstrap", processed: documents.length },
       },
@@ -213,12 +218,22 @@ export class OneDriveSource {
   private async incrementalSync(state: OneDriveCursor): Promise<SyncResult<OneDriveCursor>> {
     const url = state.link;
     if (!url) {
+      // A saved ledger still avoids downloading unchanged files when only its
+      // continuation token was lost. Rebuild membership into a fresh map.
+      if (state.seen !== undefined) return this.reWalkPage({ ...state, inventoryComplete: false });
       // No deltaLink persisted (e.g. a cursor written before incremental was
       // reached) — fall back to a fresh enumeration. Deliberately NOT the
       // re-walk: with no fingerprint map to compare against, every file would
       // read as changed, so the walk's one economy is gone and it becomes a
       // whole-drive extraction wearing a recovery's name.
       return this.bootstrapSync({ phase: "bootstrap", seen: state.seen });
+    }
+
+    // An incremental cursor's ledger inherits bootstrap's complete coverage.
+    // A cursor that lacks it cannot turn its next partial delta into a complete
+    // inventory: establish that once with a bounded metadata walk instead.
+    if (state.seen === undefined || state.inventoryComplete === false) {
+      return this.reWalkPage({ ...state, inventoryComplete: false });
     }
 
     let page: DriveDeltaResponse;
@@ -238,6 +253,13 @@ export class OneDriveSource {
     const nextLink = page["@odata.nextLink"];
     const deltaLink = page["@odata.deltaLink"];
     const hasMore = !!nextLink;
+    const now = Date.now();
+    const lastListedAt = state.lastSnapshotListedAt;
+    const publish =
+      !hasMore &&
+      typeof deltaLink === "string" &&
+      deltaLink.length > 0 &&
+      (lastListedAt === undefined || now < lastListedAt || now - lastListedAt >= 24 * 60 * 60_000);
 
     return syncPage<OneDriveCursor>(
       documents,
@@ -245,8 +267,10 @@ export class OneDriveSource {
         phase: "incremental",
         link: nextLink ?? deltaLink ?? url,
         seen,
+        inventoryComplete: true,
+        lastSnapshotListedAt: publish ? now : lastListedAt,
       },
-      { deletedExternalIds, hasMore },
+      { deletedExternalIds, hasMore, presentExternalIds: publish ? Object.keys(seen) : undefined },
     );
   }
 
@@ -358,6 +382,8 @@ export class OneDriveSource {
           phase: "incremental",
           link: state.link,
           seen: prior,
+          inventoryComplete: false,
+          lastSnapshotListedAt: state.lastSnapshotListedAt,
           rewalk: {
             link: nextLink,
             seen: nextSeen,
@@ -400,12 +426,21 @@ export class OneDriveSource {
     // reconciling from a partial enumeration.
     log.info(`Bounded re-walk complete: ${total} files enumerated`);
 
+    const deltaLink = page["@odata.deltaLink"];
+    const inventoryComplete = typeof deltaLink === "string" && deltaLink.length > 0;
+
     return syncPage<OneDriveCursor>(
       documents,
-      { phase: "incremental", link: page["@odata.deltaLink"], seen: nextSeen },
+      {
+        phase: "incremental",
+        link: inventoryComplete ? deltaLink : state.link,
+        seen: nextSeen,
+        inventoryComplete,
+        lastSnapshotListedAt: inventoryComplete ? Date.now() : state.lastSnapshotListedAt,
+      },
       {
         deletedExternalIds: [...deleted],
-        presentExternalIds: Object.keys(nextSeen),
+        presentExternalIds: inventoryComplete ? Object.keys(nextSeen) : undefined,
         progress: { phase: "bootstrap", processed: documents.length },
       },
     );

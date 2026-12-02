@@ -132,6 +132,7 @@ describe.each([
       onResolve: (outcome) => outcomes.push(outcome),
     });
     const upgraded = await versioned.sync(legacy);
+    expect(upgraded.cursor).toMatchObject({ v: 1, m: 1 });
     expect(["resume", "migrated"]).toContain(outcomes[0]?.kind);
     await versioned.sync(upgraded.cursor);
     expect(outcomes[1]?.kind).toBe("resume");

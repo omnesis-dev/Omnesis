@@ -14,7 +14,7 @@ import { OneDriveSource } from "./onedrive.js";
 import { OutlookCalendarSource } from "./outlook-calendar.js";
 import { outlookEmailStateSpec, outlookCalendarStateSpec, oneDriveStateSpec } from "./state.js";
 import type { CalendarGraphClientLike } from "./outlook-calendar-types.js";
-import type { DriveDeltaResponse } from "./onedrive-types.js";
+import type { DriveDeltaResponse, OneDriveCursor } from "./onedrive-types.js";
 
 function emailInstance(): SourceInstance {
   const source = createOutlookEmailSource(createMockGraph());
@@ -153,6 +153,34 @@ describe("oneDriveStateSpec via the host decorator", () => {
     const second = await versioned.sync(first.cursor);
     expect(outcomes[1]?.kind).toBe("resume");
     expect(isStateEnvelope(second.cursor)).toBe(true);
+  });
+
+  it("resumes a prior-minor inventory checkpoint and stamps compatible proof metadata", async () => {
+    const legacy: OneDriveCursor = {
+      phase: "incremental",
+      link: "delta-saved",
+      seen: { kept: "fingerprint" },
+    };
+    const seen: unknown[] = [];
+    const versioned = withVersionedState(
+      {
+        sync: async (cursor) => {
+          seen.push(cursor);
+          return emptySync({ ...legacy, inventoryComplete: true, lastSnapshotListedAt: 1_000 });
+        },
+      },
+      oneDriveStateSpec,
+      { sourceId: "onedrive:tester" },
+    );
+    const result = await versioned.sync({ e: 1, v: 1, s: "onedrive:tester", state: legacy });
+    expect(seen).toEqual([legacy]);
+    expect(result.cursor).toMatchObject({
+      v: 1,
+      m: 1,
+      state: { link: "delta-saved", inventoryComplete: true },
+    });
+    await versioned.sync(result.cursor);
+    expect(seen[1]).toEqual({ ...legacy, inventoryComplete: true, lastSnapshotListedAt: 1_000 });
   });
 });
 

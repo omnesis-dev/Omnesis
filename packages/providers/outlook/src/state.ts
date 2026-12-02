@@ -123,6 +123,7 @@ export const outlookCalendarStateSpec: SourceStateSpec<OutlookCalendarCursor> = 
  */
 export const oneDriveStateSpec: SourceStateSpec<OneDriveCursor> = {
   version: 1,
+  minorVersion: 1,
 
   decode(value: unknown): OneDriveCursor | null {
     return isOneDriveCursor(value) ? value : null;

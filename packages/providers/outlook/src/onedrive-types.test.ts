@@ -70,6 +70,20 @@ describe("validateOneDriveCursor", () => {
     expect(validateOneDriveCursor({ phase: "incremental", seen: null })).toBeNull();
     expect(validateOneDriveCursor({ phase: "incremental", seen: { "item-1": 42 } })).toBeNull();
   });
+
+  it("round-trips the optional inventory proof and refuses malformed proof metadata", () => {
+    const cursor: OneDriveCursor = {
+      phase: "incremental",
+      link: "delta",
+      seen: {},
+      inventoryComplete: true,
+      lastSnapshotListedAt: 1_000,
+    };
+    expect(validateOneDriveCursor(cursor)).toEqual(cursor);
+    expect(validateOneDriveCursor({ ...cursor, inventoryComplete: "yes" })).toBeNull();
+    expect(validateOneDriveCursor({ ...cursor, lastSnapshotListedAt: -1 })).toBeNull();
+    expect(validateOneDriveCursor({ ...cursor, lastSnapshotListedAt: Number.NaN })).toBeNull();
+  });
 });
 
 describe("fingerprintDriveItem", () => {

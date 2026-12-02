@@ -127,6 +127,10 @@ export interface OneDriveCursor extends SyncCursor {
    * (a few bytes per file); absent on a first bootstrap.
    */
   seen?: Record<string, string>;
+  /** The fingerprint ledger covers a completed enumeration, not a partial legacy delta. */
+  inventoryComplete?: boolean;
+  /** Unix milliseconds of the last published inventory, absent on older cursors. */
+  lastSnapshotListedAt?: number;
   /**
    * An in-flight bounded re-walk, present only while one is running.
    *
@@ -202,6 +206,14 @@ export function isOneDriveCursor(v: unknown): v is OneDriveCursor {
   if (c.seen !== undefined) {
     if (!isFingerprintMap(c.seen)) return false;
   }
+  if (c.inventoryComplete !== undefined && typeof c.inventoryComplete !== "boolean") return false;
+  if (
+    c.lastSnapshotListedAt !== undefined &&
+    (typeof c.lastSnapshotListedAt !== "number" ||
+      !Number.isFinite(c.lastSnapshotListedAt) ||
+      c.lastSnapshotListedAt < 0)
+  )
+    return false;
   // The re-walk's accumulated set becomes the whole-drive snapshot the gateway
   // reconciles against, so a malformed one would decide what to delete.
   if (c.rewalk !== undefined) {
