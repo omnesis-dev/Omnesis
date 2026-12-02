@@ -246,6 +246,17 @@ test("on a network where another machine holds the home address, traffic uses th
     await t.path.check();
     expect(await t.request()).toBe("local");
     t.state.network = "foreign";
+    // Moving to another network also loses established home TCP connections; changing the
+    // fixture's dial target alone leaves its existing loopback TLS connection healthy.
+    t.gateway.server.closeIdleConnections();
+    await until(
+      () =>
+        new Promise<boolean>((resolve, reject) => {
+          t.gateway.server.getConnections((error, count) =>
+            error ? reject(error) : resolve(count === 0),
+          );
+        }),
+    );
     expect(await t.request("met-a-stranger")).toBe("relay");
     await until(() => !t.path.isLocal());
     t.path.assertUsable();

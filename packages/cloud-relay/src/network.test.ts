@@ -18,6 +18,7 @@ import {
   SESSION_HEADER,
   websocketUrl,
 } from "./network.js";
+import { HttpUpstreamPool } from "./http-upstream-pool.js";
 
 const mocks = vi.hoisted(() => ({ tcp: vi.fn(), tls: vi.fn() }));
 vi.mock("node:net", async (original) => ({
@@ -200,10 +201,13 @@ test("an interrupted upload destroys its upstream without retaining the dial", a
       done();
     },
   });
-  forwardHttp(incoming, response, upstream, "gateway.local");
+  const pool = new HttpUpstreamPool(async () => ({ stream: upstream, path: "relay" }));
+  const lease = await pool.acquire(new AbortController().signal);
+  forwardHttp(incoming, response, lease, "gateway.local");
   incoming.destroy(new Error("client disconnected mid-upload"));
   await new Promise((resolve) => setImmediate(resolve));
   expect(upstream.destroyed).toBe(true);
+  pool.close();
 });
 
 test("opaque gateway dials preserve TLS bytes and connection overrides retain the original SNI and pin", async () => {

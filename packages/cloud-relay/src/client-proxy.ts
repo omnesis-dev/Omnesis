@@ -9,6 +9,7 @@ import { parseWebSocketAuthProtocolHeader, WS_AUTH_PROTOCOL_PREFIX } from "@omne
 import { connectPreferredGateway, type DirectCandidate } from "./direct-path.js";
 import { connectOrigin, forwardHttp, forwardUpgrade, relayOrigin } from "./network.js";
 import { rejectUpgrade, validateTarget } from "./server.js";
+import { HttpUpstreamPool } from "./http-upstream-pool.js";
 import type { AdaptiveGatewayPath } from "./adaptive-path.js";
 
 /**
@@ -59,13 +60,15 @@ export function createRelayClientProxy(
   // connections with it instead of leaving each to discover that on its own.
   const routed = new Map<Duplex, { path: "local" | "relay"; upgrade: boolean }>();
   const unsubscribe = adaptive?.onTransition((event) => {
+    pool.invalidate();
     for (const [stream, use] of routed) {
       if (
-        event === "lost"
+        event === "blocked" ||
+        (event === "lost"
           ? // Requests in flight on the home network cannot finish there any more.
             use.path === "local"
           : // A relay request in flight is left to finish; only long-lived sockets move home.
-            use.upgrade && (event === "blocked" || use.path === "relay")
+            use.upgrade && use.path === "relay")
       )
         stream.destroy();
     }
@@ -121,6 +124,7 @@ export function createRelayClientProxy(
       });
     return { stream, path };
   };
+  const pool = new HttpUpstreamPool((signal) => open(signal, false));
   // A browser must not be able to use a loopback adapter's pinned connection via
   // DNS rebinding or a cross-origin fetch. Native clients send neither Origin
   // nor Sec-Fetch-Site; browser clients use the public gateway origin instead.
@@ -188,13 +192,15 @@ export function createRelayClientProxy(
         res.end();
         return;
       }
-      const { stream, path } = await open(controller.signal, false);
+      adaptive?.assertUsable();
+      const lease = await pool.acquire(controller.signal);
+      const { path } = lease;
       if (res.destroyed) {
-        stream.destroy();
+        lease.discard();
         return;
       }
       req.headers["x-omnesis-connection-path"] = path;
-      forwardHttp(req, res, stream, gateway.host);
+      forwardHttp(req, res, lease, gateway.host);
     })().catch(() => {
       res.writeHead(502);
       res.end();
@@ -232,6 +238,7 @@ export function createRelayClientProxy(
     }
   });
   server.on("close", () => {
+    pool.close();
     shutdown.abort();
     unsubscribe?.();
     adaptive?.close();
@@ -241,6 +248,7 @@ export function createRelayClientProxy(
     server,
     close: () =>
       new Promise<void>((resolve, reject) => {
+        pool.close();
         shutdown.abort();
         unsubscribe?.();
         adaptive?.close();

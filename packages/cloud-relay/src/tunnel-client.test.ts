@@ -67,6 +67,7 @@ const flush = async (): Promise<void> => {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  vi.spyOn(Math, "random").mockReturnValue(0);
   mocks.sockets.length = 0;
   mocks.connect.mockReset();
   mocks.stream.mockReset();
@@ -75,6 +76,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 
@@ -1164,5 +1166,86 @@ test("an omitted reconnect interval uses the ordinary one-second backoff", async
   expect(sockets()).toHaveLength(2);
   expect(sockets()[1].options.headers["x-omnesis-relay-session"]).toBe("relay-test-session");
   await tunnel.close();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("successive outages widen a bounded jitter window without overlapping retries", async () => {
+  const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
+  const defaults = options();
+  delete defaults.reconnectMs;
+  const tunnel = new GatewayTunnel(defaults);
+  tunnel.start();
+  await flush();
+  // A fixed random sample makes the growing window and its 30-second ceiling observable.
+  for (const delay of [1000, 1500, 2500, 4500, 8500, 15500, 15500]) {
+    const count = sockets().length;
+    const control = sockets().at(-1)!;
+    control.open();
+    control.terminate();
+    control.emit("close");
+    await vi.advanceTimersByTimeAsync(delay - 1);
+    expect(sockets()).toHaveLength(count);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sockets()).toHaveLength(count + 1);
+  }
+  expect(random).toHaveBeenCalledTimes(7);
+  await tunnel.close();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("brief ready connections retain outage backoff; a stable ready connection resets it", async () => {
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
+  const defaults = options();
+  delete defaults.reconnectMs;
+  const tunnel = new GatewayTunnel(defaults);
+  tunnel.start();
+  await flush();
+  const ready = () => {
+    const control = sockets().at(-1)!;
+    control.open();
+    control.emit("message", Buffer.from('{"type":"ready","version":1,"heartbeatMs":30000}'));
+    return control;
+  };
+  ready().terminate();
+  await vi.advanceTimersByTimeAsync(1000);
+  const brieflyReady = ready();
+  await vi.advanceTimersByTimeAsync(29_999);
+  brieflyReady.terminate();
+  await vi.advanceTimersByTimeAsync(1499);
+  expect(sockets()).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(sockets()).toHaveLength(3);
+  const stable = ready();
+  await vi.advanceTimersByTimeAsync(30_000);
+  stable.terminate();
+  await vi.advanceTimersByTimeAsync(999);
+  expect(sockets()).toHaveLength(3);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(sockets()).toHaveLength(4);
+  await tunnel.close();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("credential failures use the same outage backoff and stop cancels the pending retry", async () => {
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
+  const session = vi
+    .fn<GatewayTunnelOptions["session"]>()
+    .mockRejectedValue(new Error("unavailable"));
+  const defaults = options();
+  delete defaults.reconnectMs;
+  const tunnel = new GatewayTunnel({ ...defaults, session });
+  tunnel.start();
+  await flush();
+  expect(session).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(session).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(1499);
+  expect(session).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(session).toHaveBeenCalledTimes(3);
+  await tunnel.close();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(session).toHaveBeenCalledTimes(3);
+  expect(sockets()).toHaveLength(0);
   expect(vi.getTimerCount()).toBe(0);
 });

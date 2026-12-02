@@ -568,6 +568,8 @@
         <p>
           Routing credentials renew automatically without interrupting active portal requests or
           live streams. If renewal is refused or the credential expires, the connection closes.
+          After a disconnect, the gateway retries automatically, spacing out repeated failures to
+          avoid overloading an unavailable relay.
         </p>
         <p>
           If a portal download is interrupted, the page offers <strong>Reload</strong> to try again.
