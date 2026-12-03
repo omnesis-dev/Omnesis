@@ -13,7 +13,6 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { execWindowsJob } from "@omnesis/core";
 import {
   createWindowsPrivateFileSync,
   secureWindowsPrivatePathSync,
@@ -21,6 +20,8 @@ import {
 
 const directory = mkdtempSync(join(tmpdir(), "omnesis-pair-code-"));
 process.env.OMNESIS_CONFIG_DIR = join(directory, "config");
+
+const { execWindowsJob } = await import("@omnesis/core");
 
 const { devicesCommand, MAX_PAIRING_TTL_MS, parsePairingTtl, readPairingCodeFile } =
   await import("./devices.js");
