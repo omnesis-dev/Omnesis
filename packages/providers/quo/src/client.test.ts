@@ -169,22 +169,24 @@ describe("QuoClient", () => {
     const fake = new FakeQuo();
     const sentAt: number[] = [];
     const spacing = 25;
+    let now = 0;
     const c = new QuoClient(FAKE_API_KEY, {
       fetchImpl: (input, init) => {
-        sentAt.push(performance.now());
+        sentAt.push(now);
         return fake.fetch(input, init);
       },
       minSpacingMs: spacing,
-      now: () => performance.now(),
+      now: () => now,
+      sleep: async (ms) => {
+        // Yield before advancing time so concurrent waiters can overlap.
+        await Promise.resolve();
+        now += ms;
+      },
     });
     for (let i = 0; i < 4; i++) {
       await Promise.all([c.listUsers(), c.listPhoneNumbers(), c.listCalls({})]);
     }
-    expect(sentAt).toHaveLength(12);
-    for (let i = 1; i < sentAt.length; i++) {
-      // A timer may fire up to a millisecond early.
-      expect(sentAt[i]! - sentAt[i - 1]!, `request ${i}`).toBeGreaterThanOrEqual(spacing - 1);
-    }
+    expect(sentAt).toEqual(Array.from({ length: 12 }, (_, i) => i * spacing));
   });
 });
 
