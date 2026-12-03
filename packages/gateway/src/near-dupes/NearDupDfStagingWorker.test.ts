@@ -84,31 +84,45 @@ describe("NearDupDfStagingWorker", () => {
   );
 
   test("keeps the gateway event loop moving while a staging batch is written", async () => {
-    const worker = new NearDupDfStagingWorker({ stagingPath: tempPath() });
+    const stagingPath = tempPath();
+    const worker = new NearDupDfStagingWorker({ stagingPath });
+    let blocker: Database.Database | undefined;
     try {
-      // Cross the startup handshake first: the immediate below must overlap
-      // the staging operation itself, not merely worker boot.
       await worker.add([]);
+      blocker = new Database(stagingPath);
+      // Staging uses journal_mode=OFF. Its actual worker cannot finish
+      // either writes or reads until this event loop releases the owned lock.
+      // A fast worker completing before setImmediate is otherwise valid.
+      const whileLocked = async <T>(operation: () => Promise<T>): Promise<T> => {
+        blocker!.exec("BEGIN EXCLUSIVE");
+        let settled = false;
+        const pending = operation().finally(() => (settled = true));
+        void pending.catch(() => undefined);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(settled).toBe(false);
+        blocker!.exec("ROLLBACK");
+        return pending;
+      };
+
       const pairs = Array.from(
         { length: 40_000 },
         (_, index) => [`shingle-${String(index).padStart(6, "0")}`, 1] as [string, number],
       );
-      let settled = false;
-      const add = worker
-        .add([{ docsProcessed: 1, shingleCounts: pairs }])
-        .finally(() => (settled = true));
-
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      expect(settled).toBe(false);
-      await add;
-
-      settled = false;
-      const finish = worker.finish(1).finally(() => (settled = true));
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      expect(settled).toBe(false);
-      await expect(finish).resolves.toEqual({ totalDocs: 1, uniqueShingles: pairs.length });
+      await whileLocked(() => worker.add([{ docsProcessed: 1, shingleCounts: pairs }]));
+      await expect(whileLocked(() => worker.finish(1))).resolves.toEqual({
+        totalDocs: 1,
+        uniqueShingles: pairs.length,
+      });
     } finally {
-      await worker.dispose();
+      try {
+        if (blocker?.inTransaction) blocker.exec("ROLLBACK");
+      } finally {
+        try {
+          blocker?.close();
+        } finally {
+          await worker.dispose();
+        }
+      }
     }
   });
 
