@@ -636,6 +636,7 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
 
   test("a firing reaches both webhooks signed", async () => {
     const sourceId = harness.getSourceIds().find((id) => id.startsWith("gmail:"))!;
+    const pushedAt = Date.now();
     await harness.pushDocument({
       externalId: `fictional-watch-mail-${randomUUID()}`,
       sourceId,
@@ -645,11 +646,29 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
       content: "The Studio Northstar parcel left the warehouse this morning.",
     });
 
+    // The watch also fires on mail the corpus already holds, and those firings
+    // carry that mail's old dates; the test follows the one its own mail made,
+    // dated now, which the watch's detail lists first.
+    const ownFiringId = await waitFor(
+      "the firing for the pushed mail",
+      async () => {
+        const { watch } = await harness.gatewayJson<{
+          watch: { delivery: { firings: Array<{ firingId: string; firedAt: number }> } | null };
+        }>(`/admin/watch/watches/${encodeURIComponent(watchId)}`);
+        return watch.delivery?.firings.find((firing) => firing.firedAt >= pushedAt)?.firingId;
+      },
+      180_000,
+    );
     const mcpEvent = await waitFor(
       "the event delivery to the MCP webhook",
       () =>
-        receiver.posts.find((post) => post.path === mcpHook.path && post.json["name"] === EVENT),
-      180_000,
+        receiver.posts.find(
+          (post) =>
+            post.path === mcpHook.path &&
+            post.json["name"] === EVENT &&
+            (post.json["data"] as { firingId?: string } | undefined)?.firingId === ownFiringId,
+        ),
+      120_000,
     );
     expect(mcpEvent.signatureValid, "the event was not signed with the secret").toBe(true);
     expect(mcpEvent.headers["x-mcp-subscription-id"]).toBe(mcpSubscription.id);
