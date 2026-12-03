@@ -118,9 +118,6 @@ class NotesRepository(
 
     private val drainMutex = Mutex()
 
-    /** Dictation audio written before this repository existed belongs to an earlier process. */
-    private val createdAtMs = now().toEpochMilli()
-
     private val _pending = MutableStateFlow<List<PendingNote>>(emptyList())
 
     /** The queued (not-yet-synced) notes, oldest first, for diagnostics and warning state. */
@@ -173,6 +170,9 @@ class NotesRepository(
         if (audio == null) require(normalizedText.isNotEmpty()) { "Note text must not be empty" }
         require(normalizedText.length <= MAX_TEXT_LENGTH) {
             "Too long — notes are capped at $MAX_TEXT_LENGTH characters. Shorten it and try again."
+        }
+        audio?.let {
+            requireNotNull(audioFiles) { "voice notes need an audio folder" }.retainForCapture(it)
         }
         val capturedGateway = gateway()?.takeIf { it.isCurrent() }
         val captureOwner = when {
@@ -423,13 +423,13 @@ class NotesRepository(
     /**
      * Deletes dictation audio no queued note references, left behind by a process that
      * died mid-recording or mid-delivery. Runs with every drain — at each app start and
-     * foreground — and keeps files written since this repository was created, which
-     * belong to this process's recordings.
+     * foreground — while the shared audio owner protects new recordings and incoming
+     * captures before any suspension. File modification times do not establish custody.
      */
     private suspend fun sweepOrphanAudioUnlocked() {
         val files = audioFiles ?: return
         val referenced = store.readAll().mapNotNull { it.audio?.file?.absolutePath }.toSet()
-        withContext(Dispatchers.IO) { files.sweepOrphans(referenced, createdAtMs) }
+        withContext(Dispatchers.IO) { files.sweepOrphans(referenced) }
     }
 
     /**

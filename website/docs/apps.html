@@ -848,13 +848,14 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
         </p>
         <p>
           Android notes and dictated audio stay with the gateway and device pairing that captured
-          them. Pairing with another gateway never sends those queued captures there. Restore the
-          original pairing to resume delivery. Token renewal and connection-route changes keep the
-          same owner; changing the saved gateway address holds existing captures conservatively.
-          Older queued captures without an ownership identity, captures made while unpaired, and
-          items retained only for recovery stay local. In <strong>Unsent notes</strong>, copy their
-          text, choose <strong>Save audio</strong> to save a copy of a recording, or discard the
-          local item. Recovery copies are for export or discard; Retry leaves them local, even after
+          them. While older notes sync, the app keeps the recording you are capturing or saving.
+          Pairing with another gateway never sends those queued captures there. Restore the original
+          pairing to resume delivery. Token renewal and connection-route changes keep the same
+          owner; changing the saved gateway address holds existing captures conservatively. Older
+          queued captures without an ownership identity, captures made while unpaired, and items
+          retained only for recovery stay local. In <strong>Unsent notes</strong>, copy their text,
+          choose <strong>Save audio</strong> to save a copy of a recording, or discard the local
+          item. Recovery copies are for export or discard; Retry leaves them local, even after
           restoring a pairing. Local queue migrations are forward-only: older Android builds cannot
           reopen newer pending-note or recording queues.
         </p>
