@@ -157,14 +157,17 @@ function sequenceBefore(db: Db, cutoff: number): number {
 /**
  * Where a subscriber resumes, from its cursor and replay floor. A cursor
  * issued before the retention horizon, or one the `maxAgeMs` floor overtakes,
- * starts later than asked and says so.
+ * starts later than asked and says so. A cursor past the log's head — one
+ * kept across a restore from an older backup — starts at the head, so the
+ * firings the restored log numbers next are not skipped.
  */
 export function resolveStart(
   db: Db,
   input: { cursor: Position | null; maxAgeMs?: number; now: number },
 ): { start: number; truncated: boolean } {
-  if (input.cursor === null) return { start: headSequence(db), truncated: false };
-  let start = input.cursor.sequence;
+  const head = headSequence(db);
+  if (input.cursor === null) return { start: head, truncated: false };
+  let start = Math.min(input.cursor.sequence, head);
   let truncated = false;
   if (input.cursor.issuedAt < input.now - MCP_EVENT_RETENTION_MS) {
     start = Math.max(start, sequenceBefore(db, input.now - MCP_EVENT_RETENTION_MS));

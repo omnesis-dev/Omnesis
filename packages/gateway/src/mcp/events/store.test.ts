@@ -152,6 +152,11 @@ describe("where a webhook starts", () => {
       truncated: false,
     });
     expect(resolveStart(db, { cursor: null, now: NOW }).start).toBe(recent);
+    // A cursor ahead of the log, kept across a restore from an older backup,
+    // starts at the head rather than skipping what is logged next.
+    expect(
+      resolveStart(db, { cursor: { sequence: recent + 50, issuedAt: NOW }, now: NOW }),
+    ).toEqual({ start: recent, truncated: false });
   });
 });
 
