@@ -116,4 +116,33 @@ final class PrivacyRefreshStateTests: XCTestCase {
 
         XCTAssertFalse(gate.owns(resolution))
     }
+
+    func testRemoteDecisionAdvancesOnlyAnAlreadyDisplayedPendingReview() {
+        var state = PrivacyApprovalRefreshState()
+        XCTAssertFalse(state.receive(status: .pending))
+        XCTAssertFalse(state.receive(status: .pending), "A new approval must not displace the active pending review")
+        XCTAssertTrue(state.receive(status: .approved), "A confirmed remote decision releases the active review")
+        XCTAssertFalse(state.receive(status: .approved), "Repeated invalidations must not advance twice")
+    }
+
+    func testInitiallyExpiredNotificationRemainsAnAlreadyDecidedNotice() {
+        for status in [PrivacyApprovalStatus.approved, .denied, .expired] {
+            var state = PrivacyApprovalRefreshState()
+            XCTAssertFalse(state.receive(status: status))
+        }
+    }
+
+    func testFailedDecisionAfterOverlappingRefreshCanReconcileImmediately() throws {
+        var gate = PrivacyApprovalRequestGate()
+        let oldRefresh = try XCTUnwrap(gate.beginLoad(resolutionInFlight: false))
+        XCTAssertTrue(gate.loading)
+        _ = gate.beginResolution()
+        XCTAssertFalse(gate.loading, "The superseded refresh must not block failed-decision reconciliation")
+        let reconciliation = try XCTUnwrap(gate.beginLoad(resolutionInFlight: false))
+        gate.finishLoad(oldRefresh)
+        XCTAssertTrue(gate.loading, "A stale refresh cannot clear the replacement read's ownership")
+        XCTAssertTrue(gate.owns(reconciliation))
+        gate.finishLoad(reconciliation)
+        XCTAssertFalse(gate.loading)
+    }
 }

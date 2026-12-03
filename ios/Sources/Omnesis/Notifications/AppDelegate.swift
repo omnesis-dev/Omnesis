@@ -26,6 +26,16 @@ import UserNotifications
 /// silently swallowed.
 @available(iOS 17.0, *)
 public final class OmnesisAppDelegate: NSObject, UIApplicationDelegate {
+    public var onDidReceiveForegroundApproval: (@Sendable () -> Void)? {
+        didSet {
+            guard bufferedForegroundApproval, let callback = onDidReceiveForegroundApproval else { return }
+            bufferedForegroundApproval = false
+            callback()
+        }
+    }
+
+    private var bufferedForegroundApproval = false
+
     /// Closure invoked when iOS hands back the APNs device token.
     /// The app wires this to a closure that calls
     /// `PushRegistrar.report(...)`.
@@ -163,13 +173,23 @@ extension OmnesisAppDelegate: UNUserNotificationCenterDelegate {
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        switch PushTarget.fromUserInfo(notification.request.content.userInfo) {
+        handleForegroundNotification(userInfo: notification.request.content.userInfo)
+        completionHandler(NotificationPresentationPolicy.foregroundOptions)
+    }
+
+    func handleForegroundNotification(userInfo: [AnyHashable: Any]) {
+        switch PushTarget.fromUserInfo(userInfo) {
+        case .privacyApproval?:
+            if let callback = onDidReceiveForegroundApproval {
+                callback()
+            } else {
+                bufferedForegroundApproval = true
+            }
         case .pairingRequests?, .tailscaleJoinRequests?:
             Task { @MainActor in PendingPairingRequests.shared.requestRefresh() }
         default:
             break
         }
-        completionHandler(NotificationPresentationPolicy.foregroundOptions)
     }
 
     /// User tapped (or interacted with) a notification.

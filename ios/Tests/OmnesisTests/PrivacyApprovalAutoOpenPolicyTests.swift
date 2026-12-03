@@ -7,14 +7,13 @@ import XCTest
 /// A held answer expires, so a decision that is already waiting opens itself
 /// when the app becomes active rather than waiting to be found. The rule is
 /// kept out of the view so the two things that make it safe — never displacing
-/// an explicit destination, and never asking twice in one session — are stated
+/// an explicit destination, and never reopening a dismissed review in the same foreground — are stated
 /// once and can be checked.
 final class PrivacyApprovalAutoOpenPolicyTests: XCTestCase {
     private func shouldPresent(
         pendingCount: Int = 1,
         paired: Bool = true,
         alreadyPresenting: Bool = false,
-        presentedThisSession: Bool = false,
         pushPending: Bool = false,
         pushRoutedMeanwhile: Bool = false,
         capturePending: Bool = false
@@ -23,7 +22,6 @@ final class PrivacyApprovalAutoOpenPolicyTests: XCTestCase {
         PrivacyApprovalAutoOpenPolicy.shouldPresent(
             pendingCount: pendingCount,
             paired: paired,
-            presentedThisSession: presentedThisSession,
             occupancy: PrivacyApprovalAutoOpenPolicy.Occupancy(
                 alreadyPresenting: alreadyPresenting,
                 pushPending: pushPending,
@@ -62,13 +60,6 @@ final class PrivacyApprovalAutoOpenPolicyTests: XCTestCase {
         XCTAssertFalse(shouldPresent(capturePending: true))
     }
 
-    /// Dismissing without deciding is an answer of a kind. Re-offering on
-    /// every return from the background would make the app unusable; the next
-    /// cold launch asks again, because the decision is still expiring.
-    func testDismissedInThisSessionIsNotOfferedAgain() {
-        XCTAssertFalse(shouldPresent(presentedThisSession: true))
-    }
-
     func testNothingIsOpenedOverSomethingAlreadyPresented() {
         XCTAssertFalse(shouldPresent(alreadyPresenting: true))
     }
@@ -80,8 +71,107 @@ final class PrivacyApprovalAutoOpenPolicyTests: XCTestCase {
 
     /// A backlog behaves the same as a single decision: the app opens the one
     /// it was handed, not one sheet per waiting item.
-    func testABacklogStillOffersOnce() {
+    func testABacklogMayOfferAReview() {
         XCTAssertTrue(shouldPresent(pendingCount: 12))
-        XCTAssertFalse(shouldPresent(pendingCount: 12, presentedThisSession: true))
+    }
+
+    func testNewReviewOpensAfterDismissingAnEarlierReview() {
+        var offers = PrivacyApprovalOffers()
+        offers.offered.insert("approval-first")
+        XCTAssertEqual(offers.next(in: [summary("approval-first"), summary("approval-next")])?.id, "approval-next")
+        XCTAssertNil(offers.next(in: [summary("approval-first")]))
+    }
+
+    func testReturningToAppOffersAnUndecidedReviewAgain() {
+        var offers = PrivacyApprovalOffers()
+        offers.offered.insert("approval-first")
+        XCTAssertNil(offers.next(in: [summary("approval-first")]))
+        offers.beginForeground()
+        XCTAssertEqual(offers.next(in: [summary("approval-first")])?.id, "approval-first")
+    }
+
+    func testResolvedReviewsAreNeverSelected() {
+        let offers = PrivacyApprovalOffers()
+        XCTAssertNil(offers.next(in: [summary("approval-old", status: .approved)]))
+    }
+
+    private func summary(_ id: String, status: PrivacyApprovalStatus = .pending) -> PrivacyApprovalSummary {
+        PrivacyApprovalSummary(
+            id: id, taskId: "task-example", workflowId: "workflow-example",
+            conversationId: "conversation-example", workflowName: "Example review",
+            status: status, createdAt: 100, expiresAt: 200, resolvedAt: nil
+        )
+    }
+
+    func testSignalReadyAndAnswerChangesRefreshWithoutWaitingForAPush() {
+        var parser = PrivacyApprovalSignalParser()
+        for frame in ["event: ready\ndata: {}\n\n", "event: changed\ndata: {\"topic\":\"answers\"}\n\n"] {
+            let refreshes = frame.components(separatedBy: "\n").filter { parser.consume(line: $0) }
+            XCTAssertEqual(refreshes.count, 1)
+        }
+    }
+
+    func testUnrelatedHeartbeatsAndMalformedSignalsDoNotOpenReviews() {
+        var parser = PrivacyApprovalSignalParser()
+        for frame in [
+            "event: beat\ndata: {}\n\n",
+            "event: changed\ndata: {\"topic\":\"devices\"}\n\n",
+            "event: changed\ndata: invalid\n\n",
+        ] {
+            XCTAssertFalse(frame.components(separatedBy: "\n").contains { parser.consume(line: $0) })
+        }
+    }
+
+    func testSettingsHandoffCannotOverrideNewNavigationOrPairing() throws {
+        let pairing = try Pairing(
+            url: XCTUnwrap(URL(string: "https://gateway.example.com")),
+            token: "omn_example",
+            accountId: "account-example",
+            deviceId: "phone-example",
+            gatewayName: "Example gateway"
+        )
+        let handoff = PrivacyApprovalHandoff(approvalId: "approval-example", pairing: pairing, navigationRevision: 1)
+        XCTAssertTrue(handoff.isCurrent(pairing: pairing, navigationRevision: 1, capturePending: false))
+        XCTAssertFalse(handoff.isCurrent(pairing: pairing, navigationRevision: 2, capturePending: false))
+        XCTAssertFalse(handoff.isCurrent(pairing: nil, navigationRevision: 1, capturePending: false))
+        XCTAssertFalse(handoff.isCurrent(pairing: pairing, navigationRevision: 1, capturePending: true))
+    }
+
+    func testRawByteSignalsEmitImmediatelyAtFrameBoundaryWithCRLF() throws {
+        var parser = PrivacyApprovalSignalParser()
+        let frame = "event: changed\r\ndata: {\"topic\":\"answers\"}\r\n\r\n"
+        let bytes = Array(frame.utf8)
+        for byte in bytes.dropLast() {
+            XCTAssertFalse(parser.consume(byte: byte))
+        }
+        XCTAssertTrue(try parser.consume(byte: XCTUnwrap(bytes.last)))
+    }
+
+    func testReturningToVisibleReviewDoesNotReopenItAfterDismissal() {
+        var offers = PrivacyApprovalOffers()
+        offers.beginForeground(visibleApprovalId: "approval-visible")
+        XCTAssertNil(offers.next(in: [summary("approval-visible")]))
+        XCTAssertEqual(offers.next(in: [summary("approval-visible"), summary("approval-new")])?.id, "approval-new")
+    }
+
+    func testInvalidationDuringAReadAlwaysGetsOneFreshFollowup() throws {
+        var discovery = PrivacyApprovalDiscovery()
+        let first = try XCTUnwrap(discovery.request())
+        XCTAssertNil(discovery.request())
+        XCTAssertNil(discovery.request())
+        XCTAssertTrue(try XCTUnwrap(discovery.finish(first)))
+        let followup = try XCTUnwrap(discovery.request())
+        XCTAssertFalse(try XCTUnwrap(discovery.finish(followup)))
+    }
+
+    func testCancelledReadCannotReleaseOrRerunAReplacementLookup() throws {
+        var discovery = PrivacyApprovalDiscovery()
+        let old = try XCTUnwrap(discovery.request())
+        XCTAssertNil(discovery.request())
+        discovery.cancel()
+        let replacement = try XCTUnwrap(discovery.request())
+        XCTAssertNil(discovery.finish(old))
+        XCTAssertTrue(discovery.inFlight)
+        XCTAssertFalse(try XCTUnwrap(discovery.finish(replacement)))
     }
 }

@@ -37,11 +37,17 @@ struct PushTapDemoRoot: View {
     init(mode: String, delegate: OmnesisAppDelegate) {
         self.mode = mode
         self.delegate = delegate
-        self._store = State(
-            wrappedValue: AppStore.preview(
-                statusSnapshot: mode == "warm" ? PreviewMocks.statusSnapshotExperimental : nil
-            )
+        let store = AppStore.preview(
+            pairedDeviceId: mode.hasPrefix("privacy-") ? "preview-phone" : nil,
+            statusSnapshot: mode == "warm" ? PreviewMocks.statusSnapshotExperimental : nil
         )
+        if mode.hasPrefix("privacy-") {
+            store.installPrivacyPreviewClient(PrivacyClient(
+                baseURL: URL(string: "https://gateway.example.com")!, token: "omn_preview",
+                session: ApprovalDemoSession(proactive: mode == "privacy-proactive" || mode == "privacy-foreground")
+            ))
+        }
+        self._store = State(wrappedValue: store)
     }
 
     /// The `userInfo` a gateway push arrives with (the `aps` alert plus
@@ -49,7 +55,7 @@ struct PushTapDemoRoot: View {
     private var probePayload: [AnyHashable: Any] {
         let omnesis: [String: Any] = mode.hasPrefix("pairing")
             ? ["kind": "device-pairing", "targetId": "pairing"]
-            : mode == "privacy-cold"
+            : mode.hasPrefix("privacy-")
             ? ["kind": "privacy-approval", "approvalId": "approval-demo"]
             : ["kind": "watch-firing", "watchId": "w_demo", "firingKey": "w_demo:1"]
         return [
@@ -79,7 +85,12 @@ struct PushTapDemoRoot: View {
             .task {
                 if mode == "widget-menu" {
                     store.notificationRouter.pendingTarget = widgetTarget
-                } else if mode == "cold" || mode == "pairing-cold" {
+                } else if mode == "privacy-proactive" {
+                    store.bindAppDelegate(delegate)
+                } else if mode == "privacy-foreground" {
+                    store.bindAppDelegate(delegate)
+                    delegate.handleForegroundNotification(userInfo: probePayload)
+                } else if mode == "cold" || mode == "pairing-cold" || mode == "privacy-cold" {
                     // Cold shape: the tap arrives before the SwiftUI task
                     // binds the delegate — buffered, then drained by the
                     // bind. The drain hands the target over via a deferred
@@ -96,5 +107,38 @@ struct PushTapDemoRoot: View {
             }
     }
 }
+
+/// A stalled automatic ledger/status read must never delay an explicit notification target.
+private struct ApprovalDemoSession: URLSessionLike {
+    let proactive: Bool
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let url = request.url!
+        let body: String
+        if url.path.hasSuffix("/approvals/approval-demo") {
+            let answer = String(repeating: "An invented project update is awaiting review. ", count: 100)
+            body = """
+            {"approval":{"id":"approval-demo","taskId":"task-example","workflowId":"workflow-example",
+            "conversationId":"conversation-example","workflowName":"Example project update","status":"pending",
+            "createdAt":100,"expiresAt":9999999999999,"resolvedAt":null,"workflowPurpose":"Review an invented update",
+            "question":"May I share the project update?","candidateAnswer":"\(answer)",
+            "review":{"recipeVersion":"v1","provider":"example","model":"reviewer-example",
+            "confidence":0.9,"policyRevision":"revision-example","envelopeDigest":"digest-example",
+            "findings":[],"rationale":"Approval is required.","fallbackCause":"policy_requires_review"}}}
+            """
+        } else if proactive, url.path.hasSuffix("/approvals") {
+            body = """
+            {"approvals":[{"id":"approval-demo","taskId":"task-example","workflowId":"workflow-example",
+            "conversationId":"conversation-example","workflowName":"Example project update","status":"pending",
+            "createdAt":100,"expiresAt":9999999999999,"resolvedAt":null}],"totalCount":1,"nextCursor":null}
+            """
+        } else {
+            try await Task.sleep(for: .seconds(30))
+            throw URLError(.timedOut)
+        }
+        return (Data(body.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
 #endif
 #endif

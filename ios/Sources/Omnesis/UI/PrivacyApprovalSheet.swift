@@ -20,6 +20,7 @@ struct PrivacyApprovalSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let approvalId: String
+    private let onResolved: () -> Void
 
     @State private var path: [PrivacyRoute] = []
 
@@ -27,8 +28,9 @@ struct PrivacyApprovalSheet: View {
     private let preview: PrivacyApprovalRoute?
     #endif
 
-    init(approvalId: String) {
+    init(approvalId: String, onResolved: @escaping () -> Void = {}) {
         self.approvalId = approvalId
+        self.onResolved = onResolved
         #if DEBUG
         self.preview = nil
         #endif
@@ -41,6 +43,7 @@ struct PrivacyApprovalSheet: View {
         previewLoadError: Error? = nil
     ) {
         self.approvalId = previewDetail?.id ?? "preview-approval"
+        self.onResolved = {}
         self.preview = PrivacyApprovalRoute(
             previewDetail: previewDetail,
             previewLoading: previewLoading,
@@ -77,7 +80,10 @@ struct PrivacyApprovalSheet: View {
     }
 
     private var liveReview: some View {
-        PrivacyApprovalRoute(approvalId: approvalId) { _ in changed() }
+        PrivacyApprovalRoute(approvalId: approvalId) { _ in
+            changed()
+            onResolved()
+        }
     }
 
     private func destination(for route: PrivacyRoute) -> some View {

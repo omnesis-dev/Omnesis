@@ -6333,6 +6333,19 @@ extension PreviewMocks {
         review: privacyReview
     )
 
+    static let privacyLongApprovalDetail: PrivacyApprovalDetail = {
+        let detail = privacyApprovalDetail
+        return PrivacyApprovalDetail(
+            id: detail.id, taskId: detail.taskId, workflowId: detail.workflowId,
+            conversationId: detail.conversationId, workflowName: detail.workflowName,
+            externalAgent: detail.externalAgent, status: detail.status,
+            createdAt: detail.createdAt, expiresAt: detail.expiresAt, resolvedAt: detail.resolvedAt,
+            workflowPurpose: detail.workflowPurpose, question: detail.question,
+            candidateAnswer: String(repeating: "An invented project update is awaiting review. ", count: 100),
+            candidateCitations: detail.candidateCitations, review: detail.review
+        )
+    }()
+
     /// The same approval after the operator decided it. A link minted while it
     /// was pending still resolves here, and must say so instead of offering the
     /// decision again.

@@ -38,11 +38,40 @@ final class PushTapUITests: XCTestCase {
         try runPushTap(mode: "cold", expectedNavBar: "Watches")
     }
 
-    /// A privacy-approval tap with `/status` unresolved must mount the
-    /// Privacy section and land on the approval detail — the section
-    /// renders unconditionally so the queued target is always consumed.
+    /// A cold privacy tap opens its review without waiting for status or the pending ledger.
     func testPrivacyApprovalTapLandsBeforeStatusResolves() throws {
-        try runPushTap(mode: "privacy-cold", expectedNavBar: "Privacy decision")
+        try runPrivacyApproval(mode: "privacy-cold")
+    }
+
+    func testPrivacyApprovalWarmTapGoesStraightToControls() throws {
+        try runPrivacyApproval(mode: "privacy-warm")
+    }
+
+    func testPrivacyApprovalAlreadyOpenAppGoesStraightToControls() throws {
+        try runPrivacyApproval(mode: "privacy-foreground")
+    }
+
+    func testOpeningAppProactivelyGoesStraightToControls() throws {
+        try runPrivacyApproval(mode: "privacy-proactive")
+    }
+
+    private func runPrivacyApproval(mode: String) throws {
+        let app = Self.harnessApp()
+        app.launchEnvironment["DEMO_PUSH_TAP"] = mode
+        app.launch()
+        let started = Date()
+        XCTAssertTrue(app.navigationBars["Review"].waitForExistence(timeout: 3))
+        let approve = app.buttons["Share once"]
+        XCTAssertTrue(approve.waitForExistence(timeout: 3))
+        XCTAssertTrue(approve.isHittable, "Long held answers must open at the decision controls without a swipe")
+        let deny = app.buttons["Don’t share"]
+        XCTAssertTrue(deny.isHittable)
+        XCTAssertGreaterThanOrEqual(approve.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(deny.frame.height, 44)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 3, "Approval must not wait for unrelated 30-second reads")
+        let directory = URL(fileURLWithPath: "/tmp/omnesis-snapshots", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try app.screenshot().pngRepresentation.write(to: directory.appendingPathComponent("\(mode)-approval-controls.png"))
     }
 
     func testWidgetTaskTapClosesAnAlreadyOpenMenuOnTasks() throws {
