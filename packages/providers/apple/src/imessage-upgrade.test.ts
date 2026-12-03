@@ -279,7 +279,8 @@ describe("iMessage collector upgrades", () => {
     expect(result.progress?.processed).toBe(0);
     expect(result.cursor.lastRowId).toBe(4);
     expect(ids(result.documents)).toEqual([`${PEER}:2024-02-05`]);
-    expect(result.presentExternalIds).toEqual([`${PEER}:2024-02-05`]);
+    // Limited imports preserve history even when the gateway predates import-window guards.
+    expect(result.presentExternalIds).toBeUndefined();
     expect(
       (
         await newSource({ dataCutoff: "2024-02-01T00:00:00Z", verifiedMessagesPerRun: 1 }).sync(
@@ -334,7 +335,7 @@ describe("iMessage collector upgrades", () => {
       (document) => document.metadata.documentType === "attachment",
     );
     expect(child?.content).toBe("Attachment after the cutoff");
-    expect(result.presentExternalIds?.sort()).toEqual(ids(result.documents));
+    expect(result.presentExternalIds).toBeUndefined();
     expect(result.cursor.lastRowId).toBe(4);
     expect(result.progress?.total).toBe(2);
     expect(result.progress?.processed).toBe(2);
