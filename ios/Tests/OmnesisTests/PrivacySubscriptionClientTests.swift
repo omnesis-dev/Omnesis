@@ -90,6 +90,37 @@ final class PrivacySubscriptionClientTests: PrivacyClientTestCase {
         )
     }
 
+    func testGetSubscriptionApprovalAcceptsAConnectedAppAsItsOwner() async throws {
+        let session = MockSession()
+        session.responder = { [weak self] request in
+            self!.response(request, body: """
+            {"approval":{"id":"approval-example","subscriptionId":"subscription-example",
+            "workflowHandle":"review-fictional-project",
+            "integration":{"displayName":"Stellar Assistant","source":"token"},"status":"pending",
+            "interpretedCondition":{"summary":"A fictional invoice arrives",
+            "pushDetail":"existence"},
+            "interpretation":{"summary":"A fictional invoice arrives",
+            "pushDetail":"existence"},"workflowId":"workflow-example",
+            "integrationDeviceId":null,"integrationDevice":null,
+            "connection":{"grantId":"grant-example","name":"Stellar Assistant"},
+            "workflow":{"id":"workflow-example","name":"Watch workflow",
+            "purpose":"Tell the connected app"},
+            "revisionId":"revision-example","revision":1,
+            "createdAt":100,"expiresAt":200,"resolvedAt":null,
+            "condition":{"kind":"natural-language","description":"A fictional invoice arrives"},
+            "reaction":{"kind":"agent-workflow",
+            "instruction":"Tell the connected app that asked for this watch that it fired."},
+            "categories":["documents"],"policyRevision":"policy-example"}}
+            """)
+        }
+        let client = PrivacyClient(baseURL: baseURL, token: "omn_test", session: session)
+
+        let approval = try await client.getSubscriptionApproval(id: "approval-example")
+
+        XCTAssertNil(approval.integrationDevice)
+        XCTAssertEqual(approval.connection?.name, "Stellar Assistant")
+    }
+
     func testGetSubscriptionApprovalAcceptsCompleteTrustedDetail() async throws {
         let session = MockSession()
         session.responder = { [weak self] request in

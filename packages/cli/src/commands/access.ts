@@ -261,6 +261,8 @@ interface AccessLevelRuleDto {
   capability: "answer" | "direct" | "notes";
   sources: { mode: "all" | "allowlist" | "denylist"; sourceIds: string[] };
   release?: { mode: "reviewed"; policyFamilyId: string } | { mode: "unreviewed" };
+  /** Answer only; absent means off. */
+  watches?: "off" | "policy" | "ask";
 }
 
 export interface AccessLevelsOverviewDto {
@@ -326,7 +328,13 @@ export function formatAccessLevels(overview: AccessLevelsOverviewDto): string[] 
             : ` · reviewed under “${policyName.get(rule.release.policyFamilyId) ?? "an unavailable policy"}”`;
       const reach =
         rule.capability === "notes" ? "" : ` from ${ruleSources(rule, overview.sources)}`;
-      lines.push(`  ${rule.capability}${reach}${release}`);
+      const watches =
+        rule.watches === "ask"
+          ? " · keeps watches you approve"
+          : rule.watches === "policy"
+            ? " · keeps watches the privacy policy approves"
+            : "";
+      lines.push(`  ${rule.capability}${reach}${release}${watches}`);
     }
     if (devices.length > 0) {
       lines.push(

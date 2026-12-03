@@ -30,7 +30,8 @@ export const notificationMessageSchema = z.discriminatedUnion("kind", [
     z
       .object({
         watchId: z.string().min(1).max(256),
-        firingKey: z.string().min(1).max(512),
+        /** The firing a tap opens. Absent on a notification about the watch itself. */
+        firingKey: z.string().min(1).max(512).optional(),
         firingId: z.string().min(1).max(1024).optional(),
         /**
          * The conversation the agent opened about this firing, where it opened
@@ -111,7 +112,7 @@ export const notificationRouteSchema = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("watch"),
       watchId: z.string().min(1).max(256),
-      firingKey: z.string().min(1).max(512),
+      firingKey: z.string().min(1).max(512).optional(),
       firingId: z.string().min(1).max(1024).optional(),
       /** Where the agent wrote about this firing, if it did. */
       conversationId: z.string().min(1).max(256).optional(),
@@ -245,7 +246,7 @@ export function notificationRoute(message: NotificationMessage): NotificationRou
       return {
         kind: message.kind,
         watchId: message.data.watchId,
-        firingKey: message.data.firingKey,
+        ...(message.data.firingKey === undefined ? {} : { firingKey: message.data.firingKey }),
         ...(message.data.firingId === undefined ? {} : { firingId: message.data.firingId }),
         ...(message.data.conversationId === undefined
           ? {}

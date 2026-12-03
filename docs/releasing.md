@@ -13,9 +13,9 @@ Pushing that tag triggers `.github/workflows/release.yml`, which creates the
 GitHub Release, publishes the container images and, once npm publication is
 armed, the packages (§ [The tag-triggered workflow](#the-tag-triggered-workflow)).
 
-A release is an annotated `vX.Y.Z` tag. It is normally cut on `main`; a patch
-release is cut on a release branch that starts at an earlier release tag
-(§ [Patch releases](#patch-releases)). Whatever installs "the newest release"
+A release is an annotated `vX.Y.Z` tag. It may be cut on `main` or on a release branch. A
+[frozen release candidate](#frozen-release-candidates) starts at a chosen main
+commit; a [patch release](#patch-releases) starts at an earlier release tag. Whatever installs "the newest release"
 resolves the highest stable version, never the most recently tagged one. Both
 distribution channels resolve from a release tag: a source install checks out
 the tag and builds it, and a package install resolves the matching npm
@@ -319,7 +319,7 @@ in CI and destructive in a worktree that shares its dependency tree.
 **`pr`** opens the release pull request with the `packages/cli/CHANGELOG.md`
 section for this version as its body, or refreshes the body of the PR that
 already exists for the branch. The pull request targets `main`; `--base
-<branch>` targets the release branch of a patch release instead (`plan` takes
+<branch>` targets a release branch instead (`plan` takes
 the same option). It refuses to run from the branch it targets.
 
 **`tag`** runs the existing preflight — fetch origin, require a clean tree,
@@ -463,6 +463,10 @@ installer against the newest tag that exists.
 
 ## Cutting a release
 
+For a release that follows main, use the steps below. To freeze its scope
+while main advances, use [Frozen release candidates](#frozen-release-candidates)
+instead; both paths use the same versioning, validation and publication gates.
+
 1. Branch off `main`. The release commit lands through a pull request, and
    `pr` refuses to run from `main`.
 2. `npx changeset` — describe the change, pick the bump. The `omnesis` entry
@@ -494,6 +498,135 @@ git -c gpg.format=ssh \
   -c gpg.ssh.allowedSignersFile=/secure/path/release-allowed-signers \
   verify-tag v<version>
 ```
+
+## Frozen release candidates
+
+Freeze the scope of the next release by branching from one selected commit on
+main, before auditing it. The first tag of a minor release, such as `v0.9.0`,
+can point to the final commit on `release/0.9`; that commit need never be merged
+into main. No prerelease tag or published artifact is needed to name a candidate.
+
+Codex can run this workflow with `$release-candidate`; Claude Code uses
+`/release-candidate`. Both read the canonical
+[shared skill](../.agents/skills/release-candidate/SKILL.md). For example:
+
+```text
+Prepare a candidate for 0.9.0 from main commit <full-sha>.
+Audit it and prepare fixes; do not tag or publish it.
+```
+
+An audit-only request stops after findings and evidence; it does not authorize
+fixes, versioning, pushes or CI dispatch. Preparation includes fixes and
+qualification as requested, while tagging, publication and merges retain their
+own authorization. State the active scope in the audit record.
+
+### Freeze and record the scope
+
+Resolve a requested main tip once after fetching, or use the operator's chosen
+commit. Verify it is on fetched main, then create a separate worktree:
+
+```bash
+git fetch origin main --tags
+candidate_base=$(git rev-parse '<chosen-main-commit>^{commit}')
+git merge-base --is-ancestor "$candidate_base" origin/main
+git worktree add ../omnesis-release-0.9 -b release/0.9 "$candidate_base"
+cd ../omnesis-release-0.9
+scripts/setup-worktree.sh
+```
+
+Run these commands with failure checking; a failed ancestry check must stop
+creation. If the branch or worktree already exists, inspect and resume it rather
+than resetting it. Keep the primary checkout on main. When the requested scope includes remote
+collaboration or qualification, push the candidate before opening PRs or
+starting CI (both need its remote ref):
+
+```bash
+git push --set-upstream origin release/0.9
+```
+
+An audit-only or local-only request does not authorize this push. Protect
+`release/**` like main and land candidate changes through PRs into that branch.
+Do not merge or rebase main into the candidate to catch up.
+
+Keep an audit record at an operator-chosen location, defaulting to the ignored
+`release/candidates/0.9.0.md` in the candidate worktree. Record the target version,
+branch, **immutable initial base SHA**, current candidate SHA, audit scope,
+findings and owners, main fix SHAs and their cherry-picks, check commands and
+results with tested SHAs/run links, and remaining release authorization. Include
+that path and those SHAs in every handoff. This local record is not shared by a
+push; supply it to a session on another machine or copy its content to an
+explicitly requested shared tracking location. If it is lost, recover the initial
+base from a recorded handoff or the operator, rather than guessing from a moving
+main or silently selecting a new base.
+
+### Audit and fix only the candidate
+
+Audit the actual frozen tree, including interactions between its changes since
+the preceding release. Use the `omnesis-review` checklist and select deeper
+checks for the changed areas. A review of the candidate's fixes alone does not
+qualify the full release. Report what was reviewed and what remains unverified;
+a green test suite is evidence for the audit, not a substitute for it.
+
+For a defect present on main, fix it there in a separate worktree and land the
+fix with its regression test and changeset. Then cherry-pick the landed commit
+with `git cherry-pick -x <main-fix-sha>` onto a branch off the candidate and open
+its PR against `release/0.9`. Review dependencies and conflict resolutions;
+rerun the affected tests on the candidate. A fix depending on unrelated work on
+main needs an adapted backport, not an implicit expansion of release scope.
+Candidate-only defects may be fixed there; record why main needs no change.
+Coordinate ownership before starting duplicate fixes. Never assume a fix on main
+is already present on the candidate.
+
+A new candidate commit supersedes validation of its predecessor. Keep the base
+SHA fixed and update the current SHA and evidence. Resume against those recorded
+values; ask the operator before changing the release scope or selected base.
+
+### Qualify and publish the final commit
+
+1. Run `npm run release -- plan 0.9.0 --base release/0.9`. Ensure the pending
+   changesets actually produce the requested version; do not discard unrelated
+   candidate changesets to force a version number.
+2. On a branch off `release/0.9`, run `npm run release -- version 0.9.0`,
+   review the notes and migration record, commit, and open the release PR with
+   `npm run release -- pr --base release/0.9`. Merge it when authorized.
+3. Run the required local checks under the repository's admission rules,
+   including the affected gate, and test upgrades from supported earlier
+   releases in disposable installations. Check source, package and Docker
+   channels where applicable; never exercise an upgrade against live user data.
+4. Dispatch `gh workflow run full-validation.yml --ref release/0.9 -f lanes=all`.
+   Record the run and its `head_sha`; require a passing all-lanes run on the
+   final release SHA. A PR's affected-lane result does not satisfy this gate.
+   If the branch advances while validation runs, validate the new tip or check
+   out the recorded validated SHA explicitly; never tag a newly resolved tip
+   using an older run's evidence.
+5. Present the exact SHA, version, audit findings, upgrade evidence, check
+   results and remaining blockers for the operator's release decision. Once
+   tagging is authorized, on a clean checkout of that SHA run
+   `npm run release -- tag 0.9.0`. Pushing `git push origin v0.9.0` publishes;
+   do so only when publication is authorized. Never move an existing tag.
+6. In a separate worktree based on current `origin/main`, using main's current
+   tooling, record the release with `npm run release -- sync-main 0.9.0`
+   and review its generated branch through a PR. Do not run it in the primary
+   checkout or switch the candidate worktree to main. This command also works for
+   the first minor release cut on a branch: it records metadata, not a merge
+   of the candidate's code. Ensure fixes and migration keys reach main too.
+
+All existing gates apply: the install/update gate on main, one release lineage
+per minor line, and the schema check described under [Patch releases](#patch-releases).
+The schema check compares against the preceding reachable release even for a
+new minor candidate. If its numbered migration head differs, inspect every
+numbered migration before considering `--allow-schema-change`; do not use that
+flag automatically. Keyed migrations retain their keys across backports.
+
+After `v0.9.0` ships, keep `0.9.x` on the lineage containing it. Main can keep
+advancing independently toward `0.10.0`; do not cut a separate `0.9.x` there
+unless it contains the existing releases of that line.
+
+Installed clients follow stable release tags, npm versions or released images,
+not the branch name. A higher stable version cut this way is eligible for
+ordinary `omnesis update` from older versions. Actual migration and runtime
+compatibility still require upgrade testing. An audit-ready but untagged
+candidate is not offered by stable update resolution.
 
 ## Patch releases
 

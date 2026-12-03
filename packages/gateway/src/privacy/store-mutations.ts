@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 
 import { assertNever } from "@omnesis/core";
 
+import { recordFiringHandled } from "../subscriptions/store-firing-delivery.js";
 import { appendAnswerAuditEvent, auditDisplay } from "./store-audit.js";
 import { detectCredentialHardStop } from "./reviewer.js";
 import { credentialScanText, parseStoredCitations } from "./answer-citations.js";
@@ -244,6 +245,11 @@ export function beginAnswerTask(db: PrivacyDb, input: BeginAnswerTaskInput): Beg
     db.prepare(
       "UPDATE answer_conversations SET active_task_id = ?, updated_at = ? WHERE id = ?",
     ).run(input.ids.taskId, input.now, conversationId);
+    // An agent asking about a watch firing is what handling it means, whatever
+    // the answer turns out to be.
+    if (input.subscriptionFiringId) {
+      recordFiringHandled(db, input.subscriptionFiringId, input.now);
+    }
     appendExternalRequestAudit(db, input.ids.taskId, input);
 
     return {

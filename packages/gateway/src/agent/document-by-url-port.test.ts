@@ -29,6 +29,7 @@ const authorization = createCorpusAuthorization(
       releaseMode: null,
       policyFamilyId: null,
       policyRevision: null,
+      watches: "off",
       privacyPolicy: null,
     },
   ],

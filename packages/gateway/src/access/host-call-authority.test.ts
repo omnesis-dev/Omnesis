@@ -53,6 +53,7 @@ function rule(
     releaseMode: capability === "answer" ? "unreviewed" : null,
     policyFamilyId: null,
     policyRevision: null,
+    watches: "off",
     privacyPolicy: null,
     ...release,
   };
@@ -100,6 +101,33 @@ describe("intersectCapabilities", () => {
         [rule("answer", "all", [], { ...reviewed, policyFamilyId: "family-two" })],
       ]),
     ).toEqual([]);
+  });
+
+  it("keeps watches only where every set has them, under the stricter approval", () => {
+    const ask = { watches: "ask" as const };
+    const policy = { watches: "policy" as const };
+    expect(
+      intersectCapabilities([[rule("answer", "all", [], ask)], [rule("answer", "all")]]),
+    ).toEqual([rule("answer", "all")]);
+    expect(
+      intersectCapabilities([
+        [rule("answer", "all", [], ask)],
+        [rule("answer", "all", [], policy)],
+      ]),
+    ).toEqual([rule("answer", "all", [], ask)]);
+    expect(
+      intersectCapabilities([
+        [rule("answer", "all", [], policy)],
+        [rule("answer", "denylist", [], policy)],
+      ]),
+    ).toEqual([rule("answer", "all", [], policy)]);
+    // Watches need Answer over every source, so a narrowed Answer keeps none.
+    expect(
+      intersectCapabilities([
+        [rule("answer", "all", [], ask)],
+        [rule("answer", "denylist", ["mail:alpha"], ask)],
+      ]),
+    ).toEqual([rule("answer", "denylist", ["mail:alpha"])]);
   });
 });
 

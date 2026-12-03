@@ -883,7 +883,7 @@ describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
                 id: subscriptionId,
                 approvalId: `sapp_${suffix}`,
                 workflowId: `wf_${suffix}`,
-                integrationDeviceId: enrolled.paired.device.id,
+                owner: { kind: "device", deviceId: enrolled.paired.device.id },
                 ownerId: `device:${enrolled.paired.device.id}`,
                 clientRequestId: `request_${suffix}`,
                 requestFingerprint: `fingerprint_${suffix}`,

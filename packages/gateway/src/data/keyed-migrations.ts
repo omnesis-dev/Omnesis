@@ -24,6 +24,12 @@
 
 import { createHash } from "node:crypto";
 import { addRealtimeCallingLabFeature } from "../lab/store.js";
+import { migrateMcpWatchEvents } from "./migration-mcp-watch-events.js";
+import { migrateWatchFiringDelivery } from "./migration-watch-firing-delivery.js";
+import { addWatchAgentHostColumns } from "./migration-watch-agent-hosts.js";
+import { addWatchHookColumns } from "./migration-watch-hooks.js";
+import { createMcpEventStreamTables } from "./migration-mcp-event-streams.js";
+import { createWatchInstructionsTable } from "./migration-watch-instructions.js";
 import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
 import type { Db } from "./types.js";
 
@@ -126,6 +132,48 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "add the explicit real-time calling Lab opt-in",
     invalidatesSourceCursors: false,
     up: addRealtimeCallingLabFeature,
+  },
+  {
+    key: "2026-12-02-mcp-watch-events",
+    description:
+      "let MCP connections own watches: grant-owned subscriptions, and the MCP Events tables",
+    // Rebuilds `subscriptions`, which other tables reference, so it toggles
+    // foreign keys and owns its transaction.
+    ownTransaction: true,
+    invalidatesSourceCursors: false,
+    up: migrateMcpWatchEvents,
+  },
+  {
+    key: "2026-12-02-watch-firing-delivery",
+    description: "record what became of each watch firing: route, delivered, handled, gave up",
+    invalidatesSourceCursors: false,
+    up: migrateWatchFiringDelivery,
+  },
+  {
+    key: "2026-12-02-watch-agent-hosts",
+    description:
+      "record the agent host agent that keeps each connection watch, and the connection's own hook",
+    invalidatesSourceCursors: false,
+    up: addWatchAgentHostColumns,
+  },
+  {
+    key: "2026-12-03-watch-hooks",
+    description: "let a watch deliver to its own hook: a signed webhook or a Claude scheduled task",
+    invalidatesSourceCursors: false,
+    up: addWatchHookColumns,
+  },
+  {
+    key: "2026-12-03-mcp-event-streams",
+    description: "record MCP Events push streams and the delivery tickets that open one per watch",
+    invalidatesSourceCursors: false,
+    up: createMcpEventStreamTables,
+  },
+  {
+    key: "2026-12-03-watch-instructions",
+    description:
+      "keep what a connection's watch says to do when it fires, and a change waiting for the owner",
+    invalidatesSourceCursors: false,
+    up: createWatchInstructionsTable,
   },
 ];
 

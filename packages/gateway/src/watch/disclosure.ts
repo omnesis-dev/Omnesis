@@ -100,7 +100,9 @@ const DISCLOSURE_SELECT = `
   SELECT s.id            AS subscription_id,
          s.current_revision AS revision,
          s.status        AS status,
-         d.name          AS integration_name,
+         -- Whoever the record tells: a paired agent's device, or a connected
+         -- app, named as Access names it. Exactly one is set.
+         COALESCE(d.name, ap.name, ag.name) AS integration_name,
          r.compiled_plan_json,
          json_extract(r.compiled_plan_json, '$.predicate.watchId') AS watch_id,
          CASE WHEN json_valid(r.reaction_json)
@@ -109,6 +111,8 @@ const DISCLOSURE_SELECT = `
     JOIN subscription_revisions r
       ON r.subscription_id = s.id AND r.revision = s.current_revision
     LEFT JOIN devices d ON d.id = s.integration_device_id
+    LEFT JOIN access_grants ag ON ag.id = s.access_grant_id
+    LEFT JOIN access_principals ap ON ap.id = ag.principal_id
    WHERE json_valid(r.compiled_plan_json)
      AND json_extract(r.compiled_plan_json, '$.predicate.kind') = 'watch-v2'
 `;

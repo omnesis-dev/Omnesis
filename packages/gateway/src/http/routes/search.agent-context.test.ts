@@ -308,6 +308,7 @@ describe("agent context restricted identity and cancellation", () => {
             releaseMode: null,
             policyFamilyId: null,
             policyRevision: null,
+            watches: "off",
             privacyPolicy: null,
           },
         ],

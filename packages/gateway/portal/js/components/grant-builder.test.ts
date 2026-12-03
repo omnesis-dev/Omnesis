@@ -11,6 +11,10 @@ import { GrantBuilder } from "./grant-builder.js";
 // @ts-expect-error — Portal modules are plain JavaScript.
 import { newGrantRule } from "./grant-builder-state.js";
 
+/** linkedom keeps a checkbox's rendered state in the attribute until code sets the property. */
+const isChecked = (input: HTMLInputElement) =>
+  Object.hasOwn(input, "checked") ? input.checked : input.hasAttribute("checked");
+
 function sourcesChoice(root: ParentNode, label: string): HTMLInputElement {
   const match = [...root.querySelectorAll<HTMLLabelElement>(".grant-builder-link-sources label")]
     .find((candidate) => candidate.querySelector("strong")?.textContent?.trim() === label);
@@ -61,6 +65,79 @@ describe("GrantBuilder", () => {
     answer.checked = true;
     await act(async () => { answer.dispatchEvent(new window.Event("change", { bubbles: true })); });
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ notes: newGrantRule("notes"), answer: expect.any(Object) }));
+  });
+
+  it("offers watches inside Answer only when the gateway has the feature on, and keeps them removable", async () => {
+    const answer = { ...newGrantRule("answer", "policy-1"), sources: { mode: "all", sourceIds: [] } };
+    const names = () =>
+      [...host.querySelectorAll<HTMLLabelElement>(".access-capability-preset")].map(
+        (label) => label.querySelector("strong")?.textContent,
+      );
+    const watchesBox = () => host.querySelector<HTMLInputElement>(".grant-builder-watches input");
+    await act(async () => render(h(GrantBuilder, { value: { answer }, onChange: vi.fn() }), host));
+    expect(names()).toEqual(["Answer", "Direct", "Notes"]);
+    expect(watchesBox()).toBeNull();
+
+    const onChange = vi.fn();
+    await act(async () => render(h(GrantBuilder, { value: { answer }, onChange, offerWatches: true }), host));
+    expect(names()).toEqual(["Answer", "Direct", "Notes"]);
+    expect(host.querySelector(".grant-builder-watches")?.textContent).toContain("Let agents keep watches");
+    expect(host.querySelector(".grant-builder-watches")?.textContent).toContain(
+      "An agent can ask Omnesis to tell it when something happens.",
+    );
+    const box = watchesBox()!;
+    expect(isChecked(box)).toBe(false);
+    expect(box.disabled).toBe(false);
+    box.checked = true;
+    await act(async () => { box.dispatchEvent(new window.Event("change", { bubbles: true })); });
+    // On means the privacy policy decides each watch, unless the owner asks for every one.
+    expect(onChange).toHaveBeenLastCalledWith({ answer: { ...answer, watches: "policy" } });
+    await act(async () =>
+      render(h(GrantBuilder, { value: { answer: { ...answer, watches: "policy" } }, onChange, offerWatches: true }), host),
+    );
+    const radios = [...host.querySelectorAll<HTMLInputElement>(".grant-builder-watch-approval input")];
+    expect(radios.map((radio) => radio.parentElement?.querySelector("strong")?.textContent)).toEqual([
+      "Follow the privacy policy",
+      "Ask me for every watch",
+    ]);
+    expect(radios.map((radio) => isChecked(radio))).toEqual([true, false]);
+    expect(host.textContent).toContain("Keeps watches your privacy policy allows.");
+    radios[1]!.checked = true;
+    await act(async () => { radios[1]!.dispatchEvent(new window.Event("change", { bubbles: true })); });
+    expect(onChange).toHaveBeenLastCalledWith({ answer: { ...answer, watches: "ask" } });
+
+    // On without the feature on: still offered, so it can be turned off.
+    const off = vi.fn();
+    await act(async () => render(null, host));
+    await act(async () => render(h(GrantBuilder, { value: { answer: { ...answer, watches: "ask" } }, onChange: off }), host));
+    expect(host.querySelector(".grant-builder")?.getAttribute("data-valid")).toBe("true");
+    expect(host.textContent).toContain("Keeps watches you approve.");
+    expect(isChecked(watchesBox()!)).toBe(true);
+    watchesBox()!.checked = false;
+    await act(async () => { watchesBox()!.dispatchEvent(new window.Event("change", { bubbles: true })); });
+    expect(off).toHaveBeenLastCalledWith({ answer });
+  });
+
+  it("disables watches while Answer is narrower than every source, and refuses them on, in words", async () => {
+    const message = "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer.";
+    const narrowed = { ...newGrantRule("answer", "policy-1"), sources: { mode: "allowlist", sourceIds: ["mail:personal"] } };
+    const props = {
+      onChange: vi.fn(),
+      offerWatches: true,
+      sources: [{ id: "mail:personal" }, { id: "github:work" }],
+      policies: [{ id: "policy-1", name: "Work-safe" }],
+    };
+    await act(async () => render(h(GrantBuilder, { ...props, value: { answer: narrowed } }), host));
+    const box = host.querySelector<HTMLInputElement>(".grant-builder-watches input")!;
+    expect(box.disabled).toBe(true);
+    expect(host.querySelector(".grant-builder-watches")?.textContent).toContain(message);
+    expect(host.querySelector(".grant-builder-watches")?.textContent).toContain("Allow it automatically");
+    expect(host.querySelector(".grant-builder")?.getAttribute("data-valid")).toBe("true");
+
+    await act(async () => render(h(GrantBuilder, { ...props, value: { answer: { ...narrowed, watches: "ask" } } }), host));
+    expect(host.querySelector<HTMLInputElement>(".grant-builder-watches input")!.disabled).toBe(false);
+    expect(host.querySelector(".grant-builder")?.getAttribute("data-valid")).toBe("false");
+    expect([...host.querySelectorAll("[role='alert']")].map((node) => node.textContent)).toContain(message);
   });
 
   it("restores a capability's own sources when it is switched off and back on", async () => {

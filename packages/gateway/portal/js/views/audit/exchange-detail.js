@@ -325,7 +325,7 @@ export function privacyDayBreaks(moments) {
  * One moment on the spine: when it happened, in the gutter, and what happened,
  * beside it.
  */
-function PrivacyMoment({ at, showDay, children }) {
+export function PrivacyMoment({ at, showDay, children }) {
   return html`<div class="privacy-moment">
     ${/* A step nothing timestamped still belongs on the spine; a gutter reading
           "—" beside it would claim the record holds an instant it does not. */
@@ -339,7 +339,7 @@ function PrivacyMoment({ at, showDay, children }) {
   </div>`;
 }
 
-function PrivacyBoundaryLine({ label }) {
+export function PrivacyBoundaryLine({ label }) {
   return html`<div class="privacy-boundary-line" role="separator" aria-label=${label}>
     <span>${label}</span>
   </div>`;
@@ -351,7 +351,7 @@ function PrivacyBoundaryLine({ label }) {
  * in a gap: it starts at the top of the zone's first card and runs into the
  * hairline that ends the band.
  */
-function PrivacyZone({ band, children }) {
+export function PrivacyZone({ band, children }) {
   return html`<div class=${`privacy-zone privacy-zone--${band}`}>${children}</div>`;
 }
 

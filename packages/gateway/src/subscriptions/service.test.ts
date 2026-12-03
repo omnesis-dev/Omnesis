@@ -11,6 +11,7 @@ import { runSchemaSetup } from "../data/schema.js";
 import { PRIVACY_POLICY_FILENAME, PrivacyPolicyStore } from "../privacy/policy-store.js";
 import { directWriteGate, type WriteGate } from "../write-gate.js";
 import { SubscriptionService, SubscriptionServiceError } from "./service.js";
+import { getSubscriptionApproval } from "./store-queries.js";
 
 describe("SubscriptionService watch privacy policy", () => {
   let db: SqliteDatabase.Database;
@@ -191,7 +192,7 @@ describe("SubscriptionService watch privacy policy", () => {
     const review = vi.fn(async () => policyReviewResult("allow"));
     const service = serviceFor("allow", { review, policyStore: withFamilies });
     await service.create(
-      { deviceId, tokenId: null },
+      { kind: "device" as const, deviceId, tokenId: null },
       { condition: CONDITION, reaction: REACTION, idempotencyKey: "fictional-family-named" },
       compiled(),
     );
@@ -205,7 +206,7 @@ describe("SubscriptionService watch privacy policy", () => {
     const fileOnlyReview = vi.fn(async () => policyReviewResult("allow"));
     const fileOnly = serviceFor("allow", { review: fileOnlyReview });
     await fileOnly.create(
-      { deviceId, tokenId: null },
+      { kind: "device" as const, deviceId, tokenId: null },
       { condition: CONDITION, reaction: REACTION, idempotencyKey: "fictional-family-unknown" },
       compiled(),
     );
@@ -216,7 +217,7 @@ describe("SubscriptionService watch privacy policy", () => {
   it("activates an allowed existence disclosure and mints an existence-only grant", async () => {
     const review = vi.fn(async () => policyReviewResult("allow"));
     const service = serviceFor("allow", { review });
-    const caller = { deviceId, tokenId: null };
+    const caller = { kind: "device" as const, deviceId, tokenId: null };
 
     const created = await service.create(
       caller,
@@ -253,7 +254,7 @@ describe("SubscriptionService watch privacy policy", () => {
   it("attributes automatic activation to the privacy policy", async () => {
     const service = serviceFor("allow");
     const created = await service.create(
-      { deviceId, tokenId: null },
+      { kind: "device" as const, deviceId, tokenId: null },
       {
         condition: CONDITION,
         reaction: REACTION,
@@ -286,7 +287,7 @@ describe("SubscriptionService watch privacy policy", () => {
   it("reports the watch requests changed when one is asked for, decided and revoked", async () => {
     const changed = vi.fn();
     const service = serviceFor("ask", { onApprovalsChanged: changed });
-    const caller = { deviceId, tokenId: null };
+    const caller = { kind: "device" as const, deviceId, tokenId: null };
     const created = await service.create(
       caller,
       { condition: CONDITION, reaction: REACTION, idempotencyKey: "fictional-signal" },
@@ -308,7 +309,7 @@ describe("SubscriptionService watch privacy policy", () => {
 
   it("still records a device tap as the device's own decision", async () => {
     const service = serviceFor("ask");
-    const caller = { deviceId, tokenId: null };
+    const caller = { kind: "device" as const, deviceId, tokenId: null };
     const created = await service.create(
       caller,
       {
@@ -338,7 +339,7 @@ describe("SubscriptionService watch privacy policy", () => {
   it("keeps the tap when the privacy policy requires approval", async () => {
     const service = serviceFor("ask");
     const created = await service.create(
-      { deviceId, tokenId: null },
+      { kind: "device" as const, deviceId, tokenId: null },
       {
         condition: CONDITION,
         reaction: REACTION,
@@ -369,7 +370,7 @@ describe("SubscriptionService watch privacy policy", () => {
     const review = vi.fn(async () => policyReviewResult("allow"));
     const service = serviceFor("allow", { review });
     const created = await service.create(
-      { deviceId: legacyDeviceId, tokenId: null },
+      { kind: "device" as const, deviceId: legacyDeviceId, tokenId: null },
       {
         condition: CONDITION,
         reaction: REACTION,
@@ -395,9 +396,10 @@ describe("SubscriptionService watch privacy policy", () => {
       2_000,
     );
     await expect(service.reevaluatePendingWatchPolicies()).resolves.toBe(1);
-    expect(service.get({ deviceId: legacyDeviceId, tokenId: null }, created.id).status).toBe(
-      "active",
-    );
+    expect(
+      service.get({ kind: "device" as const, deviceId: legacyDeviceId, tokenId: null }, created.id)
+        .status,
+    ).toBe("active");
     expect(review).toHaveBeenCalledOnce();
   });
 
@@ -405,7 +407,7 @@ describe("SubscriptionService watch privacy policy", () => {
     const review = vi.fn(async () => policyReviewResult("ask"));
     const service = serviceFor("ask", { review });
     await service.create(
-      { deviceId, tokenId: null },
+      { kind: "device" as const, deviceId, tokenId: null },
       { condition: CONDITION, reaction: REACTION, idempotencyKey: "fictional-policy-held-once" },
       compiled(),
     );
@@ -422,7 +424,7 @@ describe("SubscriptionService watch privacy policy", () => {
       },
     }).id;
     await service.create(
-      { deviceId: legacyDeviceId, tokenId: null },
+      { kind: "device" as const, deviceId: legacyDeviceId, tokenId: null },
       { condition: CONDITION, reaction: REACTION, idempotencyKey: "fictional-policy-legacy-held" },
       compiled(),
     );
@@ -432,10 +434,80 @@ describe("SubscriptionService watch privacy policy", () => {
     expect(review).toHaveBeenCalledOnce();
   });
 
+  function seedConnectionWatches(grantId: string, watches: "policy" | "ask"): void {
+    db.prepare(
+      `INSERT INTO access_principals (id, name, kind, created_at, updated_at)
+       VALUES (?, 'assistant-connection', 'interactive', 1, 1)`,
+    ).run(`principal-${grantId}`);
+    db.prepare(
+      `INSERT INTO access_grants (id, principal_id, name, created_at, updated_at)
+       VALUES (?, ?, 'Fictional level', 1, 1)`,
+    ).run(grantId, `principal-${grantId}`);
+    db.prepare(
+      `INSERT INTO access_grant_capabilities
+         (grant_id, capability, source_mode, source_ids, release_mode, watches)
+       VALUES (?, 'answer', 'all', '[]', 'unreviewed', ?)`,
+    ).run(grantId, watches);
+  }
+
+  it("lets the privacy policy decide a connection's watch when its Answer rule follows the policy", async () => {
+    seedConnectionWatches("grant-policy", "policy");
+    const review = vi.fn(async () => policyReviewResult("allow"));
+    const service = serviceFor("allow", { review });
+    const created = await service.create(
+      { kind: "connection" as const, grantId: "grant-policy" },
+      { condition: CONDITION, reaction: REACTION, idempotencyKey: "fictional-connection-policy" },
+      compiled(),
+    );
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(created.status).toBe("active");
+    // The review the policy made is on the approval, as an Answer exchange carries its own.
+    const approval = getSubscriptionApproval(db, created.approval!.id);
+    expect(approval?.resolvedBy).toBe("policy");
+    expect(approval?.privacyReview).toMatchObject({
+      rationale: "Synthetic policy decision.",
+      findings: [expect.objectContaining({ disposition: "allow" })],
+    });
+    // A listing says who decided each request, and whether a review ran.
+    expect(service.listApprovalPage(undefined, 10).approvals).toEqual([
+      expect.objectContaining({ id: created.approval!.id, reviewed: true, resolvedBy: "policy" }),
+    ]);
+  });
+
+  it("brings every watch of a connection that asks for each one to the owner", async () => {
+    seedConnectionWatches("grant-ask", "ask");
+    const review = vi.fn(async () => policyReviewResult("allow"));
+    const service = serviceFor("allow", { review });
+    const created = await service.create(
+      { kind: "connection" as const, grantId: "grant-ask" },
+      { condition: CONDITION, reaction: REACTION, idempotencyKey: "fictional-connection-ask" },
+      compiled(),
+    );
+    expect(review).not.toHaveBeenCalled();
+    expect(created.status).toBe("pending_approval");
+    expect(getSubscriptionApproval(db, created.approval!.id)).toMatchObject({
+      resolvedBy: null,
+      privacyReview: null,
+    });
+    await expect(service.reevaluatePendingWatchPolicies()).resolves.toBe(0);
+    expect(review).not.toHaveBeenCalled();
+  });
+
+  it("lets the policy deny a connection's watch", async () => {
+    seedConnectionWatches("grant-deny", "policy");
+    const service = serviceFor("deny");
+    const created = await service.create(
+      { kind: "connection" as const, grantId: "grant-deny" },
+      { condition: CONDITION, reaction: REACTION, idempotencyKey: "fictional-connection-deny" },
+      compiled(),
+    );
+    expect(created.status).toBe("denied");
+  });
+
   it("denies a watch whose existence disclosure the policy denies", async () => {
     const service = serviceFor("deny");
     const created = await service.create(
-      { deviceId, tokenId: null },
+      { kind: "device" as const, deviceId, tokenId: null },
       { condition: CONDITION, reaction: REACTION, idempotencyKey: "fictional-policy-denies" },
       compiled(),
     );
@@ -450,7 +522,7 @@ describe("SubscriptionService watch privacy policy", () => {
       .mockRejectedValueOnce(new Error("fictional reviewer outage"))
       .mockResolvedValue(policyReviewResult("allow"));
     const service = serviceFor("allow", { review });
-    const caller = { deviceId, tokenId: null };
+    const caller = { kind: "device" as const, deviceId, tokenId: null };
     const created = await service.create(
       caller,
       {
@@ -468,7 +540,7 @@ describe("SubscriptionService watch privacy policy", () => {
   it("does not re-review an idempotent create replay", async () => {
     const review = vi.fn(async () => policyReviewResult("allow"));
     const service = serviceFor("allow", { review });
-    const caller = { deviceId, tokenId: null };
+    const caller = { kind: "device" as const, deviceId, tokenId: null };
     const request = {
       condition: CONDITION,
       reaction: REACTION,
@@ -486,7 +558,7 @@ describe("SubscriptionService watch privacy policy", () => {
     // changed condition gets a record — and its own approval.
     const review = vi.fn(async () => policyReviewResult("allow"));
     const service = serviceFor("allow", { review });
-    const caller = { deviceId, tokenId: null };
+    const caller = { kind: "device" as const, deviceId, tokenId: null };
     const created = await service.create(
       caller,
       { condition: CONDITION, reaction: REACTION, idempotencyKey: "fictional-policy-revise" },
@@ -508,7 +580,7 @@ describe("SubscriptionService watch privacy policy", () => {
   it("reviews a reused workflow with its cumulative Answer disclosure", async () => {
     const review = vi.fn(async () => policyReviewResult("allow"));
     const service = serviceFor("allow", { review });
-    const caller = { deviceId, tokenId: null };
+    const caller = { kind: "device" as const, deviceId, tokenId: null };
     const first = await service.create(
       caller,
       {
@@ -576,7 +648,7 @@ describe("SubscriptionService watch privacy policy", () => {
       review: vi.fn(async () => policyReviewResult("allow")),
       writeGate,
     });
-    const caller = { deviceId, tokenId: null };
+    const caller = { kind: "device" as const, deviceId, tokenId: null };
 
     const created = await service.create(
       caller,
@@ -618,7 +690,7 @@ describe("SubscriptionService watch privacy policy", () => {
     };
     const review = vi.fn(async () => policyReviewResult("allow"));
     const service = serviceFor("allow", { review, writeGate });
-    const caller = { deviceId, tokenId: null };
+    const caller = { kind: "device" as const, deviceId, tokenId: null };
 
     const created = await service.create(
       caller,
@@ -649,7 +721,7 @@ describe("SubscriptionService watch privacy policy", () => {
   it("re-reviews a live watch after a policy revision revokes its old grant", async () => {
     const review = vi.fn(async () => policyReviewResult("allow"));
     const service = serviceFor("allow", { review });
-    const caller = { deviceId, tokenId: null };
+    const caller = { kind: "device" as const, deviceId, tokenId: null };
     const created = await service.create(
       caller,
       {

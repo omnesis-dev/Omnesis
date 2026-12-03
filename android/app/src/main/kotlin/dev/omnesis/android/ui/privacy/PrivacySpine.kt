@@ -935,16 +935,24 @@ internal fun PrivacyReviewCard(
 /** Opens one policy family's document, by id and by the name the caller has for it. */
 internal typealias PrivacyPolicyOpener = (familyId: String, name: String?) -> Unit
 
+@Composable
+private fun PrivacyReviewedUnderPolicyRow(review: PrivacyExchangeReview?, onOpenPolicy: PrivacyPolicyOpener?) =
+    PrivacyReviewedUnderPolicyRow(review?.policyFamilyId, review?.policyFamilyName, onOpenPolicy)
+
 /**
- * The policy this exchange was judged under, as a row into its document. Absent when the
- * record predates policy families, and on surfaces that offer no way to open a policy —
- * a row that goes nowhere would only claim to.
+ * The policy a review was judged under, as a row into its document. Absent when the record
+ * predates policy families, and on surfaces that offer no way to open a policy — a row that
+ * goes nowhere would only claim to.
  */
 @Composable
-private fun PrivacyReviewedUnderPolicyRow(review: PrivacyExchangeReview?, onOpenPolicy: PrivacyPolicyOpener?) {
-    val familyId = review?.policyFamilyId?.trim()?.takeIf { it.isNotEmpty() } ?: return
+internal fun PrivacyReviewedUnderPolicyRow(
+    policyFamilyId: String?,
+    policyFamilyName: String?,
+    onOpenPolicy: PrivacyPolicyOpener?,
+) {
+    val familyId = policyFamilyId?.trim()?.takeIf { it.isNotEmpty() } ?: return
     if (onOpenPolicy == null) return
-    val name = review.policyFamilyName?.trim()?.takeIf { it.isNotEmpty() }
+    val name = policyFamilyName?.trim()?.takeIf { it.isNotEmpty() }
     val c = OmTheme.colors
     Row(
         Modifier

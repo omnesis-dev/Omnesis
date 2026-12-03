@@ -846,5 +846,40 @@ private fun DataAndPrivacyStep(
                 warning = true,
             ) { update(form.copy(answerRelease = AccessAnswerReleaseChoice.UNREVIEWED)) }
         }
+        if (form.showsWatches(answerOn)) {
+            HorizontalDivider(color = OmTheme.colors.border)
+            AnswerWatches(form, overview, update)
+        }
     }
+}
+
+/**
+ * Whether Answer's connections may keep watches: ask Omnesis to tell them when something
+ * happens. Checking it lets the privacy policy decide each watch, and the choice beneath it can
+ * instead bring every watch to the owner; unchecking removes the option. Watches need Answer over
+ * every source, so the box is disabled, with the reason, while Answer is narrower and watches are
+ * off; with watches on, a narrower Answer shows the refusal.
+ */
+@Composable
+private fun AnswerWatches(
+    form: AccessAuthorizationForm,
+    overview: AccessOverview,
+    update: (AccessAuthorizationForm) -> Unit,
+) {
+    val blocked = !form.answerReadsEverySource(overview) && !form.keepsWatches
+    SectionTitle("Watches")
+    CapabilityCard(
+        "Let agents keep watches",
+        if (blocked) AccessAuthorizationForm.WATCHES_BLOCKED_DETAIL else AccessAuthorizationForm.WATCHES_DETAIL,
+        form.keepsWatches,
+        locked = blocked,
+    ) { update(form.withKeepsWatches(it)) }
+    if (form.keepsWatches) {
+        AccessAuthorizationForm.WATCH_APPROVAL_OPTIONS.forEach { option ->
+            RadioCard(option.title, option.detail, form.watches == option.value) {
+                update(form.copy(watches = option.value))
+            }
+        }
+    }
+    form.watchesError(answerOn = true, overview = overview)?.let { FieldError(it) }
 }

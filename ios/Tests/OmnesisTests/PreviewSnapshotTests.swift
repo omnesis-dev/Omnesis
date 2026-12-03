@@ -8091,6 +8091,84 @@ final class PreviewSnapshotTests: XCTestCase {
         )
     }
 
+    /// A watch owned by a connected app names the connection where a
+    /// device-owned one names its owner device.
+    func testPrivacySubscriptionApprovalConnectedApp() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalConnectionDetail
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(
+            view,
+            name: "111tsf-privacy-subscription-connected-app",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// A watch whose agent supplied a Claude task shows the task by its
+    /// trigger id, quotes the instructions the agent saved, and approves the
+    /// watch and the task together.
+    func testPrivacySubscriptionApprovalClaudeTask() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalClaudeTaskDetail
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(
+            view,
+            name: "111tsfb-privacy-subscription-claude-task",
+            size: CGSize(width: 393, height: 1900)
+        )
+    }
+
+    /// The privacy policy allowed the watch: its check, and no actions.
+    func testPrivacySubscriptionApprovalPolicyAllowed() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalPolicyAllowedDetail
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(
+            view,
+            name: "111tsg-privacy-subscription-policy-allowed",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// The privacy policy brought the watch to the owner: its check, then the decision.
+    func testPrivacySubscriptionApprovalPolicyAsked() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalPolicyAskedDetail
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(
+            view,
+            name: "111tsh-privacy-subscription-policy-asked",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// The privacy policy refused the watch: its check, and no actions.
+    func testPrivacySubscriptionApprovalPolicyRefused() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalPolicyRefusedDetail
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(
+            view,
+            name: "111tsi-privacy-subscription-policy-refused",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
     func testPrivacySubscriptionApprovalLoading() {
         let view = NavigationStack {
             PrivacySubscriptionApprovalDetailView(previewLoading: true)
@@ -8133,7 +8211,7 @@ final class PreviewSnapshotTests: XCTestCase {
             menuOpen: .constant(false),
             previewExchanges: PreviewMocks.privacyExchangeFeed,
             previewNextCursor: "activity-next",
-            previewSubscriptionApprovals: [PreviewMocks.subscriptionApproval],
+            previewSubscriptionApprovals: [PreviewMocks.subscriptionApproval, PreviewMocks.subscriptionApprovalReviewed],
             previewReviewerHealth: PreviewMocks.privacyReviewerHealthAttention
         )
         .environment(AppStore.preview())
@@ -10212,6 +10290,64 @@ final class PreviewSnapshotTests: XCTestCase {
             .environment(AppStore.preview()),
             name: "193h-access-authorization-policy-link",
             size: CGSize(width: 393, height: 1200)
+        )
+    }
+
+    /// Answer's watches box where Omnesis Lab's Watches is on, checked with
+    /// Answer over every source: the privacy policy decides each watch.
+    func testAccessAuthorizationWatches() {
+        snapshot(
+            AccessAuthorizationSheet(
+                previewRequest: PreviewMocks.accessAuthorizationRequest,
+                overview: PreviewMocks.accessOverview,
+                mode: .watches
+            )
+            .environment(AppStore.preview()),
+            name: "193i-access-authorization-watches",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// The watches box disabled, with the reason, while Answer is narrower
+    /// than every source.
+    func testAccessAuthorizationWatchesBlocked() {
+        snapshot(
+            AccessAuthorizationSheet(
+                previewRequest: PreviewMocks.accessAuthorizationRequest,
+                overview: PreviewMocks.accessOverview,
+                mode: .watchesBlocked
+            )
+            .environment(AppStore.preview()),
+            name: "193j-access-authorization-watches-blocked",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// The review's line under Answer for a grant that keeps watches.
+    func testAccessAuthorizationWatchesReview() {
+        snapshot(
+            AccessAuthorizationSheet(
+                previewRequest: PreviewMocks.accessAuthorizationRequest,
+                overview: PreviewMocks.accessOverview,
+                mode: .watchesReview
+            )
+            .environment(AppStore.preview()),
+            name: "193k-access-authorization-watches-review",
+            size: CGSize(width: 393, height: 800)
+        )
+    }
+
+    /// The watches box checked with "Ask me for every watch" chosen beneath it.
+    func testAccessAuthorizationWatchesAsk() {
+        snapshot(
+            AccessAuthorizationSheet(
+                previewRequest: PreviewMocks.accessAuthorizationRequest,
+                overview: PreviewMocks.accessOverview,
+                mode: .watchesAsk
+            )
+            .environment(AppStore.preview()),
+            name: "193l-access-authorization-watches-ask",
+            size: CGSize(width: 393, height: 1500)
         )
     }
 

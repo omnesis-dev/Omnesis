@@ -25,6 +25,7 @@ export type TestGrantRule =
       capability: "answer";
       sources: { mode: "all" | "allowlist" | "denylist"; sourceIds: string[] };
       release: { mode: "reviewed"; policyFamilyId: string } | { mode: "unreviewed" };
+      watches?: "off" | "policy" | "ask";
     };
 
 export interface OAuthE2EGateway {
@@ -365,11 +366,18 @@ export async function authorizeMcpClient(
     grantName: string;
     credentialLabel: string;
     capabilities: TestGrantCapability[];
+    /**
+     * Whether the shorthand's Answer rule lets the connection keep watches:
+     * `ask` holds each one for the owner, `policy` lets the privacy policy decide.
+     */
+    watches?: "ask" | "policy";
     /** Exact V2 rules. Omit to retain the all-sources V1 test shorthand. */
     rules?: TestGrantRule[];
     approval?: "short-code" | "authenticated-popup";
     existingGrantId?: string;
     executionBinding?: { deviceToken: string; harness: "openclaw" | "hermes" };
+    /** Capabilities the authorized client declares on every request, such as MCP Events. */
+    clientCapabilities?: Record<string, unknown>;
     client?: {
       redirectUrl: string;
       clientName: string;
@@ -434,7 +442,9 @@ export async function authorizeMcpClient(
             grantName: input.grantName,
             rules:
               input.rules ??
-              rulesForCapabilities(input.capabilities, overview.defaultPolicyFamilyId),
+              rulesForCapabilities(input.capabilities, overview.defaultPolicyFamilyId, {
+                ...(input.watches ? { watches: input.watches } : {}),
+              }),
             credentialLabel: input.credentialLabel,
             expiresAt: null,
           },
@@ -475,7 +485,7 @@ export async function authorizeMcpClient(
       throw new Error("The approved principal, grant, and credential were not visible in Portal.");
     }
     const transport = transportFor(mcpOrigin(gateway), provider);
-    const client = clientFor("omnesis-oauth-authorized");
+    const client = clientFor("omnesis-oauth-authorized", input.clientCapabilities);
     try {
       await client.connect(transport);
     } catch (error) {
@@ -591,10 +601,14 @@ export async function updateAccessGrant(
   return result.grant.revision;
 }
 
-export function clientFor(name: string): Client {
+export function clientFor(name: string, capabilities?: Record<string, unknown>): Client {
   return new Client(
     { name, version: "1.0.0" },
-    { versionNegotiation: { mode: { pin: "2026-07-28" } }, defaultCacheTtlMs: 0 },
+    {
+      versionNegotiation: { mode: { pin: "2026-07-28" } },
+      defaultCacheTtlMs: 0,
+      ...(capabilities ? { capabilities: capabilities as never } : {}),
+    },
   );
 }
 
@@ -771,9 +785,10 @@ export async function completeOAuthAuthorization(
 export function rulesForCapabilities(
   capabilities: TestGrantCapability[],
   defaultPolicyFamilyId: string | undefined,
+  options: { watches?: "ask" | "policy" } = {},
 ): TestGrantRule[] {
   return capabilities.map((capability): TestGrantRule => {
-    if (capability === "direct" || capability === "notes") {
+    if (capability !== "answer") {
       return { capability, sources: { mode: "all", sourceIds: [] } };
     }
     if (!defaultPolicyFamilyId) {
@@ -783,6 +798,7 @@ export function rulesForCapabilities(
       capability: "answer",
       sources: { mode: "all", sourceIds: [] },
       release: { mode: "reviewed", policyFamilyId: defaultPolicyFamilyId },
+      ...(options.watches ? { watches: options.watches } : {}),
     };
   });
 }

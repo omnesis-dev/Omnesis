@@ -446,6 +446,7 @@ describe("agent search v2 enrollment and compatibility", () => {
           releaseMode: null,
           policyFamilyId: null,
           policyRevision: null,
+          watches: "off",
           privacyPolicy: null,
         },
       ],

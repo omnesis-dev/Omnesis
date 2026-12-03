@@ -86,6 +86,91 @@ test.each(versions)(
   },
 );
 
+test.each(versions)(
+  "repairs released %s homes while preserving their ordinary nested config bind",
+  (version) => {
+    const configRoot = `${HOME}/.config/omnesis`;
+    const text = fixture(version).replaceAll("/srv/fixture-omnesis", configRoot);
+    const project = resolved(text);
+    expect(project.services.gateway!.environment!.OMNESIS_CONFIG_DIR).toBe(configRoot);
+    expect(project.services.collector!.environment!.OMNESIS_CONFIG_DIR).toBe(
+      `${configRoot}/collector`,
+    );
+    const result = patchDockerDaemonHomes(text, project)!;
+    expect(result?.services).toEqual(["gateway", "collector"]);
+    const before = parseYaml(text);
+    const after = parseYaml(result.text);
+    for (const name of result.services) {
+      expect(after.services[name].tmpfs).toEqual([
+        `${HOME}:uid=12345,gid=23456,mode=0700,size=16m`,
+      ]);
+      expect(after.services[name].volumes).toEqual(before.services[name].volumes);
+      delete after.services[name].tmpfs;
+    }
+    expect(after).toEqual(before);
+    expect(patchDockerDaemonHomes(result.text, resolved(result.text))).toBeNull();
+  },
+);
+
+test.each([
+  "different bind source",
+  "named volume",
+  "unknown mount kind",
+  "home mount",
+  "parent mount",
+  "unrelated child mount",
+  "neighboring config path",
+  "missing config path",
+  "additional custom child mount",
+  "additional custom tmpfs",
+])("preserves the custom home arrangement: %s", (kind) => {
+  const configRoot = `${HOME}/.config/omnesis`;
+  const text = fixture().replaceAll("/srv/fixture-omnesis", configRoot);
+  const project = resolved(text);
+  for (const service of Object.values(project.services)) {
+    if (!service.volumes?.length) continue;
+    const mount = service.volumes[0]!;
+    switch (kind) {
+      case "different bind source":
+        mount.source = "/srv/other-config";
+        break;
+      case "named volume":
+        mount.type = "volume";
+        mount.source = "fixture_config";
+        break;
+      case "unknown mount kind":
+        delete mount.type;
+        break;
+      case "home mount":
+        mount.source = mount.target = HOME;
+        break;
+      case "parent mount":
+        mount.source = mount.target = "/home";
+        break;
+      case "unrelated child mount":
+        mount.source = mount.target = `${HOME}/.ssh`;
+        break;
+      case "neighboring config path":
+        service.environment!.OMNESIS_CONFIG_DIR = `${configRoot}-other`;
+        break;
+      case "missing config path":
+        delete service.environment!.OMNESIS_CONFIG_DIR;
+        break;
+      case "additional custom child mount":
+        service.volumes.push({
+          type: "bind",
+          source: `${HOME}/.ssh`,
+          target: `${HOME}/.ssh`,
+        });
+        break;
+      case "additional custom tmpfs":
+        service.tmpfs = [`${HOME}/.cache:size=64m`];
+        break;
+    }
+  }
+  expect(patchDockerDaemonHomes(text, project)).toBeNull();
+});
+
 test.each(["10001:10001", "10001:34567", undefined])(
   "preserves an already-working default image identity (%s)",
   (identity) => {

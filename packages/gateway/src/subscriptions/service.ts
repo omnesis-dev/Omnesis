@@ -5,7 +5,9 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   MAX_SUBSCRIPTION_EXPIRY_MS,
   type CreateSubscriptionRequest,
+  type SubscriptionApprovalDestination,
   type SubscriptionApprovalDetail,
+  type SubscriptionApprovalInstructions,
   type SubscriptionApprovalSummary,
   type SubscriptionDetail,
   type SubscriptionFiringSummary,
@@ -15,7 +17,7 @@ import {
   type SubscriptionInterpretation,
   type SubscriptionWatchGrounding,
 } from "@omnesis/types";
-import { createLogger, tryDeviceId } from "@omnesis/core";
+import { assertNever, createLogger, tryDeviceId } from "@omnesis/core";
 import { getDevice } from "../data/repositories/DeviceRepository.js";
 import { loadWorkflowCumulativeDisclosure } from "../privacy/store.js";
 import { reviewedPolicyFamily } from "../privacy/reviewer.js";
@@ -32,21 +34,22 @@ import {
   getSubscriptionById,
   getSubscriptionCompiledPlan,
   getSubscriptionFiring,
-  getSubscriptionForDevice,
+  getSubscriptionForOwner,
   getSubscriptionForRequest,
   listAllSubscriptions,
   listPendingOperatorWatchApprovalIds,
   listSubscriptionApprovalPage,
   listSubscriptionApprovals,
   listSubscriptionFirings,
-  listSubscriptionsForDevice,
-  subscriptionOwnerId,
+  listSubscriptionsForOwner,
+  subscriptionOwnerIdOf,
   SubscriptionCursorError,
   type TrustedSubscriptionDetail,
   type TrustedSubscriptionFiringDetail,
   type SubscriptionApprovalPage,
   validateSubscriptionFiringAnswerAuthority,
 } from "./store-queries.js";
+import { watchKeeperApproval, type HostWatchAgent } from "./host-watch-agent.js";
 import {
   parseStoredSubscriptionJson,
   storedSubscriptionCompiledPlanCodec,
@@ -59,6 +62,7 @@ import type { Db } from "../data/types.js";
 import type {
   SubscriptionApprovalResolvedBy,
   SubscriptionFiringAnswerAuthority,
+  SubscriptionOwner,
   WorkflowOutcomeStatus,
 } from "./store-types.js";
 import type { PrivacyCumulativeDisclosure, PrivacyPolicyDocument } from "@omnesis/types/privacy";
@@ -131,6 +135,30 @@ export interface SubscriptionServiceDeps {
    * for, decided or revoked. Called after the write committed.
    */
   onApprovalsChanged?: () => void;
+  /**
+   * Whether a connection's watch carries a destination its agent supplied
+   * that only the owner may confirm. Such a watch waits for the owner, never
+   * the privacy policy.
+   */
+  watchDestinationAwaitsOwner?: (watchId: string) => boolean;
+  /** The destination an agent supplied for a watch, for its approval to show. */
+  watchDestination?: (watchId: string) => SubscriptionApprovalDestination | null;
+  /**
+   * What a connection's watch says to do when it fires, for its approval to
+   * show and its privacy review to read; null when it says nothing.
+   */
+  watchInstructions?: (watchId: string) => SubscriptionApprovalInstructions | null;
+  /** Whether a connection may be named as the one allowed to ask about a watch's firings. */
+  isAskConnection?: (grantId: string) => boolean;
+  /**
+   * Confirm the destination an agent supplied for a watch, naming the
+   * connection allowed to ask about its firings. False when none waits.
+   */
+  confirmWatchDestination?: (input: {
+    watchId: string;
+    askGrantId: string;
+    actorTokenId: string | null;
+  }) => Promise<boolean>;
   now?: () => number;
   id?: () => string;
 }
@@ -140,9 +168,63 @@ export interface SubscriptionApprovalResolver {
   tokenId: string | null;
 }
 
-export interface SubscriptionCaller {
-  deviceId: string;
-  tokenId: string | null;
+/**
+ * Approving a watch together with the destination its agent supplied: the
+ * owner saw the task on the request and confirms it in the same decision.
+ * Without it the task keeps waiting for the owner on the watch's page.
+ */
+export interface SubscriptionApprovalTaskConfirmation {
+  /** The connection allowed to ask; the one the request shows when absent. */
+  askGrantId?: string;
+}
+
+/** A paired agent device, calling with the token it authenticated with. */
+export interface DeviceSubscriptionCaller {
+  readonly kind: "device";
+  readonly deviceId: string;
+  readonly tokenId: string | null;
+}
+
+/** A connected app: an MCP client holding an access grant, with no paired device. */
+export interface ConnectionSubscriptionCaller {
+  readonly kind: "connection";
+  readonly grantId: string;
+  /** The agent host's agent calling, which reaches only the records kept for it. */
+  readonly agent?: HostWatchAgent;
+}
+
+/**
+ * Whoever is managing their own records. Every record is owned by exactly one
+ * device or one connection, and a caller only ever reaches its own.
+ */
+export type SubscriptionCaller = DeviceSubscriptionCaller | ConnectionSubscriptionCaller;
+
+/** The owner a caller's records are scoped to. */
+export function subscriptionOwnerOf(caller: SubscriptionCaller): SubscriptionOwner {
+  switch (caller.kind) {
+    case "device":
+      return { kind: "device", deviceId: caller.deviceId };
+    case "connection":
+      return {
+        kind: "connection",
+        grantId: caller.grantId,
+        ...(caller.agent ? { agent: caller.agent } : {}),
+      };
+    default:
+      return assertNever(caller);
+  }
+}
+
+/** The owner of a record as a detail projection reports it. */
+function ownerOfDetail(subscription: SubscriptionDetail): SubscriptionOwner {
+  if (subscription.integrationDevice) {
+    return { kind: "device", deviceId: subscription.integrationDevice.id };
+  }
+  if (subscription.connection) {
+    const { grantId, agent } = subscription.connection;
+    return { kind: "connection", grantId, ...(agent ? { agent } : {}) };
+  }
+  throw new Error(`subscription ${subscription.id} has no owner`);
 }
 
 function fingerprint(value: unknown): string {
@@ -263,7 +345,7 @@ export class SubscriptionService {
    * are returned from the approved immutable subscription state, never from
    * request input.
    */
-  async authorizeFiringAnswer(caller: SubscriptionCaller, firingId: string) {
+  async authorizeFiringAnswer(caller: DeviceSubscriptionCaller, firingId: string) {
     if (!caller.tokenId) {
       throw new SubscriptionServiceError(
         "answer_authority_unavailable",
@@ -296,7 +378,7 @@ export class SubscriptionService {
    * firing, which is the only thing that has to be true.
    */
   async recordFiringOutcome(
-    caller: SubscriptionCaller,
+    caller: DeviceSubscriptionCaller,
     input: { firingId: string; status: WorkflowOutcomeStatus; report?: string },
   ): Promise<{ runs: number }> {
     if (!caller.tokenId) {
@@ -321,7 +403,7 @@ export class SubscriptionService {
     return { runs: result.runs };
   }
 
-  async finalizeCompletionEgress(caller: SubscriptionCaller, deliveryId: string) {
+  async finalizeCompletionEgress(caller: DeviceSubscriptionCaller, deliveryId: string) {
     if (!caller.tokenId || !this.deps.policyStore.path) {
       throw new SubscriptionServiceError(
         "answer_authority_unavailable",
@@ -346,7 +428,7 @@ export class SubscriptionService {
   }
 
   async finalizeFiringAnswerEgress(
-    caller: SubscriptionCaller,
+    caller: DeviceSubscriptionCaller,
     input: { firingId: string; taskId: string; ownerId: string; includeCitations?: boolean },
   ) {
     if (!caller.tokenId) {
@@ -418,13 +500,8 @@ export class SubscriptionService {
       workflowId: request.workflowId ?? null,
       expiresAt: request.expiresAt ?? null,
     });
-    const existing = getSubscriptionForRequest(
-      this.deps.db,
-      subscriptionOwnerId(caller.deviceId),
-      request.idempotencyKey,
-      caller.deviceId,
-      now,
-    );
+    const owner = subscriptionOwnerOf(caller);
+    const existing = getSubscriptionForRequest(this.deps.db, request.idempotencyKey, owner, now);
     if (existing) {
       if (existing.requestFingerprint !== requestFingerprint) {
         throw new SubscriptionServiceError(
@@ -441,8 +518,8 @@ export class SubscriptionService {
       id: subscriptionId,
       approvalId: `sapp_${this.id()}`,
       workflowId,
-      integrationDeviceId: caller.deviceId,
-      ownerId: subscriptionOwnerId(caller.deviceId),
+      owner,
+      ownerId: subscriptionOwnerIdOf(owner),
       clientRequestId: request.idempotencyKey,
       requestFingerprint,
       condition: request.condition,
@@ -465,7 +542,7 @@ export class SubscriptionService {
     if (result.outcome === "replayed") return result.subscription;
     if (result.outcome === "created") {
       // Reported once the policy had its say: it may already have decided the request.
-      const applied = await this.applyWatchPrivacyPolicy(caller, result.subscription, policy);
+      const applied = await this.applyWatchPrivacyPolicy(owner, result.subscription, policy);
       this.deps.onApprovalsChanged?.();
       return applied;
     }
@@ -474,13 +551,22 @@ export class SubscriptionService {
 
   /** Apply the ordinary privacy policy to this watch's existence disclosure. */
   private async applyWatchPrivacyPolicy(
-    caller: SubscriptionCaller,
+    owner: SubscriptionOwner,
     subscription: SubscriptionDetail,
     policy: PrivacyPolicyDocument,
   ): Promise<SubscriptionDetail> {
     const approvalId = subscription.approval?.id;
     if (!approvalId) return subscription;
-    if (!this.supportsPolicyDrivenWatches(subscription.integrationDevice.id)) {
+    if (this.ownerApprovesConnectionWatch(owner)) return subscription;
+    if (
+      this.recordWatchPasses(
+        subscription.id,
+        subscription.revision,
+        this.deps.watchDestinationAwaitsOwner,
+      )
+    )
+      return subscription;
+    if (!this.supportsPolicyDrivenWatches(owner)) {
       // A rolling plugin refresh updates this capability in place. Keep the
       // worklist eligible for another cheap scan so an already-pending watch
       // is reviewed as soon as the new hello lands, without a policy edit.
@@ -495,9 +581,11 @@ export class SubscriptionService {
     );
     let result: Awaited<ReturnType<WatchExistenceReviewer>>;
     try {
+      const instructions = this.instructionsOf(subscription.id, subscription.revision);
       result = await reviewer({
         condition: subscription.condition,
         interpretation: subscription.interpretation,
+        ...(instructions ? { instructions } : {}),
         categories: subscription.categories,
         expiresAt: subscription.expiresAt,
         policy: policy.policy,
@@ -573,7 +661,7 @@ export class SubscriptionService {
       log.info(
         `${subscription.id} ${result.decision === "allow" ? "activated" : "denied"} by privacy policy`,
       );
-      return this.get(caller, subscription.id);
+      return this.getForOwner(owner, subscription.id);
     }
     if (recorded.outcome === "terminal") {
       // Not a failure, and not pending either: the subscription left the
@@ -585,7 +673,7 @@ export class SubscriptionService {
       // reported the opposite of what happened on a subscription the operator
       // then found settled.
       log.info(`${subscription.id} left pending approval before its privacy review recorded`);
-      return this.get(caller, subscription.id);
+      return this.getForOwner(owner, subscription.id);
     }
     log.warn(
       `privacy policy could not resolve ${subscription.id}; approval stays pending: ${recorded.outcome}`,
@@ -620,13 +708,22 @@ export class SubscriptionService {
         )
         .get(approval.id)?.policy_revision;
       if (reviewedPolicy === policy.revision) continue;
-      if (!this.supportsPolicyDrivenWatches(approval.integrationDeviceId)) {
+      const owner: SubscriptionOwner | null = approval.integrationDevice
+        ? { kind: "device", deviceId: approval.integrationDevice.id }
+        : approval.connection
+          ? {
+              kind: "connection",
+              grantId: approval.connection.grantId,
+              ...(approval.connection.agent ? { agent: approval.connection.agent } : {}),
+            }
+          : null;
+      if (owner === null || this.ownerApprovesConnectionWatch(owner)) continue;
+      if (!this.supportsPolicyDrivenWatches(owner)) {
         waitingForCompatiblePlugin = true;
         continue;
       }
-      const caller = { deviceId: approval.integrationDeviceId, tokenId: null };
-      const subscription = this.get(caller, approval.subscriptionId);
-      const decided = await this.applyWatchPrivacyPolicy(caller, subscription, policy);
+      const subscription = this.getForOwner(owner, approval.subscriptionId);
+      const decided = await this.applyWatchPrivacyPolicy(owner, subscription, policy);
       if (decided.status !== "pending_approval") resolved += 1;
     }
     this.watchPolicyRevision = waitingForCompatiblePlugin ? null : policy.revision;
@@ -637,8 +734,42 @@ export class SubscriptionService {
     return resolved;
   }
 
-  private supportsPolicyDrivenWatches(deviceId: string): boolean {
-    const id = tryDeviceId(deviceId);
+  /**
+   * Whether a record's watch passes `check`: false for a record that is no
+   * Watch V2 anchor, or with no check to make.
+   */
+  private recordWatchPasses(
+    subscriptionId: string,
+    revision: number,
+    check: ((watchId: string) => boolean) | undefined,
+  ): boolean {
+    if (!check) return false;
+    const plan = getSubscriptionCompiledPlan(this.deps.db, subscriptionId, revision);
+    return plan !== null && isWatchV2Plan(plan) && check(plan.predicate.watchId);
+  }
+
+  /**
+   * Whether a connection's watch request waits for the owner rather than the
+   * privacy policy: its Answer rule asks for every watch, or no longer lets it
+   * keep watches at all.
+   */
+  private ownerApprovesConnectionWatch(owner: SubscriptionOwner): boolean {
+    return (
+      owner.kind === "connection" &&
+      watchKeeperApproval(this.deps.db, owner.grantId, owner.agent, this.now()) !== "policy"
+    );
+  }
+
+  /**
+   * Whether the privacy policy may decide this paired agent's watch requests:
+   * its plugin must understand a policy-decided watch, or it would be told
+   * nothing about a request decided without it.
+   */
+  private supportsPolicyDrivenWatches(owner: SubscriptionOwner): boolean {
+    if (owner.kind === "connection") {
+      return watchKeeperApproval(this.deps.db, owner.grantId, owner.agent, this.now()) === "policy";
+    }
+    const id = tryDeviceId(owner.deviceId);
     if (!id) return false;
     const device = getDevice(this.deps.db, id);
     return (
@@ -648,9 +779,10 @@ export class SubscriptionService {
   }
 
   /**
-   * Mint the record a Watch V2 watch needs in order to wake an agent.
+   * Mint the record a Watch V2 watch needs in order to wake an agent or tell a
+   * connected app.
    *
-   * Everything that makes a wake safe already exists here — a device to anchor
+   * Everything that makes a wake safe already exists here — an owner to anchor
    * capabilities on, an approval and a grant, an answer authority, a privacy
    * reviewer and an egress ledger. A V2 watch keeps a record among them rather
    * than growing a second copy, so a firing it produces travels the same
@@ -661,15 +793,18 @@ export class SubscriptionService {
    * - **Nothing is compiled.** The condition was authored as a DSL watch and
    *   is evaluated by the V2 runtime. The plan supplied is a descriptor naming
    *   that watch, not a program, and no trigger is armed for it.
-   * - **The approval is the operator's own act.** The DSL delivery block *is*
-   *   the grant: a person wrote which agent to wake and what to tell it. The
-   *   self-approval below is bookkeeping for that decision, the same authority
-   *   an operator watch is created under.
-   * - **It is anchored on the harness's device**, not the internal one, because
-   *   a wake is claimed and delivered over that device's own connection.
+   * - **Who asked decides the approval.** A watch the operator wrote
+   *   self-approves: the DSL delivery block *is* the grant, and the approval is
+   *   bookkeeping for that decision. A watch a paired integration asked for
+   *   waits for the privacy policy or the operator like any other request; one
+   *   a connection asked for waits for the operator.
+   * - **It is anchored on whom it tells**: the harness's own device, which
+   *   claims its wakes over its own connection, or the connection's access
+   *   grant, whose firings land in its MCP event log.
    */
   async createWatchV2Anchor(input: {
-    integrationDeviceId: string;
+    /** Whom the record wakes: a paired agent device, or a connection told through its event log. */
+    owner: SubscriptionOwner;
     watchId: string;
     watchName: string;
     /** The request the watch was written from — the whole answerable payload
@@ -710,7 +845,13 @@ export class SubscriptionService {
       },
     };
     const detail = await this.create(
-      { deviceId: input.integrationDeviceId, tokenId: null },
+      input.owner.kind === "device"
+        ? { kind: "device", deviceId: input.owner.deviceId, tokenId: null }
+        : {
+            kind: "connection",
+            grantId: input.owner.grantId,
+            ...(input.owner.agent ? { agent: input.owner.agent } : {}),
+          },
       {
         condition: { kind: "natural-language", description: summary },
         reaction: {
@@ -758,6 +899,10 @@ export class SubscriptionService {
     eventKey: string;
     evidenceDocumentIds: readonly string[];
     observation?: Record<string, unknown>;
+    /** The label a connection gave its watch, for the event a connection's record writes. */
+    label?: string;
+    /** The thread an agent host's agent asked from, for the same event. */
+    thread?: string;
     firedAt: number;
   }): Promise<{ fired: boolean }> {
     const policy = await this.deps.policyStore.get();
@@ -768,8 +913,11 @@ export class SubscriptionService {
       indexEventKey: input.eventKey,
       evidenceDocumentIds: [...input.evidenceDocumentIds],
       ...(input.observation ? { observation: input.observation } : {}),
+      ...(input.label === undefined ? {} : { label: input.label }),
+      ...(input.thread === undefined ? {} : { thread: input.thread }),
       policyRevision: policy.revision,
       firedAt: input.firedAt,
+      recordedAt: this.now(),
     });
     if (result.outcome === "fired") return { fired: true };
     if (result.outcome === "duplicate") return { fired: false };
@@ -877,7 +1025,7 @@ export class SubscriptionService {
   }
 
   list(caller: SubscriptionCaller): SubscriptionSummary[] {
-    return listSubscriptionsForDevice(this.deps.db, caller.deviceId);
+    return listSubscriptionsForOwner(this.deps.db, subscriptionOwnerOf(caller));
   }
 
   /** Whether this record's condition is a watch evaluated by the Watch V2 runtime. */
@@ -905,9 +1053,8 @@ export class SubscriptionService {
   ): SubscriptionDetail | null {
     const existing = getSubscriptionForRequest(
       this.deps.db,
-      subscriptionOwnerId(caller.deviceId),
       request.idempotencyKey,
-      caller.deviceId,
+      subscriptionOwnerOf(caller),
       this.now(),
     );
     if (!existing) return null;
@@ -927,12 +1074,11 @@ export class SubscriptionService {
   }
 
   get(caller: SubscriptionCaller, subscriptionId: string): SubscriptionDetail {
-    const subscription = getSubscriptionForDevice(
-      this.deps.db,
-      subscriptionId,
-      caller.deviceId,
-      this.now(),
-    );
+    return this.getForOwner(subscriptionOwnerOf(caller), subscriptionId);
+  }
+
+  private getForOwner(owner: SubscriptionOwner, subscriptionId: string): SubscriptionDetail {
+    const subscription = getSubscriptionForOwner(this.deps.db, subscriptionId, owner, this.now());
     if (!subscription) throw new SubscriptionServiceError("not_found", "Watch not found.");
     return subscription;
   }
@@ -986,7 +1132,7 @@ export class SubscriptionService {
       }
       const result = await this.deps.writeGate.setSubscriptionStatus({
         subscriptionId,
-        integrationDeviceId: caller.deviceId,
+        owner: subscriptionOwnerOf(caller),
         expectedRevision: patch.expectedRevision,
         status: patch.status,
         policyRevision: policy.revision,
@@ -1003,7 +1149,7 @@ export class SubscriptionService {
   async revoke(caller: SubscriptionCaller, subscriptionId: string): Promise<SubscriptionDetail> {
     const result = await this.deps.writeGate.revokeSubscription({
       subscriptionId,
-      integrationDeviceId: caller.deviceId,
+      owner: subscriptionOwnerOf(caller),
       revokedAt: this.now(),
     });
     if (result.outcome === "revoked") {
@@ -1066,22 +1212,89 @@ export class SubscriptionService {
     if (!approval) {
       throw new SubscriptionServiceError("not_found", "Watch approval not found.");
     }
-    return approval;
+    const deliverTo = this.destinationOf(approval);
+    const instructions = this.instructionsOf(approval.subscriptionId, approval.revision);
+    return {
+      ...approval,
+      ...(deliverTo ? { deliverTo } : {}),
+      ...(instructions ? { instructions } : {}),
+    };
   }
 
-  resolveApproval(
+  /** What a connection's watch says to do when it fires, read through its record's plan. */
+  private instructionsOf(
+    subscriptionId: string,
+    revision: number,
+  ): SubscriptionApprovalInstructions | null {
+    if (!this.deps.watchInstructions) return null;
+    const plan = getSubscriptionCompiledPlan(this.deps.db, subscriptionId, revision);
+    return plan !== null && isWatchV2Plan(plan)
+      ? this.deps.watchInstructions(plan.predicate.watchId)
+      : null;
+  }
+
+  private destinationOf(
+    approval: SubscriptionApprovalDetail,
+  ): SubscriptionApprovalDestination | null {
+    if (!this.deps.watchDestination || approval.connection === null) return null;
+    const plan = getSubscriptionCompiledPlan(
+      this.deps.db,
+      approval.subscriptionId,
+      approval.revision,
+    );
+    return plan !== null && isWatchV2Plan(plan)
+      ? this.deps.watchDestination(plan.predicate.watchId)
+      : null;
+  }
+
+  async resolveApproval(
     resolver: SubscriptionApprovalResolver,
     approvalId: string,
     decision: "approve" | "deny",
+    task?: SubscriptionApprovalTaskConfirmation,
   ): Promise<SubscriptionApprovalDetail> {
     // Reads through the decidable projection first: a device tap may only
     // resolve something that was actually asked of the operator.
-    this.getDecidableApproval(approvalId);
-    return this.resolve(
+    const approval = this.getDecidableApproval(approvalId);
+    const confirm = task ? this.taskToConfirm(approval, decision, task) : null;
+    const resolved = await this.resolve(
       { kind: "device", deviceId: resolver.deviceId, tokenId: resolver.tokenId },
       approvalId,
       decision,
     );
+    if (!confirm) return resolved;
+    // The approval is committed first, so a task that can no longer be
+    // confirmed leaves an approved watch whose task waits on its page.
+    await this.deps.confirmWatchDestination!({ ...confirm, actorTokenId: resolver.tokenId });
+    return this.getApproval(approvalId);
+  }
+
+  /**
+   * The task an approval confirms, checked before the approval is written: a
+   * request that shows a waiting task, approved, naming a live connection.
+   * Null when the task was already confirmed.
+   */
+  private taskToConfirm(
+    approval: SubscriptionApprovalDetail,
+    decision: "approve" | "deny",
+    task: SubscriptionApprovalTaskConfirmation,
+  ): { watchId: string; askGrantId: string } | null {
+    const destination = approval.deliverTo;
+    if (decision !== "approve" || !destination || !this.deps.confirmWatchDestination) {
+      throw new SubscriptionServiceError(
+        "invalid_update",
+        "Only approving a watch whose agent supplied a task confirms one.",
+      );
+    }
+    if (!destination.awaitingOwner) return null;
+    const askGrantId = task.askGrantId ?? destination.askGrantId ?? approval.connection?.grantId;
+    if (!askGrantId || !(this.deps.isAskConnection?.(askGrantId) ?? false)) {
+      throw new SubscriptionServiceError(
+        "invalid_update",
+        "Choose a connection that is still connected.",
+      );
+    }
+    return { watchId: destination.watchId, askGrantId };
   }
 
   private async resolve(
@@ -1192,7 +1405,7 @@ export class SubscriptionService {
     const subscription = this.getTrusted(subscriptionId);
     const result = await this.deps.writeGate.revokeSubscription({
       subscriptionId,
-      integrationDeviceId: subscription.integrationDevice.id,
+      owner: ownerOfDetail(subscription),
       revokedAt: this.now(),
       ...(reason === undefined ? {} : { reason }),
     });

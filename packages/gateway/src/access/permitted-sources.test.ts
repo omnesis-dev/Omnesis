@@ -50,6 +50,7 @@ function authorization(mode: "all" | "allowlist" | "denylist", sourceIds: string
         releaseMode: null,
         policyFamilyId: null,
         policyRevision: null,
+        watches: "off",
         privacyPolicy: null,
       },
     ],
