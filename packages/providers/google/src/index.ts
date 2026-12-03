@@ -231,6 +231,8 @@ export default defineProvider<GoogleContext>({
           extractAttachment: host?.extractAttachment,
           isTranscriptionVocabularyEnabled: host?.isTranscriptionVocabularyEnabled,
           indexDrafts: settings?.indexDrafts !== false,
+          draftIdentityPath: host ? join(host.stateDir, "gmail-draft-identities.json") : undefined,
+          configDir: host?.configDir,
         });
         return { sync: (cursor, opts) => source.sync(cursor, opts) };
       },
