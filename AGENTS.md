@@ -13,8 +13,9 @@ copies under `.claude/commands/` or `.claude/skills/`.
 
 Invoke a skill as `$skill-name` in Codex or `/skill-name` in Claude Code. The
 shared workflows are `omnesis-review`, `source-review`, `dev-annotations`,
-`latency-watch`, and `flaky-watch`. Agent-specific scheduling and delegation behavior is described
-inside the relevant skill.
+`latency-watch`, `flaky-watch`, and `release-candidate`. Use `release-candidate`
+to freeze a main commit, audit and qualify a release branch while main advances.
+Agent-specific scheduling and delegation behavior is described inside the relevant skill.
 
 ## Where to read what
 
@@ -22,6 +23,7 @@ All paths below are local files. Use `Read` (or `Grep` to find the right page), 
 
 | Topic                                                                                                                                                  | Where                               |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------- |
+| Release preparation, frozen candidates, patch branches and publication                                                                                 | `docs/releasing.md`                 |
 | Engineering conventions (façade splits, defineSource, zod-at-boundary, …) — read first when establishing or imitating a pattern                        | `docs/conventions.md`               |
 | iOS-specific agent rules (XcodeGen, device deploy, SwiftUI preview + snapshot self-critique loop, TestFlight) — read before editing anything in `ios/` | `ios/AGENTS.md` (= `ios/CLAUDE.md`) |
 | Public docs — what users see; update alongside behavior changes (see § Documentation maintenance)                                                      | `website/docs/`                     |
