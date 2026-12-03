@@ -848,7 +848,7 @@ describe("LexicalIndexService — rebuilding while queries are served", () => {
   let db: Database.Database;
 
   beforeEach(() => {
-    db = createIndexDatabase(`/tmp/omnesis-lexical-service-${randomUUID()}.db`);
+    db = createIndexDatabase(join(tmpdir(), `omnesis-lexical-service-${randomUUID()}.db`));
   });
   afterEach(() => closeTempDb(db));
 

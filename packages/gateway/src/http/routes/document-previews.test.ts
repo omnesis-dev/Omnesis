@@ -12,7 +12,9 @@
  * invented.
  */
 
+import { tmpdir } from "node:os";
 import { existsSync, rmSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
@@ -168,9 +170,9 @@ function upload(url: string, image = webp(), overrides: Record<string, unknown> 
 }
 
 beforeEach(async () => {
-  dbPath = `/tmp/omnesis-previews-test-${randomUUID()}.db`;
-  previewPath = `/tmp/omnesis-previews-test-${randomUUID()}.previews.db`;
-  analyticsPath = `/tmp/omnesis-previews-test-${randomUUID()}.duckdb`;
+  dbPath = join(tmpdir(), `omnesis-previews-test-${randomUUID()}.db`);
+  previewPath = join(tmpdir(), `omnesis-previews-test-${randomUUID()}.previews.db`);
+  analyticsPath = join(tmpdir(), `omnesis-previews-test-${randomUUID()}.duckdb`);
   db = createDatabase(dbPath);
   store = DocumentPreviewStore.open(previewPath, null);
   analyticsDb = new AnalyticsDb(analyticsPath);

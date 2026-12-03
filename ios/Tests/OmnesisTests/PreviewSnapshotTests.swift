@@ -4026,6 +4026,77 @@ final class PreviewSnapshotTests: XCTestCase {
         )
     }
 
+    // MARK: - Settings hierarchy
+
+    func testSettingsHierarchyOverview() {
+        snapshot(
+            SettingsView(initialDestination: .root, previewData: true)
+                .environment(PreviewMocks.settingsSourcesStore()),
+            name: "settings-hierarchy-overview",
+            size: CGSize(width: 393, height: 2300)
+        )
+    }
+
+    func testSettingsHierarchySources() {
+        for source in PhoneSourceSettings.allCases {
+            snapshot(
+                SettingsView(initialDestination: .source(source), previewData: true)
+                    .environment(PreviewMocks.settingsSourcesStore()),
+                name: "settings-manage-\(source.rawValue.components(separatedBy: ":")[0])",
+                size: CGSize(width: 393, height: source == .appleHealth ? 1800 : 1300)
+            )
+        }
+    }
+
+    func testSettingsHierarchySafari() {
+        snapshot(
+            SettingsView(initialDestination: .safari, previewData: true)
+                .environment(PreviewMocks.settingsSourcesStore()),
+            name: "settings-manage-safari",
+            size: CGSize(width: 393, height: 1300)
+        )
+    }
+
+    func testSettingsHierarchyDisabledSources() {
+        for source in PhoneSourceSettings.allCases {
+            let store = AppStore.preview(pairedDeviceId: "dev_iphone", appleHealthEnabled: false)
+            snapshot(
+                SettingsView(initialDestination: .source(source), previewData: true).environment(store),
+                name: "settings-manage-off-\(source.rawValue.components(separatedBy: ":")[0])",
+                size: CGSize(width: 393, height: 1300)
+            )
+        }
+    }
+
+    func testSettingsHierarchyStatusVariants() {
+        let health = PreviewMocks.localSourceStatus(sourceId: "apple-health:local", state: "syncing")
+        let movement = PreviewMocks.localSourceStatus(sourceId: "activity-segments:local", state: "error")
+        let photos = PreviewMocks.localSourceStatus(sourceId: "photos:local", state: "permission-degraded")
+        snapshot(
+            SettingsView(initialDestination: .root, previewData: true)
+                .environment(AppStore.preview(
+                    statusesBySource: [health.sourceId: health, movement.sourceId: movement, photos.sourceId: photos],
+                    pairedDeviceId: "dev_iphone",
+                    statusSnapshot: PreviewMocks.statusSnapshot,
+                    activitySegmentsEnabled: true,
+                    coreLocationVisitsEnabled: true,
+                    photosEnabled: true
+                )),
+            name: "settings-hierarchy-status-variants",
+            size: CGSize(width: 393, height: 2300)
+        )
+    }
+
+    func testSettingsHierarchyLargeText() {
+        snapshot(
+            SettingsView(initialDestination: .source(.photos), previewData: true)
+                .environment(PreviewMocks.settingsSourcesStore())
+                .dynamicTypeSize(.accessibility2),
+            name: "settings-manage-photos-large-text",
+            size: CGSize(width: 393, height: 2000)
+        )
+    }
+
     // MARK: - Settings
 
     func testSettingsConnected() async throws {
@@ -4133,7 +4204,8 @@ final class PreviewSnapshotTests: XCTestCase {
         )
         snapshot(
             SettingsView(initialDestination: .root, previewData: true).environment(store),
-            name: "50c-settings-source-status-loading"
+            name: "50c-settings-source-status-loading",
+            size: CGSize(width: 393, height: 2000)
         )
     }
 
@@ -4164,7 +4236,8 @@ final class PreviewSnapshotTests: XCTestCase {
         )
         snapshot(
             SettingsView(initialDestination: .root, previewData: true).environment(store),
-            name: "50d-settings-source-status-syncing"
+            name: "50d-settings-source-status-syncing",
+            size: CGSize(width: 393, height: 2000)
         )
     }
 
@@ -4213,7 +4286,8 @@ final class PreviewSnapshotTests: XCTestCase {
         )
         snapshot(
             SettingsView(initialDestination: .root, previewData: true).environment(store),
-            name: "52-settings-apple-health-disabled"
+            name: "52-settings-apple-health-disabled",
+            size: CGSize(width: 393, height: 2300)
         )
     }
 
@@ -4739,11 +4813,11 @@ final class PreviewSnapshotTests: XCTestCase {
             }
             .listRowBackground(Theme.bgSecondary)
             Section("Photos") {
-                PhoneSetupWhatsSent(copy: PhotosSetupStep.copy, isExpanded: true)
+                PhoneSetupLedgerView(ledger: PhotosSetupStep.copy.ledger!, style: .plain)
             }
             .listRowBackground(Theme.bgSecondary)
             Section("Movement") {
-                PhoneSetupWhatsSent(copy: MovementSetupStep.copy)
+                PhoneSetupLedgerView(ledger: MovementSetupStep.copy.ledger!, style: .plain)
             }
             .listRowBackground(Theme.bgSecondary)
         }
@@ -4974,22 +5048,6 @@ final class PreviewSnapshotTests: XCTestCase {
         )
     }
 
-    func testSettingsDeveloperMode() {
-        // Paired to a gateway in developer mode: the Gateway section grows a
-        // "Health sample probe" entry under Configure Devices. Tall canvas so
-        // the render reaches that row — on the default one it sits below the
-        // fold and the case would assert nothing.
-        let store = AppStore.preview(
-            statusSnapshot: PreviewMocks.statusSnapshotDeveloper,
-            indexStats: PreviewMocks.indexStats
-        )
-        snapshot(
-            SettingsView(initialDestination: .root, previewData: true).environment(store),
-            name: "193-settings-developer-mode",
-            size: CGSize(width: 393, height: 1300)
-        )
-    }
-
     func testSettingsPhotosEnabledFooter() {
         // Photos on: its section's footer carries the leave-the-source copy.
         // Tall canvas so the render reaches the Photos section at the bottom.
@@ -5007,33 +5065,6 @@ final class PreviewSnapshotTests: XCTestCase {
             name: "193b-settings-photos-enabled",
             size: CGSize(width: 393, height: 1300)
         )
-    }
-
-    func testHealthSampleProbe() {
-        // The developer probe: samples grouped per HealthKit type, uuid + end
-        // date in monospace, Copy all in the toolbar, and a read-access
-        // request at the foot of the list — a type with no grant reads the
-        // same as a type with no data. Then the empty state, which names both
-        // causes, and the same screen mid-request.
-        let store = AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotDeveloper)
-        let populated = NavigationStack {
-            HealthSampleProbeView(previewRows: PreviewMocks.healthSampleProbeRows)
-        }
-        // Tall canvas so the render reaches the request section under the
-        // last type group.
-        snapshot(
-            populated.environment(store),
-            name: "194-health-sample-probe",
-            size: CGSize(width: 393, height: 1100)
-        )
-        let empty = NavigationStack {
-            HealthSampleProbeView(previewRows: [])
-        }
-        snapshot(empty.environment(store), name: "194b-health-sample-probe-empty")
-        let requesting = NavigationStack {
-            HealthSampleProbeView(previewRows: [], previewRequesting: true)
-        }
-        snapshot(requesting.environment(store), name: "194c-health-sample-probe-requesting")
     }
 
     // MARK: - HomeView (full app shell)
@@ -8060,6 +8091,84 @@ final class PreviewSnapshotTests: XCTestCase {
         )
     }
 
+    /// A watch owned by a connected app names the connection where a
+    /// device-owned one names its owner device.
+    func testPrivacySubscriptionApprovalConnectedApp() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalConnectionDetail
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(
+            view,
+            name: "111tsf-privacy-subscription-connected-app",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// A watch whose agent supplied a Claude task shows the task by its
+    /// trigger id, quotes the instructions the agent saved, and approves the
+    /// watch and the task together.
+    func testPrivacySubscriptionApprovalClaudeTask() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalClaudeTaskDetail
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(
+            view,
+            name: "111tsfb-privacy-subscription-claude-task",
+            size: CGSize(width: 393, height: 1900)
+        )
+    }
+
+    /// The privacy policy allowed the watch: its check, and no actions.
+    func testPrivacySubscriptionApprovalPolicyAllowed() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalPolicyAllowedDetail
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(
+            view,
+            name: "111tsg-privacy-subscription-policy-allowed",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// The privacy policy brought the watch to the owner: its check, then the decision.
+    func testPrivacySubscriptionApprovalPolicyAsked() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalPolicyAskedDetail
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(
+            view,
+            name: "111tsh-privacy-subscription-policy-asked",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// The privacy policy refused the watch: its check, and no actions.
+    func testPrivacySubscriptionApprovalPolicyRefused() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalPolicyRefusedDetail
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(
+            view,
+            name: "111tsi-privacy-subscription-policy-refused",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
     func testPrivacySubscriptionApprovalLoading() {
         let view = NavigationStack {
             PrivacySubscriptionApprovalDetailView(previewLoading: true)
@@ -8102,7 +8211,7 @@ final class PreviewSnapshotTests: XCTestCase {
             menuOpen: .constant(false),
             previewExchanges: PreviewMocks.privacyExchangeFeed,
             previewNextCursor: "activity-next",
-            previewSubscriptionApprovals: [PreviewMocks.subscriptionApproval],
+            previewSubscriptionApprovals: [PreviewMocks.subscriptionApproval, PreviewMocks.subscriptionApprovalReviewed],
             previewReviewerHealth: PreviewMocks.privacyReviewerHealthAttention
         )
         .environment(AppStore.preview())
@@ -9258,14 +9367,12 @@ final class PreviewSnapshotTests: XCTestCase {
     func testSafariCaptureSettingsStates() {
         struct SafariCase {
             let status: SafariCaptureStatus
-            var expanded = false
             var outcome: SafariCaptureConfirmation?
-            var height: CGFloat = 620
+            var height: CGFloat = 1300
             let name: String
         }
         let cases = [
             SafariCase(status: .ready, name: "ready"),
-            SafariCase(status: .ready, expanded: true, height: 860, name: "whats-sent"),
             SafariCase(status: .preparing, name: "connecting"),
             SafariCase(status: .blocked(.confirmWithPasskey), name: "confirm-with-passkey"),
             SafariCase(status: .blocked(.confirmWithPasskey), outcome: .cancelled, name: "passkey-page-closed"),
@@ -9280,7 +9387,6 @@ final class PreviewSnapshotTests: XCTestCase {
                 SafariCaptureSettingsSection(
                     pairing: nil,
                     status: safariCase.status,
-                    showsWhatsSent: safariCase.expanded,
                     outcome: safariCase.outcome
                 )
             }
@@ -9549,8 +9655,8 @@ final class PreviewSnapshotTests: XCTestCase {
 
     func testPendingNotesDiagnosticSheetPopulated() {
         let store = AppStore.preview()
-        store.notes.installPreviewState(pending: PreviewMocks.pendingNotes)
-        snapshot(
+        PreviewMocks.installVoiceRecovery(in: store)
+        voiceSnapshot(
             PendingNotesDiagnosticSheet().environment(store),
             name: "145-unsent-notes-diagnostics",
             size: CGSize(width: 393, height: 852)
@@ -10184,6 +10290,64 @@ final class PreviewSnapshotTests: XCTestCase {
             .environment(AppStore.preview()),
             name: "193h-access-authorization-policy-link",
             size: CGSize(width: 393, height: 1200)
+        )
+    }
+
+    /// Answer's watches box where Omnesis Lab's Watches is on, checked with
+    /// Answer over every source: the privacy policy decides each watch.
+    func testAccessAuthorizationWatches() {
+        snapshot(
+            AccessAuthorizationSheet(
+                previewRequest: PreviewMocks.accessAuthorizationRequest,
+                overview: PreviewMocks.accessOverview,
+                mode: .watches
+            )
+            .environment(AppStore.preview()),
+            name: "193i-access-authorization-watches",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// The watches box disabled, with the reason, while Answer is narrower
+    /// than every source.
+    func testAccessAuthorizationWatchesBlocked() {
+        snapshot(
+            AccessAuthorizationSheet(
+                previewRequest: PreviewMocks.accessAuthorizationRequest,
+                overview: PreviewMocks.accessOverview,
+                mode: .watchesBlocked
+            )
+            .environment(AppStore.preview()),
+            name: "193j-access-authorization-watches-blocked",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// The review's line under Answer for a grant that keeps watches.
+    func testAccessAuthorizationWatchesReview() {
+        snapshot(
+            AccessAuthorizationSheet(
+                previewRequest: PreviewMocks.accessAuthorizationRequest,
+                overview: PreviewMocks.accessOverview,
+                mode: .watchesReview
+            )
+            .environment(AppStore.preview()),
+            name: "193k-access-authorization-watches-review",
+            size: CGSize(width: 393, height: 800)
+        )
+    }
+
+    /// The watches box checked with "Ask me for every watch" chosen beneath it.
+    func testAccessAuthorizationWatchesAsk() {
+        snapshot(
+            AccessAuthorizationSheet(
+                previewRequest: PreviewMocks.accessAuthorizationRequest,
+                overview: PreviewMocks.accessOverview,
+                mode: .watchesAsk
+            )
+            .environment(AppStore.preview()),
+            name: "193l-access-authorization-watches-ask",
+            size: CGSize(width: 393, height: 1500)
         )
     }
 

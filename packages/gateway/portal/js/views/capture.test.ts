@@ -96,8 +96,8 @@ beforeEach(async () => {
   await act(async () => {});
 });
 
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
   else globalThis.document = originalDocument;
   if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
@@ -178,7 +178,7 @@ describe("capture page", () => {
     await submit();
     expect(host.querySelector(".capture-told")).not.toBeNull();
     expect(vi.getTimerCount()).toBeGreaterThan(0);
-    render(null, host);
+    await act(async () => render(null, host));
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -917,4 +917,71 @@ describe("inactive note processing notice", () => {
     expect(createNote).toHaveBeenCalledOnce();
     expect(host.querySelector(".capture-told")).not.toBeNull();
   });
+});
+
+
+test("restores a failed capture and retries the same receipt after leaving the page", async () => {
+  const values = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  });
+  try {
+    createNote.mockRejectedValueOnce(new Error("offline"));
+    await type("An invented note to preserve");
+    await submit();
+    const request = createNote.mock.calls[0][0];
+    await act(async () => { render(null, host); });
+    await act(async () => { render(h(CaptureView, {}), host); });
+    expect(textarea().value).toBe("An invented note to preserve");
+    createNote.mockResolvedValueOnce({ id: "entry-fictional", text: request.text, capturedAt: request.capturedAt });
+    await submit();
+    expect(createNote.mock.calls[1][0].id).toBe(request.id);
+    expect(values.size).toBe(0);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test("input followed by navigation in the same frame preserves the draft", async () => {
+  const values = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  });
+  try {
+    await act(async () => {
+      textarea().value = "A fictional draft entered just before navigation";
+      textarea().dispatchEvent(new parsed.window.Event("input", { bubbles: true }));
+      render(null, host);
+    });
+    await act(async () => { render(h(CaptureView, {}), host); });
+    expect(textarea().value).toBe("A fictional draft entered just before navigation");
+    expect(createNote).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test("a late capture success after navigation leaves the newly edited draft intact", async () => {
+  const values = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  });
+  let finish: (entry: Record<string, unknown>) => void = () => {};
+  createNote.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  try {
+    await type("Earlier fictional capture");
+    await submit();
+    const request = createNote.mock.calls[0][0];
+    await act(async () => { render(null, host); });
+    await act(async () => { render(h(CaptureView, {}), host); });
+    await type("A newer fictional draft");
+    await act(async () => { finish({ id: "entry-earlier", text: request.text, capturedAt: request.capturedAt }); });
+    expect(textarea().value).toBe("A newer fictional draft");
+    await act(async () => { render(null, host); });
+    await act(async () => { render(h(CaptureView, {}), host); });
+    expect(textarea().value).toBe("A newer fictional draft");
+    expect(createNote).toHaveBeenCalledTimes(1);
+  } finally { vi.unstubAllGlobals(); }
 });

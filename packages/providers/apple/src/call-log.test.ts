@@ -110,6 +110,7 @@ describe("AppleCallLogSource", () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     testDb.close();
     await provider.disconnect();
     rmSync(tmpDir, { recursive: true, force: true });
@@ -656,6 +657,91 @@ describe("AppleCallLogSource", () => {
     expect(second.presentExternalIds).toBeUndefined();
   });
 
+  test.each(["one", "all"] as const)(
+    "quiet daily inventories corroborate deletion of %s day documents",
+    async (mode) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const start = Date.UTC(2026, 7, 1);
+      vi.setSystemTime(start);
+      insertCall(testDb, { pk: 1, date: TS_2026_07_04_09H });
+      insertCall(testDb, { pk: 2, date: TS_2026_07_05_10H, uniqueId: "later-call" });
+      const first = await source.sync(null);
+      testDb.exec(
+        mode === "all" ? "DELETE FROM ZCALLRECORD" : "DELETE FROM ZCALLRECORD WHERE Z_PK = 1",
+      );
+      let page = await source.sync(first.cursor);
+      const expected = mode === "all" ? [] : ["call-log:2026-07-05"];
+      expect(page.presentExternalIds).toEqual(expected);
+      const observations = [Date.now()];
+      expect((await source.sync(page.cursor)).presentExternalIds).toBeUndefined();
+      for (const days of [1, 2]) {
+        vi.setSystemTime(start + days * 86_400_000);
+        page = await source.sync(page.cursor);
+        expect(page.documents).toEqual([]);
+        expect(page.presentExternalIds).toEqual(expected);
+        expect(page.deletedExternalIds).toEqual([]);
+        observations.push(Date.now());
+      }
+      expect(observations).toHaveLength(3);
+      expect(observations.at(-1)! - observations[0]!).toBeGreaterThanOrEqual(86_400_000);
+    },
+  );
+
+  test("an installed cursor without a snapshot timestamp refreshes presence without rewriting days", async () => {
+    insertCall(testDb, { pk: 1 });
+    const first = await source.sync(null);
+    const legacy = { ...first.cursor };
+    delete legacy.lastSnapshotListedAt;
+    const refresh = await source.sync(legacy);
+    expect(refresh.documents).toEqual([]);
+    expect(refresh.presentExternalIds).toEqual(["call-log:2026-07-04"]);
+    expect(typeof refresh.cursor.lastSnapshotListedAt).toBe("number");
+  });
+
+  test.each([false, true])(
+    "quiet inventories page without rendering, and content drift restarts safely (%s)",
+    async (drift) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const start = Date.UTC(2026, 7, 1);
+      vi.setSystemTime(start);
+      for (let index = 0; index < 105; index++) {
+        insertCall(testDb, {
+          pk: index + 1,
+          date: TS_2026_07_04_09H + index * 86_400,
+          uniqueId: `invented-day-${index}`,
+        });
+      }
+      let settled = await source.sync(null);
+      while (settled.hasMore) settled = await source.sync(settled.cursor);
+      expect(settled.presentExternalIds).toHaveLength(105);
+      vi.setSystemTime(start + 86_400_000);
+      let yielded = false;
+      setImmediate(() => {
+        yielded = true;
+      });
+      const first = await source.sync(settled.cursor);
+      expect(yielded).toBe(true);
+      expect(first.hasMore).toBe(true);
+      expect(first.documents).toEqual([]);
+      expect(first.presentExternalIds).toBeUndefined();
+      expect(first.cursor.dayReconciliation).toMatchObject({ presenceOnly: true });
+      if (drift) testDb.exec("UPDATE ZCALLRECORD SET ZNAME = 'Updated caller' WHERE Z_PK = 1");
+      const next = await source.sync(first.cursor);
+      if (drift) {
+        expect(next.hasMore).toBe(true);
+        expect(next.documents).toHaveLength(100);
+        expect(next.documents[0]!.content).toContain("Updated caller");
+        const final = await source.sync(next.cursor);
+        expect(final.presentExternalIds).toHaveLength(105);
+      } else {
+        expect(next.hasMore).toBe(false);
+        expect(next.documents).toEqual([]);
+        expect(next.presentExternalIds).toHaveLength(105);
+        expect((await source.sync(next.cursor)).presentExternalIds).toBeUndefined();
+      }
+    },
+  );
+
   test("day summaries include the final fractional millisecond without taking next midnight", async () => {
     const midnight = isoToCoreData("2026-07-05T00:00:00.000Z");
     insertCall(testDb, { pk: 1, date: midnight - 0.0005 });
@@ -918,6 +1004,17 @@ describe("AppleCallLogSource", () => {
     expect(validateAppleCallLogSyncCursor({ lastModifiedTimestamp: 123 })).not.toBeNull();
     expect(validateAppleCallLogSyncCursor({ lastModifiedTimestamp: "123" })).toBeNull();
     expect(validateAppleCallLogSyncCursor({})).toBeNull();
+    for (const lastSnapshotListedAt of [-1, Number.NaN, "today"]) {
+      expect(
+        validateAppleCallLogSyncCursor({ lastModifiedTimestamp: 0, lastSnapshotListedAt }),
+      ).toBeNull();
+    }
+    expect(
+      validateAppleCallLogSyncCursor({
+        lastModifiedTimestamp: 0,
+        dayReconciliation: { afterDay: "", signature: "hash", presenceOnly: "yes" },
+      }),
+    ).toBeNull();
     expect(
       validateAppleCallLogSyncCursor({
         lastModifiedTimestamp: 0,
@@ -943,6 +1040,41 @@ describe("AppleCallLogSource", () => {
     const result = await source.sync(null);
     expect(result.documents[0].sourceCreatedAt).toBe("2026-07-04T00:00:00.000Z");
     expect(result.documents[0].sourceUpdatedAt).toBe("2026-07-04T23:59:59.999Z");
+  });
+
+  test("limited content publishes full metadata membership for older gateways", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    insertCall(testDb, { pk: 1, date: TS_2026_07_04_09H });
+    insertCall(testDb, { pk: 2, date: TS_2026_07_05_10H, uniqueId: "call-later" });
+    const limited = new AppleCallLogSource(provider, {
+      sourceId: "apple-call-log:test@example.com",
+      providerId: "apple:test@example.com",
+      dataCutoff: "2026-07-05T00:00:00.000Z",
+    });
+    let result = await limited.sync(null);
+    const docs = [...result.documents];
+    for (let n = 0; result.hasMore && n < 5; n++) {
+      result = await limited.sync(result.cursor);
+      docs.push(...result.documents);
+    }
+    expect(result.hasMore).toBe(false);
+    expect([...new Set(docs.map((d) => d.externalId))]).toEqual(["call-log:2026-07-05"]);
+    expect(result.presentExternalIds?.sort()).toEqual([
+      "call-log:2026-07-04",
+      "call-log:2026-07-05",
+    ]);
+    expect(result.membershipCoverage).toBe("all-history");
+    testDb.prepare("DELETE FROM ZCALLRECORD WHERE Z_PK = 1").run();
+    vi.setSystemTime(Date.now() + 24 * 60 * 60_000 + 1);
+    let later = await limited.sync(result.cursor);
+    const laterDocuments = [...later.documents];
+    for (let n = 0; later.hasMore && n < 5; n++) {
+      later = await limited.sync(later.cursor);
+      laterDocuments.push(...later.documents);
+    }
+    expect(later.hasMore).toBe(false);
+    expect(laterDocuments).toEqual([]);
+    expect(later.presentExternalIds).toEqual(["call-log:2026-07-05"]);
   });
 
   test("dataCutoff excludes calls before the cutoff", async () => {

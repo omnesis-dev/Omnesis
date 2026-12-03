@@ -50,8 +50,15 @@ function preserved(db: Database.Database): void {
   expect(db.prepare("SELECT * FROM access_levels ORDER BY id").all()).toEqual(
     manifest.before.accessLevels,
   );
+  // The columns the release wrote; later columns, such as Answer's watches
+  // option, are checked by the tests that add them.
   expect(
-    db.prepare("SELECT * FROM access_level_capabilities ORDER BY level_id, capability").all(),
+    db
+      .prepare(
+        `SELECT level_id, capability, source_mode, source_ids, release_mode, policy_family_id
+           FROM access_level_capabilities ORDER BY level_id, capability`,
+      )
+      .all(),
   ).toEqual(manifest.before.accessCapabilities);
 }
 

@@ -45,7 +45,7 @@ struct CaptureNoteIntent: AppIntent {
         // already ended Siri's session.
         await MainActor.run {
             WatchPresenter.shared.screen = .note
-            WatchNoteRouter.shared.submit(text: trimmed)
+            WatchNoteRouter.shared.submit(text: trimmed, owner: WatchLink.shared.captureOwner)
         }
         return .result(dialog: "On it.")
     }

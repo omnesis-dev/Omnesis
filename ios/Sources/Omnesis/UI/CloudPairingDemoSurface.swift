@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-#if DEBUG && OMNESIS_REALTIME_VOICE && targetEnvironment(simulator)
+#if DEBUG && OMNESIS_DEMO && targetEnvironment(simulator)
 import Foundation
 import Observation
 import SwiftUI

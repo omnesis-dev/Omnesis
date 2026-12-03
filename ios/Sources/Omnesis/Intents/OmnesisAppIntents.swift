@@ -38,20 +38,29 @@ public struct CaptureNoteIntent: AppIntent {
         // background with no UI, so it never prompts — an undetermined
         // permission just yields a note with no location.
         let captureTime = NoteCaptureTime.now()
+        let originalPairing = try? PairingService().current()
+        let captureOwner = originalPairing.flatMap { NotePairingOwner(baseURL: $0.url, deviceId: $0.deviceId) }
         let location = await NoteLocationProvider.shared.current(promptIfNeeded: false)
         let outcome = await NoteCaptureService.captureStandalone(
             text: trimmed,
             surface: .siri,
             captureTime: captureTime,
-            location: location
+            location: location,
+            owner: captureOwner,
+            requireOwner: true
         )
         switch outcome {
         case .saved:
             return .result(dialog: "Noted.")
         case .queued(.unreachable):
-            return .result(dialog: "Noted — it will sync when your gateway is reachable.")
+            if captureOwner == nil {
+                return .result(dialog: "Saved on this phone. Open Unsent notes in Omnesis to recover it.")
+            }
+            return .result(dialog: "Noted — it will sync when your original gateway is reachable.")
         case .queued(.featureOff):
             return .result(dialog: "Noted — saved on this device. Update your gateway to sync.")
+        case .queued(.recordingTooLarge):
+            return .result(dialog: "Saved on this phone. Open Unsent notes to export the recording.")
         case .queued(.unauthorized):
             return .result(dialog: "Noted — saved on this device. Re-pair with your gateway to sync.")
         case .rejected(let reason):

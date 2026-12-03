@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -25,8 +28,13 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -36,10 +44,13 @@ import androidx.compose.ui.unit.dp
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.notes.PendingNote
+import dev.omnesis.android.notes.exportPendingNoteAudio
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /**
  * Local-only diagnostics for captures that have not reached the gateway. This
@@ -87,7 +98,7 @@ fun PendingNotesSheet(
             }
             HorizontalDivider(color = colors.borderLight)
             Text(
-                "These notes are stored securely on this phone until the gateway accepts them.",
+                "Notes stay with their original gateway pairing. Copy text or save audio here to recover a local capture.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary,
                 modifier = Modifier.padding(horizontal = OmSpacing.lg, vertical = OmSpacing.md),
@@ -121,13 +132,11 @@ private fun PendingNoteDiagnosticRow(
         verticalAlignment = Alignment.Top,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
+            SelectionContainer { Text(
                 note.text,
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textPrimary,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
+            ) }
             Text(
                 captureSummary(note, now),
                 style = MaterialTheme.typography.labelSmall,
@@ -140,6 +149,22 @@ private fun PendingNoteDiagnosticRow(
                     fontWeight = FontWeight.Medium,
                     color = colors.warning,
                 )
+            }
+            note.audio?.takeIf { it.file.exists() }?.let { audio ->
+                val context = LocalContext.current
+                val scope = rememberCoroutineScope()
+                val exportFailed = remember(note.id) { mutableStateOf(false) }
+                val saveAudio = if (LocalInspectionMode.current) null else rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(audio.mimeType)) { uri ->
+                    if (uri != null) scope.launch {
+                        exportFailed.value = !runCatching {
+                            exportPendingNoteAudio(context.contentResolver, audio, uri)
+                        }.onFailure { if (it is CancellationException) throw it }.isSuccess
+                    }
+                }
+                TextButton(onClick = { saveAudio?.launch("omnesis-voice-note.${audio.file.extension}") }) {
+                    Text("Save audio")
+                }
+                if (exportFailed.value) Text("Audio could not be saved. Try again.", color = colors.warning)
             }
             note.lastAttemptAt?.let {
                 Text(

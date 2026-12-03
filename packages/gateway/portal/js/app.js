@@ -30,10 +30,13 @@ import {
   getTaskCounts,
 } from "./api.js";
 import { clearOmnesisStorage } from "./lib/storage.js";
-import { getTheme, toggleTheme } from "./lib/theme.js";
+import { clearCaptureDraft } from "./lib/capture-draft.js";
+import { getTheme, getThemePreference, applyTheme, observeThemePreference, toggleTheme } from "./lib/theme.js";
+import { isPlainNavigation, routeLabel, routeDestination } from "./lib/navigation.js";
 import { DevAnnotationButton } from "./components/dev-annotation-button.js";
 import { DevAnnotationComposer } from "./components/dev-annotation-composer.js";
 import { LoadMore } from "./components/load-more.js";
+import { RowActionMenu } from "./components/row-action-menu.js";
 import { useCursorPage } from "./lib/use-cursor-page.js";
 import {
   CONVERSATION_SEARCH_DEBOUNCE_MS,
@@ -253,6 +256,17 @@ const PIN_ICON = html`<svg aria-hidden="true" viewBox="0 0 24 24" width="14" hei
 
 function App() {
   const [route, setRoute] = useState(parseRoute());
+  const mainRef = useRef(null);
+  const destinationRef = useRef(routeDestination(route));
+  const focusDestination = useRef(false);
+  useLayoutEffect(() => {
+    document.title = `${routeLabel(route)} · Omnesis`;
+    if (focusDestination.current) {
+      const activeDialog = document.activeElement?.closest?.('[role="dialog"], [role="alertdialog"]');
+      if (!activeDialog) mainRef.current?.focus({ preventScroll: true });
+      focusDestination.current = false;
+    }
+  }, [route]);
   const [, setSourceMetaReady] = useState(false);
   useEffect(() => {
     let mounted = true;
@@ -268,7 +282,9 @@ function App() {
   useLayoutEffect(() => {
     if (!mobileNavigationOpen) return;
     const closeOnEscape = (event) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const nestedWidget = '[role="dialog"], [role="alertdialog"], [aria-modal="true"], [role="menu"]';
+      if (event.target?.closest?.(nestedWidget) || document.activeElement?.closest?.(nestedWidget)) return;
       setMobileNavigationOpen(false);
       mobileNavigationButton.current?.focus();
     };
@@ -316,11 +332,21 @@ function App() {
   // Which sidebar convo row currently has its action menu open. null when
   // no menu is open. Mirrors ChatGPT's per-row "…" overflow menu.
   const [menuOpenId, setMenuOpenId] = useState(null);
-  const menuRootRef = useRef(null);
-  // Mirrors the applied light/dark theme so the Settings toggle's icon/label
-  // re-render on flip. The actual application + persistence lives in
-  // lib/theme.js; this is just the local copy that drives the button.
+  // Settings reflects both the browser-local preference and its resolved palette.
   const [theme, setThemeState] = useState(getTheme());
+  const [themePreference, setThemePreference] = useState(getThemePreference());
+  useEffect(() => {
+    const changed = () => {
+      setThemeState(getTheme());
+      setThemePreference(getThemePreference());
+    };
+    window.addEventListener("omnesis:themechange", changed);
+    const stop = observeThemePreference();
+    return () => {
+      window.removeEventListener("omnesis:themechange", changed);
+      stop();
+    };
+  }, []);
   // Whether the gateway runs in experimental mode (OMNESIS_EXPERIMENTAL=1).
   // Gates discovery of the experimental surfaces. Read from /status; stays
   // false until the first successful response, so experimental features never
@@ -439,7 +465,11 @@ function App() {
   useEffect(() => {
     return onRouteChange(() => {
       setMobileNavigationOpen(false);
-      setRoute(parseRoute());
+      const next = parseRoute();
+      const destination = routeDestination(next);
+      focusDestination.current = destination !== destinationRef.current;
+      destinationRef.current = destination;
+      setRoute(next);
     });
   }, []);
 
@@ -548,23 +578,6 @@ function App() {
     return () => window.removeEventListener("omnesis:conversations-changed", onChange);
   }, [conversationPage.reload]);
 
-  // Close the row menu on outside click or Escape. Bound only while a
-  // menu is actually open so we're not eating every document click.
-  useEffect(() => {
-    if (menuOpenId == null) return;
-    const onDown = (e) => {
-      if (menuRootRef.current && menuRootRef.current.contains(e.target)) return;
-      setMenuOpenId(null);
-    };
-    const onKey = (e) => { if (e.key === "Escape") setMenuOpenId(null); };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [menuOpenId]);
-
   const handleDeleteConvo = async (id) => {
     setMenuOpenId(null);
     if (!confirm("Delete this conversation? This cannot be undone.")) return;
@@ -611,6 +624,10 @@ function App() {
     window.dispatchEvent(new Event("omnesis:conversations-changed"));
   };
 
+  const handleThemeChange = (preference) => {
+    setThemeState(applyTheme(preference));
+    setThemePreference(getThemePreference());
+  };
   const handleThemeToggle = () => {
     setThemeState(toggleTheme());
   };
@@ -621,6 +638,7 @@ function App() {
     // login form re-renders, so the next sign-in on this machine starts
     // from a clean slate.
     clearOmnesisStorage();
+    clearCaptureDraft();
     window.location.reload();
   };
 
@@ -643,6 +661,7 @@ function App() {
           <${AccessView}
             authorizationId=${route.accessAuthorizationId}
             completeInPortal
+            offerWatches=${lab.watches}
           />
         </main>
       </div>
@@ -650,9 +669,10 @@ function App() {
   }
 
   return html`
-    <div class=${`app-layout${route.view === "debug" ? " debug-mobile-shell" : ""}`}>
+    <div class="app-layout portal-mobile-shell">
+      <a class="skip-link" href="#portal-main">Skip to main content</a>
       <aside class="app-sidebar">
-        <a class="sidebar-brand" href="/portal/" onClick=${(e) => { e.preventDefault(); navigate("/portal/"); }}>
+        <a class="sidebar-brand" aria-label="Omnesis home" href="/portal/" onClick=${(e) => { if (isPlainNavigation(e)) { e.preventDefault(); navigate("/portal/"); } }}>
           <span class="omnesis-mark" style="width:32px;height:32px" aria-hidden="true"></span>
           <div class="sidebar-brand-text">
             <span class="sidebar-brand-name">OMNESIS</span>
@@ -660,7 +680,8 @@ function App() {
           </div>
         </a>
 
-        ${route.view === "debug" && html`<button
+        <div class="mobile-location" aria-hidden="true">${routeLabel(route)}</div>
+        <button
           class="debug-mobile-navigation-toggle"
           ref=${mobileNavigationButton}
           type="button"
@@ -668,7 +689,9 @@ function App() {
           aria-expanded=${mobileNavigationOpen}
           aria-controls="global-navigation-panel"
           onClick=${() => setMobileNavigationOpen((open) => !open)}
-        ><span aria-hidden="true">${mobileNavigationOpen ? "×" : "☰"}</span> Menu</button>`}
+        ><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+          ${mobileNavigationOpen ? html`<path d="M4 4l8 8M12 4l-8 8"/>` : html`<path d="M2 4h12M2 8h12M2 12h12"/>`}
+        </svg> Menu</button>
         <div id="global-navigation-panel" class=${`global-navigation-panel${mobileNavigationOpen ? " is-open" : ""}`}>
         ${demo === false && html`<${TestInstanceCard} instance=${testInstance} />`}
 
@@ -692,9 +715,11 @@ function App() {
                 key=${item.view}
                 class=${isActive ? "sidebar-item active" : "sidebar-item"}
                 href=${href}
+                aria-current=${isActive ? "page" : undefined}
                 onClick=${(e) => {
+                  if (!isPlainNavigation(e)) return;
                   e.preventDefault();
-                  navigate(href);
+                  if (navigate(href) === false) return;
                   if (item.isNewConvo) {
                     window.dispatchEvent(new CustomEvent("omnesis:new-conversation"));
                   }
@@ -713,7 +738,7 @@ function App() {
 
         ${demo === false && html`<${FleetHostUpdate} releaseUpdate=${releaseUpdate} />`}
 
-        <div class="sidebar-convos" ref=${menuRootRef}>
+        <div class="sidebar-convos">
           <label class="sidebar-convos-search">
             <span class="sidebar-convos-search-icon">${ICONS.search}</span>
             <input
@@ -753,7 +778,8 @@ function App() {
                     <a
                       class="sidebar-convo-item"
                       href=${`/portal/agent/${encodeURIComponent(c.id)}`}
-                      onClick=${(e) => { e.preventDefault(); navigate(`/portal/agent/${encodeURIComponent(c.id)}`); }}
+                      aria-current=${isActive ? "page" : undefined}
+                      onClick=${(e) => { if (isPlainNavigation(e)) { e.preventDefault(); navigate(`/portal/agent/${encodeURIComponent(c.id)}`); } }}
                       title=${c.title || "(untitled)"}
                     >
                       ${isUnread
@@ -768,56 +794,24 @@ function App() {
                         ? html`<span class="sidebar-convo-snippet">${c.match.snippet}</span>`
                         : null}
                     </a>
-                    <button
-                      class="sidebar-convo-actions"
-                      type="button"
-                      aria-label="Conversation options"
-                      aria-haspopup="menu"
-                      aria-expanded=${isMenuOpen}
-                      title="More"
-                      onClick=${(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setMenuOpenId(isMenuOpen ? null : c.id);
-                      }}
-                    >
-                      <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="currentColor">
-                        <circle cx="3" cy="8" r="1.4"/>
-                        <circle cx="8" cy="8" r="1.4"/>
-                        <circle cx="13" cy="8" r="1.4"/>
-                      </svg>
-                    </button>
-                    ${isMenuOpen
-                      ? html`
-                        <div class="sidebar-convo-menu" role="menu">
-                          <button
-                            class="sidebar-convo-menu-item"
-                            type="button"
-                            role="menuitem"
-                            onClick=${(e) => { e.preventDefault(); e.stopPropagation(); handleTogglePin(c.id, !c.pinned); }}
-                          >
-                            ${PIN_ICON}
-                            <span>${c.pinned ? "Unpin" : "Pin"}</span>
-                          </button>
-                          ${canDeleteConversation(c)
-                            ? html`<button
-                                class="sidebar-convo-menu-item destructive"
-                                type="button"
-                                role="menuitem"
-                                onClick=${(e) => { e.preventDefault(); e.stopPropagation(); handleDeleteConvo(c.id); }}
-                              >
-                                <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                                  <path d="M3 4h10"/>
-                                  <path d="M5 4V2.5h6V4"/>
-                                  <path d="M4.5 4l.5 9.5h6l.5-9.5"/>
-                                  <path d="M6.5 6.5v5M9.5 6.5v5"/>
-                                </svg>
-                                <span>Delete</span>
-                              </button>`
-                            : null}
-                        </div>
-                      `
-                      : null}
+                    <${RowActionMenu}
+                      label="Conversation options"
+                      className="sidebar-convo-menu-wrap"
+                      triggerClass="sidebar-convo-actions"
+                      popoverClass="sidebar-convo-menu row-action-popover"
+                      itemClass="sidebar-convo-menu-item row-action-item"
+                      onOpenChange=${(open) => setMenuOpenId((current) => open ? c.id : current === c.id ? null : current)}
+                      items=${[
+                        { label: html`${PIN_ICON}<span>${c.pinned ? "Unpin" : "Pin"}</span>`, onSelect: () => handleTogglePin(c.id, !c.pinned) },
+                        ...(canDeleteConversation(c) ? [{
+                          label: html`<svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M3 4h10M5 4V2.5h6V4M4.5 4l.5 9.5h6l.5-9.5M6.5 6.5v5M9.5 6.5v5"/>
+                          </svg><span>Delete</span>`,
+                          danger: true,
+                          onSelect: () => handleDeleteConvo(c.id),
+                        }] : []),
+                      ]}
+                    />
                   </div>
                 `;
               })}
@@ -837,7 +831,7 @@ function App() {
         </div>
       </aside>
 
-      <main class="app-main">
+      <main class="app-main" id="portal-main" tabindex="-1" ref=${mainRef} aria-label=${routeLabel(route)}>
         <${RecordingRestoreReview} refreshKey=${`${route.view}:${route.tab ?? ""}`} />
         <${WaitingDevicesBanner}
           devices=${attention.devices}
@@ -877,6 +871,8 @@ function App() {
               lab=${lab}
               labAvailable=${labAvailable}
               theme=${theme}
+              themePreference=${themePreference}
+              onThemeChange=${handleThemeChange}
               onThemeToggle=${handleThemeToggle}
               onLogout=${handleLogout}
             />`
@@ -894,7 +890,10 @@ function App() {
               conversationId=${route.conversationId}
               taskId=${route.taskId}
               directTab=${route.directTab ?? false}
+              watchesTab=${route.watchesTab ?? false}
+              watchesAvailable=${lab.watches === true}
               directSessionId=${route.directSessionId ?? null}
+              watchReviewId=${route.watchReviewId ?? null}
               waitingAnswers=${attention.answers.count}
             />`
           : route.view === "recordings" && lab.recordings
@@ -904,6 +903,7 @@ function App() {
               watchApprovalId=${route.watchApprovalId}
               watchId=${route.watchId}
               watchFiringId=${route.watchFiringId}
+              watchCompileId=${route.watchCompileId ?? null}
             />`
           : route.view === "debug"
           ? html`<${DebugView} tab=${route.tab} graphParams=${route.graph} dataParams=${route.data} sqlParams=${route.sql} experimental=${experimental} lab=${lab} developer=${developer} cognitionTab=${route.cognitionTab} cognitionId=${route.cognitionId} calendarId=${route.calendarId} watchDebugId=${route.watchDebugId} watchDebugSeq=${route.watchDebugSeq} />`

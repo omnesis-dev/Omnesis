@@ -11,7 +11,7 @@
 
 import { posix, win32 } from "node:path";
 
-const SENSITIVE_DIRECTORY_NAMES = new Set([".config", "library", ".ssh", ".aws", ".gnupg"]);
+const SENSITIVE_DIRECTORY_NAMES = new Set([".config", "library", ".ssh", ".aws", ".gnupg", ".git"]);
 const WINDOWS_SENSITIVE_DIRECTORY_NAMES = new Set([
   "appdata",
   "application data",
@@ -154,30 +154,11 @@ const SECRET_SUFFIXES = [".pem", ".key", ".p12", ".pfx", ".kdbx", ".keychain", "
 const SECRET_DIR_NAMES = new Set([".ssh", ".aws", ".gnupg"]);
 
 /**
- * Subtree markers: when a directory contains one of these entries the whole
- * subtree is pruned, not just the marker itself. `.git` matches as a file or
- * a directory — a linked worktree or submodule carries a `.git` *file*
- * (`gitdir: …`), a normal clone a `.git` directory — so both prune. Names
- * match exactly: git and Obsidian always create these lowercase.
- */
-const SUBTREE_PRUNE_MARKERS: Record<string, "git-repo" | "obsidian-vault"> = {
-  ".git": "git-repo",
-  ".obsidian": "obsidian-vault",
-};
-
-/**
- * Reason to prune a directory's whole subtree, or null to descend normally.
- * A git working tree is code, not documents; an Obsidian vault belongs to
- * the Obsidian source — indexing either here double-counts the corpus.
+ * Obsidian vaults belong to their dedicated source. Git working trees use
+ * the ordinary file policy; only their metadata directory is refused.
  */
 export function subtreePruneReason(entryNames: readonly string[]): string | null {
-  let vault: string | null = null;
-  for (const name of entryNames) {
-    const reason = SUBTREE_PRUNE_MARKERS[name];
-    if (reason === "git-repo") return reason;
-    if (reason === "obsidian-vault") vault = reason;
-  }
-  return vault;
+  return entryNames.includes(".obsidian") ? "obsidian-vault" : null;
 }
 
 /** Hard ceilings for a hostile tree (cf. the agent-session harness). */

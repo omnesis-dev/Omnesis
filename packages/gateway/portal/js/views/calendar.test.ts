@@ -4,6 +4,7 @@
 // @ts-nocheck — the portal ships plain browser JavaScript.
 
 import { render } from "preact";
+import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { describe, expect, it } from "vitest";
 import {
@@ -46,7 +47,7 @@ function renderedText(vnode) {
     render(vnode, host);
     return host.textContent;
   } finally {
-    render(null, host);
+    act(() => render(null, host));
     if (originalDocument === undefined) delete globalThis.document;
     else globalThis.document = originalDocument;
     if (originalWindow === undefined) delete globalThis.window;

@@ -266,7 +266,9 @@ function SinkBoxBody({ node }) {
       ${delivery
         ? delivery.kind === "agent-wake"
           ? `Wakes ${delivery.fields[0][1] ?? "an agent"}`
-          : "Notifies your devices"
+          : delivery.kind === "mcp-event"
+            ? "Tells a connected app"
+            : "Notifies your devices"
         : "Records the firing and tells nobody"}
     </span>
     <${Badges} badges=${node.badges} />

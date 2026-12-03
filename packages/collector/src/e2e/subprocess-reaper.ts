@@ -175,36 +175,62 @@ function signalGroup(proc: ChildProcess, signal: NodeJS.Signals): void {
   }
 }
 
-/** Whether the detached process group still exists — including dead members not yet reaped. */
-function subprocessGroupExists(proc: ChildProcess): boolean {
+/**
+ * What `kill(-pgid, 0)` says about the detached process group: `absent` when no
+ * process carries its id, `signalable` when at least one member could be
+ * signalled, `refused` (EPERM) when the group exists but no member could be.
+ *
+ * `refused` does not say whether anything is running. macOS answers EPERM for a
+ * group whose members are all zombies, because its process-group signalling
+ * skips zombies, while Linux signals a zombie and succeeds. Every platform also
+ * answers EPERM when the only members it finds belong to another user, and
+ * those may well be running.
+ */
+type GroupProbe = "absent" | "signalable" | "refused";
+
+function probeSubprocessGroup(proc: ChildProcess): GroupProbe {
   if (process.platform === "win32" || typeof proc.pid !== "number") {
-    return proc.exitCode === null && proc.signalCode === null;
+    return proc.exitCode === null && proc.signalCode === null ? "signalable" : "absent";
   }
   try {
     process.kill(-proc.pid, 0);
-    return true;
+    return "signalable";
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
+    return (error as NodeJS.ErrnoException).code === "EPERM" ? "refused" : "absent";
   }
+}
+
+/** Whether the detached process group still exists — including dead members not yet reaped. */
+function subprocessGroupExists(proc: ChildProcess): boolean {
+  return probeSubprocessGroup(proc) !== "absent";
 }
 
 /**
  * Whether any member of the detached process group is still running.
  *
- * `kill(-pgid, 0)` alone also succeeds while every member is a zombie that its
- * parent has not reaped yet. The leader is reaped by this process's event loop,
- * whose poll phase can run after the timer that checks the deadline when the
- * runner is loaded; an orphan is reaped by init or a subreaper on its own
+ * The probe alone cannot tell: on Linux `kill(-pgid, 0)` also succeeds while
+ * every member is a zombie that its parent has not reaped yet, and on macOS it
+ * fails with EPERM for such a group, the same answer it gives for a running
+ * member owned by another user. The leader is reaped by this process's event
+ * loop, whose poll phase can run after the timer that checks the deadline when
+ * the runner is loaded; an orphan is reaped by init or a subreaper on its own
  * schedule. A dead member holds nothing a later test needs, so a group whose
- * remaining members are all dead counts as gone. When the members cannot be
- * listed, or none is listed although the probe found one, the probe's answer
- * stands: an unknown member is reported alive, never assumed dead.
+ * listed members are all dead counts as gone, whatever the probe said.
+ *
+ * An unknown member is reported alive, never assumed dead: when the members
+ * cannot be listed, the group is running. When none is listed although the
+ * probe found the group, the group emptied in between only if the listing sees
+ * every process. macOS `ps -A` does; Linux `/proc` can hide other users'
+ * processes (`hidepid`), and on Linux EPERM means exactly such a member, so
+ * there the probe's answer stands.
  */
 function subprocessGroupRunning(proc: ChildProcess): boolean {
-  if (!subprocessGroupExists(proc)) return false;
+  const probe = probeSubprocessGroup(proc);
+  if (probe === "absent") return false;
   if (process.platform === "win32" || typeof proc.pid !== "number") return true;
   const members = processGroupMembers(proc.pid);
-  if (!members?.length) return true;
+  if (members === null) return true;
+  if (members.length === 0) return probe === "signalable" || process.platform === "linux";
   return members.some((member) => !memberIsDead(member));
 }
 

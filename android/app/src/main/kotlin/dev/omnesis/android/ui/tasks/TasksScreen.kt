@@ -237,7 +237,7 @@ fun TasksScreen(
     }
 
     state.noting?.let { task ->
-        TaskNoteCapture(task = task, onClose = vm::closeNote, onSave = { note -> vm.saveNote(task, note) })
+        TaskNoteCapture(task = task, onClose = vm::closeNote, onSave = { note, owner -> vm.saveCapturedNote(task, note, owner) })
     }
 
     state.actionError?.let { message ->
@@ -257,7 +257,7 @@ fun TasksScreen(
  * own. The capture stays open with its words when the gateway refuses, so nothing said is lost.
  */
 @Composable
-private fun TaskNoteCapture(task: TaskDto, onClose: () -> Unit, onSave: suspend (String) -> String?) {
+private fun TaskNoteCapture(task: TaskDto, onClose: () -> Unit, onSave: suspend (String, String?) -> String?) {
     val capture: CaptureViewModel = hiltViewModel(key = TASK_NOTE_CAPTURE_KEY)
     Dialog(
         onDismissRequest = onClose,
@@ -271,7 +271,8 @@ private fun TaskNoteCapture(task: TaskDto, onClose: () -> Unit, onSave: suspend 
                     TaskCompletionCapture(
                         subject = task.title,
                         kind = if (task.isSuggestion) TaskNoteKind.ACCEPT else TaskNoteKind.COMPLETE,
-                        save = onSave,
+                        save = { note -> onSave(note, null) },
+                        saveForOwner = onSave,
                     )
                 },
             )

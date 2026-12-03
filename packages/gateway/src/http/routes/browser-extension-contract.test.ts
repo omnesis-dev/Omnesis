@@ -18,7 +18,7 @@
  */
 
 import { readFileSync, existsSync, rmSync, unlinkSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -83,6 +83,8 @@ interface Recipe {
   notesCredential?: boolean;
   findCredential?: boolean;
   editCredential?: boolean;
+  /** Enrollment transcripts reject unknown fields instead of silently changing their meaning. */
+  unknownBodyStatus?: number;
 }
 
 let db: Db;
@@ -147,7 +149,57 @@ function pairingBody(pairingCode: string) {
 
 const pageVisitsSchema = webSource.analyticsSchemas?.find((s) => s.tableName === "page_visits");
 
+/** The routing contract substitutes identity verification; enrollment E2E verifies real proofs. */
+const ownerIdentity = {
+  issuer: "extension-contract-fixture",
+  subject: "fictional-browser-owner",
+  expiresAt: 4_000_000_000,
+};
+
+async function browserEnrollmentRequest() {
+  const challenge = await call("/devices/account/challenge", null, json("POST", {}));
+  expect(challenge.status).toBe(200);
+  return {
+    requestId: randomUUID(),
+    kind: "browser",
+    name: "Fictional browser",
+    secret: "a".repeat(64),
+    identityToken: "fixture-enrollment-attestation",
+    challenge: ((await challenge.json()) as { challenge: string }).challenge,
+    requireApproval: true,
+  };
+}
+
 const recipes: Record<RouteKey, Recipe> = {
+  "GET /devices/account/config": {
+    build: () => ({ path: "/devices/account/config", init: { method: "GET" } }),
+    expected: 200,
+  },
+  "POST /devices/account/challenge": {
+    build: () => ({ path: "/devices/account/challenge", init: json("POST", {}) }),
+    expected: 200,
+  },
+  "POST /devices/account/request": {
+    build: async () => ({
+      path: "/devices/account/request",
+      init: json("POST", await browserEnrollmentRequest()),
+    }),
+    expected: 200,
+    unknownBodyStatus: 400,
+  },
+  "POST /devices/account/poll": {
+    build: async () => {
+      const request = await browserEnrollmentRequest();
+      const started = await call("/devices/account/request", null, json("POST", request));
+      expect(started.status).toBe(200);
+      return {
+        path: "/devices/account/poll",
+        init: json("POST", { requestId: request.requestId, secret: request.secret }),
+      };
+    },
+    expected: 200,
+    unknownBodyStatus: 400,
+  },
   ...Object.fromEntries(
     ["/browser/notes/enable", "/browser/find/enable", "/browser/notes/edit/enable"].map((path) => [
       `POST ${path}`,
@@ -411,12 +463,22 @@ beforeEach(async () => {
   db = createFreshTestDatabase(dbPath);
   analyticsDb = new AnalyticsDb(analyticsPath);
   await analyticsDb.open();
-  previewPath = `/tmp/omnesis-extension-contract-${randomUUID()}.previews.db`;
+  previewPath = fixtureJoin(
+    fixtureTmpdir(),
+    `omnesis-extension-contract-${randomUUID()}.previews.db`,
+  );
   previewStore = DocumentPreviewStore.open(previewPath, null);
   notesRuntime = undefined;
   app = createServer(db, undefined, {
     analyticsDb,
     previewStore,
+    tlsFingerprintSha256: "b".repeat(64),
+    cloudIdentity: {
+      ownerAccountId: createHash("sha256")
+        .update(JSON.stringify([ownerIdentity.issuer, ownerIdentity.subject]))
+        .digest("hex"),
+      identity: { verify: () => Promise.resolve(ownerIdentity) },
+    },
     onOmnesisNotesRuntime: (runtime) => {
       notesRuntime = runtime;
     },
@@ -492,12 +554,12 @@ describe("a well-formed request is served", () => {
   });
 });
 
-describe("a field from a newer extension does not change the answer", () => {
+describe("newer extension fields respect each route's compatibility boundary", () => {
   // A store build ships ahead of the gateways it talks to; an optional field
-  // it adds must not turn a served request into a 400.
+  // it adds is ignored by capture routes. Signed enrollment transcripts stay strict.
   const withBody = contract.gatewayRoutes.filter((r) => !["GET", "DELETE"].includes(r.method));
 
-  test.each(withBody)("$method $path ignores an unknown body field", async (route) => {
+  test.each(withBody)("$method $path handles an unknown body field", async (route) => {
     const recipe = recipeFor(route);
     const { path, init } = await recipe.build();
     const body: unknown = JSON.parse(String(init.body));
@@ -507,7 +569,7 @@ describe("a field from a newer extension does not change the answer", () => {
       body: JSON.stringify({ ...(body as object), fieldFromANewerExtension: true }),
     });
     expect(res.status, `${keyOf(route)} answered ${res.status}: ${await res.text()}`).toBe(
-      recipe.expected,
+      recipe.unknownBodyStatus ?? recipe.expected,
     );
   });
 

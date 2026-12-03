@@ -63,6 +63,7 @@ import {
 import { createSourceMemberConfigContractTable } from "./repositories/SourceMemberConfigContractRepository.js";
 import { createReplicaDeletionClaimsTable } from "./repositories/ReplicaDeletionClaimRepository.js";
 import { createDeviceDoctorRunsTable } from "./repositories/DeviceDoctorRunRepository.js";
+import { createAppliedMigrationsTable } from "./keyed-migrations.js";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
@@ -119,7 +120,7 @@ function ensureAttachmentContentHashIndex(db: Db): void {
  *
  * Multi-step shape changes that idempotent CREATEs cannot express
  * (column rename, CHECK widen, back-fill) live in `migrations.ts` and
- * run after this function via the `PRAGMA user_version` runner.
+ * run after this function via the migration runner.
  */
 export function runSchemaSetup(db: Db): void {
   db.transaction(() => runSchemaSetupInTxn(db))();
@@ -288,6 +289,7 @@ function runSchemaSetupInTxn(db: Db): void {
       consent_expires_at TEXT,
       last_document_at TEXT,
       minimum_gateway_version INTEGER NOT NULL DEFAULT 0,
+      cursor_compat_keys TEXT NOT NULL DEFAULT '',
       PRIMARY KEY (source_id, device_id)
     )
   `);
@@ -673,7 +675,9 @@ function runSchemaSetupInTxn(db: Db): void {
       first_absent_at INTEGER NOT NULL,
       last_absent_at INTEGER NOT NULL,
       observations INTEGER NOT NULL,
-      observed_by TEXT NOT NULL DEFAULT ''
+      observed_by TEXT NOT NULL DEFAULT '',
+      membership_coverage TEXT CHECK (membership_coverage IS NULL OR membership_coverage = 'all-history'),
+      membership_coverage_nonce TEXT
     )
   `);
   // Reconcile and cleanup seek one scope generation at a time. The due sweep
@@ -1613,4 +1617,7 @@ function runSchemaSetupInTxn(db: Db): void {
       duration_ms INTEGER NOT NULL
     )
   `);
+  // applied_migrations records the keyed migrations, which follow the
+  // numbered chain that schema_migrations logs.
+  createAppliedMigrationsTable(db);
 }

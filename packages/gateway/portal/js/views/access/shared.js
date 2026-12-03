@@ -181,10 +181,6 @@ export function expiresInLabel(expiresAt, now = Date.now()) {
   return `Expires in ${minutes} minute${minutes === 1 ? "" : "s"}`;
 }
 
-export function capabilityLabel(capability) {
-  return capability === "notes" ? "Notes" : capability === "direct" ? "Direct" : "Answer";
-}
-
 export function effectiveAccessState(entity, now = Date.now()) {
   if (entity.revokedAt !== null) return "revoked";
   if (entity.status === "pending") return "pending";

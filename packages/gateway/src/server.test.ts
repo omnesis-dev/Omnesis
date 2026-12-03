@@ -27,7 +27,7 @@ import { setLabFlag } from "./lab/store.js";
 
 import { computeSnapshotAbsencePlan, getSyncState, getWipeEpoch } from "./db.js";
 import { createFreshTestDatabase } from "./testing/fresh-database.js";
-import { LATEST_SCHEMA_VERSION } from "./data/migrations.js";
+import { KEYED_MIGRATIONS, LATEST_SCHEMA_VERSION, LEGACY_SCHEMA_HEAD } from "./data/migrations.js";
 import { fixedPublicAddress } from "./public-address.js";
 import { createServer as createGatewayServer } from "./server.js";
 import { StatusCache } from "./http/services/StatusCache.js";
@@ -468,10 +468,17 @@ describe("health endpoint", () => {
     const res = await app.request("/health");
     const body = (await res.json()) as {
       experimental: boolean;
-      compat: { schema: number; ws: number; pairing: number; watchPrivacyPolicy: number };
+      compat: {
+        schema: number;
+        schemaHead: string | null;
+        ws: number;
+        pairing: number;
+        watchPrivacyPolicy: number;
+      };
     };
     expect(typeof body.experimental).toBe("boolean");
     expect(body.compat.schema).toBe(LATEST_SCHEMA_VERSION);
+    expect(body.compat.schemaHead).toBe(KEYED_MIGRATIONS.at(-1)!.key);
     expect(body.compat.ws).toBe(PROTOCOL_VERSION);
     expect(body.compat.pairing).toBe(PAIRING_PROTOCOL_VERSION);
     expect(body.compat.watchPrivacyPolicy).toBe(1);
@@ -639,14 +646,25 @@ describe("compat manifest endpoint", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       productVersion: string;
-      stores: { mainDb: { policy: string; version: number } };
+      stores: {
+        mainDb: {
+          policy: string;
+          version: number;
+          migrations: { numberedHead: number; head: string | null; count: number };
+        };
+      };
       protocols: { ws: number; pairing: number };
       httpApi: { versionedUrl: string | null };
     };
     expect(body.productVersion).toMatch(/^\d+\.\d+\.\d+/);
     expect(body.stores.mainDb).toEqual({
-      policy: "numbered-migrations",
+      policy: "keyed-migrations",
       version: LATEST_SCHEMA_VERSION,
+      migrations: {
+        numberedHead: LEGACY_SCHEMA_HEAD,
+        head: KEYED_MIGRATIONS.at(-1)!.key,
+        count: KEYED_MIGRATIONS.length,
+      },
     });
     expect(body.protocols.ws).toBe(PROTOCOL_VERSION);
     expect(body.protocols.pairing).toBe(PAIRING_PROTOCOL_VERSION);
@@ -12759,19 +12777,32 @@ describe("POST /admin/sources/:id/resync", () => {
 
 describe("authenticated rate limits", () => {
   test("each credential has its own budget, even from one address", async () => {
-    // Two of the owner's devices reach the gateway from the same address; a
-    // runaway loop on one exhausts only its own search budget.
-    const runaway = mintToken([SCOPE_READ]).token;
-    const neighbour = mintToken([SCOPE_READ]).token;
-    const search = (token: string) =>
-      app.request("/search", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ text: "quarterly budget" }),
-      });
-    // This fixture has no search pipeline, so an admitted search answers 503.
-    for (let i = 0; i < 120; i++) expect((await search(runaway)).status).toBe(503);
-    expect((await search(runaway)).status).toBe(429);
-    expect((await search(neighbour)).status).toBe(503);
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      // Two of the owner's devices reach the gateway from the same address; a
+      // runaway loop on one exhausts only its own search budget.
+      const runaway = mintToken([SCOPE_READ]).token;
+      const neighbour = mintToken([SCOPE_READ]).token;
+      const search = (token: string) =>
+        app.request("/search", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ text: "quarterly budget" }),
+        });
+      // Real request time must not refill the bucket on a slower runner.
+      // This fixture has no search pipeline, so an admitted search answers 503.
+      for (let i = 0; i < 120; i++) expect((await search(runaway)).status).toBe(503);
+      expect((await search(runaway)).status).toBe(429);
+      expect((await search(neighbour)).status).toBe(503);
+
+      // The 120/minute bucket restores one request after 500 ms.
+      clock.mockReturnValue(now + 500);
+      expect((await search(runaway)).status).toBe(503);
+      expect((await search(runaway)).status).toBe(429);
+      expect((await search(neighbour)).status).toBe(503);
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

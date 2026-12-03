@@ -27,6 +27,12 @@ data class RelayNotice(
 
         private const val CAPTURE_SLOT = "watch-capture"
 
+        val captureHeld = RelayNotice(
+            title = "Watch capture kept on your phone",
+            body = "Open Unsent notes to copy its text or export its recording. It has not been sent to another gateway.",
+            slot = CAPTURE_SLOT,
+        )
+
         /** A recorded note could not be saved. */
         val voiceNoteFailed = RelayNotice(
             title = "Couldn't save your voice note",

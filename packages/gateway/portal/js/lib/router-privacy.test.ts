@@ -86,6 +86,22 @@ describe("Privacy portal routes", () => {
     expect(route("/portal/audit/direct/id/extra").view).not.toBe("privacy");
   });
 
+  test("the Watches tab is addressable, and not mistaken for a watch", () => {
+    expect(route("/portal/audit/watches")).toEqual({ ...dashboard, watchesTab: true });
+    expect(route("/portal/audit/watches/")).toEqual({ ...dashboard, watchesTab: true });
+    expect(route("/portal/audit/watches/extra").view).not.toBe("privacy");
+  });
+
+  test("one watch review is addressable under the Watches tab", () => {
+    expect(route("/portal/audit/watches/reviews/approval%2F1")).toEqual({
+      ...dashboard,
+      watchesTab: true,
+      watchReviewId: "approval/1",
+    });
+    expect(route("/portal/audit/watches/reviews/approval-1/").watchReviewId).toBe("approval-1");
+    expect(route("/portal/audit/watches/reviews/approval-1/extra").view).not.toBe("privacy");
+  });
+
   test("decodes opaque conversation ids without accepting extra segments", () => {
     expect(route("/portal/audit/conversations/conversation%2Fexample")).toEqual({
       ...dashboard,
@@ -122,6 +138,17 @@ describe("Privacy portal routes", () => {
 });
 
 describe("Watches portal routes", () => {
+  test("routes how a watch request was compiled, apart from a watch named compiles", () => {
+    expect(route("/portal/watches/compiles/run%2Fexample")).toEqual({
+      view: "watches",
+      watchApprovalId: null,
+      watchId: null,
+      watchFiringId: null,
+      watchCompileId: "run/example",
+    });
+    expect(route("/portal/watches/compiles/run/extra").view).not.toBe("watches");
+  });
+
   test("routes the inbox, one watch, and one watch request", () => {
     expect(route("/portal/watches")).toEqual({
       view: "watches",

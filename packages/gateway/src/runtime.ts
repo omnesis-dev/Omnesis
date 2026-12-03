@@ -35,6 +35,7 @@ import {
 import { type OmnesisConfig } from "@omnesis/config";
 import { Ontology } from "@omnesis/watch";
 import { setActivityMarker } from "@omnesis/agent";
+import { captureAbsenceImportPolicy } from "./absence/import-window.js";
 import { captureGatewayStorageProtection } from "./storage-protection.js";
 import { DocumentPreviewStore } from "./previews/store.js";
 import { cascadeDeletedDocuments } from "./document-deletion-cascade.js";
@@ -152,7 +153,11 @@ import { ModelsDevCatalog } from "./models/models-dev-catalog.js";
 import { EntailmentVerifierService } from "./inference/entailment-service.js";
 import { withSpendRecording } from "./inference/spend-recording-completer.js";
 import { loadCompletionFromResolved } from "./inference/completion-loader.js";
-import { TranscribeService, verifyTranscriberAssignment } from "./transcribe/index.js";
+import {
+  TranscribeService,
+  verifyTranscriberAssignment,
+  withTranscriberReadiness,
+} from "./transcribe/index.js";
 import { TranscriptionVocabularyService } from "./transcribe/vocabulary/service.js";
 import { resolveVocabularySettings } from "./transcribe/vocabulary/config.js";
 import {
@@ -244,6 +249,7 @@ import { PushTransport } from "./watch/push-transport.js";
 import { omnesisNotifyDelivery } from "./watch/delivery.js";
 import { agentWakeDelivery } from "./watch/wake.js";
 import { createWakeAnchors, watchAnchorBreaches, wakesAnAgent } from "./watch/anchors.js";
+import { ConnectionWatchService } from "./subscriptions/connection-watches.js";
 import { watchDisclosure, watchDisclosureSummaries } from "./watch/disclosure.js";
 import { LiveRecall } from "./watch/recall.js";
 import { createCompilePort, DEFAULT_COMPILE_TIMEOUT_MS } from "./watch/compile-port.js";
@@ -278,6 +284,20 @@ import { sweepCollapsedCandidates } from "./scheduler/tasks/backfill-helpers.js"
 import { DERIVATION_STAGES, type DerivationStage } from "./domain/DocumentDerivation.js";
 import { subscribeDerivationNudge } from "./scheduler/tasks/derivation-nudge.js";
 import { SubscriptionDeliveryService } from "./subscriptions/delivery.js";
+import { claudeTaskTriggerOrigin } from "./mcp/events/claude-task.js";
+import { McpEventDeliveryService, sendWebhookTest } from "./mcp/events/delivery-service.js";
+import {
+  FiringFollowUpService,
+  notifyWatchHookSuspended,
+  notifyWatchWithoutRoute,
+  notifyWatchInstructionsChange,
+} from "./subscriptions/firing-follow-up.js";
+import { webhookDeliveryTimingFromEnv, webhookTestTargets } from "./mcp/events/store.js";
+import {
+  createWebhookTransport,
+  trustedCallbackOriginsFromEnv,
+} from "./mcp/events/webhook-transport.js";
+import { createMcpEventDeliveriesTask } from "./scheduler/tasks/mcp-event-deliveries.js";
 import { AnswerCompletionDeliveryService } from "./privacy/completion-delivery.js";
 import { createWatchFiringThreadOpener } from "./watch/firing-thread.js";
 import { ApnsClient } from "./push/transports/direct-apns.js";
@@ -526,6 +546,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   anthropicCatalogService.start();
   const inferenceRegistry = new InferenceRegistry({
     modelHealthPath: join(configDir, "model-health.json"),
+    lifetimeSignal: boot.signal,
     getExternalCredential: (backend) =>
       backend === "typesafe" ? resolveTypeSafeApiKey(configDir) : resolveAnthropicApiKey(configDir),
     modelsDir: MODELS_DIR,
@@ -996,9 +1017,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     ),
   );
   if (preparedIndex.reconciled.ran)
-    log.info(
-      `Index reconciled for gateway schema v${preparedIndex.reconciled.gatewaySchemaVersion}`,
-    );
+    log.info(`Index reconciled for gateway schema ${preparedIndex.reconciled.gatewaySchema}`);
   if (preparedIndex.scrubbed.sourceIds.length > 0)
     log.info(
       `Re-applied ${preparedIndex.scrubbed.sourceIds.length} pending source-index purges before search startup`,
@@ -1459,11 +1478,6 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     command: process.env.OMNESIS_CLAUDE_CODE_COMMAND,
     getSubagentDepthCap: () =>
       configStore.get().agent?.subagentDepthCap ?? CONFIG_DEFAULTS.agent.subagentDepthCap,
-  });
-  const inferenceOverviewWithRuntimes = () => ({
-    ...inferenceRegistry.getOverview(),
-    codex: codexRuntimeService.snapshot(),
-    claudeCode: claudeCodeService.snapshot(),
   });
   {
     void codexRuntimeService.refresh().catch((err) => {
@@ -2002,6 +2016,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // wipe-and-reindex for the embedder; a hot swap for the rest).
   const lastModelProgressBroadcastAt = new Map<string, number>();
   const modelManager = new ModelManager({
+    realtimeCallingEnabled: () => labFeatureEnabled(db, "realtimeCalling"),
     assertStorageCanGrow: (additionalBytes) => {
       if (!storagePressureHandle)
         throw new InsufficientStorageError(
@@ -2277,6 +2292,21 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // Start the local Whisper runtime probe now, off the boot path, so the first
   // `/status` poll already knows whether dictation can run.
   transcribeService.readiness();
+  const inferenceOverviewWithRuntimes = () => {
+    const overview = inferenceRegistry.getOverview();
+    return {
+      ...overview,
+      assignments: {
+        ...overview.assignments,
+        transcriber: withTranscriberReadiness(
+          overview.assignments.transcriber,
+          transcribeService.readiness(),
+        ),
+      },
+      codex: codexRuntimeService.snapshot(),
+      claudeCode: claudeCodeService.snapshot(),
+    };
+  };
 
   // OCR service. Like the transcriber it resolves through the InferenceRegistry
   // and self-heals on assignment change. HTTP vision backends get their bearer
@@ -2410,6 +2440,16 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   /** Whether a journal existed before this boot. See the reconcile call below. */
   const journalExisted = journal.ok && journal.existed;
   let watchV2RouteDeps: import("./http/routes/watch.js").WatchV2RoutesDeps | undefined;
+  /**
+   * The watches connected apps own, for the MCP surface. Absent on a gateway
+   * with no Watch V2 runtime, where a connection has nowhere to keep one.
+   */
+  let connectionWatches: ConnectionWatchService | undefined;
+  // One transport for the webhook drain and the endpoint verification that
+  // events/subscribe performs, so both cross the same address checks.
+  const mcpEventsTransport = createWebhookTransport({
+    trustedOrigins: trustedCallbackOriginsFromEnv(),
+  });
   /** Shared by the operator's compile route and an integration's own request. */
   /**
    * The compiles this gateway is running, and whether it will start more.
@@ -2527,6 +2567,9 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
             () => undefined,
           ),
         ),
+      // A thunk for the same reason as `definition`: the authoring path that
+      // owns removal is built below.
+      removeWatch: (watchId) => retireAuthoredWatch(authoring, watchId),
     });
     // One expression, two readers: the opener asks it per firing, and the report
     // asks it to decide whether a firing that shipped as a plain banner was a
@@ -2717,6 +2760,42 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       setWakeAnchor,
     };
     watchAuthoring = authoring;
+    // Compiled, installed and removed through the same authoring path every
+    // other asker uses; only the delivery block and the owner differ.
+    connectionWatches = new ConnectionWatchService({
+      db,
+      writeGate,
+      subscriptions: () => subscriptionService,
+      definitions: watchV2Engine.definitions,
+      authorWatch: (input) => authorWatch(authoring, input),
+      retireWatch: (watchId) => retireAuthoredWatch(authoring, watchId),
+      // The same hold the anchors write, through the same turn, so a hold one
+      // of them wrote first keeps its own reason.
+      hold: (watchId, note) =>
+        watchV2.writes.run(() =>
+          Promise.resolve(holdUnarmed(watchV2Engine.definitions, watchId, note)).then(
+            () => undefined,
+          ),
+        ),
+      sendRouteTest: async (input) => {
+        const now = Date.now();
+        const targets = webhookTestTargets(db, { ...input, now });
+        const agent = input.agent
+          ? { person: input.agent.person, agent: input.agent.agent, thread: input.thread }
+          : null;
+        return Promise.all(
+          targets.map((target) =>
+            sendWebhookTest(mcpEventsTransport, target, { ...input, agent, now }),
+          ),
+        );
+      },
+      onCreatedWithoutRoute: (watchId) => notifyWatchWithoutRoute(pushBroadcaster, watchId),
+      onInstructionsChangeRequested: (change) =>
+        notifyWatchInstructionsChange(pushBroadcaster, change),
+      enabled: () => labFeatureEnabled(db, "watches"),
+      compiles: compilesInFlight,
+      claudeTaskOrigin: claudeTaskTriggerOrigin(),
+    });
     watchV2RouteDeps = {
       enabled: () => labFeatureEnabled(db, "watches"),
       definitions: watchV2Engine.definitions,
@@ -2810,6 +2889,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       forget: (id) => watchV2Engine.forget(id),
       disclosureSummaries: () => watchDisclosureSummaries(db),
       disclosure: (id) => watchDisclosure(db, id),
+      delivery: (id) => connectionWatches?.ownerDelivery(id) ?? null,
+      testRoute: async (id) => (connectionWatches ? connectionWatches.ownerTestRoute(id) : null),
       reactivate: (id) => watchV2Engine.reactivate(id),
       failure: (id) => watchV2Engine.failure(id),
       setWakeAnchor: setWakeAnchor,
@@ -2949,6 +3030,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     // prompt build cannot disagree about what the file says.
     operatorInstructions,
     watchV2Routes: watchV2RouteDeps,
+    connectionWatches: () => connectionWatches,
+    mcpEventsTransport,
     port: PORT,
     writeGate,
     ioGate,
@@ -3660,6 +3743,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
 
   mountDeviceWsRoute(app, wsServer, upgradeWebSocket);
   const realtimeService = new RealtimeService({
+    isEnabled: () => labFeatureEnabled(db, "realtimeCalling"),
     beginModelCall: () => inferenceRegistry.health.beginCall("speech-to-speech"),
     getConfig: () => configStore.get(),
     getApiKey: (backend) => inferenceRegistry.getBackendApiKey(backend),
@@ -4060,6 +4144,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // control instead of parking the writer on a catch-up burst.
   const absenceSweepBundle = createAbsenceSweepTask(
     {
+      getImportPolicy: () =>
+        captureAbsenceImportPolicy(configStore.get(), configStore.captureRevisionFence()),
       writeGate,
       ioGate,
       indexWriteGate: workerCoordinatedIndexWriteGate(
@@ -4167,6 +4253,73 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     scheduleAfterRepairs(task),
   );
   void subscriptionDeliveryHandles;
+  const mcpEventDeliveryService = new McpEventDeliveryService({
+    writer: writeGate,
+    transport: mcpEventsTransport,
+    isEnabled: () => storageCanGrow() && labFeatureEnabled(db, "watches"),
+    sweepRevokedConnections: () =>
+      connectionWatches?.sweepRevokedConnections() ?? Promise.resolve(0),
+    sweepIntervalMs: optionalEnvInt("OMNESIS_MCP_EVENTS_SWEEP_INTERVAL_MS"),
+    timing: webhookDeliveryTimingFromEnv(process.env) ?? undefined,
+    onWatchHookSuspended: (suspension) => notifyWatchHookSuspended(pushBroadcaster, suspension),
+    log: log.child("mcp-events"),
+  });
+  const mcpEventDeliveriesBundle = createMcpEventDeliveriesTask(
+    {
+      service: mcpEventDeliveryService,
+      intervalMs: optionalEnvInt("OMNESIS_MCP_EVENTS_DELIVERY_INTERVAL_MS"),
+      idleMs: optionalEnvInt("OMNESIS_MCP_EVENTS_DELIVERY_IDLE_MS"),
+      startDelayMs: optionalEnvInt("OMNESIS_MCP_EVENTS_DELIVERY_START_DELAY_MS"),
+      onError: (error) => {
+        log
+          .child("mcp-events")
+          .warn(`delivery drain failed: ${error instanceof Error ? error.message : String(error)}`);
+      },
+    },
+    scheduler,
+  );
+  for (const task of mcpEventDeliveriesBundle.tasks) scheduleAfterRepairs(task);
+  // No push stream outlives the gateway that served it, and no delivery
+  // ticket outlives Watches being off, however the last run ended.
+  await writeGate.closeAllMcpEventStreams(Date.now());
+  if (!labFeatureEnabled(db, "watches")) {
+    await writeGate.revokeMcpEventTickets({
+      scope: { kind: "all" },
+      reason: "watches_off",
+      now: Date.now(),
+    });
+  }
+  const streamClosedMs = optionalEnvInt("OMNESIS_TEST_MCP_EVENTS_STREAM_CLOSED_MS");
+  const firingFollowUps = new FiringFollowUpService({
+    db,
+    writer: writeGate,
+    publisher: pushBroadcaster,
+    isEnabled: () => labFeatureEnabled(db, "watches"),
+    ...(streamClosedMs === undefined ? {} : { streamClosedMs }),
+    log: log.child("watch-follow-up"),
+  });
+  const firingFollowUpTask = {
+    name: "watches.firingFollowUp",
+    runner: "main" as const,
+    priority: "background" as const,
+    periodMs: optionalEnvInt("OMNESIS_WATCH_FOLLOW_UP_INTERVAL_MS") ?? 60_000,
+    startDelayMs: 30_000,
+    latencyBudgetMs: 60_000,
+    initialArgs: undefined,
+    isIdle: (result: { claimed: number }) => result.claimed === 0,
+    async run() {
+      return { kind: "done" as const, value: await firingFollowUps.runOnce() };
+    },
+  };
+  scheduleAfterRepairs(firingFollowUpTask);
+  const firingFollowUpJob = periodicJob(firingFollowUpTask, {
+    scheduler,
+    displayName: "Watch firing follow-up",
+    description:
+      "Tells you about a watch firing no agent handled: one with no route, one that could not be delivered, one that waited 10 minutes for its app to open its push stream, or one nobody asked about within 30 minutes.",
+    category: "watches",
+    tracker: new StatelessTracker(),
+  });
   const sourcePermissionReminderTask = {
     name: "auth.mobilePermissionReminders",
     runner: "main" as const,
@@ -4237,6 +4390,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     ownershipRepairBundle.job,
     ...backendReprobeBundle.jobs,
     ...subscriptionDeliveriesBundle.jobs,
+    ...mcpEventDeliveriesBundle.jobs,
+    firingFollowUpJob,
     sourcePermissionReminderJob,
     ...derivationSlaBundle.jobs,
     noteAgentDrainJob,

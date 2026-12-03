@@ -23,6 +23,14 @@ export interface AnswerEgressOptions {
   deviceAnswerAuthority?: DeviceAnswerAuthority;
   /** The caller declared it accepts citations; see `AnswerResponseShape`. */
   includeCitations?: boolean;
+  /**
+   * Record the egress through a caller's own boundary instead of the ordinary
+   * Answer one. An Answer about a connection's watch firing uses it, so the
+   * firing's authority and the task's binding to it are checked again in the
+   * same writer transaction that records the answer leaving. Null when the
+   * task has not reached a release decision.
+   */
+  release?: (taskId: string) => Promise<RecordedAnswerEgress | null>;
 }
 
 export interface SubmitAnswerBoundaryInput {
@@ -35,6 +43,10 @@ export interface SubmitAnswerBoundaryInput {
   approvalMode: "allow" | "never";
   completionRoute?: { integrationDeviceId: string; nativeConversationId: string };
   corpusAuthorization?: CorpusAuthorization;
+  /** A watch firing the question is about, with the evidence it may read. */
+  subscriptionFiringId?: string;
+  evidenceDocumentIds?: readonly string[];
+  firingEvidence?: import("../privacy/firing-evidence.js").FiringAnswerEvidence;
   /**
    * Collect a timing profile of the run. Only the MCP `ask_omnesis`
    * `profiling` flag sets this; the REST answer route never does.
@@ -113,7 +125,9 @@ async function releaseAnswerBoundary(
   if (signal?.aborted) {
     throw new ConflictError("Answer task completed after the client disconnected.");
   }
-  const egress = await service.recordEgress(taskId, ownerId, endpoint, options);
+  const egress = options.release
+    ? await options.release(taskId)
+    : await service.recordEgress(taskId, ownerId, endpoint, options);
   if (!egress) throw new ConflictError("Answer task has not reached a release decision.");
   return egress;
 }

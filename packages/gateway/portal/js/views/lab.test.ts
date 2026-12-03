@@ -19,7 +19,7 @@ beforeEach(() => {
   host = parsed.document.querySelector("main") as unknown as HTMLElement;
   api.getLab.mockResolvedValue({ features: [feature] });
 });
-afterEach(() => { render(null, host); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(() => render(null, host)); vi.unstubAllGlobals(); });
 test("saves the selected experiment then refreshes app capabilities", async () => {
   const onChange = vi.fn();
   api.setLabFeature.mockResolvedValue({ features: [{ ...feature, enabled: true }] });
@@ -51,4 +51,25 @@ test("failed reads can be retried", async () => {
   await act(async () => { (host.querySelector("button") as HTMLButtonElement).click(); });
   await act(async () => {});
   expect(host.querySelector('[role="switch"]')).not.toBeNull();
+});
+
+
+test("real-time calling is an independent experiment and follows the confirmed gateway choice", async () => {
+  const calling = {
+    id: "realtimeCalling", name: "Real-time calling",
+    description: "Speak with Omnesis in a live conversation.",
+    iconSvg: '<svg viewBox="0 0 24 24"/>', enabled: false,
+  };
+  api.getLab.mockResolvedValue({ features: [{ ...feature, enabled: true }, calling] });
+  api.setLabFeature.mockResolvedValue({ features: [{ ...feature, enabled: true }, { ...calling, enabled: true }] });
+  await act(async () => { render(h(LabView, {}), host); });
+  await act(async () => {});
+  const [brain, call] = [...host.querySelectorAll<HTMLButtonElement>('[role="switch"]')];
+  expect(host.textContent).toContain(calling.name);
+  expect(brain.getAttribute("aria-checked")).toBe("true");
+  expect(call.getAttribute("aria-checked")).toBe("false");
+  await act(async () => { call.click(); });
+  expect(api.setLabFeature).toHaveBeenCalledExactlyOnceWith("realtimeCalling", true);
+  expect(call.getAttribute("aria-checked")).toBe("true");
+  expect(brain.getAttribute("aria-checked")).toBe("true");
 });

@@ -20,6 +20,7 @@ export {
   TranscribeService,
   MAX_AUDIO_BYTES,
   assignmentReadiness,
+  withTranscriberReadiness,
   verifyTranscriberAssignment,
 } from "./transcribe-service.js";
 export type {

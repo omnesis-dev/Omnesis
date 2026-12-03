@@ -29,8 +29,11 @@ import {
   confidentialSignature,
 } from "@omnesis/core";
 import { AudioDecodeError } from "./audio-decode.js";
-import { loadTranscriberFromResolved, type LoadTranscriberDeps } from "./loader.js";
-import { LOCAL_WHISPER_UNAVAILABLE, whisperDepsAvailable } from "./whisper-transcriber.js";
+import {
+  loadTranscriberWithReadiness,
+  transcriberRuntimeReadiness,
+  type LoadTranscriberDeps,
+} from "./loader.js";
 import type {
   CapabilityVerdict,
   ResolvedAssignment,
@@ -56,7 +59,7 @@ export const MAX_AUDIO_BYTES = MAX_TRANSCRIBE_AUDIO_BYTES;
  */
 export type TranscriptionOutcome =
   | { kind: "transcribed"; result: TranscriptionResult }
-  | { kind: "unavailable" }
+  | { kind: "unavailable"; reason?: string }
   | { kind: "unreadable" }
   | { kind: "failed" }
   | { kind: "cancelled" };
@@ -158,7 +161,19 @@ export interface TranscriberReadiness {
   reason?: string;
 }
 
-const LOCAL_RUNTIME_CHECKING = "Checking for the local transcription runtime.";
+const LOCAL_RUNTIME_CHECKING = "Checking for the transcription runtime.";
+/** Failed optional-runtime probes retry without making each status poll import it. */
+export const LOCAL_RUNTIME_RETRY_MS = 60_000;
+
+/** Include the service's runtime checks in the model status shown to clients. */
+export function withTranscriberReadiness(
+  assignment: ResolvedAssignment,
+  readiness: TranscriberReadiness,
+): ResolvedAssignment {
+  return !readiness.runnable && "available" in assignment && assignment.available
+    ? { ...assignment, available: false, reason: readiness.reason }
+    : assignment;
+}
 
 /**
  * Readiness of a resolved assignment by what `loadTranscriberFromResolved`
@@ -226,8 +241,11 @@ export class TranscribeService {
     background: [],
   };
   private running = false;
-  /** Result of probing the local Whisper runtime; null until the probe settles. */
-  private localRuntime: boolean | null = null;
+  /** Result of probing the assigned transcription runtime; null until the probe settles. */
+  private runtime: TranscriberReadiness | null = null;
+  private runtimeKind: "local" | "http" | null = null;
+  private runtimeCheckedAt = 0;
+  private runtimeGeneration = 0;
   private probing: Promise<void> | null = null;
   private readonly vocabulary?: {
     enabled(): boolean;
@@ -252,8 +270,19 @@ export class TranscribeService {
       resolved,
       resolved.kind === "http" ? this.deps.getBackendApiKey?.(resolved.backendKey) : undefined,
     );
-    if (this.current && this.current.signature === signature) {
-      return this.current.capability;
+    const current = this.current;
+    if (current?.capability && current.signature === signature) {
+      const readiness = await this.settledReadiness();
+      if (this.closed) return null;
+      this.assertAdmitting();
+      if (!readiness.runnable) return null;
+      const latest = this.resolveAssignment();
+      const latestSignature = signatureOf(
+        latest,
+        latest.kind === "http" ? this.deps.getBackendApiKey?.(latest.backendKey) : undefined,
+      );
+      if (latestSignature !== signature) return this.ensureCapability();
+      return current.capability;
     }
     if (this.loading) return this.loading;
 
@@ -263,7 +292,16 @@ export class TranscribeService {
     this.loading = (async () => {
       if (previous) await this.retire(previous);
       if (this.closed) return null;
-      const capability = await loadTranscriberFromResolved(resolved, this.deps);
+      const { capability, runtime } = await loadTranscriberWithReadiness(resolved, {
+        ...this.deps,
+        signal: this.shutdown.signal,
+      });
+      if (runtime && (resolved.kind === "local" || resolved.kind === "http")) {
+        this.runtimeGeneration++;
+        this.runtimeKind = resolved.kind;
+        this.runtime = runtime;
+        this.runtimeCheckedAt = Date.now();
+      }
       if (capability) this.capabilities.add(capability);
       if (this.closed) {
         if (capability) await this.retire(capability);
@@ -280,11 +318,9 @@ export class TranscribeService {
   }
 
   /**
-   * Whether a transcription could run now, without loading anything. A local
-   * assignment also needs the optional Whisper runtime; the first call starts a
-   * one-off probe for it and reports not runnable until the probe confirms the
-   * runtime, so a status poll never waits on it and never advertises a
-   * runtime nobody has seen yet.
+   * Whether a transcription could run now, without blocking the caller. Local
+   * and HTTP assignments need the decoder; local assignments also need Whisper.
+   * The first call starts a probe and reports not runnable until it settles.
    */
   readiness(): TranscriberReadiness {
     if (this.closed)
@@ -294,39 +330,74 @@ export class TranscribeService {
       return { runnable: false, reason: "Transcriber process cleanup is unconfirmed." };
     const resolved = this.resolveAssignment();
     const readiness = assignmentReadiness(resolved);
-    if (!readiness.runnable || resolved.kind !== "local") return readiness;
-    if (this.localRuntime === null) {
-      this.probeLocalRuntime();
+    if (!readiness.runnable || (resolved.kind !== "local" && resolved.kind !== "http"))
+      return readiness;
+    if (this.runtimeKind !== resolved.kind) {
+      this.runtimeKind = resolved.kind;
+      this.runtime = null;
+      this.runtimeGeneration++;
+    }
+    if (this.runtime === null) {
+      this.probeRuntime(resolved);
       return { runnable: false, reason: LOCAL_RUNTIME_CHECKING };
     }
-    return this.localRuntime ? readiness : { runnable: false, reason: LOCAL_WHISPER_UNAVAILABLE };
+    if (
+      !this.runtime.runnable &&
+      (Date.now() < this.runtimeCheckedAt ||
+        Date.now() - this.runtimeCheckedAt >= LOCAL_RUNTIME_RETRY_MS)
+    ) {
+      this.probeRuntime(resolved);
+    }
+    return this.runtime.runnable ? readiness : this.runtime;
   }
 
   /**
-   * The readiness once the Whisper runtime probe, if one is needed, has
+   * The readiness once the transcription runtime probe, if one is needed, has
    * settled. For callers that are already waiting on a request or a queue
    * pass, where a few milliseconds beat a wrong "not yet".
    */
   async settledReadiness(): Promise<TranscriberReadiness> {
-    const readiness = this.readiness();
-    if (this.probing && this.localRuntime === null) {
-      await this.probing;
-      return this.readiness();
+    for (;;) {
+      const readiness = this.readiness();
+      const probe = this.probing;
+      if (!probe) return readiness;
+      await probe;
     }
-    return readiness;
   }
 
-  private probeLocalRuntime(): void {
-    this.probing ??= whisperDepsAvailable(this.deps.loadModule).then(
-      (available) => {
-        this.localRuntime = available;
-      },
-      (error: unknown) => {
-        this.localRuntime = false;
-        this.retainFailure(error);
-        throw error;
-      },
-    );
+  private probeRuntime(resolved: ResolvedAssignment): void {
+    if (this.probing) return;
+    const generation = this.runtimeGeneration;
+    this.probing = transcriberRuntimeReadiness(resolved, {
+      ...this.deps,
+      signal: this.shutdown.signal,
+    })
+      .then(
+        (available) => {
+          // A capability load that finished after this probe began has newer
+          // evidence, so a delayed probe cannot undo its recovery.
+          if (generation !== this.runtimeGeneration) return;
+          this.runtime = available;
+          this.runtimeCheckedAt = Date.now();
+        },
+        (error: unknown) => {
+          // Cleanup ownership outlives assignments; ordinary stale failures do not.
+          if (ownedProcessCleanupReceipt(error)) {
+            this.retainFailure(error);
+            throw error;
+          }
+          if (generation !== this.runtimeGeneration) return;
+          this.runtime = {
+            runnable: false,
+            reason:
+              "The transcription runtime could not be checked. Check the gateway installation and retry.",
+          };
+          this.runtimeCheckedAt = Date.now();
+        },
+      )
+      .finally(() => {
+        this.probing = null;
+      });
     void this.probing.catch(() => {});
   }
 
@@ -365,7 +436,7 @@ export class TranscribeService {
       }
       const capability = await this.ensureCapability();
       if (signal.aborted) return { kind: "cancelled" };
-      if (!capability) return { kind: "unavailable" };
+      if (!capability) return { kind: "unavailable", reason: this.readiness().reason };
       try {
         let vocabulary: TranscriptionVocabulary | undefined;
         if (
@@ -413,6 +484,17 @@ export class TranscribeService {
         if (err instanceof AudioDecodeError && err.unreadable) {
           log.warn(`Transcription failed: the audio could not be decoded (${err.message})`);
           return { kind: "unreadable" };
+        }
+        if (err instanceof AudioDecodeError) {
+          // The actual decoder contradicted the startup evidence. Keep the
+          // capability, but verify its runtime before serving another recording.
+          this.runtime = null;
+          this.runtimeGeneration++;
+          const resolved = this.resolveAssignment();
+          if (resolved.kind === "local" || resolved.kind === "http") {
+            this.runtimeKind = resolved.kind;
+            this.probeRuntime(resolved);
+          }
         }
         log.warn(
           `Transcription failed (will retry on a later sync): ${err instanceof Error ? err.message : String(err)}`,
@@ -528,10 +610,7 @@ export class TranscribeService {
       const receipt = ownedProcessCleanupReceipt(failure);
       if (receipt && !receipt.pending) return failure;
     }
-    return this.capabilities.size ||
-      this.loading ||
-      this.accepted.size ||
-      (this.probing && this.localRuntime === null)
+    return this.capabilities.size || this.loading || this.accepted.size || this.probing
       ? this.pendingCleanup
       : undefined;
   }

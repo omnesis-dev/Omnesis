@@ -208,7 +208,7 @@ describe("runFleetUpdate", () => {
   test("each target is confirmed on its own, and a decline commands nothing", async () => {
     const h = harness({}, { devices: [behindCollector], approve: false });
     await runFleetUpdate(h.deps);
-    expect(h.calls).not.toContain("command");
+    expect(h.commanded).toEqual([[]]);
     expect(h.lines.join("\n")).toContain("Skipped workstation");
   });
 
@@ -233,7 +233,7 @@ describe("runFleetUpdate", () => {
     );
     await runFleetUpdate(h.deps);
     expect(h.lines.join("\n")).toContain("pocket (ios): not commanded — Update the app");
-    expect(h.commanded).toEqual([]);
+    expect(h.commanded).toEqual([[]]);
   });
 
   test("an offline device is shown as one that takes the command on reconnect", async () => {
@@ -252,7 +252,9 @@ describe("runFleetUpdate", () => {
     );
     await runFleetUpdate(h.deps);
     expect(h.lines.join("\n")).toContain("No device needs updating.");
-    expect(h.commanded).toEqual([]);
+    // The gateway still hears the run, with no device to command, so it can
+    // close out the earlier results of the devices already on the target.
+    expect(h.commanded).toEqual([[]]);
   });
 });
 

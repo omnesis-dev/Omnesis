@@ -5,6 +5,8 @@ package dev.omnesis.android.transport.dto
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
@@ -33,6 +35,31 @@ enum class AccessCapability {
     @kotlinx.serialization.SerialName("notes") NOTES,
     @kotlinx.serialization.SerialName("answer") ANSWER,
     @kotlinx.serialization.SerialName("direct") DIRECT,
+}
+
+/**
+ * Whether an Answer rule lets its connections keep watches, and who approves each watch: [OFF]
+ * keeps none, [ASK] waits for the owner, [POLICY] is approved by the privacy policy. Absent on the
+ * wire means [OFF], which is never sent, and a value this app does not know reads as [OFF], as the
+ * portal reads it.
+ */
+@Serializable(with = AccessWatchApprovalSerializer::class)
+enum class AccessWatchApproval(val wire: String) {
+    OFF("off"),
+    POLICY("policy"),
+    ASK("ask"),
+}
+
+object AccessWatchApprovalSerializer : KSerializer<AccessWatchApproval> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("dev.omnesis.android.transport.dto.AccessWatchApproval", PrimitiveKind.STRING)
+
+    override fun deserialize(decoder: Decoder): AccessWatchApproval {
+        val wire = decoder.decodeString()
+        return AccessWatchApproval.entries.firstOrNull { it.wire == wire } ?: AccessWatchApproval.OFF
+    }
+
+    override fun serialize(encoder: Encoder, value: AccessWatchApproval) = encoder.encodeString(value.wire)
 }
 
 @Serializable
@@ -68,20 +95,35 @@ data class AccessGrantRule(
     val capability: AccessCapability,
     val sources: AccessSourceBoundary,
     val release: AccessAnswerRelease? = null,
+    /**
+     * Answer's watches option; always [AccessWatchApproval.OFF] for Direct and Notes. Watches are
+     * an option on Answer rather than a capability: a connection learns what a watch saw only by
+     * asking Answer.
+     */
+    val watches: AccessWatchApproval = AccessWatchApproval.OFF,
 ) {
     init {
         require(
             (capability == AccessCapability.ANSWER && release != null) ||
                 (capability != AccessCapability.ANSWER && release == null),
         ) { "Answer rules require a release policy; Direct and Notes rules cannot have one" }
-        require(capability != AccessCapability.NOTES || (sources.mode == AccessSourceMode.ALL && sources.sourceIds.isEmpty()))
+        require(capability == AccessCapability.ANSWER || watches == AccessWatchApproval.OFF) {
+            "Only Answer rules can keep watches"
+        }
+        require(
+            capability != AccessCapability.NOTES ||
+                (sources.mode == AccessSourceMode.ALL && sources.sourceIds.isEmpty()),
+        )
     }
 
     companion object {
         fun notes() = AccessGrantRule(AccessCapability.NOTES, AccessSourceBoundary(AccessSourceMode.ALL, emptyList()))
 
-        fun answer(sources: AccessSourceBoundary, release: AccessAnswerRelease) =
-            AccessGrantRule(AccessCapability.ANSWER, sources, release)
+        fun answer(
+            sources: AccessSourceBoundary,
+            release: AccessAnswerRelease,
+            watches: AccessWatchApproval = AccessWatchApproval.OFF,
+        ) = AccessGrantRule(AccessCapability.ANSWER, sources, release, watches)
 
         fun direct(sources: AccessSourceBoundary) =
             AccessGrantRule(AccessCapability.DIRECT, sources)

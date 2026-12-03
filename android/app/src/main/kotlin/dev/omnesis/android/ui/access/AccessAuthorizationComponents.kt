@@ -274,6 +274,9 @@ internal fun ReviewStep(
         }
         if (answerOn) {
             ReviewRow("Answer privacy", permissions.answerPrivacySummary(overview), warning = unreviewed)
+            AccessAuthorizationForm.watchesReviewSummary(permissions.watches)?.let {
+                Text(it, color = OmTheme.colors.textSecondary)
+            }
         }
         if (permissions.notesEnabled) {
             ReviewRow("Notes", "Save notes; the agent\u2019s name is recorded")

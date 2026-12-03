@@ -15,6 +15,11 @@
  * https://www.quo.com/docs/2026-03-30/messages/list-messages
  * https://www.quo.com/docs/2026-03-30/phone-numbers/list-phone-numbers
  * https://www.quo.com/docs/2026-03-30/contacts/search-contacts
+ * https://www.quo.com/docs/2026-03-30/calls/list-calls
+ * https://www.quo.com/docs/2026-03-30/calls/get-a-call-by-id
+ * https://www.quo.com/docs/2026-03-30/calls/list-transcripts-for-a-call
+ * https://www.quo.com/docs/2026-03-30/users/list-users
+ * (OpenAPI: https://cdn.quo.com/public-api/openphone-public-api-2026-03-30-prod.json)
  */
 
 import { z } from "zod";
@@ -77,3 +82,83 @@ export const quoListEnvelopeSchema = z.object({
   data: z.array(z.unknown()),
   nextCursor: z.string().min(1).nullish(),
 });
+
+/**
+ * A call's summary, present when the call is listed with `include=summary`.
+ * Content is only there once `status` is `completed`; `absent` means none
+ * will ever be written.
+ */
+const quoCallSummarySchema = z.object({
+  status: z.string().min(1),
+  type: z.string().nullish(),
+  summary: z.array(z.string()).nullish(),
+  nextSteps: z.array(z.string()).nullish(),
+  title: z.string().nullish(),
+});
+
+/**
+ * The voicemail left on a call, present with `include=voicemail` when one
+ * was left. The transcript is null until it is `completed`, and stays null
+ * when transcription is off for the number.
+ */
+const quoCallVoicemailSchema = z.object({
+  id: z.string().min(1),
+  status: z.string().min(1),
+  duration: z.number().nullish(),
+  transcript: z.string().nullish(),
+});
+
+export const quoCallSchema = z.object({
+  id: z.string().regex(/^AC[A-Za-z0-9]+$/),
+  phoneNumberId: z.string().nullish(),
+  direction: z.enum(["incoming", "outgoing"]),
+  status: z.string().min(1),
+  participants: z.array(z.object({ phoneNumber: z.string(), actorId: z.string().nullish() })),
+  answeredAt: isoInstant.nullish(),
+  answeredBy: z.string().nullish(),
+  initiatedBy: z.string().nullish(),
+  completedAt: isoInstant.nullish(),
+  createdAt: isoInstant,
+  updatedAt: isoInstant.nullish(),
+  duration: z.number().nullish(),
+  aiHandled: z.string().nullish(),
+  summary: quoCallSummarySchema.nullish(),
+  voicemail: quoCallVoicemailSchema.nullish(),
+});
+export type QuoCall = z.infer<typeof quoCallSchema>;
+
+/** `GET /calls/{id}` answers `{ data: call }`. */
+export const quoCallEnvelopeSchema = z.object({ data: z.unknown() });
+
+/**
+ * One recorded segment's transcript. A call paused and resumed has one per
+ * segment, listed oldest first; `dialogue` is filled once `status` is
+ * `completed`.
+ */
+export const quoCallTranscriptSchema = z.object({
+  recordingId: z.string().nullish(),
+  status: z.string().min(1),
+  startTime: isoInstant.nullish(),
+  createdAt: isoInstant.nullish(),
+  dialogue: z
+    .array(
+      z.object({
+        content: z.string(),
+        start: z.number().nullish(),
+        end: z.number().nullish(),
+        identifier: z.string().nullish(),
+        actorId: z.string().nullish(),
+      }),
+    )
+    .nullish()
+    .transform((d) => d ?? []),
+});
+export type QuoCallTranscript = z.infer<typeof quoCallTranscriptSchema>;
+
+/** A member of the workspace, who can answer or place a call. */
+export const quoUserSchema = z.object({
+  id: z.string().min(1),
+  firstName: z.string().nullish(),
+  lastName: z.string().nullish(),
+});
+export type QuoUser = z.infer<typeof quoUserSchema>;

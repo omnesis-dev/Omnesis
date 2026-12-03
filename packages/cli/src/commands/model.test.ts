@@ -254,3 +254,100 @@ describe("an assignment kind this CLI does not know", () => {
     expect(hint).toContain("omnesis model assign");
   });
 });
+
+describe("model status on a gateway that reports only installed transcription weights", () => {
+  let printed: string[];
+  let status: unknown;
+
+  beforeEach(() => {
+    printed = [];
+    status = { dictation: { visible: true, modelAssigned: true, enabled: false, active: false } };
+    vi.spyOn(console, "log").mockImplementation((line?: unknown) => {
+      printed.push(stripVTControlCharacters(String(line ?? "")));
+    });
+    vi.mocked(gatewayJson).mockImplementation(async (path) => {
+      if (path === "/status") return status;
+      if (path === "/admin/system-info") {
+        return { platform: "linux", arch: "arm64", cpuCount: 8, modelsDir: "/srv/models" };
+      }
+      return {
+        catalog: [],
+        installed: [],
+        activeDownloads: [],
+        inference: {
+          assignments: {
+            transcriber: {
+              role: "transcriber",
+              kind: "local",
+              catalogId: "whisper-small",
+              modelPath: "/srv/models/ggml-small.bin",
+              available: true,
+            },
+          },
+        },
+        capabilities: [{ role: "transcriber", section: "core" }],
+      };
+    });
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  async function transcriberLine() {
+    const commands = modelCommand.subCommands as Record<
+      string,
+      {
+        run: (context: { args: Record<string, unknown> }) => Promise<void>;
+      }
+    >;
+    await commands.status!.run({ args: {} });
+    return printed.find((line) => line.trimStart().startsWith("transcriber"));
+  }
+
+  it("shows an unavailable runtime and its remedy instead of ready weights", async () => {
+    status = {
+      dictation: {
+        visible: true,
+        modelAssigned: false,
+        reason: "The local transcription runtime is missing. Assign a transcription server.",
+      },
+    };
+    expect(await transcriberLine()).toContain("[unavailable]");
+    expect(printed.join("\n")).toContain("Assign a transcription server.");
+  });
+
+  it("does not confuse switched-off dictation with an unavailable transcriber", async () => {
+    expect(await transcriberLine()).toContain("[ready]");
+  });
+
+  it.each([
+    {},
+    { dictation: { visible: false, modelAssigned: false } },
+    { dictation: { visible: true, modelAssigned: "false" } },
+  ])(
+    "keeps the assignment verdict when no supported runtime verdict is present: %j",
+    async (value) => {
+      status = value;
+      expect(await transcriberLine()).toContain("[ready]");
+    },
+  );
+
+  it("keeps model status usable when an older gateway cannot serve the optional status read", async () => {
+    const previous = vi.mocked(gatewayJson).getMockImplementation()!;
+    vi.mocked(gatewayJson).mockImplementation(async (path, ...args) => {
+      if (path === "/status") throw new Error("404");
+      return previous(path, ...args);
+    });
+    expect(await transcriberLine()).toContain("[ready]");
+  });
+
+  it("bounds the optional runtime check and falls back when its deadline expires", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
+    const previous = vi.mocked(gatewayJson).getMockImplementation()!;
+    vi.mocked(gatewayJson).mockImplementation(async (path, options) => {
+      if (path === "/status") options?.signal?.throwIfAborted();
+      return previous(path, options);
+    });
+    expect(await transcriberLine()).toContain("[ready]");
+    expect(timeout).toHaveBeenCalledWith(3_000);
+  });
+});

@@ -90,8 +90,14 @@ class GatewayHttp(
      * pinning and the connection pool.
      */
     suspend fun execute(request: Request, callClient: OkHttpClient = client): String {
+        // A gateway may close an idle pooled connection before our next read.
+        // Let OkHttp recover safe reads within the same call budget and cancellation;
+        // keep the caller's retry policy for writes, whose effects cannot be replayed.
+        val requestClient = if (!callClient.retryOnConnectionFailure && request.method in setOf("GET", "HEAD")) {
+            callClient.newBuilder().retryOnConnectionFailure(true).build()
+        } else callClient
         val response = try {
-            callClient.newCall(request).await()
+            requestClient.newCall(request).await()
         } catch (e: IOException) {
             throw GatewayException.Network(e)
         }

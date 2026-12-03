@@ -67,12 +67,12 @@ const EXTRACT_MIME_TYPES = Object.values(ALLOWED_EXTENSIONS).filter(
 );
 
 /**
- * Refusal reason for a protected configuration root, repository, or vault. A
+ * Refusal reason for a protected configuration root or vault. A
  * root pointed at one would index nothing — the walk prunes those subtrees
  * — so callers refuse it with the reason instead of a silently empty
- * source. No walk-up: a folder inside a repo the operator names explicitly
+ * source. No walk-up: a folder inside a vault the operator names explicitly
  * is their choice. Both the literal path and its target are checked so a
- * symlinked root into a repo cannot slip past validation only to prune to
+ * symlinked root into a vault cannot slip past validation only to prune to
  * empty at walk time.
  */
 function rootRefusal(path: string, label: string): string | null {
@@ -85,9 +85,6 @@ function rootRefusal(path: string, label: string): string | null {
   for (const candidate of candidates) {
     if (isProtectedAbsolutePath(candidate))
       return `Directory is a protected system or configuration location: ${label}`;
-    if (existsSync(join(candidate, ".git"))) {
-      return `Directory is a git repository, which Local Files never indexes: ${label}`;
-    }
     if (existsSync(join(candidate, ".obsidian"))) {
       return `Directory is an Obsidian vault, indexed by the Obsidian source instead: ${label}`;
     }
@@ -512,10 +509,8 @@ export default defineSource({
       configSchema.path({
         label: "Folder",
         mustExist: "directory",
-        // Refused while the operator is still looking at the field. Naming a
-        // repository or a vault here is not a small mistake: the walk prunes
-        // both, so the source would be configured, valid, and permanently
-        // empty — which reads as a bug rather than a refusal.
+        // Refuse vaults while the operator is still looking at the field:
+        // the walk prunes them, so accepting one would create an empty source.
         check: (value, probe) => rootRefusal(probe.resolve(value), value.trim()),
       }),
       {
@@ -572,7 +567,7 @@ export default defineSource({
     if (roots.length === 0) throw new Error("roots is required for the Local Files source");
     for (const root of roots) {
       // The host has already confirmed the folder exists. This is the check no
-      // declarative constraint expresses: a folder that became a repository
+      // declarative constraint expresses: a folder that became a vault
       // since it was configured would prune to nothing and read as an empty
       // source rather than a refused one.
       const refusal = rootRefusal(root, root);
@@ -1076,9 +1071,14 @@ export default defineSource({
           // at all otherwise, which an empty claim list would state as if it
           // were a finding.
           ...(snapshot !== undefined
-            ? { presentExternalIds: snapshot }
+            ? { presentExternalIds: snapshot, membershipCoverage: "all-history" }
             : !hasMore && !strayDocument && claims.length > 0
-              ? { presentClaims: claims }
+              ? {
+                  presentClaims: claims.map((claim) => ({
+                    ...claim,
+                    membershipCoverage: "all-history" as const,
+                  })),
+                }
               : {}),
           progress,
         });

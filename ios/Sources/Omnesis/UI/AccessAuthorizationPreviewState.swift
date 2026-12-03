@@ -29,6 +29,10 @@ enum AccessAuthorizationPreviewMode {
     case unreviewed
     case review
     case notesOnly
+    case watches
+    case watchesAsk
+    case watchesBlocked
+    case watchesReview
     case conflict
     case success
     case denied
@@ -128,6 +132,19 @@ struct AccessAuthorizationPreviewState {
             form.answerEnabled = false
             form.notesEnabled = true
             step = .review
+        case .watches, .watchesAsk, .watchesReview:
+            // A gateway with Omnesis Lab's Watches on, Answer over every
+            // source, and the box checked: the privacy policy decides each
+            // watch, or the owner does.
+            form.watchesOffered = true
+            form.answerSources.setMode(.all, knownSourceIds: available)
+            form.watches = mode == .watchesAsk ? .ask : .policy
+            step = mode == .watchesReview ? .review : .data
+        case .watchesBlocked:
+            // Answer still narrower than every source, so the box waits.
+            form.watchesOffered = true
+            form.answerSources.allowAll(available)
+            step = .data
         case .conflict:
             actionError = GatewayClient.Error.serverError(status: 409, body: #"{"error":"invalid-selection"}"#)
             actionChoiceRefresh = .refreshed

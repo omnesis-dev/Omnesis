@@ -416,6 +416,8 @@ export class InferenceRegistry {
     modelsDir: string;
     configDir: string;
     modelHealthPath?: string;
+    /** Aborted before provider teardown; shutdown outcomes are not health evidence. */
+    lifetimeSignal?: AbortSignal;
     /** Read only for a private health fingerprint; credentials never enter state or API payloads. */
     getExternalCredential?: (backend: "typesafe" | "anthropic") => string | null;
     manifest: () => Manifest;
@@ -431,7 +433,11 @@ export class InferenceRegistry {
       protocol: "chat-completions" | "responses",
     ) => import("@omnesis/core").ModelControls;
   }) {
-    this.health = new InferenceHealth((role) => this.healthSelection(role), opts.modelHealthPath);
+    this.health = new InferenceHealth(
+      (role) => this.healthSelection(role),
+      opts.modelHealthPath,
+      opts.lifetimeSignal,
+    );
     this.getExternalCredential = opts.getExternalCredential;
     this.modelsDir = opts.modelsDir;
     this.configDir = opts.configDir;

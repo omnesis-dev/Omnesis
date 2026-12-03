@@ -33,21 +33,21 @@ beforeEach(() => {
   }));
 });
 
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
 test("a stalled source read ends loading, cancels its requests and a later refresh recovers", async () => {
   await act(async () => render(h(SourcesView, { demo: true }), host));
-  expect(host.textContent).toContain("Loading…");
+  expect(host.textContent).toContain("Loading sources…");
   Object.defineProperty(document, "hidden", { value: true, configurable: true });
   document.dispatchEvent(new Event("visibilitychange"));
   await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
   expect(reads[0].aborted).toBe(true);
   expect(host.textContent).toContain("Sources took too long to load");
-  expect(host.textContent).not.toContain("Loading…");
+  expect(host.textContent).not.toContain("Loading sources…");
   stalled = null;
   Object.defineProperty(document, "hidden", { value: false, configurable: true });
   await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
@@ -72,5 +72,5 @@ test("a failed required read cancels its still-pending siblings", async () => {
   await act(async () => { await vi.advanceTimersByTimeAsync(100); });
   expect(reads[0].aborted).toBe(true);
   expect(host.textContent).toContain("503");
-  expect(host.textContent).not.toContain("Loading…");
+  expect(host.textContent).not.toContain("Loading sources…");
 });

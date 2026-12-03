@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:https";
 import { afterEach, expect, test, vi } from "vitest";
-import { closeServer, listen, tlsFiles } from "../test/support.js";
+import { closeServer, listen, tlsFiles, until } from "../test/support.js";
 import { AdaptiveGatewayPath } from "./adaptive-path.js";
 import { NearbyDialOrder, readNearbyHints } from "./nearby-hints.js";
 import { probeGatewayDevice } from "./adaptive-probe.js";
@@ -259,7 +259,12 @@ test("a home address held by another machine is skipped before any byte is sent,
     expect(f.requests.filter((value) => value.body === "sent-exactly-once")).toHaveLength(1);
     expect(f.rejectedBytes()).toBe(0);
     // With the canonical route also presenting another key there is nowhere left to go.
+    const upstream = await vi.mocked(connectOrigin).mock.results.at(-1)!.value;
     f.replaceCanonical();
+    // Replacing a TLS context affects new handshakes, not the already verified connection.
+    // Lose that connection so the next request must verify the replacement key.
+    f.good.closeAllConnections();
+    await until(() => upstream.destroyed);
     expect(
       (
         await fetch(url + "/documents", {

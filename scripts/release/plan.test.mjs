@@ -127,7 +127,15 @@ test("an existing local tag on a settled tree reads as done", () => {
 test("a release cannot be opened from main", () => {
   const plan = buildReleasePlan(state({ branch: "main" }));
   expect(stepById(plan, "pr").state).toBe("blocked");
-  expect(stepById(plan, "pr").detail).toMatch(/branch first/u);
+  expect(stepById(plan, "pr").detail).toMatch(/work on a branch off main/u);
+});
+
+test("a patch release's pull request targets its release branch", () => {
+  const plan = buildReleasePlan(state({ branch: "release-0.8.2", base: "release/0.8" }));
+  expect(stepById(plan, "pr").state).toBe("todo");
+  expect(stepById(plan, "pr").detail).toMatch(/^release-0\.8\.2 → release\/0\.8,/u);
+  const onBase = buildReleasePlan(state({ branch: "release/0.8", base: "release/0.8" }));
+  expect(stepById(onBase, "pr").state).toBe("blocked");
 });
 
 test("the pr step says when the changelog has no section yet", () => {
@@ -197,4 +205,24 @@ test("a release PR cannot be opened from main or a detached HEAD", () => {
   expect(releasePrRefusal("main")).toMatch(/work on a branch/u);
   expect(releasePrRefusal("(detached)")).toMatch(/detached HEAD/u);
   expect(releasePrRefusal("release/v0.5.0")).toBeNull();
+});
+
+test("a release PR into a release branch cannot come from that branch", () => {
+  expect(releasePrRefusal("release/0.8", "release/0.8")).toMatch(/into itself/u);
+  expect(releasePrRefusal("main", "release/0.8")).toBeNull();
+  expect(releasePrRefusal("release-0.8.2", "release/0.8")).toBeNull();
+});
+
+test("a line another branch already released in blocks the plan before any release commit", () => {
+  const plan = buildReleasePlan(
+    state({ pendingChangesets: [{ bumps: ["patch"] }], foreignLineTags: ["v0.4.1"] }),
+  );
+  expect(plan.blockers).toContainEqual(
+    expect.stringMatching(
+      /^v0\.4\.1 came from a branch this one does not contain, in 0\.4\.1's 0\.4 line\. Release v0\.5\.0 from main/u,
+    ),
+  );
+  expect(buildReleasePlan(state({ foreignLineTags: [] })).steps.some((s) => s.id === "line")).toBe(
+    false,
+  );
 });

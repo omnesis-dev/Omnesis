@@ -175,9 +175,38 @@ describe("ModelManager", () => {
         mgr.getOverview(fakeInference).capabilities.find((c) => c.role === "background-agent")
           ?.title,
       ).toBe("Brain agent");
-      expect(roles).toContain("speech-to-speech");
+      expect(roles).not.toContain("speech-to-speech");
       expect(roles).toContain("watch-judge");
       expect(roles).toContain("entailment-verifier");
+    });
+
+    it("offers calling models only while the independent Lab choice is enabled", () => {
+      process.env.OMNESIS_EXPERIMENTAL = "1";
+      let enabled = false;
+      const mgr = new ModelManager({ modelsDir: dir, realtimeCallingEnabled: () => enabled });
+      const configured: InferenceOverview = {
+        ...fakeInference,
+        assignments: {
+          "speech-to-speech": {
+            role: "speech-to-speech",
+            kind: "http",
+            backendKey: "cloud",
+            url: "https://api.openai.com",
+            model: "gpt-live-1",
+            allowRemoteInference: true,
+            available: true,
+          },
+        },
+      };
+      const roles = () => mgr.getOverview(configured).capabilities.map((c) => c.role);
+      expect(roles()).not.toContain("speech-to-speech");
+      enabled = true;
+      expect(roles()).toContain("speech-to-speech");
+      enabled = false;
+      expect(roles()).not.toContain("speech-to-speech");
+      enabled = true;
+      process.env.OMNESIS_EXPERIMENTAL = "0";
+      expect(roles()).not.toContain("speech-to-speech");
     });
 
     it("serves the section field so clients can group core vs cognition", () => {

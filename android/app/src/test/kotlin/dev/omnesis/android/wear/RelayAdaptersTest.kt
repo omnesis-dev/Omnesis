@@ -69,7 +69,7 @@ class RepositoryWatchNoteSaverTest {
         val repository = NotesRepository(
             store = PendingNotesStore(ApplicationProvider.getApplicationContext()),
             gateway = {
-                NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), baseUrl, "tok")), "dev-1")
+                NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), baseUrl, "tok")), "dev-1", ownerKey = "test-owner")
             },
             audioFiles = files,
             language = { "fr-FR" },
@@ -82,7 +82,7 @@ class RepositoryWatchNoteSaverTest {
     fun a_text_note_is_posted_as_the_watch_surface_under_its_ref_and_capture_time() = runTest {
         server.enqueue(MockResponse().setResponseCode(201).setBody(entry))
 
-        assertEquals(NoteOutcome.SAVED, saver().save("Buy oat milk", CAPTURE_TIME, ref, audio = null, locale = null))
+        assertEquals(NoteOutcome.SAVED, saver().save("Buy oat milk", CAPTURE_TIME, ref, audio = null, locale = null, ownerKey = "test-owner"))
 
         val request = server.takeRequest()
         assertEquals("/notes", request.path)
@@ -102,7 +102,7 @@ class RepositoryWatchNoteSaverTest {
             server.enqueue(MockResponse().setResponseCode(201).setBody(entry))
             val captureTime = CAPTURE_TIME.copy(timeZoneId = unusable, utcOffsetSeconds = 7_200)
 
-            assertEquals(NoteOutcome.SAVED, saver().save("Buy oat milk", captureTime, ref, audio = null, locale = null))
+            assertEquals(NoteOutcome.SAVED, saver().save("Buy oat milk", captureTime, ref, audio = null, locale = null, ownerKey = "test-owner"))
 
             val body = OmnesisJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
             assertEquals(unusable, "Asia/Tokyo", body["capturedTimeZoneId"]?.jsonPrimitive?.content)
@@ -115,7 +115,7 @@ class RepositoryWatchNoteSaverTest {
         server.enqueue(MockResponse().setResponseCode(202).setBody("""{"id":"n1","transcription":"pending"}"""))
         val recording = folder.newFile("recording.m4a").apply { writeBytes(byteArrayOf(1, 2, 3)) }
 
-        assertEquals(NoteOutcome.SAVED, saver().save("", CAPTURE_TIME, ref, recording, locale = "en-GB"))
+        assertEquals(NoteOutcome.SAVED, saver().save("", CAPTURE_TIME, ref, recording, locale = "en-GB", ownerKey = "test-owner"))
 
         val request = server.takeRequest()
         assertEquals("/notes/voice", request.path)
@@ -136,29 +136,64 @@ class RepositoryWatchNoteSaverTest {
         server.enqueue(MockResponse().setResponseCode(202).setBody("""{"id":"n1","transcription":"pending"}"""))
         val recording = folder.newFile("recording.m4a").apply { writeBytes(byteArrayOf(1, 2, 3)) }
 
-        assertEquals(NoteOutcome.SAVED, saver().save("", CAPTURE_TIME, ref, recording, locale = null))
+        assertEquals(NoteOutcome.SAVED, saver().save("", CAPTURE_TIME, ref, recording, locale = null, ownerKey = "test-owner"))
 
         assertTrue(server.takeRequest().body.readUtf8().contains(""""language":"fr-FR""""))
     }
 
     @Test
+    fun a_recovery_copy_retains_original_owner_audio_and_text_across_sqlite_reopen_without_network() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = PendingNotesStore(context)
+        val files = VoiceNoteFiles(File(folder.root, "recovery-audio"))
+        var currentOwner = "gateway-b"
+        fun repository(activeStore: PendingNotesStore) = NotesRepository(
+            store = activeStore,
+            gateway = { NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), baseUrl, "tok")), "dev-1", ownerKey = currentOwner) },
+            audioFiles = files,
+        )
+        val original = folder.newFile("original-watch.m4a").apply { writeBytes(byteArrayOf(4, 5, 6)) }
+        val result = RepositoryWatchNoteSaver(repository(store), files).save(
+            "Original question", CAPTURE_TIME, ref, original, "en-GB",
+            ownerKey = "gateway-a", holdForRecovery = true,
+        )
+        assertEquals(NoteOutcome.QUEUED_ON_PHONE, result)
+        assertTrue(original.isFile)
+        store.close()
+        val reopened = PendingNotesStore(context)
+        val retained = reopened.readAll().single()
+        assertEquals("gateway-a", retained.ownerKey)
+        assertTrue(retained.recoveryOnly)
+        assertEquals("Original question", retained.text)
+        assertEquals("android-watch", retained.surface)
+        org.junit.Assert.assertArrayEquals(byteArrayOf(4, 5, 6), retained.audio!!.file.readBytes())
+        assertEquals("gateway-a", retained.audio!!.ownerKey)
+        repository(reopened).drain()
+        currentOwner = "gateway-a"
+        repository(reopened).drain()
+        assertEquals(0, server.requestCount)
+        assertEquals(1, reopened.readAll().size)
+        reopened.close()
+    }
+
+    @Test
     fun an_unreachable_gateway_queues_the_note_on_the_phone() = runTest {
         server.shutdown()
-        assertEquals(NoteOutcome.QUEUED_ON_PHONE, saver().save("Buy oat milk", CAPTURE_TIME, ref, audio = null, locale = null))
+        assertEquals(NoteOutcome.QUEUED_ON_PHONE, saver().save("Buy oat milk", CAPTURE_TIME, ref, audio = null, locale = null, ownerKey = "test-owner"))
     }
 
     @Test
     fun a_note_the_gateway_will_never_take_is_rejected() = runTest {
         server.enqueue(MockResponse().setResponseCode(422).setBody("""{"error":"Invalid note"}"""))
-        assertEquals(NoteOutcome.REJECTED, saver().save("Buy oat milk", CAPTURE_TIME, ref, audio = null, locale = null))
+        assertEquals(NoteOutcome.REJECTED, saver().save("Buy oat milk", CAPTURE_TIME, ref, audio = null, locale = null, ownerKey = "test-owner"))
     }
 
     @Test
-    fun audio_the_gateway_will_not_transcribe_with_no_text_to_fall_back_on_is_not_kept() = runTest {
+    fun audio_the_gateway_cannot_transcribe_is_retained_on_the_phone() = runTest {
         server.enqueue(MockResponse().setResponseCode(409).setBody("""{"error":"Dictation disabled"}"""))
         val recording = folder.newFile("recording.m4a").apply { writeBytes(byteArrayOf(1, 2, 3)) }
 
-        assertEquals(NoteOutcome.CAPTURE_FAILED, saver().save("", CAPTURE_TIME, ref, recording, locale = "en-GB"))
+        assertEquals(NoteOutcome.QUEUED_ON_PHONE, saver().save("", CAPTURE_TIME, ref, recording, locale = "en-GB", ownerKey = "test-owner"))
         assertTrue(recording.isFile)
     }
 }
@@ -174,6 +209,29 @@ class PreferencesRelayStateStoreTest {
         val gate = DictationGate(active = true, maxAudioBytes = 4_000_000, updatedAt = CAPTURED_AT, decisionGate = true, captureSupported = true)
         PreferencesRelayStateStore(context).saveGate(gate)
         assertEquals(gate, PreferencesRelayStateStore(context).loadGate())
+    }
+
+    @Test
+    fun released_failed_note_refs_cannot_authorize_a_new_custody_ack() = runTest {
+        // Released code settled both failed notes and taken questions here.
+        val old = PreferencesRelayStateStore(context)
+        old.saveHandledRefs(listOf("legacy-note", "legacy-ask"))
+        val notes = FakeNotes(NoteOutcome.CAPTURE_FAILED)
+        val note = dev.omnesis.android.wearprotocol.TextNote.of("Original legacy note", CAPTURE_TIME, "legacy-note")
+        fun relay() = TextNoteRelay(notes, HandledRefs(PreferencesRelayStateStore(context)), FakeNotifier())
+        val failed = relay().onRequest(note)
+        assertEquals(NoteOutcome.CAPTURE_FAILED, failed.toOutcome())
+        assertFalse(HandledRefs(PreferencesRelayStateStore(context)).isCaptureKept(note.ref))
+        assertEquals(1, notes.saved.size)
+        notes.outcome = NoteOutcome.QUEUED_ON_PHONE
+        assertEquals(NoteOutcome.QUEUED_ON_PHONE, relay().onRequest(note).toOutcome())
+        val kept = HandledRefs(PreferencesRelayStateStore(context))
+        assertTrue(kept.isCaptureKept(note.ref))
+        assertFalse("historical questions must never be re-asked", kept.claim("legacy-ask"))
+        val duplicate = relay().onRequest(note)
+        assertEquals(NoteOutcome.REACHED_PHONE, duplicate.toOutcome())
+        assertEquals(1, duplicate.captureOwnershipVersion)
+        assertEquals(2, notes.saved.size)
     }
 
     @Test

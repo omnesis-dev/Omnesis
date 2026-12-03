@@ -221,15 +221,19 @@
                   recipients, Bcc included, feed the people graph. Requests are paced to Gmail's
                   per-user quota: a first sync reads about 66 messages a minute while it runs, fewer
                   when they carry attachments, and pauses between runs, so it averages about 53 a
-                  minute and a large mailbox takes days. Other apps signed in to the same account
-                  through the same Google Cloud project spend the same quota; when Google refuses a
-                  request, the source slows down by a quarter, down to about 25 messages a minute,
-                  and speeds up again in steps after ten minutes without a refusal. A rate limit
-                  shows the source as rate-limited; it resumes on its own after a wait that doubles
-                  while the limit persists. Unsent drafts are indexed too by default, up to 500,
-                  each as its own document marked as a draft; a draft that is sent or discarded
-                  leaves the index at the next sync, and the sent email is indexed like any other.
-                  To stop indexing an account's drafts, run
+                  minute and a large mailbox takes days. New mail and changes to existing mail are
+                  synced between historical pages, including while a missed history window is being
+                  recovered, so they do not wait for the initial mailbox read to finish. This work
+                  runs in the collector, so updating only the gateway does not change Gmail sync.
+                  Other apps signed in to the same account through the same Google Cloud project
+                  spend the same quota; when Google refuses a request, the source slows down by a
+                  quarter, down to about 25 messages a minute, and speeds up again in steps after
+                  ten minutes without a refusal. A rate limit shows the source as rate-limited; it
+                  resumes on its own after a wait that doubles while the limit persists. Unsent
+                  drafts are indexed too by default, up to 500, each as its own document marked as a
+                  draft; a draft that is sent or discarded leaves the index at the next sync, and
+                  the sent email is indexed like any other. To stop indexing an account's drafts,
+                  run
                   <code
                     >omnesis config set /sources/gmail:you@example.com/params/indexDrafts
                     false</code
@@ -257,8 +261,13 @@
                   Email from any account that offers IMAP over TLS on port 993 — the whole mailbox,
                   or only mail newer than the source's <code>maxAge</code>
                   <a href="operating#configuration">when one is set</a>. Use an app-specific
-                  password when the provider offers one. The hostname is the provider's IMAP server,
-                  such as <code>imap.fastmail.com</code> for Fastmail or
+                  password when the provider offers one. Enter the mailbox's email address
+                  separately from the IMAP username; use the exact login your provider specifies,
+                  including its case. Broker links accept the separate address as
+                  <code>--param email=account@example.com</code>. When they are the same, enter the
+                  email address in both fields. Existing connections keep their account identity;
+                  reconnecting can update the login and password. The hostname is the provider's
+                  IMAP server, such as <code>imap.fastmail.com</code> for Fastmail or
                   <code>imap.mail.me.com</code> for iCloud Mail. The source skips Drafts, Junk, and
                   Trash and indexes up to 512 KiB of each message body. Attachment text is extracted
                   (scans and images are OCR'd when an OCR model is assigned). Senders and recipients
@@ -364,16 +373,36 @@
                   never held back. Participants feed the people graph. When the Mac's Contacts can
                   be read, a handle that exactly one contact card matches shows that contact's name
                   beside it in the title and on each message line, and a renamed contact updates the
-                  conversations it appears in on the next sync. A clip without a transcript says why
-                  in its placeholder and is retried on a schedule; the source's notice on the
-                  Sources page counts the clips still waiting. Transcription failures are retried
-                  without reporting a missing model; an unavailable transcriber notice can also mean
-                  the assigned backend is unreachable. A clip whose audio cannot be decoded, or that
-                  is larger than the 25 MB the transcriber accepts, is counted apart and not retried
-                  until its file changes or the source is resynced. A clip whose file is empty
-                  because Messages has not downloaded it to this Mac reads
+                  conversations it appears in from the next sync on, up to 200 days per sync. A clip
+                  without a transcript says why in its placeholder and is retried on a schedule; the
+                  source's notice on the Sources page counts the clips still waiting. Transcription
+                  failures are retried without reporting a missing model; an unavailable transcriber
+                  notice can also mean the assigned backend is unreachable or the local
+                  transcription runtime cannot load. Check <code>omnesis model status</code> for the
+                  runtime's reason; installed model weights alone are not sufficient. A clip whose
+                  audio cannot be decoded, or that is larger than the 25 MB the transcriber accepts,
+                  is counted apart and not retried until its file changes or the source is resynced.
+                  A clip whose file is empty because Messages has not downloaded it to this Mac
+                  reads
                   <code>audio not downloaded on this device</code>
-                  and is transcribed once its audio arrives.
+                  and is transcribed once its audio arrives. New messages and reactions, edits,
+                  unsends, deleted messages and conversations, and renamed group chats are picked up
+                  at the next sync. Each sync also checks the last week in full and the older
+                  history a share at a time, about 5,000 messages per sync, so on a long history a
+                  change to an older conversation that adds or removes no message, such as a file
+                  downloaded from iCloud or an old message marked read, can take some hours to
+                  appear. A history within one share is checked in full at every sync. Updating a
+                  collector continues from its saved position, including positions written by older
+                  releases. An upgrade can verify the existing history once, yielding between
+                  batches, without starting a from-scratch resync. Messages imported from older
+                  macOS databases use the same date cutoff as newer messages. Deletion confirmations
+                  continue on later syncs for unlimited imports even after the collector has been
+                  offline. With a
+                  <code>maxAge</code> import limit, deletion detection from missing items is paused:
+                  messages and attachments already indexed remain when they disappear from Messages.
+                  New messages, edits and reactions within the import window continue to sync.
+                  Removing the limit restores deletion detection after complete inventories confirm
+                  an item's absence.
                 </td>
               </tr>
               <tr>
@@ -415,9 +444,9 @@
                   Quo<br /><span class="pill">any collector</span> <span class="pill">API key</span>
                 </td>
                 <td>
-                  Text messages from a Quo (formerly OpenPhone) workspace, sent and received, on
-                  every number in it, one document per message grouped by conversation. See
-                  <a href="#quo">Quo</a>.
+                  Text messages and calls from a Quo (formerly OpenPhone) workspace, on every number
+                  in it: one document per message grouped by conversation, and one per call with its
+                  summary, transcript and voicemail. See <a href="#quo">Quo</a>.
                 </td>
               </tr>
               <tr>
@@ -576,11 +605,12 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
 
         <h3 id="quo">Quo</h3>
         <p>
-          Quo indexes the text messages of a <a href="https://www.quo.com/">Quo</a> workspace
-          through Quo's API. A workspace owner or admin creates an API key in Quo under
-          <strong>Workspace Settings → API</strong>; paste the key itself when the source asks for
-          it, without a <code>Bearer</code> prefix. The key is checked against Quo before anything
-          is stored, and it is stored on the collector under the workspace it belongs to.
+          Quo indexes the text messages (<code>quo-messages</code>) and the calls
+          (<code>quo-calls</code>) of a <a href="https://www.quo.com/">Quo</a> workspace through
+          Quo's API. Both read with the same key. A workspace owner or admin creates an API key in
+          Quo under <strong>Workspace Settings → API</strong>; paste the key itself when the source
+          asks for it, without a <code>Bearer</code> prefix. The key is checked against Quo before
+          anything is stored, and it is stored on the collector under the workspace it belongs to.
         </p>
         <div class="term">
           <div class="term-bar"><span></span><span></span><span></span></div>
@@ -600,8 +630,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             conversation at that message in Quo's web app. The number's Quo id and a
             <code>fromSelf</code> flag sit in the document's metadata beside the conversation id, so
             a connector that can only send replies knows where to answer and whether you already
-            did. Attachments are counted and typed, not downloaded. Calls, voicemails and contacts
-            are not indexed; contacts are read only for their names.
+            did. Attachments are counted and typed, not downloaded. Contacts are not indexed; they
+            are read only for their names.
           </li>
           <li>
             <strong>Your side of the conversation.</strong> A Quo key belongs to the whole
@@ -622,19 +652,35 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             not read contacts indexes texts without names.
           </li>
           <li>
+            <strong>Calls.</strong> Every call on every number in the workspace, placed and
+            received, is one document: who called whom on which Quo number, whether it was answered
+            and by which workspace member (or by an AI agent), its status and duration. Quo's
+            summary of the call and its next steps, the transcript with each line's speaker, and a
+            voicemail's transcript are part of the document once Quo has written them. They are
+            written after the call ends, so a call indexed before they exist is read again, a few
+            calls per sync, until they arrive or 24 hours have passed (configurable in
+            <code>lookbackHours</code>). Summaries and transcripts depend on the workspace's Quo
+            plan: when Quo refuses them, a new call is indexed without them and read again an hour
+            later, within the same window, and a call already indexed is never replaced by a read
+            Quo refused part of. Everyone on a call is a participant; your side resolves to the self
+            person as for texts. Quo gives a call no link of its own in its web app, so call
+            documents have no "Open in source" link. Recordings are not downloaded.
+          </li>
+          <li>
             <strong>History and freshness.</strong> The first sync reads 180 days back (configurable
             in <code>historyDays</code>), or back to the data cutoff when that is later. After that
-            the source checks for new texts every five minutes. Indexed texts do not expire. A text
-            deleted in Quo stays indexed, and a delivery status that changes after a text was
-            indexed is not updated. A resync from scratch reads the same span again, so texts older
+            each source checks for new texts or calls every five minutes. Indexed texts and calls do
+            not expire. A text deleted in Quo stays indexed, and a delivery status that changes
+            after a text was indexed is not updated; a call deleted in Quo while it is still being
+            read again is removed. A resync from scratch reads the same span again, so texts older
             than <code>historyDays</code> are not brought back.
           </li>
           <li>
             <strong>Limits.</strong> Quo allows each key ten requests a second; the source stays
             under that and waits as long as Quo asks when it is rate limited. A key that Quo rejects
-            stops the source until it is re-authenticated with a new key (<code
+            stops both sources until it is re-authenticated with a new key (<code
               >omnesis sources reauth quo-messages:&lt;workspace&gt;</code
-            >).
+            >). Each answered call costs one more request for its transcript.
           </li>
         </ul>
 
@@ -955,7 +1001,11 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   Apple Notes<br /><span class="pill">macOS collector</span>
                   <span class="pill">Full Disk Access</span>
                 </td>
-                <td>Every note as a document.</td>
+                <td>
+                  Every note as a document. A fresh daily inventory confirms deletions even when the
+                  remaining notes have not changed. Identifier inventories include older notes
+                  without reading their bodies, so import-age limits preserve existing history.
+                </td>
               </tr>
               <tr>
                 <td>
@@ -1284,7 +1334,11 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   Apple Calendar<br /><span class="pill">macOS collector</span>
                   <span class="pill">Full Disk Access</span>
                 </td>
-                <td>Events as documents, plus a typed events table.</td>
+                <td>
+                  Events as documents, plus a typed events table. Quiet calendars are re-listed
+                  daily so deletions can be confirmed. Identifier inventories include every eligible
+                  age while event content keeps its import limit.
+                </td>
               </tr>
               <tr>
                 <td>
@@ -1310,7 +1364,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   Apple Contacts<br /><span class="pill">macOS collector</span>
                   <span class="pill">Full Disk Access</span>
                 </td>
-                <td>Contacts as documents; each contact seeds an identity in the people graph.</td>
+                <td>
+                  Contacts as documents; each contact seeds an identity in the people graph. A fresh
+                  daily inventory confirms removals from otherwise quiet address books.
+                </td>
               </tr>
             </tbody>
           </table>
@@ -1347,6 +1404,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   formats and images OCR'd
                   <a href="operating#models">when an OCR model is assigned</a>. Files other people
                   have shared with you are not included, nor are SharePoint or Teams libraries.
+                  Completed delta reads confirm the drive's inventory daily so deletions missed
+                  during an expired token can settle without downloading unchanged files again.
+                  Import-age limits skip older content downloads while retaining existing documents;
+                  widening the history range triggers a bounded metadata walk.
                 </td>
               </tr>
               <tr>
@@ -1421,9 +1482,11 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             <strong>What it refuses.</strong> System and configuration folders such as
             <code>Library</code> and <code>.config</code>, build and dependency folders, and files
             that look like keys or secrets are never read, even inside a chosen folder. Git working
-            trees and Obsidian vaults are skipped whole — the Obsidian source indexes vaults — and
-            naming one as a folder is refused at setup with the reason. Protected configuration
-            locations are also refused when selected directly or reached through an alias.
+            trees are scanned with the same file filters as other folders; their <code>.git</code>
+            metadata is skipped. Obsidian vaults are skipped whole — the Obsidian source indexes
+            vaults — and naming one as a folder is refused at setup with the reason. Protected
+            configuration locations are also refused when selected directly or reached through an
+            alias.
           </li>
           <li>
             <strong>Files it cannot read.</strong> A damaged PDF keeps the text of the pages that
@@ -1659,7 +1722,12 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                 <td>
                   Typed analytics tables for activity, exercise, sleep, vitals, body, nutrition,
                   cycles, and mindfulness. <a href="#several-devices">Per device</a>: each Android
-                  phone adds its own data.
+                  phone adds its own data. Missed deletions after an expired changes token can be
+                  reconciled with full history access and permission for every record type in the
+                  affected table. Fresh inventories run on three daily passes, then weekly.
+                  Incomplete or partially authorized inventories are withheld, as are inventories
+                  exceeding 100,000 record IDs or 8 MiB of encoded keys per table; ordinary changes
+                  and explicit deletions continue syncing.
                 </td>
               </tr>
               <tr>
@@ -1717,7 +1785,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   graph. It reads the iCloud-synced call history, so iPhone calls land too, and
                   several Macs on one iCloud account host it as one
                   <a href="#several-devices">shared</a> source. Calls stay in the analytics table
-                  after they age out of the device's history.
+                  after they age out of the device's history. Day inventories include every eligible
+                  date, so an import-age limit does not remove previously indexed day documents.
                 </td>
               </tr>
               <tr>
@@ -2329,6 +2398,12 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           <a href="operating#storage">Storage protection</a> for capacity limits and what happens
           when space runs low.
         </p>
+        <p>
+          A genuine upstream deletion can still remove an older indexed item when the source
+          confirms complete membership across all ages. This check needs IDs rather than older
+          content. A source whose reads cover only the import window cannot treat an unseen older
+          item as deleted.
+        </p>
 
         <h3 id="day-to-day">Day-to-day tasks</h3>
         <p>
@@ -2679,6 +2754,15 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           visits, screen-time sessions. These are queryable with plain SQL — see
           <a href="search">Search</a>. Many sources contribute both, binding a readable summary
           document to the underlying rows.
+        </p>
+        <p>
+          <strong>Attachment text.</strong> Sources that use the shared attachment extractor can
+          continue syncing when one file is unreadable. Complex non-PDF file parsing has a 30-second
+          deadline and runs separately from message sync; PDFs use their own parser budget. DOCX,
+          XLSX and PPTX archives are limited to 32 MiB per decompressed part and 128 MiB in total; a
+          file that exceeds these limits is left unextracted. These limits apply to the expanded
+          archive, even when its download is small. Attachment download limits count the bytes
+          actually read, rather than relying on a file's advertised size.
         </p>
         <p>
           <strong>People-graph identities.</strong> Contacts, email correspondents, message

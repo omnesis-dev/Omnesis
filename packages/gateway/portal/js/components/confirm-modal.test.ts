@@ -21,8 +21,8 @@ beforeEach(() => {
     active = this;
   });
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });

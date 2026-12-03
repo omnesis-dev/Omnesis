@@ -10,7 +10,6 @@ function fixture() {
   let callbacks!: LiveProviderCallbacks;
   const result = {
     id: "fixture",
-    sdp: "v=0",
     send: vi.fn(),
     close: vi.fn(async () => ({ usageConfirmed: true, seconds: 2 })),
   };
@@ -47,14 +46,14 @@ describe("Live voice model health", () => {
     const f = fixture();
     const error = new RealtimeAdmissionError(callError("quota_exhausted"));
     vi.mocked(f.provider.create).mockRejectedValue(error);
-    await expect(f.observed.create({ sdp: "v=0", instructions: "" }, hooks)).rejects.toBe(error);
+    await expect(f.observed.create({ instructions: "" }, hooks)).rejects.toBe(error);
     expect(f.failure).toHaveBeenCalledExactlyOnceWith(error);
     expect(f.success).not.toHaveBeenCalled();
   });
 
   it("counts a failure after admission once and keeps it through cleanup", async () => {
     const f = fixture();
-    const session = await f.observed.create({ sdp: "v=0", instructions: "" }, hooks);
+    const session = await f.observed.create({ instructions: "" }, hooks);
     f.callbacks().onEvent({ type: "session.output_transcript.delta", delta: "Hello" });
     f.callbacks().onFailure(callError("quota_exhausted"));
     f.callbacks().onFailure(callError("connection_error"));
@@ -65,7 +64,7 @@ describe("Live voice model health", () => {
 
   it("clears health after a session serves output and closes successfully", async () => {
     const f = fixture();
-    const session = await f.observed.create({ sdp: "v=0", instructions: "" }, hooks);
+    const session = await f.observed.create({ instructions: "" }, hooks);
     expect(f.success).not.toHaveBeenCalled();
     f.callbacks().onEvent({ type: "session.output_transcript.delta", delta: "Hello" });
     await session.close();
@@ -77,10 +76,7 @@ describe("Live voice model health", () => {
   it("keeps output as recovery evidence when a normal hangup aborts setup", async () => {
     const f = fixture();
     const controller = new AbortController();
-    const session = await f.observed.create(
-      { sdp: "v=0", instructions: "", signal: controller.signal },
-      hooks,
-    );
+    const session = await f.observed.create({ instructions: "", signal: controller.signal }, hooks);
     f.callbacks().onEvent({ type: "session.output_transcript.delta", delta: "Hello" });
     controller.abort();
     await session.close();
@@ -91,17 +87,14 @@ describe("Live voice model health", () => {
   it("does not turn cancellation, revoked authority, or an unused session into evidence", async () => {
     const f = fixture();
     const controller = new AbortController();
-    const session = await f.observed.create(
-      { sdp: "v=0", instructions: "", signal: controller.signal },
-      hooks,
-    );
+    const session = await f.observed.create({ instructions: "", signal: controller.signal }, hooks);
     controller.abort();
     f.callbacks().onFailure(callError("timeout"));
     await session.close();
     expect(f.failure).not.toHaveBeenCalled();
     expect(f.success).not.toHaveBeenCalled();
     const g = fixture();
-    await g.observed.create({ sdp: "v=0", instructions: "" }, hooks);
+    await g.observed.create({ instructions: "" }, hooks);
     g.revoke();
     g.callbacks().onFailure(callError("connection_error"));
     expect(g.failure).not.toHaveBeenCalled();

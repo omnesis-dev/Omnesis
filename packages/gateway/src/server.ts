@@ -42,6 +42,8 @@ import { PortalSignals } from "./portal-signals/hub.js";
 import { isLoopbackIp, markRelayRequestExposure } from "./http/client-ip.js";
 
 import { labFeatureEnabled } from "./lab/store.js";
+import { createVerificationAdmission } from "./mcp/events/server.js";
+import { eventStreamTimingFromEnv } from "./mcp/events/stream.js";
 import { LabService } from "./lab/service.js";
 import { mountLabRoutes } from "./http/routes/lab.js";
 
@@ -206,6 +208,11 @@ import { mountPrivacyRoutes } from "./http/routes/privacy.js";
 import { mountInstructionsRoutes } from "./http/routes/instructions.js";
 import { OperatorInstructionsStore } from "./instructions/store.js";
 import { DirectMcpExecutionBoundary } from "./mcp/direct-execution-boundary.js";
+import { mountMcpWatchActivityRoutes } from "./http/routes/mcp-watch-activity.js";
+import { mountConnectionHookRoutes } from "./http/routes/connection-hooks.js";
+import { mountWatchHookRoutes } from "./http/routes/watch-hooks.js";
+import { mountWatchInstructionsRoutes } from "./http/routes/watch-instructions.js";
+import { watchHookApprovalDestination, isAskConnection } from "./mcp/events/watch-hook.js";
 import { mountMcpStreamableRoutes, type McpHttpRuntime } from "./http/routes/mcp-streamable.js";
 import { mountOAuthAccessRoutes } from "./http/routes/oauth-access.js";
 import { mountLegacyMcpCutoverRoute } from "./http/routes/legacy-mcp-cutover.js";
@@ -397,6 +404,11 @@ export function createServer(
      * Undefined outside experimental mode — the routes are not mounted at all.
      */
     watchV2Routes?: import("./http/routes/watch.js").WatchV2RoutesDeps;
+    /** The watches connected apps own, read when an MCP request needs them. */
+    connectionWatches?: () =>
+      import("./subscriptions/connection-watches.js").ConnectionWatchService | undefined;
+    /** Where MCP Events webhooks are sent; present when the delivery drain runs. */
+    mcpEventsTransport?: import("./mcp/events/webhook-transport.js").WebhookTransport;
     searchPipeline?: SearchPipeline;
     getDecision?: () => import("@omnesis/core").DecisionCapability | null;
     recordCaptureDecisionSpend?: (modelId: string, inputTokens: number) => Promise<void>;
@@ -1650,6 +1662,15 @@ export function createServer(
   mountMobilePermissionHealthRoute(app, mobilePermissionHealthService);
   const labService = new LabService(db, w, async () => {
     await agentDeps.agentService?.refreshLabFeatures();
+    // A delivery ticket does not outlive Watches: turned off, every ticket is
+    // revoked, and the streams they hold end at their next check.
+    if (!labFeatureEnabled(db, "watches")) {
+      await w.revokeMcpEventTickets({
+        scope: { kind: "all" },
+        reason: "watches_off",
+        now: Date.now(),
+      });
+    }
   });
   mountLabRoutes(app, labService);
   if (opts?.storagePressure) {
@@ -2229,6 +2250,7 @@ export function createServer(
     });
   }
   mountAgentRoutes(app, agentDeps);
+  const eventStreamTiming = eventStreamTimingFromEnv(process.env);
   const mcpHttpRuntime = mountMcpStreamableRoutes(app, {
     notesRuntime: () => getOmnesisNotesRuntime(),
     directBoundary: directMcpBoundary,
@@ -2248,7 +2270,47 @@ export function createServer(
     recordDirectAuditEvent: async (input) => {
       await w.appendDirectAuditEvent(input);
     },
+    ...(opts?.connectionWatches ? { connectionWatches: opts.connectionWatches } : {}),
+    ...(opts?.connectionWatches && opts.mcpEventsTransport
+      ? {
+          mcpEvents: {
+            db,
+            writer: w,
+            transport: opts.mcpEventsTransport,
+            isEnabled: () => labFeatureEnabled(db, "watches"),
+            admitVerification: createVerificationAdmission(),
+            ...(eventStreamTiming ? { streamTiming: eventStreamTiming } : {}),
+          },
+        }
+      : {}),
   });
+  if (opts?.connectionWatches) {
+    mountMcpWatchActivityRoutes(app, {
+      db,
+      isEnabled: () => labFeatureEnabled(db, "watches"),
+      connectionWatches: opts.connectionWatches,
+    });
+    mountWatchInstructionsRoutes(app, {
+      writer: w,
+      connectionWatches: opts.connectionWatches,
+      isEnabled: () => labFeatureEnabled(db, "watches"),
+    });
+    if (opts.mcpEventsTransport) {
+      mountConnectionHookRoutes(app, {
+        db,
+        writer: w,
+        transport: opts.mcpEventsTransport,
+        isEnabled: () => labFeatureEnabled(db, "watches"),
+      });
+      mountWatchHookRoutes(app, {
+        db,
+        writer: w,
+        transport: opts.mcpEventsTransport,
+        connectionWatches: opts.connectionWatches,
+        isEnabled: () => labFeatureEnabled(db, "watches"),
+      });
+    }
+  }
   opts?.onMcpHttpRuntime?.(mcpHttpRuntime);
   mountPrivacyRoutes(app, agentDeps, () => portalSignals.publish("answers"));
   // OMNESIS.md. Defaulted from `configDir` the same way the privacy policy
@@ -2270,6 +2332,17 @@ export function createServer(
             agentDeps.privacyReviewer ?? new PrivacyReviewer({ resolveBackend: () => null }),
           ),
           onApprovalsChanged: () => portalSignals.publish("watches"),
+          // A destination an agent supplied with the watch is the owner's to
+          // confirm, so such a watch is never approved by the policy alone.
+          watchDestinationAwaitsOwner: (watchId) =>
+            opts.connectionWatches?.()?.destinationAwaitsOwner(watchId) ?? false,
+          watchDestination: (watchId) => watchHookApprovalDestination(db, watchId, Date.now()),
+          watchInstructions: (watchId) =>
+            opts.connectionWatches?.()?.instructionsForReview(watchId) ?? null,
+          isAskConnection: (grantId) => isAskConnection(db, grantId, Date.now()),
+          confirmWatchDestination: async ({ watchId, askGrantId, actorTokenId }) =>
+            (await w.confirmWatchHook({ watchId, askGrantId, actorTokenId, now: Date.now() })) !==
+            null,
         })
       : undefined);
   if (subscriptionService) opts?.onSubscriptionService?.(subscriptionService);
@@ -2595,6 +2668,7 @@ export function createServer(
     getBudgetSettings: opts?.getBudgetSettings,
     startBootstrap: opts?.startBootstrap,
     io: opts?.io,
+    isWatchesEnabled: () => labFeatureEnabled(db, "watches"),
   });
 
   // /admin/cognition/spend — per-mechanism spend telemetry. Deliberately

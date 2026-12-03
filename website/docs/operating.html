@@ -905,7 +905,8 @@ omnesis storage cancel JOB_ID --yes</pre>
           on the portal and mobile apps. A successful request clears the warning automatically;
           choosing another model or changing the backend configuration clears the old model's
           failure state. Warnings survive a gateway restart and remain visible until there is
-          evidence of recovery or the configuration changes.
+          evidence of recovery or the configuration changes. Requests interrupted by gateway
+          shutdown do not count as model failures.
         </p>
         <h3 id="model-capabilities">Capabilities and their uses</h3>
         <p>
@@ -1359,8 +1360,19 @@ omnesis storage cancel JOB_ID --yes</pre>
           it: on a machine without a C/C++ compiler, and on Linux with GCC 14 or later, which
           rejects the whisper.cpp source. There, local Whisper models cannot run, the gateway
           reports why, and the <code>transcriber</code> role needs a transcription server, described
-          below. The <code>ocr</code> role has three local runtimes:
-          <code>apple-vision</code> (macOS, with the Swift toolchain installed),
+          below. Installed model weights alone do not make transcription ready:
+          <code>omnesis model status</code> also checks the local runtime. Local and HTTP
+          transcription both need the gateway's <code>ffmpeg-static</code> audio decoder; a missing
+          or unusable decoder is reported separately from a missing Whisper engine. Unavailable
+          runtimes are checked again periodically after repair. Source voice clips remain pending
+          and retry without restarting their message history. The gateway logs the underlying native
+          runtime import error, including permission failures. Generated Docker Compose services
+          give each daemon a private, temporary writable home for runtime caches; downloaded models
+          remain in the persistent config directory. For existing installer-managed Docker projects,
+          <a href="updating#docker-update"><code>omnesis update</code></a> repairs affected homes
+          before recreating the containers. Rerunning the installer with the same Docker options
+          also regenerates Compose and recreates the services. The <code>ocr</code> role has three
+          local runtimes: <code>apple-vision</code> (macOS, with the Swift toolchain installed),
           <code>tesseract</code> (with the <code>tesseract</code> binary installed), and
           <code>gguf</code>, a llama.cpp vision model you supply, run through
           <code>llama-mtmd-cli</code> with its model and projector paths set under

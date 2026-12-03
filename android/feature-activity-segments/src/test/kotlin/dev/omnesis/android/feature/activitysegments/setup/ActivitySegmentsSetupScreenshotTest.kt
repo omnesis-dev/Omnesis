@@ -77,7 +77,7 @@ class ActivitySegmentsSetupScreenshotTest {
 
     private val disclosure: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().background(OmTheme.colors.bgPrimary).padding(OmSpacing.lg)) {
-            SetupWhatsSentDisclosure(ActivitySegmentsSetupCopy, initiallyExpanded = true)
+            SetupWhatsSentDisclosure(ActivitySegmentsSetupCopy)
         }
     }
 

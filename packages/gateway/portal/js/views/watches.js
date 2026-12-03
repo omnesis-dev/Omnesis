@@ -20,6 +20,7 @@ import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import {
+  getStatus,
   getPrivacySubscription,
   getWatchV2Watch,
   listSubscriptionApprovals,
@@ -38,8 +39,28 @@ import { InstalledWatchList, InstalledWatchRoute } from "./watches/installed.js"
 import {
   installedWatchDocument,
   isDriftedWatch,
+  watchCompilerNotice,
   watchDiagnosticsList,
 } from "./watches/vocabulary.js";
+import { WatchCompileRoute } from "./watches/compile.js";
+import { AgentWatchRequestList, useAgentWatchRequests } from "./watches/requests.js";
+
+/** The notice about compiling new watches, once `/status` has answered. */
+function useWatchCompilerNotice() {
+  const [notice, setNotice] = useState(null);
+  useEffect(() => {
+    let live = true;
+    getStatus()
+      .then((status) => {
+        if (live) setNotice(watchCompilerNotice(status));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  return notice;
+}
 
 /**
  * Every watch the runtime is running.
@@ -160,6 +181,7 @@ export function WatchesDashboard() {
   const mounted = useRef(true);
   useEffect(() => () => { mounted.current = false; }, []);
 
+  const compilerNotice = useWatchCompilerNotice();
   const approvalPage = useCursorPage({
     resetKey: "pending-watch-approvals",
     pageSize: 50,
@@ -179,8 +201,17 @@ export function WatchesDashboard() {
       totalCount: Number.isFinite(payload?.totalCount) ? payload.totalCount : null,
     }),
   });
+  // A request that finishes compiling becomes an approval or a watch, so both
+  // lists are read again when one leaves the compiling list.
+  const agentRequests = useAgentWatchRequests(() => {
+    approvalPage.refresh();
+    installed.refresh();
+  });
   // A watch request arriving or decided elsewhere moves the pinned requests at once.
-  usePortalSignal("watches", approvalPage.refresh);
+  usePortalSignal("watches", () => {
+    approvalPage.refresh();
+    agentRequests.reload();
+  });
 
   const driftedCount = installed.watches.filter(isDriftedWatch).length;
 
@@ -210,6 +241,15 @@ export function WatchesDashboard() {
           <span class="experimental-tag">Experimental</span>
         </div>
       </header>
+      ${compilerNotice
+        ? html`<div class="privacy-banner warning" role="status">
+            ${compilerNotice}
+            ${" "}<a href="/portal/settings/models" onClick=${(event) => {
+              event.preventDefault();
+              navigate("/portal/settings/models");
+            }}>Assign one in Models</a>.
+          </div>`
+        : null}
       ${approvalPage.error
         ? html`<div class="privacy-banner error" role="alert">Failed to load watch requests: ${errorMessage(approvalPage.error)}</div>`
         : null}
@@ -228,6 +268,7 @@ export function WatchesDashboard() {
                   outcome=${bulkOutcome}
                   error=${bulkError}
                 />`}
+            <${AgentWatchRequestList} requests=${agentRequests.requests} />
             <${SubscriptionApprovalList} approvals=${approvalPage.items} />
             <${LoadMore}
               hasMore=${approvalPage.hasMore}
@@ -336,7 +377,15 @@ function WatchRedirect({ watchId }) {
   return html`<div class="privacy-view"><${Loading} label="Opening the watch…" /></div>`;
 }
 
-export function WatchesView({ watchApprovalId = null, watchId = null, watchFiringId = null }) {
+export function WatchesView({
+  watchApprovalId = null,
+  watchId = null,
+  watchFiringId = null,
+  watchCompileId = null,
+}) {
+  if (watchCompileId) {
+    return html`<${WatchCompileRoute} key=${watchCompileId} runId=${watchCompileId} />`;
+  }
   if (watchApprovalId) {
     return html`<${SubscriptionApprovalRoute} key=${watchApprovalId} approvalId=${watchApprovalId} />`;
   }

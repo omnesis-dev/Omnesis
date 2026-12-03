@@ -119,16 +119,16 @@ class NotificationLaunchBus @Inject constructor() {
 
     data class WatchFiring(
         val watchId: String,
-        val firingKey: String,
+        val firingKey: String?,
         val nonce: Long = System.nanoTime(),
     )
 
     private val _watchFiring = MutableStateFlow<WatchFiring?>(null)
     val watchFiring = _watchFiring.asStateFlow()
 
-    fun postWatchFiring(watchId: String, firingKey: String) {
-        if (validNotificationId(watchId) && firingKey.length in 1..512 &&
-            firingKey.none(Char::isISOControl)
+    fun postWatchFiring(watchId: String, firingKey: String?) {
+        if (validNotificationId(watchId) &&
+            (firingKey == null || (firingKey.length in 1..512 && firingKey.none(Char::isISOControl)))
         ) {
             _watchFiring.value = WatchFiring(watchId, firingKey)
         }

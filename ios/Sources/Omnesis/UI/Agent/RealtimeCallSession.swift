@@ -412,11 +412,10 @@ extension RealtimeCallSession {
     private func startLive(
         pairing: Pairing, conversationID: String?, onReady: (@MainActor (String) async throws -> Void)?, generation epoch: UUID
     ) async {
-        #if OMNESIS_REALTIME_VOICE
         isLive = true
         let session = LiveVoiceSession(
             api: LiveVoiceAPI(pairing: pairing),
-            media: LiveWebRTCMedia(),
+            media: LiveAppleMedia(pairing: pairing),
             permission: { await AVAudioApplication.requestRecordPermission() },
             publish: { [weak self] state in
                 guard let self, self.generation == epoch else { return }
@@ -436,9 +435,6 @@ extension RealtimeCallSession {
         )
         liveSession = session
         await session.start(conversationID: conversationID, onReady: onReady)
-        #else
-        fail(RealtimeCallFailure(code: "unavailable", fatal: true, retryable: false))
-        #endif
     }
 
     private func receiveMessages(

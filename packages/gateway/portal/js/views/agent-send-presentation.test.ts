@@ -25,8 +25,8 @@ import { clearPendingSubmission, readPendingSubmission } from "../lib/conversati
 let sequence = 0;
 let sid;
 let host;
-afterEach(() => {
-  if (host) render(null, host);
+afterEach(async () => {
+  if (host) await act(() => render(null, host));
   clearPendingSubmission(sid, readPendingSubmission(sid)?.clientMessageId);
   vi.useRealTimers();
   vi.unstubAllGlobals();

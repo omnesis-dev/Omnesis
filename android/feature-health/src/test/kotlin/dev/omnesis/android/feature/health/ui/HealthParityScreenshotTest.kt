@@ -4,7 +4,7 @@
 package dev.omnesis.android.feature.health.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -50,8 +50,8 @@ class HealthParityScreenshotTest {
 
     // --- settings section ---
 
-    private fun section(state: HealthViewModel.UiState): @Composable () -> Unit = {
-        Column(
+    private fun section(state: HealthViewModel.UiState, showDetails: Boolean = false): @Composable () -> Unit = {
+        Box(
             Modifier
                 .fillMaxWidth()
                 .background(OmTheme.colors.bgPrimary)
@@ -59,6 +59,7 @@ class HealthParityScreenshotTest {
         ) {
             HealthSettingsSectionContent(
                 state = state,
+                showDetails = showDetails,
                 onSetUp = {},
                 onSyncNow = {},
                 onRequestPermissions = {},
@@ -92,6 +93,18 @@ class HealthParityScreenshotTest {
         historyAccessSupported = false,
         lastResult = null,
     )
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h2400dp-xhdpi")
+    fun manage_light() = capture("health_manage_light", dark = false) {
+        section(enabledState(), showDetails = true)()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h2400dp-xhdpi")
+    fun manage_dark() = capture("health_manage_dark", dark = true) {
+        section(enabledState(), showDetails = true)()
+    }
 
     @Test
     fun settings_disabled_light() =

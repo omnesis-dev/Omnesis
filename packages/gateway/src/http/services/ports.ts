@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import type { ReadPort } from "../../scheduler/read-port.js";
+import type { RESTORER_SNAPSHOT_READS } from "../../absence/restorer-snapshot.js";
+
 /**
  * Ports owned by the HTTP-services layer.
  *
@@ -64,6 +67,7 @@ import type {
 } from "../../domain/SourceUrlRecanonicalization.js";
 
 export interface IComputeScheduler {
+  restorerSnapshot?: ReadPort<typeof RESTORER_SNAPSHOT_READS>["restorerSnapshot"];
   planSourceUrlRecanonicalization(
     specs: readonly UrlCanonicalizerSpec[],
     cursor?: SourceUrlRecanonicalizationCursor,

@@ -49,6 +49,11 @@ import type { RecordSettledCognitionRunInput } from "../brain/storage/run-queue.
 import type { CognitionSubscriptionCompileRunPayload } from "../brain/run-payloads.js";
 import type { WatchV2Author } from "../subscriptions/watch-v2-plan.js";
 
+/** The agent a compile was asked for, as its run row names it. */
+export type WatchCompileRequester = NonNullable<
+  CognitionSubscriptionCompileRunPayload["requester"]
+>;
+
 /** The one write-gate verb the recorder needs. */
 export interface WatchCompileRunSink {
   recordSettledCognitionRun(input: RecordSettledCognitionRunInput): Promise<void>;
@@ -73,6 +78,8 @@ export interface BeginWatchCompileInput {
   readonly request: string;
   /** Who asked. */
   readonly authoredBy: WatchV2Author;
+  /** Which agent asked, when one did. */
+  readonly requester?: WatchCompileRequester;
   /** The watch this compile rewrites, when it replaces one. */
   readonly replaces?: string;
   /**
@@ -267,6 +274,7 @@ export class WatchCompileRecording {
     const payload: CognitionSubscriptionCompileRunPayload = {
       request: this.input.request,
       authoredBy: this.input.authoredBy,
+      ...(this.input.requester === undefined ? {} : { requester: this.input.requester }),
       // A compile that never reached a model — no backend assigned — is
       // recorded as the path it would have taken, which is the honest answer
       // about this install rather than an invented one.

@@ -22,6 +22,8 @@ import {
 import { addContact, createAddressBook, renameContact } from "./testing/address-book-fixture.js";
 import { IMessageTranscriptCache } from "./imessage-transcript-cache.js";
 import { validateAppleIMessageSyncCursor, type AppleIMessageSyncCursor } from "./imessage-types.js";
+import { DayIndex, type IMessageDayIndexData } from "./imessage-day-index.js";
+import { legacySnapshot } from "./testing/imessage-legacy-snapshot.js";
 import type { AttachmentExtractFn, AudioTranscribeFn, ExtractionResult } from "@omnesis/core";
 import type { DocumentInput } from "@omnesis/types";
 import type { SyncCursor } from "@omnesis/source-sdk";
@@ -252,6 +254,24 @@ function insertAttachment(
     messageId,
     attId,
   );
+}
+
+/** The day records a cursor carries, by day-chat. */
+function dayRecords(cursor: SyncCursor): Map<string, string> {
+  const index = DayIndex.decode((cursor as { dayIndex?: IMessageDayIndexData }).dayIndex);
+  return new Map(index.keys().map((key) => [key, index.get(key)!]));
+}
+
+/**
+ * The cursor a release before the day index would hold at the same point:
+ * every day's full signature as that release computed it, and no index.
+ */
+function legacyCursor(
+  cursor: SyncCursor,
+  daySignatures: Record<string, string>,
+): AppleIMessageSyncCursor {
+  const { dayIndex: _dayIndex, ...rest } = cursor as AppleIMessageSyncCursor;
+  return { ...rest, lastSnapshotSignature: "legacy", lastDaySignatures: daySignatures };
 }
 
 describe("AppleIMessageSource", () => {
@@ -851,6 +871,65 @@ describe("AppleIMessageSource", () => {
         expect(transcribeAudio).toHaveBeenCalledTimes(2);
       } finally {
         src.dispose();
+        vi.useRealTimers();
+      }
+    });
+
+    test("a pending voice clip resumes its saved retry after restart with the same model assignment", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-02-01T12:00:00Z"));
+      insertAudioMessage(join(tmpDir, "clip.caf"));
+      const assignment = { modelKey: "local:fixture-whisper" };
+      const attemptedModelKeys: string[] = [];
+      let runtimeAvailable = false;
+      const transcribeAudio = vi.fn<AudioTranscribeFn>(async () => {
+        attemptedModelKeys.push(assignment.modelKey);
+        return runtimeAvailable ? { text: "recovered voice clip", durationSec: 4 } : null;
+      });
+      const options = {
+        sourceId: "apple-imessage:voice@example.com",
+        providerId: "apple:voice@example.com",
+        transcribeAudio,
+        configDir: tmpDir,
+      };
+      let current = createSource(provider, options);
+      try {
+        const initial = await current.sync(null);
+        expect(initial.documents).toHaveLength(1);
+        const externalId = initial.documents[0].externalId;
+        expect(initial.documents[0].content).toContain("no transcriber available");
+        expect(initial.issues).toEqual([
+          expect.objectContaining({ code: "transcription-awaiting", count: 1 }),
+        ]);
+        const savedCursor: AppleIMessageSyncCursor = JSON.parse(JSON.stringify(initial.cursor));
+        current.dispose();
+
+        // Reopen the real SQLite sidecar and serialized checkpoint, as an
+        // upgraded collector does. The assigned model and callback stay fixed.
+        current = createSource(provider, options);
+        runtimeAvailable = true;
+        vi.setSystemTime(new Date("2026-02-01T12:00:10Z"));
+        const beforeDue = await current.sync(savedCursor);
+        expect(beforeDue.documents).toHaveLength(0);
+        expect(beforeDue.issues).toEqual([
+          expect.objectContaining({ code: "transcription-awaiting", count: 1 }),
+        ]);
+        expect(transcribeAudio).toHaveBeenCalledTimes(1);
+
+        vi.setSystemTime(new Date("2026-02-01T12:00:30Z"));
+        const recovered = await current.sync(beforeDue.cursor);
+        expect(recovered.documents).toHaveLength(1);
+        expect(recovered.documents[0].externalId).toBe(externalId);
+        expect(recovered.documents[0].content).toContain("[Audio, 0:04]: recovered voice clip");
+        expect(recovered.issues).toEqual([]);
+        expect(attemptedModelKeys).toEqual([assignment.modelKey, assignment.modelKey]);
+
+        const settled = await current.sync(recovered.cursor);
+        expect(settled.documents).toHaveLength(0);
+        expect(settled.issues).toEqual([]);
+        expect(transcribeAudio).toHaveBeenCalledTimes(2);
+      } finally {
+        current.dispose();
         vi.useRealTimers();
       }
     });
@@ -2273,6 +2352,43 @@ describe("AppleIMessageSource", () => {
       expect(child.content).toBe("PDF sent by +14085550123 on 2024-03-08 at 10:00");
     });
 
+    test("bounds the real attachment file when Messages understates its byte count", async () => {
+      const filePath = join(attTmpDir, "document.rtf");
+      writeFileSync(filePath, "x".repeat(128));
+      insertMessage(testDb, 1, 1, {
+        text: "A file with stale metadata",
+        handleId: 1,
+        date: DATE_2024_03_08_10AM,
+        hasAttachments: true,
+      });
+      insertAttachment(testDb, 1, 1, {
+        filename: filePath,
+        mimeType: "application/rtf",
+        transferName: "document.rtf",
+        totalBytes: 1,
+      });
+      const extract = vi.fn(async () => ({ text: "must not read", truncated: false }));
+      const source = createSource(provider, {
+        sourceId: "apple-imessage:test@example.com",
+        providerId: "apple:test@example.com",
+        attachmentConfig: resolveAttachmentConfig({
+          extractAttachments: true,
+          attachmentMaxSizeBytes: 32,
+        }),
+        extractAttachment: extract,
+      });
+      const result = await source.sync(null);
+      expect(extract).not.toHaveBeenCalled();
+      const parent = result.documents.find((d) => d.metadata.documentType === "conversation")!;
+      expect(parent.metadata.extra?.attachments).toEqual([
+        expect.objectContaining({
+          filename: "document.rtf",
+          extracted: false,
+          reason: "too-large",
+        }),
+      ]);
+    });
+
     test("handles null mimeType", async () => {
       insertMessage(testDb, 1, 1, {
         text: "Unknown type",
@@ -3020,19 +3136,13 @@ describe("AppleIMessageSource", () => {
 
       const first = await source.sync(null);
       testDb.prepare("UPDATE message SET text = ? WHERE ROWID = 1").run("After upgrade");
-      const { lastDaySignatures: _lastDaySignatures, ...legacyCursor } = first.cursor as {
-        lastRowId: number;
-        lastSnapshotSignature?: string;
-        lastDaySignatures?: Record<string, string>;
-      };
+      const { dayIndex: _dayIndex, ...withoutSignatures } = first.cursor as AppleIMessageSyncCursor;
 
-      const second = await source.sync(legacyCursor);
+      const second = await source.sync(withoutSignatures);
       expect(second.documents).toHaveLength(1);
       expect(second.documents[0].content).toContain("After upgrade");
       expect(second.documents[0].content).not.toContain("Before upgrade");
-      expect(
-        (second.cursor as { lastDaySignatures?: Record<string, string> }).lastDaySignatures,
-      ).toBeDefined();
+      expect([...dayRecords(second.cursor).keys()]).toEqual(["+14085550123:2024-03-08"]);
     });
 
     test("group roster changes re-emit the changed day document without a new message ROWID", async () => {
@@ -3213,7 +3323,7 @@ describe("AppleIMessageSource", () => {
       const plain = await source.sync(null);
       const withBook = await named.sync(null);
       expect(withBook.documents[0].title).toBe("+15550100123 — 2026-11-20");
-      expect(withBook.cursor).toEqual(plain.cursor);
+      expect(dayRecords(withBook.cursor)).toEqual(dayRecords(plain.cursor));
     });
 
     test("a contact added or renamed later re-emits that chat's days on the next sync", async () => {
@@ -3385,23 +3495,25 @@ describe("AppleIMessageSource", () => {
     ): string[] {
       const at = dateToImessageNs(new Date(Date.UTC(2024, 0, day, 10)));
       const paths: string[] = [];
-      for (let i = 0; i < count; i++) {
-        const rowId = nextRowId++;
-        const path = join(mediaDir, `FILE_${rowId}.${file.ext}`);
-        writeFileSync(path, `invented file ${rowId}`);
-        insertMessage(testDb, rowId, 3, {
-          handleId: 3,
-          date: at + i * 1e9,
-          hasAttachments: true,
-        });
-        insertAttachment(testDb, rowId, rowId, {
-          filename: path,
-          mimeType: file.mimeType,
-          transferName: `FILE_${rowId}.${file.ext}`,
-          totalBytes: 2048,
-        });
-        paths.push(path);
-      }
+      testDb.transaction(() => {
+        for (let i = 0; i < count; i++) {
+          const rowId = nextRowId++;
+          const path = join(mediaDir, `FILE_${rowId}.${file.ext}`);
+          writeFileSync(path, `invented file ${rowId}`);
+          insertMessage(testDb, rowId, 3, {
+            handleId: 3,
+            date: at + i * 1e9,
+            hasAttachments: true,
+          });
+          insertAttachment(testDb, rowId, rowId, {
+            filename: path,
+            mimeType: file.mimeType,
+            transferName: `FILE_${rowId}.${file.ext}`,
+            totalBytes: 2048,
+          });
+          paths.push(path);
+        }
+      })();
       return paths;
     }
 
@@ -3933,18 +4045,15 @@ describe("AppleIMessageSource write and read-state metadata", () => {
 
   /**
    * A cursor as a release before message state existed left it: each day
-   * signature without its state part, and a snapshot signature over those.
+   * signature without its state part.
    */
   function preStateCursor(cursor: SyncCursor): SyncCursor {
-    const current = cursor as AppleIMessageSyncCursor;
+    const current = legacySnapshot(source, testDb).daySignatures;
     const lastDaySignatures = Object.fromEntries(
-      Object.entries(current.lastDaySignatures!).map(([key, signature]) => [
-        key,
-        signature.replace(/~[0-9a-f]+/, ""),
-      ]),
+      Object.entries(current).map(([key, signature]) => [key, signature.replace(/~[0-9a-f]+/, "")]),
     );
-    expect(lastDaySignatures).not.toEqual(current.lastDaySignatures);
-    return { ...current, lastDaySignatures, lastSnapshotSignature: "pre-state" };
+    expect(lastDaySignatures).not.toEqual(current);
+    return legacyCursor(cursor, lastDaySignatures);
   }
 
   function seedDays(days: number): void {
@@ -3979,16 +4088,17 @@ describe("AppleIMessageSource write and read-state metadata", () => {
     const fourth = await source.sync(third.cursor);
     expect(fourth.documents).toEqual([]);
     expect(fourth.presentExternalIds).toBeUndefined();
-    expect(fourth.cursor).toEqual(first.cursor);
+    expect(dayRecords(fourth.cursor)).toEqual(dayRecords(first.cursor));
   });
 
   test("a message change is not held back by pending state re-renders", async () => {
     await open(true);
     seedDays(203);
     const first = await source.sync(null);
+    const upgraded = preStateCursor(first.cursor);
 
     testDb.prepare("UPDATE message SET text = ? WHERE ROWID = 1").run("Day 0, edited");
-    const second = await source.sync(preStateCursor(first.cursor));
+    const second = await source.sync(upgraded);
     // The changed day is the oldest, yet it goes first; restated days fill the
     // rest of the run's share.
     expect(second.documents).toHaveLength(200);
@@ -4001,11 +4111,9 @@ describe("AppleIMessageSource write and read-state metadata", () => {
     insertMessage(testDb, 1, 1, { text: "Ping", handleId: 1 });
     testDb.exec("UPDATE chat SET guid = NULL");
     const first = await source.sync(null);
-    const signatures = Object.values(
-      (first.cursor as { lastDaySignatures: Record<string, string> }).lastDaySignatures,
-    );
-    expect(signatures).toHaveLength(1);
-    expect(signatures[0]).toMatch(/^[0-9a-f]+$/);
+    const records = [...dayRecords(first.cursor).values()];
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatch(/^[0-9a-f]{8}-{8}$/);
   });
 
   test("an RCS conversation keeps its service", async () => {
@@ -4172,8 +4280,8 @@ describe("AppleIMessageSource rebuilds of many days", () => {
     return [...docs].sort((a, b) => a.externalId.localeCompare(b.externalId));
   }
 
-  function signatures(cursor: SyncCursor): Record<string, string> | undefined {
-    return (cursor as AppleIMessageSyncCursor).lastDaySignatures;
+  function signatures(cursor: SyncCursor): Map<string, string> {
+    return dayRecords(cursor);
   }
 
   function dayKey(i: number): string {
@@ -4206,15 +4314,22 @@ describe("AppleIMessageSource rebuilds of many days", () => {
     rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  test("a first sync over several pages renders every day in bounded runs, then stays quiet", async () => {
+  test("a first sync over several pages renders each day once, then stays quiet", async () => {
     const { runs, latest, cursor } = await syncUntilQuiet(newSource(), null);
-    // Two pages carry the new messages (the last page also starts re-rendering
-    // the days the first one rendered); the runs after them take at most one
-    // share each.
-    expect(runs.length).toBeGreaterThan(2);
-    for (const docs of runs.slice(2)) expect(parents(docs).length).toBeLessThanOrEqual(SHARE);
+    // Two pages carry the messages. A day whose messages fall on both pages
+    // renders on each; no day renders again once the pages are done.
+    expect(runs).toHaveLength(2);
+    const rendered = runs.flatMap((docs) => parents(docs).map((d) => d.externalId));
+    const secondPage = new Set(parents(runs[1]).map((d) => d.externalId));
+    const onBothPages = new Set(
+      parents(runs[0])
+        .map((d) => d.externalId)
+        .filter((id) => secondPage.has(id)),
+    );
+    expect(rendered.length - onBothPages.size).toBe(ALL_DAYS);
+    expect(onBothPages.size).toBeLessThanOrEqual(2);
     expect(parents([...latest.values()])).toHaveLength(ALL_DAYS);
-    expect(Object.keys(signatures(cursor) ?? {})).toHaveLength(ALL_DAYS);
+    expect(signatures(cursor).size).toBe(ALL_DAYS);
 
     // A restarted collector — or an upgraded one — finds nothing to do.
     const after = await newSource().sync(cursor);
@@ -4255,11 +4370,7 @@ describe("AppleIMessageSource rebuilds of many days", () => {
 
   test("a cursor without day signatures renders every day once across bounded runs", async () => {
     const settled = await syncUntilQuiet(newSource(), null);
-    const stripped = {
-      ...(settled.cursor as AppleIMessageSyncCursor),
-      lastDaySignatures: undefined,
-      lastSnapshotSignature: undefined,
-    };
+    const { dayIndex: _dayIndex, ...stripped } = settled.cursor as AppleIMessageSyncCursor;
 
     const { runs, cursor } = await syncUntilQuiet(newSource(), stripped);
     expect(runs.map((docs) => parents(docs).length)).toEqual([SHARE, SHARE, ALL_DAYS - 2 * SHARE]);

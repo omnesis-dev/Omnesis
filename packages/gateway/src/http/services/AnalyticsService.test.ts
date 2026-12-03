@@ -479,7 +479,9 @@ describe("AnalyticsService.ingest", () => {
       replicaClaimDeviceId: "beta",
       deletionAuthority: false,
     });
-    expect(calls.omissions).toEqual([{ named: ["r-1"], omitted: ["r-2", "r-3"] }]);
+    expect(calls.omissions).toEqual([
+      { observationId: "obs-1", streamId: undefined, named: ["r-1"], omitted: ["r-2", "r-3"] },
+    ]);
     // The matured omission rides as a ledger key rather than as one of the
     // page's own: it came out of the ledger already canonical, and a page that
     // named its rows as records could not have carried it.

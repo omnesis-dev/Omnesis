@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { EventEmitter } from "node:events";
-import { connect } from "node:net";
-import { afterEach, describe, expect, test } from "vitest";
+import { connect, createServer as createNetServer } from "node:net";
+import { Duplex } from "node:stream";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { Hono } from "hono";
 import { serve, type ServerType } from "@hono/node-server";
 import { attachClientErrorResponses } from "./client-error.js";
@@ -57,6 +58,95 @@ describe("attachClientErrorResponses", () => {
     expect(response).toContain('"code":"REQUEST_BODY_INCOMPLETE"');
   });
 
+  test("a buffered parser-error response is flushed before closing the connection", async () => {
+    const emitter = new EventEmitter();
+    attachClientErrorResponses(emitter as unknown as ServerType);
+    const transport = createNetServer((socket) => {
+      socket.on("error", () => {});
+      // Force the response into the writable queue instead of relying on the
+      // operating system to buffer it synchronously.
+      socket.cork();
+      emitter.emit(
+        "clientError",
+        Object.assign(new Error("incomplete body"), {
+          code: "HPE_INVALID_EOF_STATE",
+        }),
+        socket,
+      );
+    });
+    await new Promise<void>((resolve) => transport.listen(0, "127.0.0.1", resolve));
+    try {
+      const port = (transport.address() as AddressInfo).port;
+      const response = await new Promise<string>((resolve, reject) => {
+        const socket = connect(port, "127.0.0.1");
+        let received = "";
+        socket.on("data", (chunk) => (received += chunk.toString()));
+        socket.on("close", () => resolve(received));
+        socket.on("error", reject);
+      });
+      expect(response.startsWith("HTTP/1.1 408 "), response).toBe(true);
+      expect(response).toContain(REQUEST_BODY_INCOMPLETE);
+    } finally {
+      await new Promise<void>((resolve) => transport.close(() => resolve()));
+    }
+  });
+
+  test("a parser-error response that cannot flush has a bounded lifetime", async () => {
+    vi.useFakeTimers();
+    const socket = new Duplex({
+      read() {},
+      write(_chunk, _encoding, _complete) {},
+    });
+    socket.on("error", () => {});
+    try {
+      const emitter = new EventEmitter();
+      attachClientErrorResponses(emitter as unknown as ServerType);
+      emitter.emit(
+        "clientError",
+        Object.assign(new Error("incomplete body"), {
+          code: "HPE_INVALID_EOF_STATE",
+        }),
+        socket,
+      );
+      await vi.advanceTimersByTimeAsync(999);
+      expect(socket.destroyed).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(socket.destroyed).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      socket.destroy();
+      vi.useRealTimers();
+    }
+  });
+
+  test("a peer that closes during a stalled flush clears the cleanup deadline", async () => {
+    vi.useFakeTimers();
+    const socket = new Duplex({
+      read() {},
+      write(_chunk, _encoding, _complete) {},
+    });
+    socket.on("error", () => {});
+    try {
+      const emitter = new EventEmitter();
+      attachClientErrorResponses(emitter as unknown as ServerType);
+      emitter.emit(
+        "clientError",
+        Object.assign(new Error("incomplete body"), {
+          code: "HPE_INVALID_EOF_STATE",
+        }),
+        socket,
+      );
+      expect(vi.getTimerCount()).toBe(1);
+      const closed = new Promise<void>((resolve) => socket.once("close", resolve));
+      socket.destroy();
+      await closed;
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      socket.destroy();
+      vi.useRealTimers();
+    }
+  });
+
   test("a request that is not HTTP keeps Node's 400", async () => {
     const port = await listen();
     const response = await exchange(port, "NOT HTTP AT ALL\r\n\r\n");
@@ -91,16 +181,27 @@ describe("the clientError answer for each parser error", () => {
     attachClientErrorResponses(emitter as unknown as ServerType);
     const written: string[] = [];
     const destroyed: unknown[] = [];
+    const ended: boolean[] = [];
+    const events = new EventEmitter();
     const socket = {
+      once: events.once.bind(events),
+      off: events.off.bind(events),
       writable: socketState.writable ?? true,
       _httpMessage: socketState.headersSent === undefined ? undefined : { headersSent: true },
-      write: (chunk: string) => written.push(chunk),
-      destroy: (err: unknown) => destroyed.push(err),
+      end: (chunk: string, finished: () => void) => {
+        written.push(chunk);
+        ended.push(true);
+        finished();
+      },
+      destroy: (err: unknown) => {
+        destroyed.push(err);
+        events.emit("close");
+      },
     };
     const fire = (code: string | undefined) => {
       const err = Object.assign(new Error("parse error"), code ? { code } : {});
       emitter.emit("clientError", err, socket);
-      return { written, destroyed, err };
+      return { written, destroyed, ended, err };
     };
     return fire;
   }
@@ -113,11 +214,22 @@ describe("the clientError answer for each parser error", () => {
     ["HPE_INVALID_METHOD", 400],
     [undefined, 400],
   ])("%s is answered %i and the socket is closed", (code, status) => {
-    const { written, destroyed, err } = harness()(code);
+    const { written, destroyed, ended } = harness()(code);
     expect(written).toHaveLength(1);
     expect(written[0]!.startsWith(`HTTP/1.1 ${status} `)).toBe(true);
     expect(written[0]).toContain("Connection: close\r\n");
-    expect(destroyed).toEqual([err]);
+    expect(ended).toEqual([true]);
+    expect(destroyed).toEqual([undefined]);
+  });
+
+  test("a flushed response clears its cleanup deadline", () => {
+    vi.useFakeTimers();
+    try {
+      harness()("HPE_INVALID_EOF_STATE");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("the cut-off body's 408 carries the app's own envelope", () => {
@@ -132,9 +244,10 @@ describe("the clientError answer for each parser error", () => {
 
   test("nothing is written once a response has started, or to a socket that cannot take it", () => {
     for (const state of [{ headersSent: true }, { writable: false }]) {
-      const { written, destroyed } = harness(state)("HPE_INVALID_EOF_STATE");
+      const { written, destroyed, ended } = harness(state)("HPE_INVALID_EOF_STATE");
       expect(written).toEqual([]);
       expect(destroyed).toHaveLength(1);
+      expect(ended).toEqual([]);
     }
   });
 });

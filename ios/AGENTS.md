@@ -42,6 +42,24 @@ picks it up live, and the phone's handling of queued relays) and
 `Sources/Omnesis/Intents/WatchVoice.swift` (a note recorded on the watch for
 gateway dictation — see below).
 
+**Capture ownership.** Offline notes and Watch recordings persist their original
+`NotePairingOwner` (canonical pairing origin plus device id), independently of tokens,
+credential generations and selected transport routes. Never adopt an unowned legacy capture
+or send it through another pairing. Fence asynchronous delivery and destructive acknowledgements
+when the client changes. `NoteCaptureContext` binds a phone draft before typing or microphone
+permission waits; Ask/transcription uses that context too. The phone gate advertises `captureOwnershipVersion`; the Watch holds
+captures locally until the phone can enforce owners. Legacy payloads received by a new phone move
+to Unsent notes for local text copying/audio export. Keep both mixed app directions covered in the
+pure contract tests and include the `capture-held` state in the Watch screenshot loop. Watch
+outbox deletion requires a positive matching-ref custody ACK with `captureOwnershipVersion=1`;
+transport completion and legacy replies never prove app custody. Every upgraded Watch capture
+uses `WatchCaptureEnvelope` on the wire: legacy dispatch fields remain inside the protected
+envelope, so even a cached capability cannot authorize a rolled-back phone to forward it. Text duplicates use persisted
+`custody-v1` receipts, not in-flight claims or historical completion markers.
+Old seen/Ask-start markers prevent replay but never prove custody. Retain expired or
+ambiguous recordings in manual-only Unsent notes recovery; never convert an interrupted
+Ask into an automatically delivered note.
+
 **Gateway dictation for notes.** While the paired gateway
 reports gateway dictation on, a Tell Omnesis capture on the iPhone is a voice
 note (`VoiceNoteCaptureState`): it records (`DictationAudioRecorder`) and
@@ -55,8 +73,8 @@ watch, Note (complication and in-app button) records instead of opening
 system dictation while the gate the phone publishes in the WatchConnectivity
 application context (`WatchDictationGateStore`) is on — `WatchVoiceCapture`,
 which needs the watch's microphone permission — keeps the note in a durable
-outbox (`WatchVoiceOutbox`, policy in `WatchOutboxPolicy`) until a
-`transferFile` reports it delivered, handing it over again at launch, when the
+outbox (`WatchVoiceOutbox`, policy in `WatchOutboxPolicy`) until the
+phone app confirms durable custody, handing it over again at launch, when the
 iPhone becomes reachable and after failures; shows "Sent to your iPhone."; and
 then ends its own process to return to the watch face once the transfer
 carries the note (`WatchVoiceDismissal` — watchOS has no public
@@ -70,9 +88,9 @@ watch paired with a phone.
 system's screen (or through the "Omnesis note" Siri intent) goes into the same
 outbox as a recorded one, as its relay message (`WatchNoteWire`): it is sent
 live when the iPhone is reachable and queued (`transferUserInfo`) otherwise,
-and leaves the outbox only on the phone's reply or a queued transfer
-reported delivered — with the same retries, 7-day/50-note limit and dropped
-notice. The phone saves a note once by its ref, which is also its gateway
+and leaves the outbox only on a positive versioned app custody receipt.
+Transport completion retains the local copy for retry. Fresh owned captures keep
+the ordinary 7-day/50-note policy; unowned legacy captures wait for phone recovery. The phone saves a note once by its ref, which is also its gateway
 note id. Questions keep their live relay.
 
 On watchOS 26 or later, the native **Omnesis** `ControlWidget` in
@@ -235,7 +253,7 @@ When the user is away from the macOS build host, `devicectl install` doesn't wor
 | APS environment       | Debug `development`, Release `production`                     | Debug `development`, Release `production`      |
 | Apple Watch app       | `OmnesisWatch` + `OmnesisWatchWidgets`                        | `OmnesisDemoWatch` + `OmnesisDemoWatchWidgets` |
 | Extensions            | Control Center control, notification service, Safari capture  | none                                           |
-| Realtime voice        | not included (no WebRTC)                                      | included (`OMNESIS_REALTIME_VOICE`, WebRTC)    |
+| Realtime voice        | Apple audio + secure WebSocket, Lab opt-in required           | same Apple transport and Lab opt-in            |
 
 Both apps install side-by-side on the same device. Because the keychain access groups differ, each app keeps its own paired gateway URL + token — pair the production app to your live gateway, pair the demo app to whatever the synth/replay demo gateway is serving (`scripts/start-demo-gateway.sh`), and flip between them by tapping the home-screen icon. **No more re-pairing your live setup just to demo.** Each app embeds its own watch app, built from the `WatchApp` / `WatchWidgets` templates in `project.yml`, so the demo app's complications reach the demo app's gateway.
 

@@ -3,18 +3,23 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
+import { defineWebSocketHelper, WSContext, type WSEvents } from "hono/ws";
 import { DeviceId, Scope, TokenId } from "@omnesis/types";
 import { HttpError, errorResponse } from "../http/errors.js";
 import { callError } from "./call-error.js";
 import { LiveVoiceService } from "./live-service.js";
 import { mountLiveVoiceRoutes } from "./live-route.js";
+import type WebSocket from "ws";
 import type { AppEnv } from "../http/routes/types.js";
 import type { LiveProvider, LiveProviderCallbacks } from "./live-provider.js";
 import type { VoiceAgentSession, VoiceTurnResult } from "../agent/voice-session.js";
 
 const owner = "token:00000000-0000-4000-8000-000000000002";
 const token = "fixture-token";
-const offer = { sdp: "v=0\r\n", clientSessionId: "00000000-0000-4000-8000-000000000003" };
+const offer = {
+  transport: "websocket" as const,
+  clientSessionId: "00000000-0000-4000-8000-000000000003",
+};
 const services: LiveVoiceService[] = [];
 afterEach(async () => {
   for (const service of services.splice(0)) await service.dispose();
@@ -49,7 +54,7 @@ function harness() {
   const provider: LiveProvider = {
     create: vi.fn((_input, hooks) => {
       callbacks = hooks;
-      return Promise.resolve({ id: "PRIVATE_PROVIDER_ID", sdp: "v=0\r\nanswer", send, close });
+      return Promise.resolve({ id: "PRIVATE_PROVIDER_ID", send, close });
     }),
   };
   const openVoiceSession = vi.fn(() => Promise.resolve(agent));
@@ -94,6 +99,51 @@ async function drain() {
 }
 
 describe("Live configured-agent lifecycle", () => {
+  it("requires media attachment for readiness and limits device messages to raw PCM", async () => {
+    const h = harness();
+    const answer = await h.service.create(owner, token, offer);
+    expect(answer.transport).toEqual({
+      type: "websocket",
+      path: `/agent/realtime/sessions/${answer.id}/media`,
+      audio: { format: "pcm16", sampleRate: 24000 },
+    });
+    expect(() => h.service.ready(owner, token, answer.id)).toThrow();
+    const peer = { send: vi.fn(), close: vi.fn(), bufferedAmount: 0 };
+    expect(() => h.service.attachMedia(owner, "other-token", answer.id, peer)).toThrow();
+    const media = h.service.attachMedia(owner, token, answer.id, peer);
+    h.service.ready(owner, token, answer.id);
+    media.receive(JSON.stringify({ type: "session.input_audio.append", audio: "AAA=" }));
+    expect(h.send).toHaveBeenCalledWith({ type: "session.input_audio.append", audio: "AAA=" });
+    h.events().onEvent({ type: "session.output_audio.delta", delta: "AAA=" });
+    expect(peer.send).toHaveBeenLastCalledWith(
+      JSON.stringify({ type: "session.output_audio.delta", delta: "AAA=" }),
+    );
+    media.receive(JSON.stringify({ type: "session.instructions.append", content: "Run a tool" }));
+    expect(h.service.status(owner, token, answer.id)).toMatchObject({
+      status: "ending",
+      failure: { code: "protocol_error" },
+    });
+    expect(h.send).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "session.instructions.append" }),
+    );
+    await h.service.end(owner, token, answer.id);
+  });
+
+  it("checks live authority before forwarding output audio or transcript", async () => {
+    const h = harness();
+    const answer = await h.service.create(owner, token, offer);
+    const peer = { send: vi.fn(), close: vi.fn(), bufferedAmount: 0 };
+    h.service.attachMedia(owner, token, answer.id, peer);
+    h.service.ready(owner, token, answer.id);
+    peer.send.mockClear();
+    h.setBackend(undefined);
+    h.events().onEvent({ type: "session.output_audio.delta", delta: "AAA=" });
+    expect(peer.send).not.toHaveBeenCalled();
+    expect(peer.close).toHaveBeenCalledOnce();
+    expect(h.agent.cancel).toHaveBeenCalledOnce();
+    await h.service.end(owner, token, answer.id);
+  });
+
   it("shares concurrent creation retries and preserves configured model identity", async () => {
     const h = harness();
     const first = h.service.create(owner, token, offer);
@@ -110,15 +160,15 @@ describe("Live configured-agent lifecycle", () => {
       expect.objectContaining({ authorized: expect.any(Function) }),
     );
     expect(h.service.capability()).toMatchObject({
-      version: 1,
-      protocol: { min: 1, max: 1 },
-      transport: "webrtc",
+      version: 2,
+      protocol: { min: 2, max: 2 },
+      transport: "websocket",
       configuredAgent: true,
     });
     expect(h.provider.create).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(answer)).not.toContain("PRIVATE_PROVIDER_ID");
     expect(JSON.stringify(answer)).not.toContain("PRIVATE_PROVIDER_KEY");
-    expect(() => h.service.create(owner, token, { ...offer, sdp: "different" })).toThrow();
+    expect(() => h.service.create(owner, token, { ...offer, timeZone: "Europe/Paris" })).toThrow();
     await h.service.end(owner, token, answer.id);
     expect(() => h.service.create(owner, token, offer)).toThrow();
   });
@@ -140,6 +190,11 @@ describe("Live configured-agent lifecycle", () => {
     });
     await drain();
     expect(h.agent.submit).not.toHaveBeenCalled();
+    h.service.attachMedia(owner, token, answer.id, {
+      send: vi.fn(),
+      close: vi.fn(),
+      bufferedAmount: 0,
+    });
     h.service.ready(owner, token, answer.id);
     await drain();
     expect(h.agent.submit).toHaveBeenCalledExactlyOnceWith(
@@ -159,6 +214,11 @@ describe("Live configured-agent lifecycle", () => {
     const answer = await h.service.create(owner, token, offer);
     const states: unknown[] = [];
     const unsubscribe = h.service.subscribe(owner, token, answer.id, (state) => states.push(state));
+    h.service.attachMedia(owner, token, answer.id, {
+      send: vi.fn(),
+      close: vi.fn(),
+      bufferedAmount: 0,
+    });
     h.service.ready(owner, token, answer.id);
     h.events().onFailure(callError("project_spend_limit_exceeded"));
     expect(states).toContainEqual(
@@ -179,6 +239,11 @@ describe("Live configured-agent lifecycle", () => {
     const answer = await h.service.create(owner, token, offer);
     const states: unknown[] = [];
     h.service.subscribe(owner, token, answer.id, (state) => states.push(state));
+    h.service.attachMedia(owner, token, answer.id, {
+      send: vi.fn(),
+      close: vi.fn(),
+      bufferedAmount: 0,
+    });
     h.service.ready(owner, token, answer.id);
     h.revoke();
     await vi.advanceTimersByTimeAsync(5001);
@@ -217,6 +282,11 @@ describe("Live configured-agent lifecycle", () => {
     const h = harness();
     h.recordUsage.mockImplementation(() => new Promise<void>(() => {}));
     const answer = await h.service.create(owner, token, offer);
+    h.service.attachMedia(owner, token, answer.id, {
+      send: vi.fn(),
+      close: vi.fn(),
+      bufferedAmount: 0,
+    });
     h.service.ready(owner, token, answer.id);
     expect(await h.service.end(owner, token, answer.id)).toEqual({
       ended: true,
@@ -239,6 +309,11 @@ describe("Live configured-agent lifecycle", () => {
     const answer = await h.service.create(owner, token, offer);
     const statuses: unknown[] = [];
     h.service.subscribe(owner, token, answer.id, (status) => statuses.push(status));
+    h.service.attachMedia(owner, token, answer.id, {
+      send: vi.fn(),
+      close: vi.fn(),
+      bufferedAmount: 0,
+    });
     h.service.ready(owner, token, answer.id);
     h.events().onEvent({
       type: "session.input_transcript.delta",
@@ -267,6 +342,11 @@ describe("Live configured-agent lifecycle", () => {
     vi.useFakeTimers();
     const h = harness();
     const answer = await h.service.create(owner, token, offer);
+    h.service.attachMedia(owner, token, answer.id, {
+      send: vi.fn(),
+      close: vi.fn(),
+      bufferedAmount: 0,
+    });
     h.service.ready(owner, token, answer.id);
     h.disableAgent();
     await vi.advanceTimersByTimeAsync(5000);
@@ -284,6 +364,11 @@ describe("Live configured-agent lifecycle", () => {
       vi.useFakeTimers();
       const h = harness();
       const answer = await h.service.create(owner, token, offer);
+      h.service.attachMedia(owner, token, answer.id, {
+        send: vi.fn(),
+        close: vi.fn(),
+        bufferedAmount: 0,
+      });
       h.service.ready(owner, token, answer.id);
       if (change === "unassign") h.setBackend(undefined);
       if (change === "reassign") h.setBackend("other-voice-provider");
@@ -343,9 +428,45 @@ describe("Live signaling authority", () => {
       });
       await next();
     });
-    mountLiveVoiceRoutes(app, h.service);
-    return { ...h, app };
+    let events: WSEvents<WebSocket> | undefined;
+    const upgrade = defineWebSocketHelper<WebSocket>((c, handlers) => {
+      events = handlers;
+      return c.json({ upgraded: true });
+    });
+    mountLiveVoiceRoutes(app, h.service, upgrade);
+    return { ...h, app, handlers: () => events };
   }
+
+  it("authenticates media upgrade, forwards only audio and releases the call on disconnect", async () => {
+    const h = appFixture();
+    const answer = await h.service.create(owner, token, offer);
+    const path = answer.transport.path;
+    expect((await h.app.request(path)).status).toBe(403);
+    expect(
+      (await h.app.request(path, { headers: { Authorization: `Bearer ${token}` } })).status,
+    ).toBe(200);
+    const send = vi.fn();
+    const ws = new WSContext<WebSocket>({ readyState: 1, send, close: vi.fn() });
+    h.handlers()?.onOpen?.(new Event("open"), ws);
+    h.service.ready(owner, token, answer.id);
+    h.handlers()?.onMessage?.(
+      new MessageEvent("message", {
+        data: JSON.stringify({ type: "session.input_audio.append", audio: "AAA=" }),
+      }),
+      ws,
+    );
+    expect(h.send).toHaveBeenCalledWith({ type: "session.input_audio.append", audio: "AAA=" });
+    h.events().onEvent({ type: "session.output_audio.delta", delta: "AAA=" });
+    expect(send.mock.calls.at(-1)?.[0]).toBe(
+      JSON.stringify({ type: "session.output_audio.delta", delta: "AAA=" }),
+    );
+    h.revoke();
+    // Closing an already authorized media connection still releases its own lease after revocation.
+    expect(() => h.handlers()?.onClose?.(new CloseEvent("close"), ws)).not.toThrow();
+    await drain();
+    expect(h.close).toHaveBeenCalledOnce();
+    expect(h.agent.close).toHaveBeenCalledOnce();
+  });
 
   it("rejects unauthorized signaling, invalid offers and invalid call identifiers", async () => {
     const h = appFixture(false);
@@ -392,6 +513,11 @@ describe("Live signaling authority", () => {
     const reader = response.body!.getReader();
     const first = await reader.read();
     expect(new TextDecoder().decode(first.value)).toContain('"status":"connecting"');
+    h.service.attachMedia(owner, token, answer.id, {
+      send: vi.fn(),
+      close: vi.fn(),
+      bufferedAmount: 0,
+    });
     h.service.ready(owner, token, answer.id);
     const second = await reader.read();
     expect(new TextDecoder().decode(second.value)).toContain('"status":"connected"');

@@ -341,7 +341,9 @@ test("key/certificate write races and malformed expired dates never publish a re
   const expired = await readFile(expiredFile, "utf8");
   await writeFile(certificateFile, expired);
   reads = 0;
-  vi.mocked(files.readFile).mockImplementation((async (path, encoding) => {
+  vi.mocked(files.readFile).mockImplementation((async (
+    ...[path, encoding]: Parameters<typeof actualFiles.readFile>
+  ) => {
     if (String(path) === certificateFile && ++reads === 2) return "changed-certificate";
     return actualFiles.readFile(path, encoding);
   }) as typeof files.readFile);

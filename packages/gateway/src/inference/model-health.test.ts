@@ -20,9 +20,9 @@ afterEach(() =>
   folders.splice(0).forEach((path) => rmSync(path, { recursive: true, force: true })),
 );
 
-function fixture(statePath?: string) {
+function fixture(statePath?: string, lifetimeSignal?: AbortSignal) {
   let current = { ...selection };
-  const health = new InferenceHealth(() => current, statePath);
+  const health = new InferenceHealth(() => current, statePath, lifetimeSignal);
   let error: unknown = new Error("HTTP 429: quota exhausted; private request content");
   const provider = health.observe(
     resolved,
@@ -125,6 +125,56 @@ describe("InferenceHealth", () => {
     await next.health.flush();
     expect(fixture(path).health.snapshot().warnings).toEqual([]);
   });
+
+  it("does not persist failures from in-flight or newly attempted calls during shutdown", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "model-health-"));
+    folders.push(folder);
+    const path = join(folder, "health.json");
+    const lifetime = new AbortController();
+    const f = fixture(path, lifetime.signal);
+    // One real failure must not become three when unfinished requests fail at shutdown.
+    await failures(f.provider, 1);
+    const pending = [f.health.beginCall("decision"), f.health.beginCall("decision")];
+    lifetime.abort();
+    for (const call of pending) call.failure(new Error("Runtime disposed"));
+    await failures(f.provider);
+    expect(f.health.snapshot().warnings).toEqual([]);
+    await f.health.flush();
+    const restarted = fixture(path);
+    expect(restarted.health.snapshot().warnings).toEqual([]);
+    await failures(restarted.provider, 1);
+    expect(restarted.health.snapshot().warnings).toEqual([]);
+    await failures(restarted.provider, 1);
+    expect(restarted.health.snapshot().warnings).toHaveLength(1);
+    await restarted.health.flush();
+  });
+
+  it.each(["success", "failure"] as const)(
+    "preserves genuine warnings across shutdown and restart despite a late %s",
+    async (outcome) => {
+      const folder = mkdtempSync(join(tmpdir(), "model-health-"));
+      folders.push(folder);
+      const path = join(folder, "health.json");
+      const lifetime = new AbortController();
+      const f = fixture(path, lifetime.signal);
+      await failures(f.provider);
+      const warning = f.health.snapshot();
+      const pending = f.health.beginCall("decision");
+      lifetime.abort();
+      if (outcome === "success") pending.success();
+      else pending.failure(new Error("Runtime disposed"));
+      f.setError(null);
+      await f.provider.decide();
+      expect(f.health.snapshot()).toEqual(warning);
+      await f.health.flush();
+      const restarted = fixture(path);
+      expect(restarted.health.snapshot()).toEqual(warning);
+      restarted.setError(null);
+      await restarted.provider.decide();
+      expect(restarted.health.snapshot().warnings).toEqual([]);
+      await restarted.health.flush();
+    },
+  );
 
   it("preserves structured provider failures when terminal text is generic", async () => {
     const health = new InferenceHealth(() => selection);

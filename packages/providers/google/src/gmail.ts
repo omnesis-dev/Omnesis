@@ -23,8 +23,9 @@ import {
   formatAttachmentMarkers,
   deriveAttachmentStableId,
   isInlineDecorationImage,
+  DEFAULT_MAX_SIZE_BYTES,
 } from "@omnesis/core";
-import { makeCursorValidator, applyDataCutoff } from "@omnesis/source-sdk";
+import { makeCursorValidator, applyDataCutoff, decodeBoundedBase64 } from "@omnesis/source-sdk";
 import {
   SourceId,
   ProviderId,
@@ -50,6 +51,7 @@ import {
   type GmailRequest,
 } from "./constants.js";
 import { googleApiStatus, mapGoogleApiError } from "./api-error.js";
+import { readGoogleDownload } from "./download-response.js";
 import { QuotaPacer } from "./quota-pacer.js";
 import {
   addsToMessage,
@@ -60,6 +62,12 @@ import {
   partHeader,
   selfAuthoredMailText,
 } from "./gmail-message.js";
+import { syncGmailBootstrap } from "./gmail-bootstrap-live.js";
+import {
+  gmailCoverageDetail,
+  type GmailPageCursor,
+  type GmailSyncCursor,
+} from "./gmail-sync-state.js";
 import {
   gmailDirection,
   gmailHeaderFields,
@@ -82,79 +90,9 @@ import type {
 } from "@omnesis/source-sdk";
 import type { DocumentInput } from "@omnesis/types";
 
-const log = createLogger("source:gmail");
+export type { GmailSyncCursor } from "./gmail-sync-state.js";
 
-export interface GmailSyncCursor extends SyncCursor {
-  historyId?: string;
-  pageToken?: string;
-  totalMessages?: number;
-  phase: "bootstrap" | "incremental";
-  /** historyId captured when the bootstrap walk starts, and the incremental
-   *  starting point however the walk ends. The walk lists mail older than its
-   *  start, so the history from here is what fetches the mail that arrives,
-   *  and the changes made, while it runs. */
-  bootstrapHistoryId?: string;
-  /** When the bootstrap walk started (ISO), taken with `bootstrapHistoryId`.
-   *  Becomes `lastSyncAt` when the walk ends, because the walk vouches for the
-   *  mailbox up to its start and no later. Absent on a walk that started
-   *  before this field existed. */
-  bootstrapStartedAt?: string;
-  /** Cumulative docs ingested across bootstrap pages. Compared with totalMessages
-   *  to detect "we have enough, transition to incremental even if pagination keeps
-   *  serving more". Reset to undefined post-transition. */
-  processedDocs?: number;
-  /** nextPageToken from a multi-page history.list response. Persists between
-   *  syncs so we can resume pagination without losing pages 2+. Cleared once
-   *  the final page lands and historyId advances. */
-  historyPageToken?: string;
-  /** Set only on a *recovery* bootstrap — the one we fall back to when an
-   *  incremental historyId 404s. Narrows `messages.list` to `after:<date>` so
-   *  we backfill just the missed window instead of re-walking the whole
-   *  mailbox. Carried across bootstrap pages, cleared on the transition to
-   *  incremental. */
-  recoverAfter?: string;
-  /** The instant up to which the corpus is known to hold the mailbox (ISO):
-   *  the start of the walk that ended the bootstrap, then the time of each
-   *  incremental sync that drained the history. The watermark a 404 recovery
-   *  backfills from (minus a safety overlap). Absent when nothing has
-   *  established one → recovery uses a bounded fallback look-back instead. */
-  lastSyncAt?: string;
-  /**
-   * What the completed walk reached, settled when bootstrap ends.
-   *
-   * Coverage describes the corpus, and only the walk that built it knows how
-   * far back it got. Incremental pages have no way to re-derive that — they
-   * see one history delta — so the answer is carried here and restated rather
-   * than recomputed. Absent on cursors written before this field existed,
-   * which reads as a source that has not said.
-   */
-  coverage?: HistoryCoverage;
-  /**
-   * Set on a recovery bootstrap whose floor was anchored on a watermark, so
-   * the walk it starts knows the gap it is backfilling was already covered
-   * below that point and the result keeps the coverage it had.
-   */
-  recoveryVouched?: boolean;
-  /**
-   * When the oldest message this bootstrap walk has listed reached the
-   * mailbox (its `internalDate`, ISO). Where a walk resumes when Gmail
-   * refuses the saved `pageToken`. Cleared when the walk ends.
-   */
-  oldestListedAt?: string;
-  /**
-   * The `before:` bound of the listing the current `pageToken` belongs to,
-   * set once a walk has resumed after Gmail refused a saved `pageToken`.
-   * Cleared when the walk ends.
-   */
-  listBefore?: string;
-  /**
-   * The drafts the corpus holds, as `draftId → id of the message the draft
-   * held when it was read`. Editing a draft gives it a new message, so a
-   * changed message id is what marks a draft to read again, and an id missing
-   * from the next listing is a draft sent or discarded. Carried on every page.
-   */
-  drafts?: Record<string, string>;
-}
+const log = createLogger("source:gmail");
 
 /**
  * How far back a walk bounded by `afterFloor` can claim to reach.
@@ -176,17 +114,6 @@ function reachOf(
   if (recoverAfter) return recoveryVouched ? (prior ?? "unknown") : "unknown";
   if (dataCutoff) return "partial";
   return "complete";
-}
-
-/** The wording for a claim, phrased about the corpus rather than the moment. */
-function reachDetail(coverage: HistoryCoverage): string | undefined {
-  if (coverage === "unknown") {
-    return "Gmail's change history expired before this account could be resynced, so mail from the gap that has since been deleted cannot be re-listed.";
-  }
-  if (coverage === "partial") {
-    return "Only mail after the configured cutoff was fetched.";
-  }
-  return undefined;
 }
 
 /** A checkpoint must describe a real mailbox instant within this listing's floor. */
@@ -274,7 +201,30 @@ function isInvalidPageTokenError(err: unknown): boolean {
 export function isGmailSyncCursor(v: unknown): v is GmailSyncCursor {
   if (!v || typeof v !== "object") return false;
   const c = v as Record<string, unknown>;
-  return c.phase === "bootstrap" || c.phase === "incremental";
+  if (c.phase !== "bootstrap" && c.phase !== "incremental") return false;
+  if (c.bootstrapLive === undefined) return true;
+  const live = c.bootstrapLive;
+  if (!live || typeof live !== "object") return false;
+  const l = live as Record<string, unknown>;
+  const page = (value: unknown): boolean =>
+    !!value &&
+    typeof value === "object" &&
+    ((value as Record<string, unknown>).phase === "bootstrap" ||
+      (value as Record<string, unknown>).phase === "incremental") &&
+    (value as Record<string, unknown>).bootstrapLive === undefined;
+  const history = l.history as Record<string, unknown> | undefined;
+  return (
+    page(history) &&
+    history?.phase === "incremental" &&
+    typeof history.historyId === "string" &&
+    history.historyId.length > 0 &&
+    (l.recovery === undefined ||
+      (page(l.recovery) && (l.recovery as Record<string, unknown>).phase === "bootstrap")) &&
+    (l.next !== "recovery" || l.recovery !== undefined) &&
+    !(l.backfillComplete === true && l.next === "backfill") &&
+    (l.next === "history" || l.next === "recovery" || l.next === "backfill") &&
+    (l.backfillComplete === undefined || typeof l.backfillComplete === "boolean")
+  );
 }
 
 const validateGmailSyncCursor = makeCursorValidator(isGmailSyncCursor);
@@ -539,7 +489,26 @@ export class GmailSource {
     try {
       const bootstrapping = state.phase === "bootstrap" || !state.historyId;
       const result = bootstrapping
-        ? await this.bootstrapSync(state)
+        ? await syncGmailBootstrap(state, {
+            bootstrap: (page) => this.bootstrapSync(page),
+            incremental: (page) => this.incrementalSync(page),
+            recoverHistory: (page) => this.recoverFromExpiredHistory(page, "unanchored"),
+            historicalCoverage: (page) =>
+              reachOf(
+                this.dataCutoff,
+                page.recoverAfter ? new Date(page.recoverAfter) : undefined,
+                page.recoveryVouched === true,
+                page.coverage,
+              ),
+            pinHistory: async () => {
+              const startedAt = new Date().toISOString();
+              const profile = await this.request("getProfile", () =>
+                this.gmail.users.getProfile({ userId: "me" }),
+              );
+              if (!profile.data.historyId) throw new Error("Gmail profile returned no history ID");
+              return { historyId: profile.data.historyId, startedAt };
+            },
+          })
         : await this.incrementalSync(state);
       await this.attachDrafts(state, result, bootstrapping);
       if (result.hasMore && Date.now() - startedAt >= GMAIL_SYNC_BUDGET_MS) {
@@ -598,14 +567,22 @@ export class GmailSource {
       return;
     }
     const due = bootstrapping
-      ? !state.pageToken
+      ? !state.pageToken && !state.bootstrapLive
       : cursor.phase === "incremental" && !result.hasMore;
     let drafts = state.drafts;
     if (due) {
       try {
         const synced = await this.syncDrafts(state.drafts ?? {});
+        // History may already see a sent message while the draft read still
+        // reports its preceding state. Never retire mail this page just read.
+        const currentMail = new Set(result.documents.map((document) => document.externalId));
         result.documents.push(...synced.documents);
-        result.deletedExternalIds.push(...synced.deletedExternalIds);
+        result.deletedExternalIds = [
+          ...new Set([
+            ...result.deletedExternalIds,
+            ...synced.deletedExternalIds.filter((id) => !currentMail.has(id)),
+          ]),
+        ];
         drafts = synced.drafts;
       } catch (error: unknown) {
         const reason = mapGoogleApiError(error).message;
@@ -681,6 +658,7 @@ export class GmailSource {
 
     const drafts: Record<string, string> = {};
     const documents: DocumentInput[] = [];
+    const deletedExternalIds: string[] = [];
     for (const [id, messageId] of listed) {
       if (known[id] === messageId && messageId) drafts[id] = messageId;
     }
@@ -689,13 +667,19 @@ export class GmailSource {
       if (result === "denied") {
         // Keep what was indexed of it until it can be read again.
         if (known[id] !== undefined) drafts[id] = known[id];
-      } else if (result !== null) {
+      } else if (result === null) {
+        // A draft can be sent or discarded after its listing. Retire its
+        // indexed copy on the same page that forgets its bookmark.
+        if (known[id] !== undefined) deletedExternalIds.push(gmailDraftExternalId(id));
+      } else {
         documents.push(result.document);
+        // Older collectors indexed drafts under their raw message ids. Only a
+        // confirmed DRAFT read proves that identity is safe to retire.
+        deletedExternalIds.push(result.messageId);
         drafts[id] = result.messageId;
       }
     });
 
-    const deletedExternalIds: string[] = [];
     for (const id of Object.keys(known)) {
       if (listed.has(id)) continue;
       if (complete) deletedExternalIds.push(gmailDraftExternalId(id));
@@ -714,8 +698,13 @@ export class GmailSource {
       if (googleApiStatus(error) === 404) return null;
       throw error;
     });
-    const msg = res?.data.message;
-    if (!msg?.id || !msg.payload) return null;
+    if (res === null) return null;
+    const msg = res.data.message;
+    // A malformed successful reply does not prove deletion. The caller keeps
+    // the previous bookmark so a later read or complete listing can settle it.
+    if (!msg?.id || !msg.payload || !msg.labelIds?.includes("DRAFT")) {
+      throw new Error("Gmail draft reply has no readable draft message");
+    }
 
     const payload = msg.payload;
     await this.fetchDeferredBodyText(msg.id, payload);
@@ -889,7 +878,7 @@ export class GmailSource {
     };
   }
 
-  private async bootstrapSync(state: GmailSyncCursor): Promise<SyncResult> {
+  private async bootstrapSync(state: GmailPageCursor): Promise<SyncResult<GmailPageCursor>> {
     // Fetch totalMessages + pin a starting historyId on the first bootstrap page.
     // The pinned historyId is what we transition to "incremental" with, however
     // the walk ends and however many syncs it spans.
@@ -1052,8 +1041,10 @@ export class GmailSource {
         pageToken: hasMore ? (res.data.nextPageToken ?? undefined) : undefined,
         totalMessages: hasMore ? totalMessages : undefined,
         phase: hasMore ? "bootstrap" : "incremental",
-        bootstrapHistoryId: hasMore ? bootstrapHistoryId : undefined,
-        bootstrapStartedAt: hasMore ? bootstrapStartedAt : undefined,
+        // The orchestrator uses the anchor to close an unanchored listing's
+        // gap, then removes it when handing off to ordinary incremental sync.
+        bootstrapHistoryId,
+        bootstrapStartedAt,
         processedDocs: hasMore ? processedDocs : undefined,
         recoverAfter: hasMore ? state.recoverAfter : undefined,
         // Carried for as long as the floor it qualifies. Dropping it left page
@@ -1080,7 +1071,9 @@ export class GmailSource {
         total: totalMessages,
         processed: processedDocs,
         coverage: settledReach,
-        ...(reachDetail(settledReach) ? { detail: reachDetail(settledReach)! } : {}),
+        ...(gmailCoverageDetail(settledReach)
+          ? { detail: gmailCoverageDetail(settledReach)! }
+          : {}),
       },
     };
   }
@@ -1131,7 +1124,7 @@ export class GmailSource {
     }
   }
 
-  private async incrementalSync(state: GmailSyncCursor): Promise<SyncResult> {
+  private async incrementalSync(state: GmailPageCursor): Promise<SyncResult<GmailPageCursor>> {
     const deletedExternalIds: string[] = [];
     // historyId expired — the change-gap is unrecoverable via history.list.
     // Recover by re-bootstrapping, but bound the walk to the *recent* window
@@ -1144,10 +1137,12 @@ export class GmailSource {
     // Only a 404 from `history.list` itself means that: a message deleted
     // between being listed in the history and being fetched 404s too, and is
     // handled where it is fetched.
+    const historyStartedAt = state.historyStartedAt ?? new Date().toISOString();
     const res = await this.request("historyList", () =>
       this.gmail.users.history.list({
         userId: "me",
         startHistoryId: state.historyId,
+        maxResults: GMAIL_PAGE_SIZE,
         pageToken: state.historyPageToken ?? undefined,
         historyTypes: ["messageAdded", "messageDeleted", "labelAdded", "labelRemoved"],
       }),
@@ -1225,9 +1220,10 @@ export class GmailSource {
         historyId: advancedHistoryId,
         phase: "incremental",
         historyPageToken: nextHistoryPageToken,
+        historyStartedAt: nextHistoryPageToken ? historyStartedAt : undefined,
         // Advanced with the historyId: until the last page lands, the corpus
         // is only known to hold the mailbox up to the watermark it had.
-        lastSyncAt: nextHistoryPageToken ? state.lastSyncAt : new Date().toISOString(),
+        lastSyncAt: nextHistoryPageToken ? state.lastSyncAt : historyStartedAt,
         coverage: state.coverage,
       } satisfies GmailSyncCursor,
       hasMore: !!nextHistoryPageToken,
@@ -1241,7 +1237,9 @@ export class GmailSource {
               phase: "incremental",
               processed: documents.length,
               coverage: state.coverage,
-              ...(reachDetail(state.coverage) ? { detail: reachDetail(state.coverage)! } : {}),
+              ...(gmailCoverageDetail(state.coverage)
+                ? { detail: gmailCoverageDetail(state.coverage)! }
+                : {}),
             },
           }
         : {}),
@@ -1249,10 +1247,17 @@ export class GmailSource {
   }
 
   /** Hand an incremental cursor whose history expired to a bounded recovery bootstrap. */
-  private recoverFromExpiredHistory(state: GmailSyncCursor): SyncResult {
+  private recoverFromExpiredHistory(
+    state: GmailPageCursor,
+    reason: "expired" | "unanchored" = "expired",
+  ): SyncResult<GmailPageCursor> {
     const recoverAfter = this.recoveryFloor(state);
+    const gap =
+      reason === "expired"
+        ? `historyId ${state.historyId} expired`
+        : "bootstrap has no starting history anchor";
     log.warn(
-      `Gmail historyId ${state.historyId} expired; backfilling messages after ${recoverAfter} instead of re-walking the full mailbox`,
+      `Gmail ${gap}; backfilling messages after ${recoverAfter} instead of re-walking the full mailbox`,
     );
     // `recoveryFloor` anchors the backfill window on `lastSyncAt` when the
     // cursor carries one: everything before that watermark was already
@@ -1288,7 +1293,7 @@ export class GmailSource {
               // outlives the recovery that raised it, so a sentence in the
               // present progressive would still be on screen describing a
               // recovery that finished months earlier.
-              detail: reachDetail("unknown")!,
+              detail: gmailCoverageDetail("unknown")!,
             },
           }),
     };
@@ -1507,6 +1512,10 @@ export class GmailSource {
       let info: AttachmentInfo;
       try {
         const data = await this.downloadAttachment(messageId, part.attachmentId);
+        if (data === null) {
+          if (!decoration) infos.push({ ...base, extracted: false, reason: "too-large" });
+          continue;
+        }
         const typed = part.charset ? `${mimeType}; charset=${part.charset}` : mimeType;
         const result = await this.extractAttachment(data, typed, {
           maxTextLength: this.attachmentConfig.maxTextLength,
@@ -1528,6 +1537,14 @@ export class GmailSource {
         // failure that advances the cursor past the message forever.
         // Optional OCR failures are normalized to null before this boundary.
         if (isTransientSyncError(err) || isRateLimit(err)) throw err;
+        const mapped = mapGoogleApiError(err);
+        if (
+          mapped.kind === "network" ||
+          mapped.kind === "transient" ||
+          mapped.kind === "auth" ||
+          mapped.kind === "rate-limit"
+        )
+          throw mapped;
         log.warn(
           `Failed to download attachment ${part.filename} from ${messageId}: ${err instanceof Error ? err.message : String(err)}`,
         );
@@ -1604,10 +1621,8 @@ export class GmailSource {
     const isText = part.mimeType === "text/plain" || part.mimeType === "text/html";
     if (isText && !part.filename && part.body?.attachmentId && !part.body.data) {
       const attachmentId = part.body.attachmentId;
-      const res = await this.request("attachmentsGet", () =>
-        this.gmail.users.messages.attachments.get({ userId: "me", messageId, id: attachmentId }),
-      );
-      if (res.data.data) part.body.data = res.data.data;
+      const data = await this.fetchAttachmentData(messageId, attachmentId, DEFAULT_MAX_SIZE_BYTES);
+      if (data?.encoded) part.body.data = data.encoded;
     }
     for (const child of part.parts ?? []) await this.fetchDeferredBodyText(messageId, child);
   }
@@ -1615,13 +1630,54 @@ export class GmailSource {
   /**
    * Download an attachment via the Gmail API.
    */
-  private async downloadAttachment(messageId: string, attachmentId: string): Promise<Uint8Array> {
-    const res = await this.request("attachmentsGet", () =>
-      this.gmail.users.messages.attachments.get({ userId: "me", messageId, id: attachmentId }),
-    );
-    const data = res.data.data;
-    if (!data) throw new Error("Attachment data is empty");
-    return new Uint8Array(Buffer.from(data, "base64url"));
+  private async downloadAttachment(
+    messageId: string,
+    attachmentId: string,
+  ): Promise<Uint8Array | null> {
+    const data = await this.fetchAttachmentData(messageId, attachmentId);
+    if (data === null) return null;
+    if (!data.encoded) throw new Error("Attachment data is empty");
+    return data.bytes;
+  }
+
+  /** Stream the JSON envelope before decoding its independently bounded base64 payload. */
+  private async fetchAttachmentData(
+    messageId: string,
+    attachmentId: string,
+    maxBytes = this.attachmentConfig.maxSizeBytes,
+  ): Promise<{ encoded: string; bytes: Uint8Array } | null> {
+    const maxResponseBytes = Math.ceil(maxBytes / 3) * 4 + 64 * 1024;
+    return this.request("attachmentsGet", async () => {
+      const res = await this.gmail.users.messages.attachments.get(
+        { userId: "me", messageId, id: attachmentId },
+        { responseType: "stream" },
+      );
+      const response: unknown = res.data;
+      let payload: unknown;
+      if (
+        response &&
+        typeof response === "object" &&
+        !(Symbol.asyncIterator in response) &&
+        "data" in response
+      ) {
+        // An SDK adapter can supply the parsed response directly. Its base64
+        // bytes still pass the same ceiling before any decoded allocation.
+        payload = response;
+      } else {
+        const bytes = await readGoogleDownload(response, maxResponseBytes);
+        if (bytes === null) return null;
+        payload = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+      }
+      const encoded =
+        payload &&
+        typeof payload === "object" &&
+        "data" in payload &&
+        typeof payload.data === "string"
+          ? payload.data
+          : "";
+      const bytes = decodeBoundedBase64(encoded, maxBytes);
+      return bytes === null ? null : { encoded, bytes };
+    });
   }
 
   private computeRelevanceScore(

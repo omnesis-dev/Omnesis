@@ -17,7 +17,7 @@
 // can be unit-tested without spinning up a fake EventSource.
 
 import { html } from "htm/preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import QRCode from "qrcode";
 import { SetupMarkdown } from "./setup-markdown.js";
 import {
@@ -182,7 +182,7 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
   const cbRef = useRef({ onAccount, onError, onMissingCredentials });
   cbRef.current = { onAccount, onError, onMissingCredentials };
 
-  useEffect(() => () => {
+  useLayoutEffect(() => () => {
     if (esRef.current) {
       try { esRef.current.close(); } catch { /* ignore */ }
       esRef.current = null;
@@ -551,7 +551,7 @@ export function WidgetStep({ flowId, widget, onCancel }) {
 
   const renderer = getWidgetRenderer(widget?.kind);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!renderer || !flowId) return undefined;
     let cleanup = () => {};
     let cancelled = false;

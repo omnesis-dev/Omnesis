@@ -156,18 +156,18 @@ ordinary queue slot. Each append advances the admission revision checked before
 mutations. Citation tools decorate the canonical answer, so speech preserves answer
 text around citations while discarding preambles before further research.
 
-Live media uses WebRTC to the provider, with gateway-owned authenticated signaling
-and sideband control. On iOS the WebRTC transport and every realtime voice entry point build only
-into the `OmnesisDemo` app (the `OMNESIS_REALTIME_VOICE` compilation condition, read
-through `RealtimeCapability.includedInBuild`), so the production app links no
-non-Apple encryption. A separate versioned optional capability preserves the legacy
-Realtime transport. The lifecycle stream carries safe call status and errors, not
-a second conversation protocol. Provider duration accounting stays separate from
-the configured agent's token accounting.
+On iOS, both app targets capture and play PCM audio with Apple's audio APIs and
+stream it through `URLSessionWebSocketTask` to the gateway. The gateway owns the
+provider connection and canonical agent delegation; neither iOS target links
+WebRTC or third-party encryption. The lifecycle stream carries safe call status
+and errors, not a second conversation protocol. Provider duration accounting
+stays separate from the configured agent's token accounting.
 
 The experimental `speech-to-speech` inference assignment selects the speech
-provider independently from `agent`. Unassigned means disabled; merely configuring
-a backend never opts an operator into calls. Capability discovery and admission
+provider independently from `agent`. Calls require experimental mode and the persisted `realtimeCalling` Lab opt-in,
+which defaults off even with an existing assignment. The speech model capability
+is offered only while that opt-in is effective. Unassigned means disabled;
+merely configuring a backend never opts an operator into calls. Capability discovery and admission
 share the assignment eligibility policy and enforce remote-inference consent and
 credentials. Removing or changing that authority ends its existing media leases.
 
@@ -1028,11 +1028,17 @@ Every HTTP route validates its body via a per-route zod schema in `packages/gate
 
 - Canonical: `packages/types/src/ids.ts`
 
-### `PRAGMA user_version` migrations
+### Numbered, then keyed migrations
 
-The SQLite schema is versioned via `PRAGMA user_version`; `data/migrations.ts` exports `LATEST_SCHEMA_VERSION` and a sequenced migration list. Migrations are idempotent and run on startup before the first sync. **Migrations are append-only, contiguous, and kept permanently** — with live users on differing schema versions, an install several versions behind must upgrade cleanly by replaying the full sequence, so a migration's slot is never removed. When a step's data transform later becomes obsolete (superseded by an admin recompute endpoint, or a source stops emitting the data it fixed), it is reduced to a **tombstone** — a no-op `up` whose description records why — rather than deleted, so the `user_version` chain stays gap-free. A contiguity test (`schema.migration.test.ts`) fails the build if the list ever develops a hole or its head drifts from `LATEST_SCHEMA_VERSION`.
+`omnesis.db`'s schema is migrated in two phases (`data/migrations.ts`). The **numbered chain** (`MIGRATIONS`) is versioned by `PRAGMA user_version` and closed at `LEGACY_SCHEMA_HEAD`: an install behind it replays the rest of the chain in order, as every earlier build did, and a contiguity test (`schema.migration.test.ts`) fails if the chain develops a hole or gains an entry. Once a database has run the whole chain it switches, in one transaction, to `user_version` = `KEYED_SCHEMA_VERSION` and an `applied_migrations` table. From then on every **keyed migration** (`KEYED_MIGRATIONS` in `data/keyed-migrations.ts`) it has not recorded runs in list order and is recorded by key. `KEYED_SCHEMA_VERSION` is far above any numbered version, so a build from before keyed migrations reads such a database as newer than itself and takes its own downgrade path.
 
-A standing migration-idempotency fixture guards the replay path: a checked-in **deterministic seed** (`packages/gateway/src/data/migration-idempotency-seed.ts`) materialises representative historical rows; the test (`migration-idempotency.test.ts`) boots it through the real `createDatabase` open path twice and asserts preservation and a no-op second boot. This is a partial-schema sentinel, not a complete released database. Keep its schema version tied to the shape it actually builds and at least three versions behind head; do not relabel old DDL merely to advance the number. When a migration changes a seeded table, extend the preservation assertions. Release-produced fixtures separately prove that a complete installed schema upgrades correctly.
+Every new migration is keyed, with a permanent key (`YYYY-MM-DD-short-name`) and an explicit `invalidatesSourceCursors`. A key is never reused, renamed or removed; an obsolete migration becomes a no-op **tombstone** under the same key. A migration ported from a fork or cherry-picked onto a release branch keeps its key, so a database that already ran it never runs it again under another name.
+
+A release cut from a branch, or a fork, can apply keyed migrations in an order `main` does not, so its databases reach `main`'s list with later migrations already applied. Each keyed migration must reach the same schema whichever of the others already ran — in particular, a table rebuild copies every column the table has rather than a fixed list. `scripts/release/released-migrations.json` records each release's migrations in its order (`npm run release -- version` writes it; `release -- sync-main` carries a patch's entry to `main`), and `migration-convergence.test.ts` replays every recorded order over a database the v0.6.0 release created and requires the schema and row counts of a straight upgrade. It also fails when a key a release applied has left `main`'s list.
+
+The downgrade check (`runDowngradeCompatCheck`) logs keys a database has that the running build does not know, and resets each source whose cursor row is stamped (`sync_state.cursor_compat_keys`) with a cursor-changing keyed migration the build does not know. Stores derived from `omnesis.db` compare `migrationGeneration` — the numbered version, or a digest of the applied keys — rather than `user_version`, which no longer moves.
+
+A standing migration-idempotency fixture guards the replay path: a checked-in **deterministic seed** (`packages/gateway/src/data/migration-idempotency-seed.ts`) materialises representative historical rows; the test (`migration-idempotency.test.ts`) boots it through the real `createDatabase` open path twice and asserts preservation and a no-op second boot. This is a partial-schema sentinel, not a complete released database. Keep its schema version tied to the shape it actually builds and at least three versions behind the numbered head; do not relabel old DDL merely to advance the number. Its first boot also runs every keyed migration, and its second boot must record nothing new. When a migration changes a seeded table, extend the preservation assertions. Release-produced fixtures separately prove that a complete installed schema upgrades correctly.
 
 - Canonical: `packages/gateway/src/data/migrations.ts`
 
@@ -1069,6 +1075,27 @@ and so could never exercise the one under test.
 - Released install: `packages/gateway/src/data/release-upgrade.test.ts`
 - Wire: `packages/collector/src/e2e/old-collector-wire.e2e.test.ts`
 - Idempotency: `packages/gateway/src/data/migration-idempotency.test.ts`
+
+### Portal DOM fixtures keep their environment until cleanup finishes
+
+Unmount portal fixtures with `await act(() => render(null, host))` before
+restoring globals, mocks or real timers, or removing the host element. Passive
+effect cleanup runs after unmount; the fixture's browser environment must remain
+available until it finishes. Keep the `act` callback synchronous when it only
+unmounts, so cleanup exceptions propagate. A synchronous rendering helper can
+call synchronous `act` directly; its cleanup finishes before the call returns.
+Tests that reset modules use the renderer and `act` from the same fresh module
+graph.
+
+Production `useLayoutEffect` belongs to synchronous authority cancellation, focus
+ownership and route snapshots. Ordinary passive subscriptions retain `useEffect`;
+their fixtures keep the environment alive through disposal. Immediate-unmount
+assertions remain inside the synchronous part of an `act` callback, before any
+await or passive flush. A genuine asynchronous race keeps its unmount and delayed
+settlement assertions in one `act` scope.
+
+- Canonical: `packages/gateway/portal/js/components/telemetry.test.ts`, including
+  the cleanup-order and cleanup-error regressions.
 
 ### File-backed SQLite logic-test fixtures
 
@@ -1567,6 +1594,7 @@ When you set out to write code that matches one of the patterns above, open the 
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Developer check admission          | `scripts/run-check.mjs` + `scripts/lib/check-process.mjs`                                                             |
 | Native desktop presentation        | `docs/desktop-design-system.md` (foundation files and screen usage)                                                   |
+| Portal DOM fixture teardown        | `packages/gateway/portal/js/components/telemetry.test.ts`                                                             |
 | File-backed SQLite logic fixtures  | `packages/gateway/src/near-dupes/meta.test.ts`                                                                        |
 | `defineSource()` over class        | `packages/providers/things/src/index.ts`                                                                              |
 | Façade (data layer)                | `packages/gateway/src/analytics-db.ts`                                                                                |
@@ -1596,9 +1624,10 @@ When you set out to write code that matches one of the patterns above, open the 
 | Temporal projections + annotations | `packages/source-sdk/src/structured-source.ts` + `packages/gateway/src/enrichment/temporal/temporal-query-service.ts` |
 | Zod at boundary                    | `packages/gateway/src/http/schemas/admin.ts`                                                                          |
 | Validating branded IDs             | `packages/types/src/ids.ts`                                                                                           |
-| `PRAGMA user_version` migrations   | `packages/gateway/src/data/migrations.ts`                                                                             |
+| Numbered, then keyed migrations    | `packages/gateway/src/data/migrations.ts`                                                                             |
 | `assertNever`                      | `packages/core/src/utils.ts` (helper); `packages/gateway/src/workers/writer-worker.ts` (call site)                    |
 | Packaging & runtime duality        | `packages/core/src/worker-entry.ts` (helpers); `scripts/release/transform-manifest.mjs` (publish)                     |
+| Bounded attachment parsing         | `packages/collector/src/attachments/parser.ts` (worker); `attachments/office-zip.ts` (decompression)                  |
 | Explicit E2E gateway mode          | `packages/collector/src/e2e/synth-harness.ts`                                                                         |
 
 ---
@@ -1628,7 +1657,7 @@ Also enforced:
 - **Cross-surface parity guard** — `scripts/check-parity.mjs` (`npm run parity:check`) extracts the actual literal at each `// PARITY:<key>` marker across listed surfaces and fails if a mirrored timing/cap or numeric protocol version diverges or a marker went missing. Wired both as a CI step in `ci.yml` and as a standing vitest check (`scripts/check-parity.test.mjs`). See the `// PARITY:<key>` pattern in Layer 1.
 - **Snapshot-contract guard** — `packages/source-sdk/src/snapshot-contract.test.ts` walks every file under `packages/providers/` and `packages/source-sdk/` for an actual `presentExternalIds` / `presentIds` emission and fails unless the file is registered in `snapshot-emitters.json` with a sentence saying how completeness is guaranteed. It cannot judge whether the discipline is correct — no static check can — but it guarantees no snapshot emission exists that nobody has thought about, and hands the reviewer the claim to check. The semantic half is `SnapshotEnumeration` and the spawned-gateway sweep in `packages/collector/src/e2e/snapshot-absence.e2e.test.ts`.
 - **Privacy guard** — `scripts/pii-scan.mjs` scans staged diffs, commit messages, and the full tracked tree (`npm run privacy:scan`) for real-looking emails, phone numbers, private/tailnet IPs, common secret shapes, and full-name candidates in high-risk fixture/test paths. Existing reviewed fixture values live in `privacy/pii-allowlist.json`; identity entries are path-scoped so a value reviewed in one fixture cannot bless the same value elsewhere. New values must be invented and added deliberately in the same PR. CI runs the full-tree scan as the first gate of every run.
-- **CI** — `.github/workflows/full-validation.yml` uses GitHub-hosted runners. Every push to `main` runs all Linux lanes and keeps its own commit-keyed run; newer pushes do not replace it. Full sweeps include macOS at 01:17 and 13:17 UTC. Manual dispatch defaults to `lanes=all`; `lanes=linux` runs only Linux and is used by Dependabot after its merges. A newer push to a pull request cancels that pull request's older run. On a pull request, a `scope` job (`scripts/nx/ci-scope.mjs`) runs only the lanes the change affects: the Node lanes follow the Nx affected plan of its merge commit (the affected projects' unit suites and typechecks, format and lint of the changed files, and the E2E files of the selected behavioral bundles, re-sharded), the Android lane runs when that plan selects an Android bundle, and the native, install, Docker, harness and security lanes follow path rules for what each covers. A shared input (lockfile, manifests, root configs, workflows, `packages/core`, the check runners and planner), an unsupported path or a planner failure runs every Linux lane, and a change most projects depend on runs the whole-repository unit suite and typechecks. The macOS lanes (`MACOS_LANES` in the planner: the macOS Node lane, the Swift linters, iOS, the Android screenshot goldens, the Mac installer scenarios) run on a pull request only for the paths they cover, never for a shared input or a planner failure that still knows the changed files, because GitHub lends the repository only a few macOS runners at a time — except that iOS also runs when the plan selects an iOS bundle for a gateway wire path the app decodes. The verdict accepts a skipped lane only when its scope switch is explicitly false. It calls the reusable lane workflows (`ci.yml` for Node, plus the native, install, Docker, harness and security lanes) at one exact revision, gates every Node job behind the privacy scan, and ends in one `verdict` job. Pull-request runs use the plain `pull_request` trigger — read-only token, no secrets. The README badge reads `ci-status.yml`: the newest completed full sweep must pass, along with the newest completed Linux-only run if it is newer; cancelled and skipped runs are ignored. A red `main` stops merging until it is fixed forward or reverted. Release validation requires a scheduled or all-lanes manual run to pass at the exact tagged commit; Linux-only success cannot authorize a release.
+- **CI** — `.github/workflows/full-validation.yml` uses GitHub-hosted runners. Every push to `main` runs all Linux lanes and keeps its own commit-keyed run; newer pushes do not replace it. Full sweeps include macOS at 01:17 and 13:17 UTC. Manual dispatch defaults to `lanes=all`; `lanes=linux` runs only Linux and is used by Dependabot after its merges. A newer push to a pull request cancels that pull request's older run. On a pull request, a `scope` job (`scripts/nx/ci-scope.mjs`) runs only the lanes the change affects: the Node lanes follow the Nx affected plan of its merge commit (the affected projects' unit suites and typechecks, format and lint of the changed files, and the E2E files of the selected behavioral bundles, re-sharded), the Android lane runs when that plan selects an Android bundle, and the native, install, Docker, harness and security lanes follow path rules for what each covers. A shared input (lockfile, manifests, root configs, workflows, `packages/core`, the check runners and planner), an unsupported path or a planner failure runs every Linux lane, and a change most projects depend on runs the whole-repository unit suite and typechecks. The macOS lanes (`MACOS_LANES` in the planner: the macOS Node lane, the Swift linters, iOS, the Android screenshot goldens, the Mac installer scenarios) run on a pull request only for the paths they cover, never for a shared input or a planner failure that still knows the changed files, because GitHub lends the repository only a few macOS runners at a time — except that iOS also runs when the plan selects an iOS bundle for a gateway wire path the app decodes. The verdict accepts a skipped lane only when its scope switch is explicitly false. It calls the reusable lane workflows (`ci.yml` for Node, plus the native, install, Docker, harness and security lanes) at one exact revision, gates every Node job behind the privacy scan, and ends in one `verdict` job. Pull-request runs use the plain `pull_request` trigger — read-only token, no secrets. The README badge reads `ci-status.yml`: the newest completed full sweep must pass, along with the newest completed Linux-only run if it is newer; cancelled and skipped runs are ignored. A red `main` is not a blanket merge freeze: a PR with green required current-head checks may merge when failed jobs are diagnosed as unrelated, evidence and active repair ownership are recorded, and the PR neither causes nor worsens the failure. Related or unclassified failures still need investigation, required PR checks are never bypassed, and the monitoring owner must keep fixing `main` independently of unrelated delivery. Release validation requires a scheduled or all-lanes manual run to pass at the exact tagged commit; Linux-only success cannot authorize a release.
 - **Windows runtime CI** — `.github/workflows/windows.yml` runs focused portability units and real gateway/collector smoke tests on every pull request. A daily 04:43 UTC sweep runs every source and test typecheck, the complete runtime unit and adapter suites, two spawned-gateway E2E shards with the real reference embedder, and the full portal suite on GitHub-hosted Windows runners. Manual dispatch defaults to the full sweep and can select a failing lane for diagnosis. Only installer and install-shell suites are excluded, with explicit reasons in `scripts/ci/windows-checks.mjs`; a shell-based runtime fixture must be ported rather than excluded.
 - **Pre-commit / commit-msg / pre-push hooks** — Lefthook (`lefthook.yml`) runs a license-header check, eslint, prettier, and the PII scan pre-commit; strips AI co-author trailers and scans the message on commit-msg; and runs the bounded format and privacy checks on pre-push. Whole-program typecheck, lint, tests, and dead-code analysis stay in the explicit final-validation and CI lanes so a push does not repeat queue-backed work after the required validation has passed.
 
@@ -1653,7 +1682,7 @@ Every rule below is documented but not machine-checked. Reviewers are expected t
 | Portal tables use the shared `.portal-table-*` / `.portal-pill` primitives                                                                                                                                | this doc                                                                        |
 | Tests are mandatory for every fix/feature                                                                                                                                                                 | `CLAUDE.md` → "Tests are mandatory"                                             |
 | Doc updates land in the same PR as the code change — public docs are hand-written static pages under `website/docs/` (published at https://omnesis.dev/docs); there is no generated-docs CI gate          | `CLAUDE.md` → "Documentation maintenance"                                       |
-| Migrations are append-only, contiguous, and kept permanently (obsolete steps are tombstoned, never removed)                                                                                               | `CLAUDE.md` → "Database migrations" + `packages/gateway/src/data/migrations.ts` |
+| Migrations are kept permanently (obsolete steps are tombstoned, never removed); new ones are keyed and converge in any released order                                                                     | `CLAUDE.md` → "Database migrations" + `packages/gateway/src/data/migrations.ts` |
 | When you establish a new architectural pattern, add it to this doc                                                                                                                                        | this doc                                                                        |
 | A suite's hand-built dependency object carries `satisfies <Deps>`, and the suite is in the test typecheck lane                                                                                            | this doc Layer 1 + `packages/gateway/tsconfig.tests.json`                       |
 | Every `SyntheticE2EHarness` construction names the narrowest `gatewayMode` its suite requires                                                                                                             | this doc Layer 1 + `packages/collector/src/e2e/synth-harness.ts`                |
@@ -1676,7 +1705,7 @@ normal Knowledge source invalidation; its value alone does not grant authority.
 
 ### Omnesis Lab is runtime state, separate from configuration
 
-Brain, Tasks and Watches read their live opt-ins through `labFeatureEnabled(db, id)`.
+Brain, Tasks, Watches and Real-time calling read their live opt-ins through `labFeatureEnabled(db, id)`.
 Persisted choices use the single writer and are advertised by `/status`; settings only
 control feature behavior. Agent tool discovery, prompts, context reads, invocation admission,
 and background producers must all respect the matching feature flag. Task automation

@@ -54,9 +54,35 @@ beforeEach(() => {
   api.getDocumentSummariesBulk.mockResolvedValue({ docs: { "doc-message": { id: "doc-message", title: "Sharing note", source_id: "example-messages:account" } } });
   api.search.mockResolvedValue(normal()); api.searchAgentContext.mockResolvedValue(diagnostic());
 });
-afterEach(() => { render(null, host); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(() => render(null, host)); vi.unstubAllGlobals(); });
 
 describe("direct search graph diagnostics", () => {
+  it("saves the departing search's state and scroll before another route owns the window", async () => {
+    await mount(); await submit("agreement");
+    Object.defineProperty(window, "scrollY", { configurable: true, writable: true, value: 240 });
+    await act(async () => {
+      render(null, host);
+      expect(JSON.parse(sessionStorage.getItem("omnesis_search_cache"))).toMatchObject({ query: "agreement", scrollY: 240 });
+      window.scrollY = 0;
+    });
+    expect(JSON.parse(sessionStorage.getItem("omnesis_search_cache"))).toMatchObject({ query: "agreement", scrollY: 240 });
+  });
+  it("cancels cached scroll restoration when the search leaves before the next frame", async () => {
+    sessionStorage.setItem("omnesis_search_cache", JSON.stringify({ query: "agreement", results: normal().results, response: normal(), scrollY: 240 }));
+    const frames = new Map();
+    vi.stubGlobal("requestAnimationFrame", (callback) => { frames.set(17, callback); return 17; });
+    const cancelFrame = vi.fn((id) => frames.delete(id));
+    vi.stubGlobal("cancelAnimationFrame", cancelFrame);
+    window.scrollTo = vi.fn();
+    await mount();
+    expect(frames.size).toBe(1);
+    await act(async () => {
+      render(null, host);
+      expect(cancelFrame).toHaveBeenCalledExactlyOnceWith(17);
+      for (const callback of frames.values()) callback();
+      expect(window.scrollTo).not.toHaveBeenCalled();
+    });
+  });
   it("preserves ordinary snippets and displays only additional human connections", async () => {
     await mount(); await submit("agreement");
     expect(api.search).toHaveBeenCalledWith("agreement", { verbose: false });

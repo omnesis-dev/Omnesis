@@ -75,13 +75,19 @@ import {
 import {
   BadRequestError,
   ConflictError,
+  HttpError,
   NotFoundError,
   ServiceUnavailableError,
 } from "../errors.js";
+import { ConnectionWatchError } from "../../subscriptions/connection-watches.js";
 import { scope } from "../scope.js";
 import { withFingerprint } from "../../watch/definitions.js";
 import type { CompilesInFlight } from "../../watch/in-flight-requests.js";
 import type { WatchV2Author } from "../../subscriptions/watch-v2-plan.js";
+import type {
+  ConnectionWatchDelivery,
+  WatchRouteTest,
+} from "../../subscriptions/connection-watches.js";
 import type { WakeTarget } from "../../watch/anchors.js";
 import type {
   AuthorWatchRequest,
@@ -256,6 +262,7 @@ async function buildWatchDetail(deps: WatchV2RoutesDeps, watch: StoredWatch) {
     ...wireWatch,
     stoppedCause: cause,
     disclosure: deps.disclosure(watch.id),
+    delivery: deps.delivery?.(watch.id) ?? null,
     // The same derivation the listing runs, so the row and the page it
     // opens cannot come to describe one watch two ways.
     verdict: verdicts.get(watch.id) ?? null,
@@ -584,6 +591,16 @@ export interface WatchV2RoutesDeps {
    * Null when it wakes nobody.
    */
   readonly disclosure: (watchId: string) => WatchDisclosure | null;
+  /**
+   * For a watch a connected app keeps: where its firings go now and what
+   * became of its latest ones. Null for any other watch.
+   */
+  readonly delivery?: (watchId: string) => ConnectionWatchDelivery | null;
+  /**
+   * Send a test event through a connection watch's route now. Null for a
+   * watch no connection keeps.
+   */
+  readonly testRoute?: (watchId: string) => Promise<WatchRouteTest | null>;
   /**
    * Bring a watch's wake anchor into line with its delivery block: mint one
    * when it wakes an agent, retire it when it stops. Called in the same request
@@ -927,6 +944,34 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
   });
 
   /**
+   * The owner's Send test for a watch a connected app keeps: one signed test
+   * event through its route, and what each receiver answered. The test names
+   * no real firing, so an agent that asks about it is told it was a test.
+   */
+  app.post("/admin/watch/watches/:id/route-test", scope.admin(), async (c) => {
+    const watchId = c.req.param("id");
+    if (!deps.definitions.get(watchId)) throw new NotFoundError("no such watch");
+    let test: WatchRouteTest | null | undefined;
+    try {
+      test = await deps.testRoute?.(watchId);
+    } catch (error) {
+      if (!(error instanceof ConnectionWatchError)) throw error;
+      switch (error.code) {
+        case "not_found":
+          throw new NotFoundError(error.message);
+        case "unavailable":
+          throw new ServiceUnavailableError(error.message);
+        case "busy":
+          throw new HttpError(429, "TOO_MANY_REQUESTS", error.message);
+        default:
+          throw new ConflictError(error.message);
+      }
+    }
+    if (!test) throw new NotFoundError("This watch is not kept by a connected app.");
+    return c.json({ test });
+  });
+
+  /**
    * Store a watch.
    *
    * Validated against the live ontology first, and refused with its diagnostics
@@ -1206,6 +1251,7 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
    *
    * Retired watches are left alone: they are finished, not held.
    */
+
   app.post("/admin/watch/restamp", scope.admin(), async (c) => {
     const snapshot = await buildOntologySnapshot(deps.ontology);
     const ontology = Ontology.parse(snapshot);

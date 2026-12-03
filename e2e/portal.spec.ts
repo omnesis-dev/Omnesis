@@ -166,11 +166,57 @@ test.describe("Portal", () => {
     await seedDocuments();
   });
 
+  test("collection suggestions keep readable copy at laptop and phone widths", async ({ page }) => {
+    await page.route("**/admin/sources", (route) => route.fulfill({ json: { items: [] } }));
+    await page.route("**/admin/access", (route) =>
+      route.fulfill({
+        json: { oauth: { resource: "https://gateway.example.org/mcp" }, principals: [] },
+      }),
+    );
+    await loginToPortal(page);
+    await page.goto("/portal/sources");
+    const cards = page.locator(".sources-promo-row > .ext-promo");
+    await expect(cards).toHaveCount(4);
+
+    for (const [width, columns] of [
+      [1280, 2],
+      [1366, 2],
+      [390, 1],
+      [1920, 4],
+    ]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(async () => {
+        const layout = await cards.evaluateAll((elements) =>
+          elements.map((card) => {
+            const bounds = card.getBoundingClientRect();
+            const body = card.querySelector(".ext-promo-body")!.getBoundingClientRect();
+            const action = card.querySelector(".ext-promo-open")!.getBoundingClientRect();
+            return {
+              top: bounds.top,
+              right: bounds.right,
+              textWidth: body.width,
+              bodyBottom: body.bottom,
+              actionTop: action.top,
+              actionRight: action.right,
+            };
+          }),
+        );
+        expect(layout.filter((card) => card.top === layout[0].top)).toHaveLength(columns);
+        for (const card of layout) {
+          expect(card.textWidth).toBeGreaterThanOrEqual(180);
+          expect(card.actionTop).toBeGreaterThanOrEqual(card.bodyBottom);
+          expect(card.actionRight).toBeLessThanOrEqual(card.right);
+          expect(card.right).toBeLessThanOrEqual(width);
+        }
+      }).toPass();
+    }
+  });
+
   test("page loads without errors", async ({ page }) => {
     const errors = trackConsoleErrors(page);
 
     await loginToPortal(page);
-    await expect(page).toHaveTitle("Omnesis");
+    await expect(page).toHaveTitle("Ask · Omnesis");
 
     const app = page.locator("#app");
     await expect(app).not.toBeEmpty();
@@ -411,43 +457,59 @@ test.describe("Portal", () => {
     }
   });
 
-  test("sidebar reveals conversation actions on hover", async ({ page }) => {
-    await page.route("**/agent/conversations?*", (route) =>
-      route.fulfill({
-        json: {
-          conversations: [
-            {
-              id: "sidebar-layout-example",
-              title: "Quarterly planning notes with a deliberately long conversation title",
-              updatedAt: "2026-01-15T12:00:00.000Z",
-              messageCount: 2,
-              pinned: false,
-            },
-          ],
-          nextCursor: null,
-        },
-      }),
-    );
+  for (const theme of ["light", "dark"]) {
+    test(`sidebar reveals visible conversation actions in ${theme} mode`, async ({
+      page,
+    }, testInfo) => {
+      await page.addInitScript((value) => localStorage.setItem("omnesis.theme", value), theme);
+      await page.route("**/agent/conversations?*", (route) =>
+        route.fulfill({
+          json: {
+            conversations: [
+              {
+                id: "sidebar-layout-example",
+                title: "Quarterly planning notes with a deliberately long conversation title",
+                updatedAt: "2026-01-15T12:00:00.000Z",
+                messageCount: 2,
+                pinned: false,
+              },
+            ],
+            nextCursor: null,
+          },
+        }),
+      );
 
-    await loginToPortal(page);
+      await loginToPortal(page);
 
-    const sidebar = page.locator(".app-sidebar");
-    const row = page.locator(".sidebar-convo-row");
-    const actions = row.locator(".sidebar-convo-actions");
+      const sidebar = page.locator(".app-sidebar");
+      const row = page.locator(".sidebar-convo-row");
+      const actions = row.locator(".sidebar-convo-actions");
 
-    await expect(sidebar).toHaveCSS("width", "260px");
-    await expect(page.locator(".sidebar-section, .sidebar-section-gap")).toHaveCount(0);
-    await expect(row).toBeVisible();
-    await expect(actions).toHaveCSS("opacity", "0");
+      await expect(sidebar).toHaveCSS("width", "260px");
+      await expect(page.locator(".sidebar-section, .sidebar-section-gap")).toHaveCount(0);
+      await expect(row).toBeVisible();
+      await expect(actions).toHaveCSS("opacity", "0");
 
-    await row.hover();
-    await expect(actions).toHaveCSS("opacity", "1");
+      await row.hover();
+      await expect(actions).toHaveCSS("opacity", "1");
+      const icon = actions.locator("svg");
+      await expect(icon).toBeVisible();
+      await expect(icon).toHaveCSS("width", "16px");
+      await expect(icon).toHaveCSS("height", "16px");
+      await expect(icon.locator("circle")).toHaveCount(3);
+      await page.screenshot({ path: testInfo.outputPath(`conversation-menu-${theme}.png`) });
+      await actions.click();
+      await expect(row.getByRole("menuitem", { name: "Pin", exact: true })).toBeVisible();
+      await expect(row.getByRole("menuitem", { name: "Delete", exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await actions.evaluate((element) => (element as HTMLElement).blur());
 
-    await page.locator(".app-main").hover();
-    await expect(actions).toHaveCSS("opacity", "0");
-    await actions.focus();
-    await expect(actions).toHaveCSS("opacity", "1");
-  });
+      await page.locator(".app-main").hover();
+      await expect(actions).toHaveCSS("opacity", "0");
+      await actions.focus();
+      await expect(actions).toHaveCSS("opacity", "1");
+    });
+  }
 
   test("direct live-research resume keeps an SSE researcher card", async ({ page }) => {
     await page.addInitScript(() => {
@@ -556,7 +618,7 @@ test.describe("Portal", () => {
 
     // SPA fallback serves index.html and the router resolves the deep path
     // client-side: the app shell (sidebar) mounts, proving no hard 404.
-    await expect(page).toHaveTitle("Omnesis");
+    await expect(page).toHaveTitle("Document · Omnesis");
     await page.locator("nav.sidebar-nav").waitFor({ state: "visible", timeout: 15000 });
   });
 
@@ -587,7 +649,7 @@ test.describe("Portal", () => {
   test("SQL tab loads and runs SQLite query", async ({ page }) => {
     await loginToPortal(page);
     await page.goto("/portal/debug/sql");
-    await expect(page).toHaveTitle("Omnesis");
+    await expect(page).toHaveTitle("SQL · Debug · Omnesis");
 
     await typeSqlQuery(page, "SELECT COUNT(*) as cnt FROM documents");
 
@@ -715,9 +777,12 @@ test.describe("Portal", () => {
     // The tab bar is rendered from the route itself, so an active Models tab
     // proves the alias resolved without waiting on the Models tab's own
     // overview fetch against a bare test gateway.
-    await expect(page.locator("button.config-tab.active")).toHaveText("Models", {
-      timeout: 15000,
-    });
+    await expect(page.locator('.settings-view > .config-tabs a[aria-current="page"]')).toHaveText(
+      "Models",
+      {
+        timeout: 15000,
+      },
+    );
     await expect(page).toHaveURL(/\/portal\/settings\/models$/);
   });
 
@@ -774,27 +839,34 @@ test.describe("Portal", () => {
     await expect(page.locator(".devices-header")).toBeVisible();
   });
 
-  test("picking a Settings tab moves the URL with it", async ({ page }) => {
+  test("Settings tabs push destinations and Back returns to Config", async ({ page }) => {
     await loginToPortal(page);
     await page.goto("/portal/settings");
 
-    // The default tab is Config — the structured/raw mode switch proves it
-    // rendered. Generous: the tab lazy-loads its module and fetches the
-    // config schema.
-    await expect(page.locator(".config-toolbar-mode")).toBeVisible({ timeout: 45000 });
+    await expect(page.locator(".config-toolbar-mode")).toBeVisible();
+    await expect(page.locator('.settings-view > .config-tabs a[aria-current="page"]')).toHaveText(
+      "Config",
+    );
     await expect(page).toHaveURL(/\/portal\/settings$/);
 
-    await page.locator("button.config-tab", { hasText: "Devices" }).click();
+    await page
+      .locator(".settings-view > .config-tabs")
+      .getByRole("link", { name: "Devices", exact: true })
+      .click();
     await expect(page.locator(".devices-header")).toBeVisible({ timeout: 30000 });
     await expect(page).toHaveURL(/\/portal\/settings\/devices$/);
 
     // The sidebar names the whole page, so it stays lit on a tab sub-path.
     await expect(page.locator(".sidebar-item.active .sidebar-label")).toHaveText("Settings");
 
-    // Tab switches replace the history entry rather than pushing one, so Back
-    // leaves the page instead of walking back through the tabs.
+    // Settings destinations are ordinary history entries: Back returns to
+    // Config, rather than skipping the page the owner just visited.
     await page.goBack();
-    await expect(page).not.toHaveURL(/\/portal\/settings/);
+    await expect(page).toHaveURL(/\/portal\/settings$/);
+    await expect(page.locator(".config-toolbar-mode")).toBeVisible();
+    await expect(page.locator('.settings-view > .config-tabs a[aria-current="page"]')).toHaveText(
+      "Config",
+    );
   });
 
   test("opening a capability's model picker renders the modal", async ({ page }) => {

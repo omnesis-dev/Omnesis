@@ -4,9 +4,10 @@
 /**
  * Audit — what external agents asked of Omnesis, and what left this machine.
  *
- * Two tabs over one record. Answer holds the privacy-reviewed releases
+ * Tabs over one record. Answer holds the privacy-reviewed releases
  * (including anything waiting on a decision); Direct holds the raw,
- * unreviewed reads. The rules that govern a release — who may ask, over
+ * unreviewed reads; Watches, while that Lab feature is on, holds what
+ * connected agents did with watches and what Omnesis sent their webhooks. The rules that govern a release — who may ask, over
  * what, under which policy — are configuration and live on Settings →
  * Access; this page is the record of what those rules actually did.
  *
@@ -21,13 +22,20 @@ import { getPrivacyReviewerHealth } from "../api.js";
 import { AttentionIcon } from "../components/attention-icon.js";
 import { TabBar } from "../components/tab-bar.js";
 import { attentionText } from "../lib/attention.js";
-import { replaceRoute } from "../lib/router.js";
+import { navigate } from "../lib/router.js";
 import { PrivacyActivityPane, PrivacyApprovalRoute } from "./audit/activity.js";
 import { DirectAuditPane, DirectSessionDetailRoute } from "./audit/direct.js";
+import { WatchAuditPane, WatchReviewRoute } from "./audit/watches.js";
 import { PrivacyExchangeDetailRoute } from "./audit/exchange-detail.js";
 import { PrivacyHealthBanner } from "./audit/shared.js";
 
-function AuditDashboard({ directTab, waitingAnswers }) {
+const AUDIT_TAB_PATHS = {
+  answer: "/portal/audit",
+  direct: "/portal/audit/direct",
+  watches: "/portal/audit/watches",
+};
+
+function AuditDashboard({ directTab, watchesTab, watchesAvailable, waitingAnswers }) {
   const [reviewerHealth, setReviewerHealth] = useState(null);
 
   useEffect(() => {
@@ -42,13 +50,11 @@ function AuditDashboard({ directTab, waitingAnswers }) {
     return () => { cancelled = true; };
   }, []);
 
-  // The tab is route state, not local state, so a refresh or bookmark lands
-  // where the operator left off. Toggles replace the URL (matching Settings)
-  // while drilling into a session pushes, so Browser Back walks back up.
-  const tab = directTab ? "direct" : "answer";
+  // Route links preserve the selected audit and normal browser history.
+  const tab = watchesTab && watchesAvailable ? "watches" : directTab ? "direct" : "answer";
   const switchTab = (next) => {
     if (next === tab) return;
-    replaceRoute(next === "direct" ? "/portal/audit/direct" : "/portal/audit");
+    navigate(AUDIT_TAB_PATHS[next] ?? "/portal/audit");
   };
 
   return html`
@@ -64,18 +70,22 @@ function AuditDashboard({ directTab, waitingAnswers }) {
         tabs=${[
           {
             key: "answer",
+            href: "/portal/audit",
             label: waitingAnswers > 0
               ? html`Answer <${AttentionIcon} label=${attentionText("answers", waitingAnswers)} />`
               : "Answer",
           },
-          { key: "direct", label: "Direct" },
+          { key: "direct", label: "Direct", href: "/portal/audit/direct" },
+          ...(watchesAvailable ? [{ key: "watches", label: "Watches", href: "/portal/audit/watches" }] : []),
         ]}
         active=${tab}
         onSelect=${switchTab}
       />
       ${tab === "answer"
         ? html`<${PrivacyActivityPane} />`
-        : html`<${DirectAuditPane} />`}
+        : tab === "watches"
+          ? html`<${WatchAuditPane} />`
+          : html`<${DirectAuditPane} />`}
     </div>
   `;
 }
@@ -85,7 +95,12 @@ export function PrivacyView({
   conversationId = null,
   taskId = null,
   directTab = false,
+  // The Watches tab exists only while the Watches Lab feature is on.
+  watchesTab = false,
+  watchesAvailable = false,
   directSessionId = null,
+  // One watch review, shown while the Watches Lab feature is on.
+  watchReviewId = null,
   // How many answers wait for review (`useAttention`), marked on the Answer tab.
   waitingAnswers = 0,
 }) {
@@ -97,8 +112,16 @@ export function PrivacyView({
       taskId=${taskId}
     />`;
   }
+  if (watchReviewId && watchesAvailable) {
+    return html`<${WatchReviewRoute} key=${watchReviewId} approvalId=${watchReviewId} />`;
+  }
   if (directSessionId) {
     return html`<${DirectSessionDetailRoute} key=${directSessionId} sessionId=${directSessionId} />`;
   }
-  return html`<${AuditDashboard} directTab=${directTab} waitingAnswers=${waitingAnswers} />`;
+  return html`<${AuditDashboard}
+    directTab=${directTab}
+    watchesTab=${watchesTab}
+    watchesAvailable=${watchesAvailable}
+    waitingAnswers=${waitingAnswers}
+  />`;
 }

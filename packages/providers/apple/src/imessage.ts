@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { existsSync, statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -26,6 +25,7 @@ import {
   assertNever,
 } from "@omnesis/core";
 import { SourceId, ProviderId, isTransientSyncError } from "@omnesis/types";
+import { readIMessageAttachment } from "./imessage-attachment-file.js";
 import { unavailableStorePage } from "./store-unavailable.js";
 import { parseAttributedBody } from "./imessage-attributed-body.js";
 import {
@@ -48,6 +48,37 @@ import {
   mediaAttachmentNoun,
 } from "./imessage-normalizer.js";
 import { validateAppleIMessageSyncCursor } from "./imessage-types.js";
+import {
+  DAY_SIGNATURE_NAMES_SEPARATOR,
+  DAY_SIGNATURE_STATE_SEPARATOR,
+  DayIndex,
+  NO_LINKS,
+  addLinkCounts,
+  compareRecords,
+  dayRecord,
+  planVerification,
+  readDayIndex,
+  sameLinkCounts,
+  type DayChange,
+  type IMessageDayCoverage,
+  type IMessageDayIndexData,
+  type LinkCounts,
+} from "./imessage-day-index.js";
+import {
+  MONTH_KEY,
+  dayDateRange,
+  dayOfMessage,
+  dayOfCutoff,
+  mergeDateRanges,
+  messageDateCondition,
+  messageAtOrAfterCutoff,
+  messageCutoffCondition,
+  monthDateRange,
+  recentDateRange,
+  shiftDate,
+  type DateRange,
+} from "./imessage-dates.js";
+import { linkCounts, monthlyLinkCounts } from "./imessage-link-counts.js";
 import {
   imessageAttachmentFilename,
   resolveIMessageAttachment,
@@ -105,6 +136,36 @@ const MAX_DUE_TRANSCRIPTION_DAYS_PER_RUN = 25;
  */
 const MAX_REBUILT_DAYS_PER_RUN = 200;
 /**
+ * Days back from today the snapshot signs again on every run, whatever else
+ * it reads: Messages lets a message be edited for 15 minutes and unsent for
+ * 2, and read and delivery state settle within days.
+ */
+const RECENT_DAYS = 7;
+/**
+ * Messages in older months the snapshot signs again per run, walking back
+ * through the history (see `reconcileSnapshot`). A history this size or
+ * smaller is signed whole on every run.
+ */
+const VERIFIED_MESSAGES_PER_RUN = 5000;
+/** Message ROWIDs read per step when the snapshot signs the whole history. */
+const FULL_PASS_ROWS_PER_STEP = 20_000;
+/** Reaction ROWIDs per query reading their rows. */
+const TAPBACK_LOOKUP_BATCH = 5000;
+/**
+ * The version of how day signatures are made. A cursor whose index was made
+ * under another version is signed whole once; bump it when a signature
+ * change must reach days already recorded.
+ */
+const DAY_INDEX_VERSION = 2;
+/**
+ * How often the ids are sent after a change and while quiet. The gateway
+ * deletes a document only once several snapshots corroborate its absence,
+ * so confirmations must continue after an offline gap as well.
+ */
+const RELIST_INTERVAL_MS = 60 * 60_000;
+const RELIST_WINDOW_MS = 3 * 24 * 60 * 60_000;
+const QUIET_RELIST_INTERVAL_MS = 24 * 60 * 60_000;
+/**
  * Thumbnails offered per sync pass, newest first. A first sync of a long
  * history finds thousands; the rest wait in the preview ledger, due at once,
  * and later passes take the next share.
@@ -130,16 +191,6 @@ export const MAX_MEDIA_BACKFILL_DAYS_PER_PASS = 25;
  * taken, so a large day cannot stall the walk.
  */
 export const MAX_MEDIA_BACKFILL_ATTACHMENTS_PER_PASS = 50;
-/**
- * A day signature is `content[~state][+names]`: the hash of its messages, the
- * hash of their read, delivery, edit and unsend state, and the hash of its
- * handles' contact names. A part with nothing in it is left out, so a day's
- * content part stays what it was before the other parts existed, and a day
- * whose content part is unchanged is only restated (see
- * `MAX_REBUILT_DAYS_PER_RUN`).
- */
-const DAY_SIGNATURE_STATE_SEPARATOR = "~";
-const DAY_SIGNATURE_NAMES_SEPARATOR = "+";
 
 // Messages' "Keep Messages" setting (30 Days / 1 Year / Forever, under
 // Settings > Messages) prunes chat.db locally and silently once it is set to
@@ -174,20 +225,31 @@ interface IMessageSchemaColumns {
   chatGuid: boolean;
 }
 
-interface IMessageDaySnapshot {
-  externalIds: string[];
-  daySignatures: Record<string, string>;
-  signature: string;
-  /** Day-chats holding a photo, video or PDF that becomes a child, with how many. */
-  mediaDays: Map<string, number>;
-}
-
 interface IMessageSnapshotReconciliation {
   documents: DocumentInput[];
   presentExternalIds?: string[];
-  snapshotSignature?: string;
-  daySignatures?: Record<string, string>;
+  dayIndex: IMessageDayIndexData;
   mediaBackfill?: IMessageMediaBackfill;
+}
+
+/** A day-chat whose signature no longer matches its record. */
+interface DueDay {
+  key: string;
+  record: string;
+  change: Exclude<DayChange, "same">;
+}
+
+/** What a run of the snapshot signs: see `planSnapshot`. */
+type SnapshotPlan = { months: Record<string, LinkCounts> } & (
+  { full: true } | { full: false; dates: DateRange[]; verified: string | undefined }
+);
+
+/** Signature material gathered per day, finished into signatures by `signDays`. */
+interface DayMaterial {
+  parts: Map<string, string[]>;
+  stateParts: Map<string, string[]>;
+  /** Every handle a day's document names: its chat's, and its senders'. */
+  handles: Map<string, Set<string>>;
 }
 
 /**
@@ -261,6 +323,12 @@ export interface AppleIMessageSourceOptions {
   thumbnailsSwitchedOff?: boolean;
   /** Makes one thumbnail; `renderIMessageThumbnail` unless a test supplies one. */
   renderPreview?: (filePath: string, mimeType: string) => Promise<RenderedDocumentPreview | null>;
+  /**
+   * Messages in older months a sync signs again (see `reconcileSnapshot`);
+   * `VERIFIED_MESSAGES_PER_RUN` unless a test lowers it to exercise a long
+   * history with a short one.
+   */
+  verifiedMessagesPerRun?: number;
 }
 
 /**
@@ -353,6 +421,11 @@ export class AppleIMessageSource {
    * made that cost grow with the conversation's whole history.
    */
   private readonly tapbacksByChat = new Map<string, Map<string, RawIMessage[]>>();
+  private readonly verifiedMessagesPerRun: number;
+  /** See `reactionIdsByTarget`. */
+  private reactions:
+    | { db: Db; upTo: number; byTarget: Map<string, number[]>; targetByRow: Map<number, string> }
+    | undefined;
 
   constructor(
     private provider: AppleProvider,
@@ -377,6 +450,7 @@ export class AppleIMessageSource {
     this.thumbnailsSwitchedOff = opts.thumbnailsSwitchedOff === true && !opts.previews;
     this.renderPreview =
       opts.renderPreview ?? ((filePath, mimeType) => renderIMessageThumbnail(filePath, mimeType));
+    this.verifiedMessagesPerRun = opts.verifiedMessagesPerRun ?? VERIFIED_MESSAGES_PER_RUN;
   }
 
   async sync(cursor: SyncCursor | null): Promise<SyncResult> {
@@ -396,10 +470,10 @@ export class AppleIMessageSource {
     this.names = this.contactNames.current();
 
     let state: AppleIMessageSyncCursor | null = validateAppleIMessageSyncCursor(cursor);
-    const maxMessageRowId = getMaxMessageRowId(db);
-    if (state && state.lastRowId > maxMessageRowId) {
+    const highWater = messageHighWater(db);
+    if (state && state.lastRowId > highWater) {
       log.warn(
-        `iMessage ROWID watermark ${state.lastRowId} exceeds database max ${maxMessageRowId} — re-bootstrapping`,
+        `iMessage ROWID watermark ${state.lastRowId} exceeds database max ${highWater} — re-bootstrapping`,
       );
       state = null;
     }
@@ -434,13 +508,14 @@ export class AppleIMessageSource {
     // high ROWIDs). If no post-cutoff messages exist, jump to the current tail.
     let effectiveLastRowId = lastRowId;
     if (lastRowId === 0 && cutoffNs !== null) {
+      const cutoff = messageCutoffCondition(cutoffNs);
       const row = db
         .prepare(
-          `SELECT MIN(CASE WHEN date >= ? THEN ROWID END) as minRecentRowId,
-                  COALESCE(MAX(ROWID), 0) as maxRowId
-             FROM message`,
+          `SELECT MIN(CASE WHEN ${cutoff.sql} THEN m.ROWID END) as minRecentRowId,
+                  COALESCE(MAX(m.ROWID), 0) as maxRowId
+             FROM message m`,
         )
-        .get(cutoffNs) as { minRecentRowId: number | null; maxRowId: number };
+        .get(...cutoff.params) as { minRecentRowId: number | null; maxRowId: number };
       effectiveLastRowId =
         row.minRecentRowId === null ? row.maxRowId : Math.max(0, row.minRecentRowId - 1);
       if (effectiveLastRowId > 0) {
@@ -464,13 +539,26 @@ export class AppleIMessageSource {
     const hasMore = rows.length > PAGE_SIZE;
     const pageRows = oncePerConversation(hasMore ? rows.slice(0, PAGE_SIZE) : rows);
 
+    // The days rendered so far and what tells where chat.db changed; a cursor
+    // a release before it wrote carries full signatures instead, read once.
+    const stored = readDayIndex(state?.dayIndex);
+    const index = stored.days
+      ? DayIndex.decode(stored)
+      : DayIndex.fromSignatures(state?.lastDaySignatures ?? {});
+
     if (pageRows.length === 0) {
       // Only a pass that read no new message takes a share of the media
       // backfill, so a pass carrying new messages is never held up by it.
-      const reconciled = await this.reconcileSnapshot(db, cutoffNs, state, new Set<string>(), {
-        progress: mediaBackfill,
-      });
-      const { documents, presentExternalIds, snapshotSignature, daySignatures } = reconciled;
+      const reconciled = await this.reconcileSnapshot(
+        db,
+        cutoffNs,
+        index,
+        stored.coverage,
+        new Set<string>(),
+        effectiveLastRowId,
+        { progress: mediaBackfill },
+      );
+      const { documents, presentExternalIds } = reconciled;
       this.offerPreviews(db, true);
       return {
         documents,
@@ -482,8 +570,7 @@ export class AppleIMessageSource {
         // to look back.
         cursor: {
           lastRowId: effectiveLastRowId,
-          lastSnapshotSignature: snapshotSignature,
-          lastDaySignatures: daySignatures,
+          dayIndex: reconciled.dayIndex,
           mediaBackfill: reconciled.mediaBackfill,
           ...thumbnailsOff,
         } satisfies AppleIMessageSyncCursor,
@@ -566,23 +653,15 @@ export class AppleIMessageSource {
     // Group by affected parent day-doc. Ordinary messages affect their own
     // day; tapback add/remove rows affect the day of their target message,
     // which may be different from the reaction row's timestamp.
-    const affectedDays = new Map<
-      string,
-      { chatIdentifier: string; date: string; chatInfo: IMessageChatInfo }
-    >();
-    // Group rosters are reused across every day of the same chat in a page;
-    // memoise per chat so the roster lookup runs once per chat, not per day.
-    const rosterCache = new Map<string, string[]>();
-
+    const affectedDays = new Map<string, { chatIdentifier: string; date: string }>();
     for (const row of pageRows) {
       if (!row.chatIdentifier) continue;
-      const affected = this.resolveAffectedDayForRow(db, row, cutoffNs, rosterCache);
+      const affected = this.resolveAffectedDayForRow(db, row, cutoffNs);
       if (!affected) continue;
       if (!affectedDays.has(affected.key)) {
         affectedDays.set(affected.key, {
           chatIdentifier: affected.chatIdentifier,
           date: affected.date,
-          chatInfo: affected.chatInfo,
         });
       }
     }
@@ -590,13 +669,21 @@ export class AppleIMessageSource {
     // For each affected day+chat, get all renderable messages for that day
     // plus every tapback row targeting those messages, then rebuild the full
     // parent document and attachment child docs.
+    //
+    // Each day's signature is read before it is rendered and recorded as what
+    // was rendered, so the snapshot at the end of the cycle renders it again
+    // only if it changed since. A change in between leaves the record older
+    // than the document, and the next comparison renders the day again.
     const documents: DocumentInput[] = [];
     const emittedDayKeys = new Set<string>();
-    for (const [key, { chatIdentifier, date, chatInfo }] of affectedDays) {
-      documents.push(
-        ...(await this.buildDayDocuments(db, chatIdentifier, date, chatInfo, cutoffNs)),
-      );
+    const rendered = await this.signDays(db, cutoffNs, {
+      dates: [...affectedDays.values()].map(({ date }) => dayDateRange(date)),
+    });
+    for (const [key, { chatIdentifier, date }] of affectedDays) {
+      documents.push(...(await this.buildDayDocuments(db, chatIdentifier, date, cutoffNs)));
       emittedDayKeys.add(key);
+      const signature = rendered.get(key);
+      if (signature !== undefined) index.set(key, dayRecord(signature));
     }
 
     // Queue size for this cycle: messages with ROWID > cursor at cycle
@@ -611,9 +698,10 @@ export class AppleIMessageSource {
     if (totalMessages === undefined) {
       try {
         if (cutoffNs !== null) {
+          const cutoff = messageCutoffCondition(cutoffNs);
           const countRow = db
-            .prepare("SELECT COUNT(*) as count FROM message WHERE ROWID > ? AND date >= ?")
-            .get(lastRowId, cutoffNs) as { count: number };
+            .prepare(`SELECT COUNT(*) as count FROM message m WHERE m.ROWID > ? AND ${cutoff.sql}`)
+            .get(lastRowId, ...cutoff.params) as { count: number };
           totalMessages = countRow.count;
         } else {
           const countRow = db
@@ -626,19 +714,26 @@ export class AppleIMessageSource {
       }
     }
 
-    // Snapshot reconciliation: when the cursor has caught up to the tail,
-    // enumerate the complete current source ID set (parent day docs AND
-    // attachment child docs). The same scan computes per-day content
-    // signatures; if a day changed without a new ROWID (edit, unsend,
-    // tapback removal, local attachment file arrival, a contact renamed in
-    // the Mac's Contacts), re-emit just that day.
+    // Snapshot reconciliation once the cursor has caught up to the tail: find
+    // the days that changed without a new ROWID (an edit, an unsend, a
+    // deletion, an attachment file arriving, a contact renamed in the Mac's
+    // Contacts), re-emit them, and list every current id for the gateway.
     let presentExternalIds: string[] | undefined;
-    let snapshotSignature = state?.lastSnapshotSignature;
-    let daySignatures = state?.lastDaySignatures;
+    let dayIndex: IMessageDayIndexData = {
+      ...index.encode(),
+      ...(stored.coverage && { coverage: { ...stored.coverage, unsent: true } }),
+    };
     if (!hasMore) {
-      const reconciled = await this.reconcileSnapshot(db, cutoffNs, state, emittedDayKeys);
+      const reconciled = await this.reconcileSnapshot(
+        db,
+        cutoffNs,
+        index,
+        stored.coverage,
+        emittedDayKeys,
+        maxRowId,
+      );
       documents.push(...reconciled.documents);
-      ({ presentExternalIds, snapshotSignature, daySignatures } = reconciled);
+      ({ presentExternalIds, dayIndex } = reconciled);
     }
 
     // Counted in messages, the unit of the total: a message read through
@@ -663,8 +758,7 @@ export class AppleIMessageSource {
         lastRowId: maxRowId,
         cycleQueueTotal: hasMore ? totalMessages : undefined,
         cycleProcessed: hasMore && totalMessages !== undefined ? processed : undefined,
-        lastSnapshotSignature: snapshotSignature,
-        lastDaySignatures: daySignatures,
+        dayIndex,
         mediaBackfill,
         ...thumbnailsOff,
       } satisfies AppleIMessageSyncCursor,
@@ -835,8 +929,7 @@ export class AppleIMessageSource {
     db: Db,
     row: RawIMessage,
     cutoffNs: number | null,
-    rosterCache: Map<string, string[]>,
-  ): { key: string; chatIdentifier: string; date: string; chatInfo: IMessageChatInfo } | null {
+  ): { key: string; chatIdentifier: string; date: string } | null {
     let docRow = row;
     if (isTapback(row.associatedMessageType) || isTapbackRemoval(row.associatedMessageType)) {
       const targetGuid = normalizeAssociatedMessageGuid(row.associatedMessageGuid);
@@ -851,16 +944,11 @@ export class AppleIMessageSource {
       docRow = target;
     }
 
-    if (cutoffNs !== null && docRow.date < cutoffNs) return null;
+    if (cutoffNs !== null && !messageAtOrAfterCutoff(docRow.date, cutoffNs)) return null;
 
     const date = formatDateKey(imessageDateToDate(docRow.date));
     const key = `${docRow.chatIdentifier}:${date}`;
-    return {
-      key,
-      chatIdentifier: docRow.chatIdentifier,
-      date,
-      chatInfo: this.chatInfoFromRow(db, docRow, rosterCache),
-    };
+    return { key, chatIdentifier: docRow.chatIdentifier, date };
   }
 
   private chatInfoFromRow(
@@ -914,7 +1002,6 @@ export class AppleIMessageSource {
     db: Db,
     chatIdentifier: string,
     date: string,
-    chatInfo: IMessageChatInfo | null,
     cutoffNs: number | null,
   ): Promise<DocumentInput[]> {
     // Reading chat.db is synchronous; giving the event loop a turn before each
@@ -924,7 +1011,10 @@ export class AppleIMessageSource {
     const { rows, attMap } = this.fetchRenderableRowsForDay(db, chatIdentifier, date, cutoffNs);
     if (rows.length === 0) return [];
 
-    const info = chatInfo ?? this.chatInfoFromRow(db, rows[0], rosterCache);
+    // The chat the day's first message was read through, whichever path
+    // renders the day, so a conversation split over two chat rows renders the
+    // same each time.
+    const info = this.chatInfoFromRow(db, rows[0], rosterCache);
     const tapbackRows = this.fetchTapbacksForTargets(
       db,
       chatIdentifier,
@@ -958,17 +1048,16 @@ export class AppleIMessageSource {
     date: string,
     cutoffNs: number | null,
   ): { rows: RawIMessage[]; attMap: Map<number, RawIMessageAttachment[]> } {
-    const dayStart = new Date(`${date}T00:00:00.000Z`);
-    const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
-    const dayStartNs = isoToImessageNs(dayStart.toISOString());
-    const dayEndNs = isoToImessageNs(dayEnd.toISOString());
-    const lowerBound = cutoffNs === null ? dayStartNs : Math.max(dayStartNs, cutoffNs);
-
-    const rows = this.fetchMessageRows(
+    const rows = this.fetchRowsDated(
       db,
-      "WHERE c.chat_identifier = ? AND m.date >= ? AND m.date < ? ORDER BY m.ROWID ASC",
-      [chatIdentifier, lowerBound, dayEndNs],
-    ).filter(isRenderableMessageRow);
+      dayDateRange(date),
+      "ORDER BY m.ROWID ASC",
+      chatIdentifier,
+    ).filter(
+      (row) =>
+        isRenderableMessageRow(row) &&
+        (cutoffNs === null || messageAtOrAfterCutoff(row.date, cutoffNs)),
+    );
     return {
       rows,
       attMap: this.fetchAttachmentsForMessages(
@@ -1071,128 +1160,457 @@ export class AppleIMessageSource {
     };
   }
 
-  // See #1464 — planned: stop reading the whole history on every sync.
-  private buildIMessageSnapshot(db: Db, cutoffNs: number | null): IMessageDaySnapshot {
-    const rows = this.fetchMessageRows(
-      db,
-      "WHERE c.chat_identifier IS NOT NULL ORDER BY c.chat_identifier ASC, m.date ASC, m.ROWID ASC",
-      [],
-    );
-    const renderableRows = rows.filter(
-      (row) => isRenderableMessageRow(row) && (cutoffNs === null || row.date >= cutoffNs),
-    );
-    const rowsByGuid = new Map(renderableRows.map((row) => [row.guid, row]));
-    const dayParts = new Map<string, string[]>();
-    const dayStateParts = new Map<string, string[]>();
-    const dayRows = new Map<string, RawIMessage[]>();
-    /** Every handle a day's document names: its chat's, and its senders'. */
-    const dayHandles = new Map<string, Set<string>>();
+  /**
+   * The full signature of each day-chat in `scope`: every day-chat in the
+   * database, or every one dated within the given UTC date ranges. A day's
+   * signature is `content[~state][+names]`:
+   *
+   * - content: its messages (text, sender, chat name and members), the
+   *   reactions to them wherever and whenever they were sent, and its
+   *   attachments, down to each file's size and modification time on disk;
+   * - state: its messages' read, delivery, edit and unsend state;
+   * - names: the contact names of the handles it shows.
+   *
+   * The whole database is read a slice of ROWIDs at a time and ranges one at
+   * a time, with a turn for the event loop before each, so a long history
+   * does not hold the collector up.
+   */
+  private async signDays(
+    db: Db,
+    cutoffNs: number | null,
+    scope: "all" | { dates: DateRange[] },
+  ): Promise<Map<string, string>> {
+    const material: DayMaterial = { parts: new Map(), stateParts: new Map(), handles: new Map() };
     const rosterCache = new Map<string, string[]>();
-
-    for (const row of renderableRows) {
-      const key = dayKeyForRow(row);
-      const parts = dayParts.get(key) ?? [];
-      parts.push(messageSignaturePart(row));
-      const state = messageStateSignaturePart(row);
-      if (state) {
-        const stateParts = dayStateParts.get(key) ?? [];
-        stateParts.push(state);
-        dayStateParts.set(key, stateParts);
+    if (scope === "all") {
+      const maxRowId = getMaxMessageRowId(db);
+      const batchEnd = db.prepare(`
+        SELECT MAX(ROWID) AS rowId FROM (
+          SELECT ROWID FROM message WHERE ROWID > ? AND ROWID <= ?
+          ORDER BY ROWID LIMIT ?
+        )
+      `);
+      // Pruning and restores can leave large ROWID gaps. Step over actual
+      // messages, keeping every chat link of the boundary message together.
+      for (let from = 0; from < maxRowId;) {
+        await nextTurn();
+        const end = batchEnd.get(from, maxRowId, FULL_PASS_ROWS_PER_STEP) as {
+          rowId: number | null;
+        };
+        if (end.rowId === null) break;
+        const rows = this.fetchMessageRows(
+          db,
+          `WHERE c.chat_identifier IS NOT NULL AND m.ROWID > ? AND m.ROWID <= ?
+           ORDER BY c.chat_identifier ASC, m.date ASC, m.ROWID ASC`,
+          [from, end.rowId],
+        );
+        this.addDayMaterial(db, material, rows, cutoffNs, rosterCache);
+        from = end.rowId;
       }
+    } else {
+      for (const range of mergeDateRanges(scope.dates)) {
+        await nextTurn();
+        const rows = this.fetchRowsDated(db, range, "ORDER BY c.chat_identifier ASC, m.date ASC");
+        this.addDayMaterial(db, material, rows, cutoffNs, rosterCache);
+      }
+    }
+    const signatures = new Map<string, string>();
+    for (const [key, parts] of material.parts) {
+      const content = computeContentHash(parts.sort().join("\n"));
+      const stateParts = material.stateParts.get(key);
+      const state = stateParts ? computeContentHash(stateParts.sort().join("\n")) : undefined;
+      const names = this.namesSignature(material.handles.get(key));
+      signatures.set(
+        key,
+        content +
+          (state ? `${DAY_SIGNATURE_STATE_SEPARATOR}${state}` : "") +
+          (names ? `${DAY_SIGNATURE_NAMES_SEPARATOR}${names}` : ""),
+      );
+    }
+    return signatures;
+  }
+
+  /**
+   * Add what a set of rows contributes to their days' signatures. Every row
+   * of each day the rows reach must be among them; the reactions to them and
+   * their attachments are looked up here.
+   */
+  private addDayMaterial(
+    db: Db,
+    material: DayMaterial,
+    rows: RawIMessage[],
+    cutoffNs: number | null,
+    rosterCache: Map<string, string[]>,
+  ): void {
+    // Verification can encounter a reaction whose target was rewritten below
+    // the watermark. Keep the index current so its destination day finds it.
+    const reactions = this.reactions?.db === db ? this.reactions : undefined;
+    if (reactions) {
+      for (const row of rows) {
+        this.rememberReaction(
+          reactions,
+          row.rowId,
+          row.associatedMessageGuid,
+          row.associatedMessageType,
+        );
+      }
+    }
+    const renderable = rows.filter(
+      (row) =>
+        isRenderableMessageRow(row) &&
+        (cutoffNs === null || messageAtOrAfterCutoff(row.date, cutoffNs)),
+    );
+    for (const row of renderable) {
+      const key = dayKeyForRow(row);
+      pushTo(material.parts, key, messageSignaturePart(row));
+      const state = messageStateSignaturePart(row);
+      if (state) pushTo(material.stateParts, key, state);
       const roster =
         row.chatHandleCount > 1
           ? this.fetchChatRoster(db, row.chatIdentifier, rosterCache)
           : undefined;
-      if (roster) {
-        parts.push(`roster:${roster.join("\u0000")}`);
-      }
-      dayParts.set(key, parts);
-
-      let handles = dayHandles.get(key);
+      if (roster) pushTo(material.parts, key, `roster:${roster.join("\u0000")}`);
+      let handles = material.handles.get(key);
       if (!handles) {
         handles = new Set(roster ?? [row.chatIdentifier]);
-        dayHandles.set(key, handles);
+        material.handles.set(key, handles);
       }
       if (!row.isFromMe && row.contactId) handles.add(row.contactId);
-
-      const groupedRows = dayRows.get(key) ?? [];
-      groupedRows.push(row);
-      dayRows.set(key, groupedRows);
     }
 
-    for (const row of rows) {
-      if (!isTapback(row.associatedMessageType) && !isTapbackRemoval(row.associatedMessageType)) {
-        continue;
-      }
-      const targetGuid = normalizeAssociatedMessageGuid(row.associatedMessageGuid);
-      if (!targetGuid) continue;
-      const target = rowsByGuid.get(targetGuid);
+    const byGuid = new Map(renderable.map((row) => [row.guid, row]));
+    for (const row of this.fetchTapbacksTargeting(db, [...byGuid.keys()])) {
+      const target = byGuid.get(normalizeAssociatedMessageGuid(row.associatedMessageGuid) ?? "");
       if (!target) continue;
       const key = dayKeyForRow(target);
-      const parts = dayParts.get(key) ?? [];
-      parts.push(tapbackSignaturePart(row));
-      dayParts.set(key, parts);
-      if (!row.isFromMe && row.contactId) dayHandles.get(key)?.add(row.contactId);
+      pushTo(material.parts, key, tapbackSignaturePart(row));
+      if (!row.isFromMe && row.contactId) material.handles.get(key)?.add(row.contactId);
     }
 
-    const attMap = this.fetchAttachmentsForMessages(
+    const attachments = this.fetchAttachmentsForMessages(
       db,
-      renderableRows.map((row) => row.rowId),
+      renderable.map((row) => row.rowId),
     );
-    for (const [key, groupedRows] of dayRows) {
-      const parts = dayParts.get(key) ?? [];
-      for (const row of groupedRows) {
-        for (const att of attMap.get(row.rowId) ?? []) {
-          parts.push(attachmentSignaturePart(att));
-        }
-      }
-      dayParts.set(key, parts);
-    }
-
-    const daySignatures: Record<string, string> = {};
-    const externalIds: string[] = [];
-    const mediaDays = new Map<string, number>();
-    for (const [key, parts] of Array.from(dayParts.entries()).sort(([a], [b]) =>
-      a.localeCompare(b),
-    )) {
-      const contentSignature = computeContentHash(parts.sort().join("\n"));
-      const stateParts = dayStateParts.get(key);
-      const state = stateParts ? computeContentHash(stateParts.sort().join("\n")) : undefined;
-      const names = this.namesSignature(dayHandles.get(key));
-      daySignatures[key] =
-        contentSignature +
-        (state ? `${DAY_SIGNATURE_STATE_SEPARATOR}${state}` : "") +
-        (names ? `${DAY_SIGNATURE_NAMES_SEPARATOR}${names}` : "");
-      externalIds.push(key);
-      if (this.attachmentConfig.enabled) {
-        const entries = this.collectEligibleAttachmentEntries(dayRows.get(key) ?? [], attMap);
-        externalIds.push(...enumerateAttachmentExternalIdsForDay(key, entries));
-        const media = entries.filter(
-          (entry) => mediaAttachmentNoun(entry.mimeType) !== undefined,
-        ).length;
-        if (media > 0) mediaDays.set(key, media);
+    for (const row of renderable) {
+      for (const att of attachments.get(row.rowId) ?? []) {
+        pushTo(material.parts, dayKeyForRow(row), attachmentSignaturePart(att));
       }
     }
-    externalIds.sort();
-    const signature = computeContentHash(
-      Object.entries(daySignatures)
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([key, sig]) => `${key}\u0000${sig}`)
-        .join("\n") + `\nids\n${externalIds.join("\n")}`,
-    );
+  }
 
-    return { externalIds, daySignatures, signature, mediaDays };
+  /**
+   * The reactions, and reaction removals, targeting any of these messages,
+   * through any chat.
+   */
+  private fetchTapbacksTargeting(db: Db, guids: readonly string[]): RawIMessage[] {
+    const byTarget = this.reactionIdsByTarget(db);
+    const ids = guids.flatMap((guid) => byTarget.get(guid) ?? []);
+    const rows: RawIMessage[] = [];
+    const seen = new Set<string>();
+    for (let at = 0; at < ids.length; at += TAPBACK_LOOKUP_BATCH) {
+      const found = this.fetchMessageRows(
+        db,
+        "WHERE c.chat_identifier IS NOT NULL AND m.ROWID IN (SELECT value FROM json_each(?))",
+        [JSON.stringify(ids.slice(at, at + TAPBACK_LOOKUP_BATCH))],
+      );
+      for (const row of found) {
+        const key = `${row.rowId}\u0000${row.chatIdentifier}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        rows.push(row);
+      }
+    }
+    return rows;
+  }
+
+  /**
+   * Every reaction's ROWID by the guid of the message it targets. Read once
+   * from the index on `associated_message_guid`, then kept across syncs and
+   * extended with the reactions added since: matching a target's guid in SQL
+   * would read every reaction for each lookup. A reaction deleted since is
+   * still listed and simply reads as no row.
+   */
+  private reactionIdsByTarget(db: Db): Map<string, number[]> {
+    const newest = messageHighWater(db);
+    let reactions = this.reactions;
+    if (!reactions || reactions.db !== db || reactions.upTo > newest) {
+      reactions = this.reactions = { db, upTo: 0, byTarget: new Map(), targetByRow: new Map() };
+    }
+    if (reactions.upTo < newest) {
+      const rows = db
+        .prepare(
+          `SELECT ROWID, associated_message_guid, associated_message_type FROM message
+            WHERE associated_message_guid IS NOT NULL AND ROWID > ? AND ROWID <= ?`,
+        )
+        .raw()
+        .all(reactions.upTo, newest) as Array<[number, string, number]>;
+      for (const [rowId, guid, type] of rows) {
+        this.rememberReaction(reactions, rowId, guid, type);
+      }
+      reactions.upTo = newest;
+    }
+    return reactions.byTarget;
+  }
+
+  /** Keep one reaction row under its current target, including in-place rewrites. */
+  private rememberReaction(
+    reactions: NonNullable<AppleIMessageSource["reactions"]>,
+    rowId: number,
+    guid: string | null,
+    type: number,
+  ): void {
+    const target =
+      isTapback(type) || isTapbackRemoval(type) ? normalizeAssociatedMessageGuid(guid) : null;
+    const previous = reactions.targetByRow.get(rowId);
+    if (previous === (target ?? undefined)) return;
+    if (previous !== undefined) {
+      const ids = reactions.byTarget.get(previous)!;
+      const at = ids.indexOf(rowId);
+      if (at >= 0) ids.splice(at, 1);
+      if (ids.length === 0) reactions.byTarget.delete(previous);
+      reactions.targetByRow.delete(rowId);
+    }
+    if (target !== null) {
+      pushTo(reactions.byTarget, target, rowId);
+      reactions.targetByRow.set(rowId, target);
+    }
+  }
+
+  /**
+   * The messages whose day (UTC, as their day keys read it) falls within
+   * `range`, through any chat. The query reaches a day either side, and each
+   * row's day is read as `dayKeyForRow` reads it, so a message near midnight,
+   * or one an older macOS stored in seconds, lands on the same day here as
+   * everywhere else.
+   */
+  private fetchRowsDated(
+    db: Db,
+    range: DateRange,
+    order: string,
+    chatIdentifier?: string,
+  ): RawIMessage[] {
+    const dates = messageDateCondition(
+      shiftDate(range.from, -1),
+      range.to === undefined ? undefined : shiftDate(range.to, 1),
+    );
+    const rows = this.fetchMessageRows(
+      db,
+      `WHERE c.chat_identifier ${chatIdentifier === undefined ? "IS NOT NULL" : "= ?"}
+         AND ${dates.sql} ${order}`,
+      [...(chatIdentifier === undefined ? [] : [chatIdentifier]), ...dates.params],
+    );
+    return rows.filter((row) => {
+      const day = dayOfMessage(row.date);
+      return day >= range.from && (range.to === undefined || day < range.to);
+    });
+  }
+
+  /**
+   * Every day-chat's attachments that become child documents, in the order
+   * the day's render numbers them, read without the messages themselves:
+   * what the snapshot's id list and the media backfill need.
+   */
+  private attachmentInventory(
+    db: Db,
+    cutoffNs: number | null,
+  ): Map<string, IMessageAttachmentEntry[]> {
+    const byDay = new Map<string, IMessageAttachmentEntry[]>();
+    if (!this.attachmentConfig.enabled) return byDay;
+    const cutoff = cutoffNs === null ? undefined : messageCutoffCondition(cutoffNs);
+    const rows = db
+      .prepare(
+        `SELECT m.date AS date, c.chat_identifier AS chatIdentifier,
+                a.ROWID AS attachmentRowId, a.guid AS guid, maj.message_id AS messageRowId,
+                a.filename, a.mime_type AS mimeType, a.uti AS uti,
+                a.transfer_name AS transferName, a.total_bytes AS totalBytes
+           FROM message_attachment_join maj
+           JOIN attachment a ON maj.attachment_id = a.ROWID
+           JOIN message m ON m.ROWID = maj.message_id
+           JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
+           JOIN chat c ON c.ROWID = cmj.chat_id
+          WHERE c.chat_identifier IS NOT NULL
+            AND NOT (COALESCE(m.associated_message_type, 0) BETWEEN 2000 AND 2006
+              OR COALESCE(m.associated_message_type, 0) BETWEEN 3000 AND 3006)
+            ${cutoff === undefined ? "" : `AND ${cutoff.sql}`}
+          ORDER BY c.chat_identifier ASC, m.date ASC, m.ROWID ASC, a.ROWID ASC`,
+      )
+      .all(...(cutoff?.params ?? [])) as Array<
+      IMessageAttachmentRow & { date: number; chatIdentifier: string }
+    >;
+    // Each attachment once per day, with the first message that carries it,
+    // as `eachAttachmentOnce` takes it when the day renders.
+    const taken = new Map<string, Set<number>>();
+    for (const row of rows) {
+      const key = `${row.chatIdentifier}:${dayOfMessage(row.date)}`;
+      let attachments = taken.get(key);
+      if (!attachments) taken.set(key, (attachments = new Set()));
+      if (attachments.has(row.attachmentRowId)) continue;
+      attachments.add(row.attachmentRowId);
+      const entry = this.attachmentChildEntry(resolveIMessageAttachment(row));
+      if (entry) pushTo(byDay, key, entry);
+    }
+    return byDay;
+  }
+
+  /**
+   * Per conversation, a digest of what its days take from its chat rows:
+   * each chat's guid and name, how many members it has, and who they are.
+   */
+  private chatDigests(db: Db): Record<string, string> {
+    const columns = this.getSchemaColumns(db);
+    const rows = db
+      .prepare(
+        `SELECT c.ROWID AS rowId, ${columns.chatGuid ? "c.guid" : "NULL"} AS guid,
+                c.chat_identifier AS chatIdentifier, c.display_name AS displayName,
+                (SELECT COUNT(DISTINCT chj.handle_id) FROM chat_handle_join chj
+                  WHERE chj.chat_id = c.ROWID) AS handleCount
+           FROM chat c WHERE c.chat_identifier IS NOT NULL ORDER BY c.ROWID`,
+      )
+      .all() as Array<{
+      rowId: number;
+      guid: string | null;
+      chatIdentifier: string;
+      displayName: string | null;
+      handleCount: number;
+    }>;
+    const parts = new Map<string, string[]>();
+    for (const row of rows) {
+      pushTo(
+        parts,
+        row.chatIdentifier,
+        [row.rowId, row.guid ?? "", row.displayName ?? "", row.handleCount].join("\u0000"),
+      );
+    }
+    const rosterCache = new Map<string, string[]>();
+    const digests: Record<string, string> = {};
+    for (const [chat, chatParts] of parts) {
+      const roster = this.fetchChatRoster(db, chat, rosterCache).join("\u0000");
+      digests[chat] = computeContentHash([...chatParts, `roster:${roster}`].join("\n")).slice(
+        0,
+        16,
+      );
+    }
+    return digests;
+  }
+
+  /**
+   * A digest of what a day's signature depends on besides chat.db, the files
+   * it names and the data cutoff: the attachment settings, the contact names,
+   * which newer columns the database has, and how signatures are made.
+   */
+  private snapshotContext(db: Db): string {
+    return computeContentHash(
+      JSON.stringify([
+        DAY_INDEX_VERSION,
+        this.attachmentConfig,
+        this.names.fingerprint,
+        this.getSchemaColumns(db),
+      ]),
+    );
+  }
+
+  /**
+   * What the snapshot signs this run (see `reconcileSnapshot`), and the link
+   * counts it leaves in the cursor.
+   */
+  private planSnapshot(
+    db: Db,
+    index: DayIndex,
+    coverage: IMessageDayCoverage | undefined,
+    context: string,
+    cutoffNs: number | null,
+    chats: Record<string, string>,
+    upTo: number,
+  ): SnapshotPlan {
+    if (
+      !coverage ||
+      coverage.context !== context ||
+      coverage.upTo > upTo ||
+      (coverage.cutoff === null) !== (cutoffNs === null)
+    ) {
+      return { full: true, months: monthlyLinkCounts(db, 0, upTo) };
+    }
+
+    const reread = new Set<string>();
+    let months = { ...coverage.months };
+    const counted = Object.values(months).reduce<LinkCounts>(addLinkCounts, NO_LINKS);
+    if (!sameLinkCounts(linkCounts(db, coverage.upTo), counted)) {
+      const actual = monthlyLinkCounts(db, 0, coverage.upTo);
+      for (const month of new Set([...Object.keys(months), ...Object.keys(actual)])) {
+        if (!sameLinkCounts(months[month], actual[month])) reread.add(month);
+      }
+      months = actual;
+    }
+    for (const [month, added] of Object.entries(monthlyLinkCounts(db, coverage.upTo, upTo))) {
+      months[month] = addLinkCounts(months[month] ?? NO_LINKS, added);
+    }
+    for (const chat of new Set([...Object.keys(chats), ...Object.keys(coverage.chats)])) {
+      if (chats[chat] === coverage.chats[chat]) continue;
+      for (const month of index.monthsOf(chat)) reread.add(month);
+    }
+
+    // A history that fits in one share is read whole, as every run read it
+    // before the index existed.
+    const messages = Object.values(months).reduce((sum, counts) => sum + counts[0], 0);
+    if (messages <= this.verifiedMessagesPerRun) return { full: true, months };
+
+    // A moved cutoff changes the days between the old and the new one.
+    const dates: DateRange[] = [recentDateRange(RECENT_DAYS)];
+    if (cutoffNs !== null && coverage.cutoff !== null && coverage.cutoff !== cutoffNs) {
+      const [from, to] = [coverage.cutoff, cutoffNs].sort((a, b) => a - b).map(dayOfCutoff);
+      dates.push({ from: from!, to: shiftDate(to!, 1) });
+    }
+    const firstMonth = cutoffNs === null ? "" : dayOfCutoff(cutoffNs).slice(0, 7);
+    const walked = Object.fromEntries(
+      Object.entries(months).filter(([month]) => MONTH_KEY.test(month) && month >= firstMonth),
+    );
+    const verification = planVerification(walked, coverage.verified, this.verifiedMessagesPerRun);
+    for (const month of new Set([...reread, ...verification.months])) {
+      if (MONTH_KEY.test(month)) dates.push(monthDateRange(month));
+    }
+    // The days an earlier run left for later, newest first, one run's share.
+    for (const key of index
+      .pending()
+      .sort(compareDayKeysNewestFirst)
+      .slice(0, MAX_REBUILT_DAYS_PER_RUN)) {
+      dates.push(dayDateRange(key.slice(-10)));
+    }
+    return { full: false, months, dates, verified: verification.next };
   }
 
   /**
    * Snapshot reconciliation, run once the cursor has caught up to the tail:
-   * enumerate the complete current source ID set (parent day docs AND
-   * attachment child docs), re-emit the days whose signature changed without
-   * a new ROWID, and retry the voice clips that are due.
+   * find the day-chats that changed since they were rendered, re-emit them,
+   * list every current id for the gateway when anything changed, and retry
+   * the voice clips that are due.
    *
-   * Days changed beyond this run's share keep their previous signature (or
-   * none, if never rendered), and the snapshot signature is left unset, so the
-   * next run compares again and takes the next share.
+   * Reading the whole history on every sync costs a long-used Mac seconds
+   * each time, so a run reads it whole only when it has nothing to compare
+   * with — the first sync, a cursor from an earlier release, a change to what
+   * signatures depend on besides chat.db (see `snapshotContext`) — or when
+   * the history fits in one share. Otherwise it signs again:
+   *
+   * - the last `RECENT_DAYS` days, where edits, unsends and read state land;
+   * - every month whose message or attachment links changed below the last
+   *   run's newest message — a deletion, Messages pruning old conversations,
+   *   an attachment changed in place — and every month of a conversation
+   *   whose name or members changed;
+   * - the days between the old and the new data cutoff, when it moved;
+   * - the days an earlier run found changed but left for later, a share at a
+   *   time;
+   * - and a share of the older months, walking back from the newest a run at
+   *   a time and starting over after the oldest, which catches what the link
+   *   counts cannot see, such as an attachment file downloaded or offloaded.
+   *
+   * At most `MAX_REBUILT_DAYS_PER_RUN` changed days are rendered per run;
+   * the rest keep their previous record and are marked pending, and later
+   * runs take them up.
+   *
+   * The gateway deletes a document only once several snapshots, some time
+   * apart, have left it out, so after a run that changed anything the ids go
+   * again every `RELIST_INTERVAL_MS` until `RELIST_WINDOW_MS` has passed,
+   * then every `QUIET_RELIST_INTERVAL_MS`. A collector offline during the
+   * initial burst must still corroborate omissions when it comes back.
    *
    * With `mediaBackfill`, the run also takes a share of the media backfill
    * from where its `progress` left off and returns where it got to; without
@@ -1201,66 +1619,120 @@ export class AppleIMessageSource {
   private async reconcileSnapshot(
     db: Db,
     cutoffNs: number | null,
-    state: AppleIMessageSyncCursor | null,
+    index: DayIndex,
+    coverage: IMessageDayCoverage | undefined,
     emittedDayKeys: Set<string>,
+    upTo: number,
     mediaBackfill?: { progress: IMessageMediaBackfill | undefined },
   ): Promise<IMessageSnapshotReconciliation> {
-    const documents: DocumentInput[] = [];
-    const newSnapshot = this.buildIMessageSnapshot(db, cutoffNs);
-    let presentExternalIds: string[] | undefined;
-    let snapshotSignature = state?.lastSnapshotSignature;
-    let daySignatures = state?.lastDaySignatures;
-    if (newSnapshot.signature !== state?.lastSnapshotSignature) {
-      presentExternalIds = newSnapshot.externalIds;
-      const rebuilt = await this.rebuildChangedDays(
-        db,
-        cutoffNs,
-        state?.lastDaySignatures,
-        newSnapshot.daySignatures,
-        emittedDayKeys,
-        state !== null && state.lastDaySignatures === undefined,
-      );
-      documents.push(...rebuilt.documents);
-      daySignatures = newSnapshot.daySignatures;
-      snapshotSignature = newSnapshot.signature;
-      if (rebuilt.deferred.length > 0) {
-        // A deferred day keeps the signature it was last rendered under, or
-        // none if it was never rendered, so the next run finds it changed.
-        daySignatures = { ...newSnapshot.daySignatures };
-        for (const key of rebuilt.deferred) {
-          const previous = state?.lastDaySignatures?.[key];
-          if (previous !== undefined) daySignatures[key] = previous;
-          else delete daySignatures[key];
-        }
-        snapshotSignature = undefined;
-        log.info(
-          `${rebuilt.deferred.length} more day-chats changed than one run re-renders; they follow on the next syncs`,
-        );
-      }
+    const now = Date.now();
+    const context = this.snapshotContext(db);
+    const chats = this.chatDigests(db);
+    const plan = this.planSnapshot(db, index, coverage, context, cutoffNs, chats, upTo);
+    const signatures = await this.signDays(db, cutoffNs, plan.full ? "all" : { dates: plan.dates });
+
+    const covered = plan.full ? index.keys() : index.keysWithin(mergeDateRanges(plan.dates));
+    const vanished = covered.filter((key) => !signatures.has(key));
+    const due: DueDay[] = [];
+    for (const [key, signature] of signatures) {
+      // A day rendered this run keeps the record it was rendered under; a
+      // change since shows up on the next run.
+      if (emittedDayKeys.has(key)) continue;
+      const record = dayRecord(signature);
+      const change = compareRecords(index.get(key), record);
+      if (change !== "same") due.push({ key, record, change });
     }
-    documents.push(
-      ...(await this.rebuildDueTranscriptionDays(
-        db,
-        cutoffNs,
-        newSnapshot.daySignatures,
-        emittedDayKeys,
-      )),
-    );
+
+    const rendered = emittedDayKeys.size;
+    const rebuilt = await this.rebuildDays(db, cutoffNs, due, emittedDayKeys);
+    for (const day of rebuilt.rendered) index.set(day.key, day.record);
+    for (const key of vanished) index.delete(key);
+    this.forgetDays(vanished);
+    if (rebuilt.deferred.length > 0) {
+      log.info(
+        `${rebuilt.deferred.length} more day-chats changed than one run re-renders; they follow on the next syncs`,
+      );
+    }
+    // A day signed this run is pending only if it was deferred again.
+    for (const key of signatures.keys()) index.setPending(key, false);
+    for (const key of rebuilt.deferred) index.setPending(key, true);
+
+    const documents = [...rebuilt.documents];
+    documents.push(...(await this.rebuildDueTranscriptionDays(db, cutoffNs, emittedDayKeys)));
+
+    // Without a record to compare with, the gateway may hold days this
+    // source can no longer tell it about, so the ids go whatever was found.
+    const changed =
+      coverage === undefined ||
+      coverage.context !== context ||
+      coverage.unsent === true ||
+      (coverage.cutoff !== null && cutoffNs === null) ||
+      rendered > 0 ||
+      rebuilt.rendered.length > 0 ||
+      vanished.length > 0;
+    const changedAt = changed ? now : coverage?.changedAt;
+    const relistInterval =
+      changedAt !== undefined && now - changedAt <= RELIST_WINDOW_MS
+        ? RELIST_INTERVAL_MS
+        : QUIET_RELIST_INTERVAL_MS;
+    const previouslyListedAt = coverage?.listedAt;
+    const relist =
+      changed ||
+      previouslyListedAt === undefined ||
+      now < previouslyListedAt ||
+      now - previouslyListedAt >= relistInterval;
+    let inventory: Map<string, IMessageAttachmentEntry[]> | undefined;
+    const readInventory = () => (inventory ??= this.attachmentInventory(db, cutoffNs));
+
+    let presentExternalIds: string[] | undefined;
+    // A content cutoff makes this inventory incomplete for older indexed history.
+    // Older gateways cannot distinguish that omission from deletion, so withhold
+    // absence evidence for limited imports while continuing ordinary live sync.
+    if (relist && cutoffNs === null) {
+      // Every day known, pending ones included: they are current documents.
+      const days = new Set(index.keys());
+      const ids = [...days];
+      await nextTurn();
+      let expanded = 0;
+      for (const [key, entries] of readInventory()) {
+        if (expanded >= PAGE_SIZE) {
+          await nextTurn();
+          expanded = 0;
+        }
+        if (days.has(key)) ids.push(...enumerateAttachmentExternalIdsForDay(key, entries));
+        expanded += entries.length;
+      }
+      presentExternalIds = ids.sort();
+    }
+
     const backfill = mediaBackfill
       ? await this.backfillMediaDays(
           db,
           cutoffNs,
-          newSnapshot.mediaDays,
+          () => mediaDayCounts(readInventory()),
           mediaBackfill.progress,
           emittedDayKeys,
         )
       : undefined;
     if (backfill) documents.push(...backfill.documents);
+
+    const listedAt = relist ? now : coverage?.listedAt;
     return {
       documents,
       presentExternalIds,
-      snapshotSignature,
-      daySignatures,
+      dayIndex: {
+        ...index.encode(),
+        coverage: {
+          context,
+          cutoff: cutoffNs,
+          upTo,
+          months: plan.months,
+          chats,
+          ...(!plan.full && plan.verified !== undefined && { verified: plan.verified }),
+          ...(listedAt !== undefined && { listedAt }),
+          ...(changedAt !== undefined && { changedAt }),
+        },
+      },
       mediaBackfill: backfill?.mediaBackfill,
     };
   }
@@ -1281,7 +1753,7 @@ export class AppleIMessageSource {
   private async backfillMediaDays(
     db: Db,
     cutoffNs: number | null,
-    mediaDays: ReadonlyMap<string, number>,
+    readMediaDays: () => ReadonlyMap<string, number>,
     progress: IMessageMediaBackfill | undefined,
     alreadyEmitted: Set<string>,
   ): Promise<{ documents: DocumentInput[]; mediaBackfill?: IMessageMediaBackfill }> {
@@ -1291,6 +1763,7 @@ export class AppleIMessageSource {
     if (resuming && resuming.before === undefined)
       return { documents: [], mediaBackfill: resuming };
     const before = resuming?.before;
+    const mediaDays = readMediaDays();
     const remaining = [...mediaDays.keys()]
       .filter((key) => before === undefined || compareDayKeysNewestFirst(key, before) > 0)
       .sort(compareDayKeysNewestFirst);
@@ -1307,7 +1780,7 @@ export class AppleIMessageSource {
       const parsed = parseDayExternalId(key);
       if (!parsed) continue;
       documents.push(
-        ...(await this.buildDayDocuments(db, parsed.chatIdentifier, parsed.date, null, cutoffNs)),
+        ...(await this.buildDayDocuments(db, parsed.chatIdentifier, parsed.date, cutoffNs)),
       );
       alreadyEmitted.add(key);
       days++;
@@ -1329,77 +1802,61 @@ export class AppleIMessageSource {
   }
 
   /**
-   * Re-emit the days whose signature changed: first the days whose messages
-   * or files changed, then the days only restated (their contact names or
-   * message state differ), newest first within each. At most
-   * `MAX_REBUILT_DAYS_PER_RUN` are rebuilt; the rest come back as `deferred`.
+   * Re-render the days that changed: first the days whose messages or files
+   * changed, then the days only restated (their contact names or message
+   * state differ), newest first within each. At most
+   * `MAX_REBUILT_DAYS_PER_RUN` are rendered; the rest come back as
+   * `deferred`.
    */
-  private async rebuildChangedDays(
+  private async rebuildDays(
     db: Db,
     cutoffNs: number | null,
-    previous: Record<string, string> | undefined,
-    current: Record<string, string>,
+    due: readonly DueDay[],
     alreadyEmitted: Set<string>,
-    rebuildAllWhenPreviousMissing = false,
-  ): Promise<{ documents: DocumentInput[]; deferred: string[] }> {
-    if (!previous && !rebuildAllWhenPreviousMissing) return { documents: [], deferred: [] };
-    this.forgetVanishedDays(previous, current);
-    const changed: string[] = [];
-    const restated: string[] = [];
-    for (const [key, signature] of Object.entries(current)) {
-      if (alreadyEmitted.has(key)) continue;
-      const before = previous?.[key];
-      if (before === signature) continue;
-      if (before !== undefined && daySignatureContent(before) === daySignatureContent(signature)) {
-        restated.push(key);
-      } else {
-        changed.push(key);
-      }
-    }
-    const due = [
-      ...changed.sort(compareDayKeysNewestFirst),
-      ...restated.sort(compareDayKeysNewestFirst),
-    ];
-    const deferred = due.slice(MAX_REBUILT_DAYS_PER_RUN);
-
+  ): Promise<{ documents: DocumentInput[]; rendered: DueDay[]; deferred: string[] }> {
+    const ordered = [...due].sort(
+      (a, b) =>
+        Number(a.change === "restated") - Number(b.change === "restated") ||
+        compareDayKeysNewestFirst(a.key, b.key),
+    );
     const documents: DocumentInput[] = [];
-    for (const key of due.slice(0, MAX_REBUILT_DAYS_PER_RUN)) {
-      const parsed = parseDayExternalId(key);
+    const rendered: DueDay[] = [];
+    for (const day of ordered.slice(0, MAX_REBUILT_DAYS_PER_RUN)) {
+      const parsed = parseDayExternalId(day.key);
       if (!parsed) continue;
       documents.push(
-        ...(await this.buildDayDocuments(db, parsed.chatIdentifier, parsed.date, null, cutoffNs)),
+        ...(await this.buildDayDocuments(db, parsed.chatIdentifier, parsed.date, cutoffNs)),
       );
-      alreadyEmitted.add(key);
+      alreadyEmitted.add(day.key);
+      rendered.push(day);
     }
-    return { documents, deferred };
+    return {
+      documents,
+      rendered,
+      deferred: ordered.slice(MAX_REBUILT_DAYS_PER_RUN).map((day) => day.key),
+    };
   }
 
   /**
-   * Drop what the sidecar keeps for the day-chats the snapshot no longer
-   * lists — their messages deleted, or now older than the data cutoff — so
-   * neither a clip's retry nor a file's text outlives the day that held it.
+   * Drop what the sidecar keeps for day-chats that no longer exist — their
+   * messages deleted, or now older than the data cutoff — so neither a
+   * clip's retry nor a file's text outlives the day that held it.
    */
-  private forgetVanishedDays(
-    previous: Record<string, string> | undefined,
-    current: Record<string, string>,
-  ): void {
-    if (!previous || !this.hasTranscriptSidecar()) return;
-    const vanished = Object.keys(previous).filter((key) => !(key in current));
-    if (vanished.length === 0) return;
+  private forgetDays(keys: readonly string[]): void {
+    if (keys.length === 0 || !this.hasTranscriptSidecar()) return;
     const cache = this.extractionCache();
-    for (const key of vanished) cache?.forgetDay(key);
+    for (const key of keys) cache?.forgetDay(key);
   }
 
   /**
    * Re-render the day-chats holding a voice clip whose next transcription
    * attempt is due, so a clip is retried on its schedule rather than when its
-   * day happens to change. A day the snapshot no longer lists has nothing
-   * left to retry.
+   * day happens to change. A day that no longer renders, its messages gone,
+   * has nothing left to retry.
    */
   private async rebuildDueTranscriptionDays(
     db: Db,
     cutoffNs: number | null,
-    current: Record<string, string>,
     alreadyEmitted: Set<string>,
   ): Promise<DocumentInput[]> {
     if (!this.transcribeAudio || !this.hasTranscriptSidecar()) return [];
@@ -1407,9 +1864,9 @@ export class AppleIMessageSource {
     const documents: DocumentInput[] = [];
     for (const key of cache.dueDayKeys(Date.now(), MAX_DUE_TRANSCRIPTION_DAYS_PER_RUN)) {
       if (alreadyEmitted.has(key)) continue;
-      const parsed = key in current ? parseDayExternalId(key) : null;
+      const parsed = parseDayExternalId(key);
       const dayDocuments = parsed
-        ? await this.buildDayDocuments(db, parsed.chatIdentifier, parsed.date, null, cutoffNs)
+        ? await this.buildDayDocuments(db, parsed.chatIdentifier, parsed.date, cutoffNs)
         : [];
       // A day that renders nothing has no clip left to retry.
       if (dayDocuments.length === 0) {
@@ -1440,22 +1897,6 @@ export class AppleIMessageSource {
       this.configDir !== undefined &&
       existsSync(join(this.configDir, "apple-imessage", "transcripts.db"))
     );
-  }
-
-  private collectEligibleAttachmentEntries(
-    rows: ReadonlyArray<RawIMessage>,
-    attMap: Map<number, RawIMessageAttachment[]>,
-  ): IMessageAttachmentEntry[] {
-    const carriers = rows.filter((row) => {
-      const parsed = this.parseMessageRow(row, attMap);
-      return parsed !== null && !parsed.tapback;
-    });
-    const entries: IMessageAttachmentEntry[] = [];
-    for (const { raw } of eachAttachmentOnce(carriers, attMap)) {
-      const entry = this.attachmentChildEntry(raw);
-      if (entry) entries.push(entry);
-    }
-    return entries;
   }
 
   /**
@@ -1608,7 +2049,13 @@ export class AppleIMessageSource {
 
         att.transcription = "awaiting";
         try {
-          const data = new Uint8Array(await readFile(filePath));
+          const data = await readIMessageAttachment(filePath, MAX_TRANSCRIBE_AUDIO_BYTES);
+          if (data === null) {
+            cache.recordRejected(cacheKey, dayKey, att.totalBytes, mtimeMs, AUDIO_TOO_LARGE);
+            att.transcription = "audio-too-large";
+            stillRejected.push(cacheKey);
+            continue;
+          }
           const result = await this.transcribeAudio(data, mimeType, {
             context: {
               purpose: "source-audio",
@@ -2010,6 +2457,9 @@ export class AppleIMessageSource {
       log.debug(`Attachment file not found: ${filePath}`);
       return { kind: "read-failed", reason: "download-failed" };
     }
+    if (file.size > this.attachmentConfig.maxSizeBytes) {
+      return { kind: "nothing-to-read", reason: "too-large" };
+    }
 
     const maxTextLength = this.attachmentConfig.maxTextLength;
     const guid = att.guid;
@@ -2025,7 +2475,8 @@ export class AppleIMessageSource {
 
     let result: ExtractionResult | null;
     try {
-      const data = new Uint8Array(await readFile(filePath));
+      const data = await readIMessageAttachment(filePath, this.attachmentConfig.maxSizeBytes);
+      if (data === null) return { kind: "nothing-to-read", reason: "too-large" };
       result = await extract(data, mimeType, { maxTextLength, reportUnconfigured: true });
     } catch (err) {
       // Transient extraction-backend blip → fail the page so it retries,
@@ -2166,15 +2617,29 @@ function oncePerConversation(rows: RawIMessage[]): RawIMessage[] {
   return kept;
 }
 
-function getMaxMessageRowId(db: Db): number {
+/**
+ * The highest message ROWID chat.db has handed out. Messages creates the table
+ * with `AUTOINCREMENT`, so `sqlite_sequence` keeps that number after the newest
+ * message is deleted and a ROWID is never reused; only a database rebuilt or
+ * replaced goes back below it. Without the sequence (a table made without
+ * `AUTOINCREMENT`), the newest ROWID present stands in for it.
+ */
+function messageHighWater(db: Db): number {
+  const newest = getMaxMessageRowId(db);
   try {
-    const row = db.prepare("SELECT COALESCE(MAX(ROWID), 0) as maxRowId FROM message").get() as {
-      maxRowId: number;
-    };
-    return row.maxRowId;
+    const row = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'message'").get() as
+      { seq: number } | undefined;
+    return Math.max(newest, row?.seq ?? 0);
   } catch {
-    return 0;
+    return newest;
   }
+}
+
+function getMaxMessageRowId(db: Db): number {
+  const row = db.prepare("SELECT COALESCE(MAX(ROWID), 0) as maxRowId FROM message").get() as {
+    maxRowId: number;
+  };
+  return row.maxRowId;
 }
 
 function normalizeAssociatedMessageGuid(guid: string | null): string | null {
@@ -2207,6 +2672,22 @@ function rejectedClipOutcome(
     default:
       return assertNever(err.reason);
   }
+}
+
+function pushTo<T>(map: Map<string, T[]>, key: string, value: T): void {
+  const values = map.get(key);
+  if (values) values.push(value);
+  else map.set(key, [value]);
+}
+
+/** Per day-chat, how many of its child documents are photos, videos or PDFs. */
+function mediaDayCounts(inventory: Map<string, IMessageAttachmentEntry[]>): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const [key, entries] of inventory) {
+    const media = entries.filter((entry) => mediaAttachmentNoun(entry.mimeType) !== undefined);
+    if (media.length > 0) counts.set(key, media.length);
+  }
+  return counts;
 }
 
 function dayKeyForRow(row: RawIMessage): string {
@@ -2309,14 +2790,6 @@ function attachmentSignaturePart(att: RawIMessageAttachment): string {
     att.totalBytes,
     attachmentFileSignature(att.filename),
   ].join("\u0000");
-}
-
-/** The content part of a day signature, without its state and names parts. */
-function daySignatureContent(signature: string): string {
-  const ends = [DAY_SIGNATURE_STATE_SEPARATOR, DAY_SIGNATURE_NAMES_SEPARATOR]
-    .map((separator) => signature.indexOf(separator))
-    .filter((index) => index !== -1);
-  return ends.length === 0 ? signature : signature.slice(0, Math.min(...ends));
 }
 
 function parseDayExternalId(externalId: string): { chatIdentifier: string; date: string } | null {

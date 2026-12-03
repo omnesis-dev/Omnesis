@@ -1215,6 +1215,7 @@ describe("the claude and codex clients", () => {
       stdout: JSON.stringify([
         { id: "omnesis@omnesis", scope: "user" },
         { id: "omnesis@omnesis", scope: "project", projectPath: project },
+        { id: "omnesis-watches@omnesis", scope: "user" },
         { id: "weather@other", scope: "user" },
       ]),
     });
@@ -1271,6 +1272,8 @@ describe("the claude and codex clients", () => {
       )
       .map((c) => [...c.argv, ...(c.opts.cwd ? [`(in ${c.opts.cwd})`] : [])]);
     expect(removals).toEqual([
+      // The watches plugin depends on the omnesis plugin, so it goes first.
+      ["claude", "plugin", "uninstall", "omnesis-watches@omnesis", "--scope", "user"],
       ["claude", "plugin", "uninstall", "omnesis@omnesis", "--scope", "user"],
       ["claude", "plugin", "uninstall", "omnesis@omnesis", "--scope", "project", `(in ${project})`],
       ["claude", "mcp", "remove", "omnesis", "--scope", "user"],

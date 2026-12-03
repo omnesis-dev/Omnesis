@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { cognitionSpendDay } from "../brain/storage/spend.js";
+import { LiveMedia, type LiveMediaPeer } from "./live-media.js";
 import {
   callError,
   RealtimeAdmissionError,
@@ -20,7 +21,7 @@ import type { VoiceAgentSession } from "../agent/voice-session.js";
 import type { LiveVoiceUsageSample } from "./live-voice-usage.js";
 
 export interface LiveOffer {
-  sdp: string;
+  transport: "websocket";
   clientSessionId: string;
   conversationId?: string;
   timeZone?: string;
@@ -30,7 +31,7 @@ export interface LiveAnswer {
   conversationId: string;
   model: string;
   backend: string;
-  transport: { type: "webrtc"; sdp: string };
+  transport: { type: "websocket"; path: string; audio: { format: "pcm16"; sampleRate: 24000 } };
   voice: { model: string };
 }
 export interface LiveCallHost {
@@ -55,6 +56,7 @@ export class LiveCall {
   private provider: LiveProviderSession | undefined;
   private pendingProvider: Promise<LiveProviderSession> | undefined;
   private readonly abort = new AbortController();
+  private readonly media = new LiveMedia((error) => this.fail(error));
   private ending: Promise<ReturnType<LiveCall["endResult"]>> | undefined;
   private seconds = 0;
   private confirmed = false;
@@ -151,7 +153,6 @@ export class LiveCall {
       });
       this.pendingProvider = this.host.provider.create(
         {
-          sdp: offer.sdp,
           instructions: LIVE_INSTRUCTIONS,
           input: liveHistory(this.agent.visibleHistory),
           signal: this.abort.signal,
@@ -171,7 +172,11 @@ export class LiveCall {
         conversationId: this.agent.sessionId,
         model: this.agent.model,
         backend: this.agent.backend,
-        transport: { type: "webrtc", sdp: this.provider.sdp },
+        transport: {
+          type: "websocket",
+          path: `/agent/realtime/sessions/${this.id}/media`,
+          audio: { format: "pcm16", sampleRate: 24000 },
+        },
         voice: { model: LIVE_MODEL },
       };
     } catch (error) {
@@ -187,9 +192,32 @@ export class LiveCall {
     }
   }
 
+  attachMedia(peer: LiveMediaPeer): void {
+    if (!this.requireAuthority() || !this.provider)
+      throw new RealtimeAdmissionError(callError("session_not_found"));
+    this.media.attach(peer);
+  }
+
+  receiveMedia(raw: string): void {
+    if (!this.requireAuthority() || !this.provider) return;
+    try {
+      this.provider.send(this.media.receive(raw));
+    } catch (error) {
+      this.fail(
+        error instanceof RealtimeAdmissionError ? error.detail : callError("connection_error"),
+      );
+    }
+  }
+
   ready(): void {
     if (this.phase === "connected") return;
-    if (this.phase !== "connecting" || !this.provider || !this.agent || !this.host.authorized())
+    if (
+      this.phase !== "connecting" ||
+      !this.provider ||
+      !this.agent ||
+      !this.media.connected ||
+      !this.host.authorized()
+    )
       throw new RealtimeAdmissionError(this.failure ?? callError("session_not_found"));
     clearTimeout(this.setupTimer);
     this.phase = "connected";
@@ -210,7 +238,10 @@ export class LiveCall {
       if (!this.ending) this.fail(callError("connection_error"));
       return;
     }
-    if (!this.ending) this.conversation?.receive(event);
+    if (!this.ending && this.requireAuthority()) {
+      this.media.publish(event);
+      this.conversation?.receive(event);
+    }
   }
 
   private requireAuthority(): boolean {
@@ -240,6 +271,7 @@ export class LiveCall {
     clearTimeout(this.lifetime);
     clearInterval(this.authority);
     this.conversation?.stop();
+    this.media.close();
     this.abort.abort();
     this.publish();
     void this.finish().then(resolve, () => {

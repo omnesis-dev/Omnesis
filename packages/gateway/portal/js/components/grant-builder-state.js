@@ -3,6 +3,8 @@
 
 export const SOURCE_MODES = ["all", "allowlist", "denylist"];
 export const CAPABILITIES = ["direct", "answer", "notes"];
+/** The values of an Answer rule's `watches` option; `off` is the default and is never sent. */
+export const WATCH_APPROVAL_MODES = ["off", "policy", "ask"];
 export const DEFAULT_POLICY_FAMILY_ID = "00000000-0000-4000-8000-000000000001";
 const MAX_SOURCE_IDS = 256;
 
@@ -86,12 +88,14 @@ export function normalizeGrantRules(rules = [], fallbackPolicyFamilyId = "") {
     const release = rule.capability === "answer"
       ? normalizeAnswerRelease(rule, fallbackPolicyFamilyId)
       : null;
+    const watches = rule.capability === "answer" ? ruleWatches(rule) : "off";
     normalized[rule.capability] = {
       capability: rule.capability,
       sources: normalizeSources(rule),
       ...(rule.capability === "answer"
         ? {
             release,
+            ...(watches === "off" ? {} : { watches }),
           }
         : {}),
     };
@@ -110,12 +114,14 @@ export function serializeGrantRules(state) {
         sourceIds: uniqueSorted(rule.sources.sourceIds),
       },
     };
+    const watches = capability === "answer" ? ruleWatches(rule) : "off";
     return capability === "answer"
       ? [{
           ...common,
           release: rule.release.mode === "unreviewed"
             ? { mode: "unreviewed" }
             : { mode: "reviewed", policyFamilyId: rule.release.policyFamilyId },
+          ...(watches === "off" ? {} : { watches }),
         }]
       : [common];
   });
@@ -161,6 +167,61 @@ export function readsAnySource(rule, sources) {
   return sources.some((source) => isSourceAllowed(rule, sourceId(source)));
 }
 
+/**
+ * An Answer rule's watches option: whether its connections may keep watches,
+ * and who approves each one. Anything unrecognised, or absent, is `off`.
+ */
+export function ruleWatches(rule) {
+  return WATCH_APPROVAL_MODES.includes(rule?.watches) ? rule.watches : "off";
+}
+
+/** Whether the profile lets its connections keep watches. */
+export function keepsWatches(state) {
+  return ruleWatches(state?.answer) !== "off";
+}
+
+/**
+ * How a profile's watch approval reads in one phrase: who decides each watch
+ * its connections create. Null when watches are off.
+ */
+export function watchesApprovalPhrase(rule) {
+  switch (ruleWatches(rule)) {
+    case "policy":
+      return "Keeps watches your privacy policy allows";
+    case "ask":
+      return "Keeps watches you approve";
+    default:
+      return null;
+  }
+}
+
+/** The Answer rule with its watches option set; `off` removes it. */
+export function withWatches(rule, mode) {
+  const { watches: _previous, ...rest } = rule;
+  return mode === "off" ? rest : { ...rest, watches: mode };
+}
+
+/** Whether Answer reads every source, which keeping watches requires. */
+export function answerReadsEverySource(state) {
+  const sources = state?.answer?.sources;
+  return Boolean(sources) &&
+    (sources.mode === "all" || (sources.mode === "denylist" && sources.sourceIds.length === 0));
+}
+
+/**
+ * Why watches cannot be kept as chosen, or null. A connection learns what a
+ * watch saw only by asking Answer about it, and a watch's evidence cannot be
+ * narrowed to selected sources, so watches need Answer over every source.
+ * The gateway refuses the same combination.
+ */
+export const WATCHES_NEED_ANSWER_MESSAGE =
+  "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer.";
+
+export function watchesError(state) {
+  if (!keepsWatches(state)) return null;
+  return answerReadsEverySource(state) ? null : WATCHES_NEED_ANSWER_MESSAGE;
+}
+
 /** What is wrong with Answer's release — the one fault no source card owns. */
 export function releaseError(state) {
   const answer = state?.answer;
@@ -185,7 +246,7 @@ export function validateGrantRules(state, sources = []) {
       if (error) return error;
     }
   }
-  return releaseError(state);
+  return watchesError(state) ?? releaseError(state);
 }
 
 /** Whether the profile grants anything at all; nothing else means much until it does. */

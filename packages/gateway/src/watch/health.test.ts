@@ -35,6 +35,7 @@ function sourceFiles(dir: string): string[] {
 import {
   ANCHOR_UNMINTED_NOTE,
   driftNote,
+  ANCHOR_CONNECTION_GONE_NOTE,
   ANCHOR_DEVICE_GONE_NOTE,
   HELD_BY_OPERATOR,
   holdUnarmed,
@@ -334,6 +335,11 @@ describe("every note a pause is written with", () => {
       note: ANCHOR_DEVICE_GONE_NOTE,
       cause: "unarmed",
       what: "the device it wakes was unpaired",
+    },
+    {
+      note: ANCHOR_CONNECTION_GONE_NOTE,
+      cause: "unarmed",
+      what: "the connected app it tells lost its access",
     },
     // The one writer whose note is composed rather than named. Its row is here
     // so the note alone decides: the failure record is a second reading of the

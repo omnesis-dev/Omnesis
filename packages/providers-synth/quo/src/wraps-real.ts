@@ -9,7 +9,9 @@
  *
  * The workspace comes from the active universe's
  * `sources/quo-messages/fake-corpus.json`: its organization, numbers,
- * contacts and texts. Texts under `listedLater` are not listed until a test
+ * contacts and texts. Its calls, when the universe has any, come from
+ * `sources/quo-calls/fake-corpus.json`, each with its summary, transcript or
+ * voicemail. Texts under `listedLater` are not listed until a test
  * releases them through {@link getQuoWrapsRealController}, the way Quo lists
  * a new text, or one whose delivery settled late, after a sync has passed.
  */
@@ -21,9 +23,12 @@ import {
   sourceFixtureClock,
 } from "@omnesis/providers-synth-common";
 import { FakeQuo } from "@omnesis/provider-quo/testing";
-import type { FakeMessage } from "@omnesis/provider-quo/testing";
+import type { FakeCall, FakeMessage } from "@omnesis/provider-quo/testing";
 
 const QUO_DESCRIPTOR_ID = "quo-messages";
+const QUO_CALLS_DESCRIPTOR_ID = "quo-calls";
+/** The workspace member every fixture call is answered or placed by, as the texts' `userId`. */
+const MEMBER_ID = "USexample01";
 const FIXTURE_FILE = "fake-corpus.json";
 
 /** The key the twin's context presents; the simulated API knows it. */
@@ -58,6 +63,29 @@ const fixtureSchema = z.object({
   listedLater: z.array(fixtureMessageSchema).default([]),
 });
 
+const fixtureCallSchema = z.object({
+  id: z.string().regex(/^AC[A-Za-z0-9]+$/),
+  direction: z.enum(["incoming", "outgoing"]),
+  status: z.string(),
+  phoneNumberId: z.string(),
+  /** The outside party: the caller of an incoming call. */
+  from: z.string().optional(),
+  /** The outside party: the callee of an outgoing call. */
+  to: z.string().optional(),
+  createdAt: z.iso.datetime(),
+  duration: z.number().int().min(0),
+  summary: z.array(z.string()).optional(),
+  nextSteps: z.array(z.string()).optional(),
+  transcript: z
+    .array(z.object({ speaker: z.string(), member: z.boolean().optional(), text: z.string() }))
+    .optional(),
+  voicemail: z.string().optional(),
+});
+type FixtureCall = z.infer<typeof fixtureCallSchema>;
+
+/** `sources/quo-calls/fake-corpus.json`. */
+const callsFixtureSchema = z.object({ calls: z.array(fixtureCallSchema) });
+
 /** `sources/quo-messages/fake-corpus.json`. */
 export type QuoFakeCorpusFixture = z.infer<typeof fixtureSchema>;
 
@@ -68,6 +96,17 @@ function loadQuoFixture(): QuoFakeCorpusFixture {
     loadSourceFixtureJson(loadActiveUniverse(), QUO_DESCRIPTOR_ID, FIXTURE_FILE),
   );
   return cachedFixture;
+}
+
+/** The universe's calls, or none when it ships no `quo-calls` fixture. */
+function loadCallsFixture(): FixtureCall[] {
+  let raw: unknown;
+  try {
+    raw = loadSourceFixtureJson(loadActiveUniverse(), QUO_CALLS_DESCRIPTOR_ID, FIXTURE_FILE);
+  } catch {
+    return [];
+  }
+  return callsFixtureSchema.parse(raw).calls;
 }
 
 /** True when the active universe ships a Quo workspace. */
@@ -94,6 +133,56 @@ function toMessage(m: FixtureMessage): FakeMessage {
     status: m.status ?? (outgoing ? "delivered" : "received"),
     updatedAt: m.createdAt,
     media: (m.media ?? []).map((item) => ({ url: item.url, type: item.type })),
+  };
+}
+
+/** A fixture call as Quo serves it: settled, answered by the member when it lasted. */
+function toCall(c: FixtureCall, lineNumber: string): FakeCall {
+  const outgoing = c.direction === "outgoing";
+  const outside = (outgoing ? c.to : c.from) ?? "anonymous";
+  const start = Date.parse(c.createdAt);
+  const answered = c.duration > 0;
+  const own = { phoneNumber: lineNumber, actorId: MEMBER_ID };
+  const other = { phoneNumber: outside, actorId: null };
+  return {
+    id: c.id,
+    phoneNumberId: c.phoneNumberId,
+    actorId: MEMBER_ID,
+    direction: c.direction,
+    status: c.status,
+    participants: outgoing ? [own, other] : [other, own],
+    answeredAt: answered ? new Date(start + 5_000).toISOString() : null,
+    answeredBy: answered && !outgoing ? MEMBER_ID : null,
+    initiatedBy: outgoing ? MEMBER_ID : null,
+    completedAt: new Date(start + 5_000 + c.duration * 1000).toISOString(),
+    createdAt: c.createdAt,
+    updatedAt: new Date(start + 5_000 + c.duration * 1000).toISOString(),
+    callRoute: outgoing ? null : "phone-number",
+    duration: c.duration,
+    forwardedFrom: null,
+    forwardedTo: null,
+    aiHandled: null,
+    summary: c.summary
+      ? {
+          status: "completed",
+          type: "human",
+          summary: c.summary,
+          nextSteps: c.nextSteps ?? [],
+          jobs: null,
+          title: null,
+        }
+      : { status: "absent", type: null, summary: null, nextSteps: null, jobs: null, title: null },
+    ...(c.voicemail
+      ? {
+          voicemail: {
+            id: `VM${c.id.slice(2)}`,
+            status: "completed" as const,
+            duration: 15,
+            recordingUrl: null,
+            transcript: c.voicemail,
+          },
+        }
+      : {}),
   };
 }
 
@@ -143,6 +232,24 @@ export function simulatedQuo(): FakeQuo {
   });
   for (const contact of fixture.contacts) fake.addContact(contact);
   for (const message of fixture.messages) fake.add(toMessage(message));
+  // Members are named nowhere in the universe; a transcript names the member's line instead.
+  fake.users.length = 0;
+  for (const call of loadCallsFixture()) {
+    const line = fixture.phoneNumbers.find((n) => n.id === call.phoneNumberId);
+    if (!line)
+      throw new Error(`Quo call fixture ${call.id} names an unknown number ${call.phoneNumberId}`);
+    fake.addCall(toCall(call, line.phoneNumber));
+    if (call.transcript) {
+      fake.setTranscript(
+        call.id,
+        call.transcript.map((t) => ({
+          speaker: t.speaker,
+          actorId: t.member ? MEMBER_ID : null,
+          text: t.text,
+        })),
+      );
+    }
+  }
   server = fake;
   return fake;
 }
@@ -163,7 +270,7 @@ export function unregisterController(sourceId: string): void {
   controllers.delete(sourceId);
 }
 
-/** The controller of a fully qualified `quo-messages:<organization>` source. */
+/** The controller of a fully qualified `quo-messages:<organization>` or `quo-calls:<organization>` source. */
 export function getQuoWrapsRealController(sourceId: string): QuoWrapsRealController | undefined {
   return controllers.get(sourceId);
 }

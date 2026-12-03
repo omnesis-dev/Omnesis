@@ -70,6 +70,20 @@ describe("validateOneDriveCursor", () => {
     expect(validateOneDriveCursor({ phase: "incremental", seen: null })).toBeNull();
     expect(validateOneDriveCursor({ phase: "incremental", seen: { "item-1": 42 } })).toBeNull();
   });
+
+  it("round-trips the optional inventory proof and refuses malformed proof metadata", () => {
+    const cursor: OneDriveCursor = {
+      phase: "incremental",
+      link: "delta",
+      seen: {},
+      inventoryComplete: true,
+      lastSnapshotListedAt: 1_000,
+    };
+    expect(validateOneDriveCursor(cursor)).toEqual(cursor);
+    expect(validateOneDriveCursor({ ...cursor, inventoryComplete: "yes" })).toBeNull();
+    expect(validateOneDriveCursor({ ...cursor, lastSnapshotListedAt: -1 })).toBeNull();
+    expect(validateOneDriveCursor({ ...cursor, lastSnapshotListedAt: Number.NaN })).toBeNull();
+  });
 });
 
 describe("fingerprintDriveItem", () => {
@@ -159,6 +173,38 @@ describe("validateOneDriveCursor — an in-flight re-walk", () => {
       expect(
         validateOneDriveCursor({ phase: "incremental", rewalk }),
         JSON.stringify(rewalk),
+      ).toBeNull();
+    }
+  });
+});
+
+describe("raw membership and import context validation", () => {
+  it("accepts legacy cursors and round trips raw ids independently of fingerprints", () => {
+    const cursor = {
+      phase: "incremental",
+      seen: { imported: "fingerprint" },
+      memberIds: ["imported", "outside-cutoff"],
+      contentCutoff: null,
+    };
+    expect(validateOneDriveCursor(cursor)).toEqual(cursor);
+    expect(
+      validateOneDriveCursor({
+        ...cursor,
+        contentCutoff: 1000,
+        rewalk: { seen: {}, memberIds: ["old"], contentCutoff: 1000, total: 1 },
+      }),
+    ).not.toBeNull();
+  });
+  it("rejects malformed membership or cutoff context on both cursor and partial walk", () => {
+    for (const fields of [
+      { memberIds: "id" },
+      { memberIds: [1] },
+      { contentCutoff: "date" },
+      { contentCutoff: Number.NaN },
+    ]) {
+      expect(validateOneDriveCursor({ phase: "incremental", ...fields })).toBeNull();
+      expect(
+        validateOneDriveCursor({ phase: "incremental", rewalk: { seen: {}, total: 0, ...fields } }),
       ).toBeNull();
     }
   });

@@ -10,14 +10,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -45,8 +42,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.designsystem.components.MembershipRefusalNotice
 import dev.omnesis.android.designsystem.components.OmnesisCard
-import dev.omnesis.android.designsystem.components.StopContributingRow
-import dev.omnesis.android.designsystem.components.SyncProgressIndicator
 import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
@@ -59,7 +54,7 @@ import dev.omnesis.android.setup.notices.toNoticeUi
 import dev.omnesis.android.feature.activitysegments.setup.ActivitySegmentsSetupCopy
 import dev.omnesis.android.feature.activitysegments.setup.openPlayStoreForGms
 import dev.omnesis.android.setup.ui.LocalOpenPhoneSetupStep
-import dev.omnesis.android.setup.ui.SetupWhatsSentDisclosure
+import dev.omnesis.android.setup.ui.SourceSettings
 import dev.omnesis.android.setup.ui.openAppDetailsSettings
 
 /**
@@ -104,93 +99,30 @@ fun ActivitySegmentsSettingsSectionContent(
     onUpdatePlayServices: () -> Unit,
     onDisable: () -> Unit,
     permanentlyDenied: Boolean = false,
+    showDetails: Boolean = false,
 ) {
-    val showingStatus = state.enabled && state.availability == ActivitySegmentsAvailability.Available
-    Column(Modifier.fillMaxWidth()) {
-        Spacer(Modifier.height(OmSpacing.md))
-        SectionLabel("Activity Segments")
-        // A refusal put the switch back off a moment ago: say so above
-        // whichever card follows, or the reason would go with the switch.
-        state.membershipRefusal?.let {
-            MembershipRefusalNotice(it)
-            Spacer(Modifier.height(OmSpacing.sm))
-        }
-        state.membershipPending?.let {
-            MembershipRefusalNotice(it)
-            Spacer(Modifier.height(OmSpacing.sm))
-        }
-        when (state.availability) {
-            // Nothing on this phone can fix a missing or unsupported Play services install.
-            ActivitySegmentsAvailability.NotSupported, ActivitySegmentsAvailability.NotInstalled -> {
-                Text(
-                    "Needs Google Play services, which isn't available on this phone.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = OmTheme.colors.textSecondary,
-                    modifier = Modifier.padding(vertical = OmSpacing.sm),
-                )
+    SourceSettings(
+        title = "Movement", enabled = state.enabled,
+        syncing = state.syncing,
+        pass = state.pass,
+        onEnable = onSetUp, onDisable = onDisable, onSync = onSyncNow,
+        copy = ActivitySegmentsSetupCopy, howItWorks = "Coarse movement periods record when you are still, walking, running, cycling or driving. Location and speed are never collected.", showDetails = showDetails,
+        canEnable = state.availability == ActivitySegmentsAvailability.Available,
+        attention = state.membershipRefusal ?: state.membershipPending,
+        status = { StatusRow(state) },
+        controls = {
+            state.membershipRefusal?.let { MembershipRefusalNotice(it) }
+            state.membershipPending?.let { MembershipRefusalNotice(it) }
+            when (state.availability) {
+                ActivitySegmentsAvailability.NotSupported, ActivitySegmentsAvailability.NotInstalled -> Text("Needs Google Play services, which isn't available on this phone.", color = OmTheme.colors.textSecondary)
+                ActivitySegmentsAvailability.UpdateRequired -> UnavailableCard(onUpdatePlayServices)
+                ActivitySegmentsAvailability.Available -> if (state.enabled) StatusCard(state, onOpenAppSettings)
+                    else if (permanentlyDenied) PermanentlyDeniedCard(onOpenAppSettings)
             }
-            ActivitySegmentsAvailability.UpdateRequired -> UnavailableCard(onUpdatePlayServices)
-            ActivitySegmentsAvailability.Available -> when {
-                showingStatus -> StatusCard(state, onSyncNow, onOpenAppSettings, onDisable)
-                permanentlyDenied -> PermanentlyDeniedCard(onOpenAppSettings)
-                else -> SetUpCard(onSetUp)
-            }
-        }
-        Spacer(Modifier.height(OmSpacing.sm))
-        SetupWhatsSentDisclosure(ActivitySegmentsSetupCopy)
-        if (showingStatus) {
-            Spacer(Modifier.height(OmSpacing.sm))
-            Text(
-                "Coarse movement periods — still, walking, running, cycling, driving. Never " +
-                    "location or speed, just when each kind of movement started and stopped.",
-                style = MaterialTheme.typography.labelMedium,
-                color = OmTheme.colors.textSecondary,
-            )
-        }
-    }
+        },
+    )
 }
 
-/** Opt-in hero card: pitch + Set up. */
-@Composable
-private fun SetUpCard(onSetUp: () -> Unit) {
-    val c = OmTheme.colors
-    val shape = RoundedCornerShape(OmRadius.large)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(Brush.linearGradient(listOf(c.success.copy(alpha = 0.10f), c.bgSecondary)))
-            .border(1.dp, c.success.copy(alpha = 0.35f), shape)
-            .clickable(onClick = onSetUp)
-            .padding(OmSpacing.md),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
-            Icon(Icons.AutoMirrored.Outlined.DirectionsWalk, contentDescription = null, tint = c.success, modifier = Modifier.size(32.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    "Set up Activity Segments",
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
-                    fontWeight = FontWeight.SemiBold,
-                    color = c.textPrimary,
-                )
-                Text(
-                    "Sync this phone's movement periods to your gateway.",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = c.textSecondary,
-                )
-            }
-            Icon(
-                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                contentDescription = null,
-                tint = c.textMuted,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
-}
-
-/** Shown once a permission request has already come back denied and the system dialog won't fire again. */
 @Composable
 private fun PermanentlyDeniedCard(onOpenAppSettings: () -> Unit) {
     val c = OmTheme.colors
@@ -259,38 +191,19 @@ private fun UnavailableCard(onUpdatePlayServices: () -> Unit) {
     }
 }
 
-/** Status summary + the Sync now / re-prompt / stop-contributing action rows. */
+/** Permission remediation controls on the source management page. */
 @Composable
 private fun StatusCard(
     state: ActivitySegmentsViewModel.UiState,
-    onSyncNow: () -> Unit,
     onOpenAppSettings: () -> Unit,
-    onDisable: () -> Unit,
 ) {
+    if (state.hasPermission) return
     val c = OmTheme.colors
     OmnesisCard(padding = OmSpacing.lg) {
-        StatusRow(state)
-        RowDivider()
-        val pass = state.pass
-        if (pass != null || state.syncing) {
-            // A running pass takes the action row's place with its progress. The
-            // pass is this phone's own, so it is known here: a gateway status left
-            // over from a pass that ended without saying so never hides Sync now.
-            SyncProgressIndicator(
-                label = pass?.label,
-                processed = pass?.processed ?: 0,
-                total = pass?.total,
-                modifier = Modifier.fillMaxWidth().padding(vertical = OmSpacing.xs),
-            )
-        } else {
-            ActionRow("Sync now", c.accent, onSyncNow)
-        }
+
         if (!state.hasPermission) {
-            RowDivider()
             ActionRow("Grant permission in Settings", c.accent, onOpenAppSettings)
         }
-        RowDivider()
-        StopContributingRow(onConfirm = onDisable)
     }
 }
 
@@ -307,7 +220,7 @@ private fun StatusRow(state: ActivitySegmentsViewModel.UiState) {
                 Icon(Icons.Outlined.WarningAmber, null, tint = c.warning, modifier = Modifier.size(18.dp))
                 StatusText("Activity recognition permission not granted", c.warning)
             }
-            state.syncing || state.pass != null -> AuthoritativeSyncStatus(sourceSyncStatusSummary(state = "syncing"))
+            state.syncing -> AuthoritativeSyncStatus(sourceSyncStatusSummary(state = "syncing"))
             state.lastResult is ActivitySegmentsSyncCoordinator.SyncResult.Success -> {
                 val n = state.lastResult.processed
                 Icon(Icons.Outlined.CheckCircle, null, tint = c.success, modifier = Modifier.size(18.dp))
@@ -350,17 +263,6 @@ private fun StatusRow(state: ActivitySegmentsViewModel.UiState) {
 @Composable
 private fun StatusText(text: String, color: Color) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
-}
-
-@Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text.uppercase(),
-        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.5.sp),
-        fontWeight = FontWeight.SemiBold,
-        color = OmTheme.colors.textSecondary,
-        modifier = Modifier.padding(top = OmSpacing.sm, bottom = OmSpacing.xs),
-    )
 }
 
 @Composable

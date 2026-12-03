@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import {
   getRecordingRestoreReview,
   mayRequestRecordingReview,
@@ -116,7 +116,8 @@ export function RecordingRestoreReview({ variant = "notice", refreshKey = "" } =
     }
   }
 
-  useEffect(() => {
+  // Layout cleanup: unmount must abort reads and approvals synchronously, before late replies land.
+  useLayoutEffect(() => {
     mounted.current = true;
     lifecycle.current += 1;
     locked.current = false;

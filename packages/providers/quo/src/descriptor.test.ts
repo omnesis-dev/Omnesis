@@ -153,6 +153,17 @@ describe("quo-messages descriptor", () => {
         },
         refusedStateFixtures: ["unreadable", { v: 3 }],
       },
+      "quo-calls": {
+        stateFixtures: {
+          1: {
+            v: 1,
+            watermark: { at: "2026-10-01T09:00:00.000Z", ids: ["ACcall0001"] },
+            walk: { below: { at: "2026-10-05T09:00:00.000Z", ids: ["ACcall0009"] } },
+            pending: [{ id: "ACcall0001", at: "2026-10-01T09:00:00.000Z", hash: "abc123" }],
+          },
+        },
+        refusedStateFixtures: ["unreadable", { v: 2 }],
+      },
     });
     for (const report of reports)
       expect(report.findings, formatConformanceReport(report)).toEqual([]);

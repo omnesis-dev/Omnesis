@@ -23,7 +23,7 @@ export function mountRealtimeRoutes(
   service: RealtimeService,
   upgrade: NodeWebSocket["upgradeWebSocket"],
 ): void {
-  mountLiveVoiceRoutes(app, service.live);
+  mountLiveVoiceRoutes(app, service.live, upgrade);
   app.get("/agent/realtime", scope.admin(), (c) => c.json(service.capability()));
   app.get(
     "/agent/realtime/ws",

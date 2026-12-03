@@ -20,8 +20,8 @@ beforeEach(() => {
   host = parsed.document.querySelector("main") as unknown as HTMLElement;
   router.navigate.mockReset();
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
 });
 

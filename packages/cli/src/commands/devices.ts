@@ -33,6 +33,8 @@ import {
   normalizeEmail,
   normalizePhone,
   readPackageVersion,
+  readWindowsPrivateFileSync,
+  ownedProcessCleanupReceipt,
   writeSecretTextFileSync,
   type ClientVersionState,
   type DiscoveredGateway,
@@ -1406,6 +1408,14 @@ export function readPairingCodeFile(source: string): string {
       EXIT_USER_ERROR,
     );
   };
+  if (process.platform === "win32") {
+    try {
+      return readWindowsPrivateFileSync(path).toString("utf8").trim();
+    } catch (err) {
+      if (ownedProcessCleanupReceipt(err) !== undefined) throw err;
+      return fail((err as NodeJS.ErrnoException).code ?? "unreadable");
+    }
+  }
   // Opened once and checked through the descriptor, so the file that is read
   // is the file that was checked, and a symlink is never followed.
   let fd: number;
@@ -1417,16 +1427,14 @@ export function readPairingCodeFile(source: string): string {
   try {
     const st = fstatSync(fd);
     if (!st.isFile()) fail("not a regular file");
-    if (process.platform !== "win32") {
-      if ((st.mode & 0o077) !== 0) {
-        throw new CliError(
-          `${c.red}${path} is open to other users; a pairing code file must be owner-only (chmod 600 ${path}).${c.reset}`,
-          EXIT_USER_ERROR,
-        );
-      }
-      if (typeof process.getuid === "function" && st.uid !== process.getuid()) {
-        fail("owned by another user");
-      }
+    if ((st.mode & 0o077) !== 0) {
+      throw new CliError(
+        `${c.red}${path} is open to other users; a pairing code file must be owner-only (chmod 600 ${path}).${c.reset}`,
+        EXIT_USER_ERROR,
+      );
+    }
+    if (typeof process.getuid === "function" && st.uid !== process.getuid()) {
+      fail("owned by another user");
     }
     return readFileSync(fd, "utf8").trim();
   } catch (err) {

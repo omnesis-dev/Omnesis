@@ -82,8 +82,7 @@ public final class HealthKitClient: Sendable {
     /// predicate expresses), in `sortDescriptors` order (HealthKit's own
     /// order when nil). Used to rebuild a night's full sleep-stage
     /// picture from a `[noon, noon)` window predicate, independent of
-    /// the anchored cursor driving the per-type sync rotation, and by the
-    /// developer sample probe for the most recent samples of a type.
+    /// the anchored cursor driving the per-type sync rotation.
     public func runSampleQuery(
         type: HKSampleType,
         predicate: NSPredicate?,
@@ -152,13 +151,8 @@ public final class HealthKitClient: Sendable {
     }
 }
 
-/// The one HealthKit capability the developer sample probe needs beyond
-/// reading samples: a request for read access.
-///
-/// Deliberately a single method wide. A caller holding this cannot install
-/// observer queries, turn on background delivery, or reach any persisted
-/// state — so a read-only diagnostic screen cannot start sync-adjacent work
-/// on a device that hosts no Apple Health source.
+/// Read-only HealthKit authorization used by source setup. The interface cannot
+/// install observers, start background delivery, or change persisted source state.
 public protocol HealthReadAuthorizing: Sendable {
     /// Ask the user for read access to `types`. Never requests share
     /// (write) access.

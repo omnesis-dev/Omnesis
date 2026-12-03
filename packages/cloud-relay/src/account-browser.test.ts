@@ -3250,3 +3250,23 @@ test("the invite script stays self-contained when served as one function", async
     }),
   ).not.toThrow();
 });
+
+test("extension sign-in explains independent gateway approval without claiming sign-in happened elsewhere", async () => {
+  const f = setup();
+  f.location.search = "?desktop=b1fba1ce-2398-4c2c-a66b-9044433d1a02";
+  f.session({
+    ...authenticated,
+    pending: {
+      purpose: "desktop-discovery",
+      kind: "browser",
+      deviceName: "Fictional browser",
+      needsProof: false,
+      approvalRequired: true,
+    },
+  });
+  installAccountUI();
+  await f.wait("Return to the extension");
+  expect(f.document.getElementById("account-root")!.textContent).toContain("compare the codes");
+  expect(f.document.getElementById("account-root")!.textContent).not.toContain("different device");
+  expect(f.button("Continue on this device")).toBeDefined();
+});

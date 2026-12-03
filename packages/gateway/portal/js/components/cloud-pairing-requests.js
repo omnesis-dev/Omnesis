@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import {
   askBeforeEveryNewDevice,
   cloudPairingConfig,
@@ -73,7 +73,7 @@ export function CloudPairingRequest({
   const deciding = useRef(false);
   const active = useRef(true);
   const card = useRef(null);
-  useEffect(
+  useLayoutEffect(
     () => () => {
       active.current = false;
     },

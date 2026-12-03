@@ -4,13 +4,25 @@
 import { createLogger } from "@omnesis/core";
 import { SyncError } from "@omnesis/types";
 import {
+  quoCallEnvelopeSchema,
+  quoCallSchema,
+  quoCallTranscriptSchema,
   quoContactSchema,
   quoListEnvelopeSchema,
   quoMessageSchema,
   quoOrganizationSchema,
   quoPhoneNumberSchema,
+  quoUserSchema,
 } from "./schemas.js";
-import type { QuoContact, QuoMessage, QuoOrganization, QuoPhoneNumber } from "./schemas.js";
+import type {
+  QuoCall,
+  QuoCallTranscript,
+  QuoContact,
+  QuoMessage,
+  QuoOrganization,
+  QuoPhoneNumber,
+  QuoUser,
+} from "./schemas.js";
 
 const log = createLogger("provider:quo").child("client");
 
@@ -39,8 +51,10 @@ const SERVER_ERROR_BACKOFF_MS = 1_000;
 const DEFAULT_RATE_LIMIT_MS = 1_000;
 /** Most numbers one contact search may name, and the only page size it accepts. */
 export const QUO_CONTACT_SEARCH_MAX = 50;
-/** Bound on phone-number pages, so a server that never stops paging cannot loop forever. */
+/** Bound on phone-number and user pages, so a server that never stops paging cannot loop forever. */
 const MAX_PHONE_NUMBER_PAGES = 100;
+/** Bound on one call's transcript pages: one transcript per recorded segment. */
+const MAX_TRANSCRIPT_PAGES = 20;
 /** Longest error detail placed in a message. */
 const MAX_DETAIL_LEN = 200;
 
@@ -73,6 +87,27 @@ export interface MessagePage {
   nextCursor: string | null;
 }
 
+/** The optional sections a call can be listed or read with. */
+export type QuoCallInclude = "summary" | "voicemail";
+
+export interface ListCallsParams {
+  /** Inclusive lower bound on `createdAt`. */
+  createdFrom?: string;
+  /** Inclusive upper bound on `createdAt`. */
+  createdTo?: string;
+  /** Quo's `nextCursor` from the previous page of the same query. */
+  after?: string;
+  limit?: number;
+  include?: readonly QuoCallInclude[];
+}
+
+export interface CallPage {
+  calls: QuoCall[];
+  /** Records in the page that did not parse and were left out. */
+  malformed: number;
+  nextCursor: string | null;
+}
+
 const defaultSleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -91,6 +126,13 @@ export class QuoClient {
   private readonly now: () => number;
   private readonly minSpacingMs: number;
   private lastRequestAt = Number.NEGATIVE_INFINITY;
+  /**
+   * The last slot handed out. quo-messages and quo-calls share one client,
+   * and their syncs can overlap: each request waits for the one before it to
+   * take its slot, so two requests never compute their wait from the same
+   * instant and leave together.
+   */
+  private slot: Promise<void> = Promise.resolve();
 
   constructor(apiKey: string, opts: QuoClientOptions = {}) {
     this.apiKey = apiKey;
@@ -176,10 +218,100 @@ export class QuoClient {
     return { messages, malformed, nextCursor: envelope.nextCursor ?? null };
   }
 
+  /**
+   * One page of the organization's calls, newest first. Unlike the message
+   * list, the call list's `createdAt` bounds are inclusive.
+   */
+  async listCalls(params: ListCallsParams, signal?: AbortSignal): Promise<CallPage> {
+    const query = new URLSearchParams({ limit: String(params.limit ?? QUO_PAGE_LIMIT) });
+    if (params.include?.length) query.set("include", params.include.join(","));
+    if (params.createdFrom) query.set("createdAt[gte]", params.createdFrom);
+    if (params.createdTo) query.set("createdAt[lte]", params.createdTo);
+    if (params.after) query.set("after", params.after);
+    const envelope = parseEnvelope(await this.request("/calls", query, signal), "call list");
+    const calls: QuoCall[] = [];
+    let malformed = 0;
+    for (const item of envelope.data) {
+      const parsed = quoCallSchema.safeParse(item);
+      if (parsed.success) calls.push(parsed.data);
+      else malformed++;
+    }
+    return { calls, malformed, nextCursor: envelope.nextCursor ?? null };
+  }
+
+  /** One call, or null when Quo no longer has it (HTTP 404). */
+  async getCall(
+    callId: string,
+    include: readonly QuoCallInclude[],
+    signal?: AbortSignal,
+  ): Promise<QuoCall | null> {
+    const query = new URLSearchParams();
+    if (include.length) query.set("include", include.join(","));
+    const body = await this.request(`/calls/${encodeURIComponent(callId)}`, query, signal, {
+      missingOk: true,
+    });
+    if (body === MISSING) return null;
+    const envelope = quoCallEnvelopeSchema.safeParse(body);
+    const parsed = envelope.success ? quoCallSchema.safeParse(envelope.data.data) : undefined;
+    if (!parsed?.success) throw invalid("call");
+    return parsed.data;
+  }
+
+  /**
+   * Every transcript of one call, oldest segment first, or null when Quo has
+   * none to list for it (HTTP 404). A 403 is thrown as a `permission` error:
+   * transcripts depend on the workspace's plan.
+   */
+  async listCallTranscripts(
+    callId: string,
+    signal?: AbortSignal,
+  ): Promise<QuoCallTranscript[] | null> {
+    const out: QuoCallTranscript[] = [];
+    let after: string | undefined;
+    for (let page = 0; page < MAX_TRANSCRIPT_PAGES; page++) {
+      const query = new URLSearchParams({ limit: String(QUO_PAGE_LIMIT) });
+      if (after) query.set("after", after);
+      const body = await this.request(
+        `/calls/${encodeURIComponent(callId)}/transcripts`,
+        query,
+        signal,
+        { missingOk: true },
+      );
+      if (body === MISSING) return page === 0 ? null : out;
+      const envelope = parseEnvelope(body, "transcript list");
+      for (const item of envelope.data) {
+        const parsed = quoCallTranscriptSchema.safeParse(item);
+        if (parsed.success) out.push(parsed.data);
+      }
+      if (!envelope.nextCursor || envelope.nextCursor === after) return out;
+      after = envelope.nextCursor;
+    }
+    throw new SyncError("unknown", "Quo kept paging one call's transcripts past its safe limit.");
+  }
+
+  /** Every member of the workspace. */
+  async listUsers(signal?: AbortSignal): Promise<QuoUser[]> {
+    const out: QuoUser[] = [];
+    let after: string | undefined;
+    for (let page = 0; page < MAX_PHONE_NUMBER_PAGES; page++) {
+      const query = new URLSearchParams({ limit: String(QUO_PAGE_LIMIT) });
+      if (after) query.set("after", after);
+      const envelope = parseEnvelope(await this.request("/users", query, signal), "user list");
+      for (const item of envelope.data) {
+        const parsed = quoUserSchema.safeParse(item);
+        if (parsed.success) out.push(parsed.data);
+      }
+      if (!envelope.nextCursor || envelope.nextCursor === after) return out;
+      after = envelope.nextCursor;
+    }
+    throw new SyncError("unknown", "Quo kept paging users past its safe page limit.");
+  }
+
   private async request(
     path: string,
     query: URLSearchParams,
     signal: AbortSignal | undefined,
+    opts: { missingOk?: boolean } = {},
   ): Promise<unknown> {
     const qs = query.toString();
     const url = `${this.baseUrl}${path}${qs ? `?${qs}` : ""}`;
@@ -242,16 +374,29 @@ export class QuoClient {
         );
       }
 
+      if (res.status === 404 && opts.missingOk) {
+        await discard(res);
+        return MISSING;
+      }
       throw await clientError(res, path);
     }
   }
 
-  private async pace(): Promise<void> {
-    const wait = this.lastRequestAt + this.minSpacingMs - this.now();
-    if (wait > 0) await this.sleep(wait);
-    this.lastRequestAt = this.now();
+  private pace(): Promise<void> {
+    const turn = this.slot.then(async () => {
+      const wait = this.lastRequestAt + this.minSpacingMs - this.now();
+      if (wait > 0) await this.sleep(wait);
+      this.lastRequestAt = this.now();
+    });
+    // A slot whose wait was rejected (an injected sleep that throws) must not
+    // stop every later request.
+    this.slot = turn.catch(() => undefined);
+    return turn;
   }
 }
+
+/** What `request` answers for a 404 its caller expects. */
+const MISSING = Symbol("missing");
 
 /** A 4xx other than 429, as the error the operator reads. */
 async function clientError(res: Response, path: string): Promise<SyncError> {

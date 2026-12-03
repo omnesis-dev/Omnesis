@@ -35,8 +35,8 @@ beforeEach(() => {
   api.getRecordingRestoreReview.mockResolvedValue(choices);
   api.resumeRecordingRestoreReview.mockResolvedValue({ ...choices, reviewRequired: false });
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });

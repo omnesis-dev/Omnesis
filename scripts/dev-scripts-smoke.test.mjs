@@ -2125,11 +2125,6 @@ describe("release.yml verification permissions", () => {
     const workflow = parse(readFileSync(join(repoRoot, ".github/workflows/release.yml"), "utf8"));
 
     expect(workflow.permissions).toMatchObject({ actions: "read", contents: "read" });
-    const ancestry = workflow.jobs.verify.steps.find(
-      (step) => step.name === "The tagged commit is on main",
-    );
-    expect(ancestry.env.REPOSITORY_TOKEN).toBe("${{ github.token }}");
-    expect(ancestry.run).toContain("extraheader=$auth_header");
     const verdict = workflow.jobs.verify.steps.find(
       (step) => step.name === "Full validation passed at the tagged commit",
     );
@@ -2314,6 +2309,59 @@ describe("release.yml verification permissions", () => {
     expect(notes.env.PACKAGES_PUBLISHED).toBe("${{ needs.verify.outputs.armed }}");
     // github-release.test.mjs covers what the shared module attaches.
     expect(notes.run).toBe("node scripts/release/github-release.mjs release");
+  });
+
+  // A release tag may sit on any branch, and a patch to an older line can be
+  // released after a newer release: it must never move a pointer backwards.
+  it("releases a tag on any branch, moving only the pointers its version earns", async () => {
+    const { parse } = await import("yaml");
+    const workflow = parse(readFileSync(join(repoRoot, ".github/workflows/release.yml"), "utf8"));
+    const verify = workflow.jobs.verify;
+    expect(
+      verify.steps.some((step) => /merge-base|on main/u.test(`${step.name}\n${step.run}`)),
+    ).toBe(false);
+    expect(
+      verify.steps.find((step) => step.uses?.startsWith("actions/checkout@")).with,
+    ).toMatchObject({ "fetch-depth": 0 });
+    // Every pointer is decided from the remote's tags right before the write
+    // that moves it, so a rerun or a release pushed meanwhile is accounted for.
+    const remotePointers =
+      'node scripts/release/highest-version.mjs pointers "$RELEASE_TAG" --remote';
+    expect(JSON.stringify(verify.outputs)).not.toMatch(/npm_dist_tag|line_tag|latest/u);
+
+    const packageSteps = workflow.jobs.packages.steps;
+    for (const [attest, publish] of [
+      [
+        "Re-attest remote tag before configured-registry publication",
+        "Publish to configured registry",
+      ],
+      ["Re-attest remote tag before npmjs publication", "Publish to npmjs with provenance"],
+    ]) {
+      const index = packageSteps.findIndex((entry) => entry.name === publish);
+      const decide = packageSteps[index - 1];
+      expect(decide.name).toBe(attest);
+      expect(decide.run).toContain(remotePointers);
+      expect(decide.run).toContain('echo "NPM_DIST_TAG=$dist_tag" >> "$GITHUB_ENV"');
+      expect(decide.run).toContain('[ -n "$dist_tag" ]');
+      expect(packageSteps[index].run).toContain('--tag "$NPM_DIST_TAG"');
+      expect(packageSteps[index].run).not.toContain("--tag latest");
+    }
+
+    const manifest = workflow.jobs["images-manifest"].steps;
+    const line = manifest.findIndex((step) => step.id === "pointers");
+    expect(manifest[line].run).toContain(remotePointers);
+    expect(line).toBeLessThan(manifest.findIndex((step) => step.id === "meta"));
+    const meta = manifest.find((step) => step.id === "meta").with;
+    expect(meta.tags).toContain(
+      "type=semver,pattern={{major}}.{{minor}},value=${{ env.RELEASE_TAG }},enable=${{ steps.pointers.outputs.line_tag == 'true' }}",
+    );
+    expect(meta.flavor).toBe("latest=false");
+
+    const create = workflow.jobs["github-release"].steps.find(
+      (step) => step.name === "Create the GitHub Release",
+    );
+    expect(create.run).toContain(remotePointers);
+    expect(create.run).toContain('--latest="$latest"');
   });
 });
 
@@ -2739,10 +2787,10 @@ describe("full-validation workflow topology", () => {
     expect(scan.run).toContain("SEMGREP_SEND_METRICS=off");
   });
 
-  it("runs the full suite on every push to main and every pull request into it", () => {
+  it("runs the full suite on every push to main and every pull request into it or a release branch", () => {
     const workflow = workflows["full-validation"];
     expect(workflow.on.push).toEqual({ branches: ["main"] });
-    expect(workflow.on.pull_request).toEqual({ branches: ["main"] });
+    expect(workflow.on.pull_request).toEqual({ branches: ["main", "release/**"] });
     expect(workflow.on.pull_request_target).toBeUndefined();
     expect(workflow.on).toHaveProperty("workflow_dispatch");
     expect(workflow.concurrency["cancel-in-progress"]).toBe(

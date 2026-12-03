@@ -424,38 +424,20 @@ const PATHOLOGICAL: Array<[string, (size: number) => string]> = [
 ];
 
 /**
- * Below this, a run says nothing about its growth: a quadratic pattern takes
- * seconds on these sizes, and a few milliseconds are scheduling noise.
+ * Redacting text twice changes nothing the first pass did not, on input built
+ * to make a pattern backtrack as on any other. Whether a pattern can
+ * backtrack exponentially is checked from its structure, in
+ * `redact-secrets.backtracking.test.ts`: a timing taken here would measure
+ * the host as much as the patterns.
  */
-const FLOOR_MS = 25;
-
-/** The fastest of three runs, which keeps a busy host's pauses out of the ratio. */
-function fastest(text: string): number {
-  let best = Infinity;
-  for (let i = 0; i < 3; i++) {
-    const started = performance.now();
-    redactSecrets(text);
-    best = Math.min(best, performance.now() - started);
-  }
-  return best;
+function expectStable(text: string, label?: string): void {
+  const once = redactSecrets(text);
+  expect(redactSecrets(once), label).toBe(once);
 }
 
-/**
- * Time grows with the text, not faster: four times the input may take at
- * most six times as long. An absolute budget flakes on a loaded host; a ratio
- * of the same input at two sizes does not, and a quadratic pattern shows as a
- * ratio near sixteen. The last term absorbs timer granularity and scheduling
- * noise on inputs that finish in a few milliseconds.
- */
-function expectLinear(build: (size: number) => string): void {
-  const small = fastest(build(N / 4));
-  const large = fastest(build(N));
-  expect(large).toBeLessThanOrEqual(Math.max(FLOOR_MS, 6 * small + 5));
-}
-
-describe("redactSecrets runs in linear time", () => {
+describe("redactSecrets on input built to make a pattern backtrack", () => {
   it.each(PATHOLOGICAL)("%s", (_label, build) => {
-    expectLinear(build);
+    expectStable(build(N));
   });
 
   /** Inputs built at random from the tokens the patterns are made of. */
@@ -515,7 +497,7 @@ describe("redactSecrets runs in linear time", () => {
     ")",
   ];
 
-  it("stays linear on 200 random token mixes", () => {
+  it("is stable on 200 random token mixes", () => {
     let seed = 0x5eed;
     const random = (): number => {
       seed = (seed * 1_103_515_245 + 12_345) & 0x7fffffff;
@@ -526,11 +508,8 @@ describe("redactSecrets runs in linear time", () => {
         { length: 4 + Math.floor(random() * 12) },
         () => TOKENS[Math.floor(random() * TOKENS.length)]!,
       ).join("");
-      const build = (size: number): string =>
-        unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
-      const small = fastest(build(N / 8));
-      const large = fastest(build(N / 2));
-      expect(large, JSON.stringify(unit)).toBeLessThanOrEqual(Math.max(FLOOR_MS, 6 * small + 5));
+      const text = unit.repeat(Math.ceil(N / 2 / unit.length)).slice(0, N / 2);
+      expectStable(text, JSON.stringify(unit));
     }
   }, 120_000);
 });
@@ -571,6 +550,18 @@ describe("windows over long lines", () => {
       }
     },
   );
+
+  it("leaves an assigned value cut by a window boundary to the window that sees it whole", () => {
+    const tooLong = "Ab1".repeat(300);
+    const fits = join("Q7rT2", FILLER);
+    for (const at of [4096 - 100, 4096 - 8, 7680 - 40]) {
+      const pad = "x ".repeat(Math.floor(at / 2));
+      const long = `${pad}password=${tooLong} end`;
+      expect(redactSecrets(long)).toBe(long);
+      const short = `${pad}password=${fits} ${"y ".repeat(2000)}`;
+      expect(redactSecrets(short)).toBe(short.replace(fits, REDACTED_SECRET));
+    }
+  });
 
   it("redacts a long token at the very end of a long line", () => {
     const jwt = longJwt(3_000);

@@ -110,6 +110,10 @@ data class AnalyticsIngestBody(
     val sourceId: String? = null,
     val deletedIds: List<String>? = null,
     val deleteKeyColumn: String? = null,
+    /** Complete current membership, named by the table's declared deletion key. */
+    val presentKeys: List<Map<String, JsonElement>>? = null,
+    /** Identifies one observation across request retries. */
+    val observationId: String? = null,
 )
 
 @Serializable

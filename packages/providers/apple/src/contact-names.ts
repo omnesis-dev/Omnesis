@@ -17,6 +17,7 @@
  */
 
 import {
+  computeContentHash,
   countryNameToISO2,
   createLogger,
   looksLikePhone,
@@ -73,6 +74,23 @@ export class HandleNameIndex {
   get size(): number {
     return this.names.size;
   }
+
+  /**
+   * A digest of every key and the names it is given, so a caller can tell
+   * whether any handle's name may have changed since it last looked. Edits
+   * to a card that name no handle differently leave it as it was.
+   */
+  get fingerprint(): string {
+    this.digest ??= computeContentHash(
+      [...this.names]
+        .map(([key, names]) => `${key}\u0000${[...names].sort().join("\u0000")}`)
+        .sort()
+        .join("\n") + `\nregion:${this.phoneRegion ?? ""}`,
+    );
+    return this.digest;
+  }
+
+  private digest: string | undefined;
 
   /** Number of keys two or more cards give different names. */
   get ambiguousCount(): number {

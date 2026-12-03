@@ -5,7 +5,7 @@ import { html } from "htm/preact";
 import { sourceTypeOf } from "../lib/source-id.js";
 import { sourceIcon, sourceIconResolves, sourceIsExperimental, sourceLabel } from "../lib/format.js";
 import { buildSourceChips, hasSourceFilter, toggleSourceFilter } from "../lib/search-source-filter.js";
-import { useState, useEffect, useRef, useCallback } from "preact/hooks";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "preact/hooks";
 import {
   search,
   getSearchReadiness,
@@ -16,6 +16,7 @@ import {
   searchAgentContext,
   getDocumentSummariesBulk,
 } from "../api.js";
+import { Loading } from "../components/loading.js";
 import { ResultCard } from "../components/result-card.js";
 import { FacetPanel } from "../components/facets.js";
 import { PipelineDebug } from "../components/pipeline-debug.js";
@@ -111,14 +112,11 @@ export function SearchView({ initialQuery = "" } = {}) {
   const [chipInputs, setChipInputs] = useState(null);
   const inputRef = useRef(null);
 
-  // Use a ref to track current state for the unmount cleanup
-  const stateRef = useRef({ query: cached?.query || "", verbose: cached?.verbose || false, results: cached?.results || null, response: cached?.response || null });
-
-  // Keep stateRef in sync with state changes
-  useEffect(() => { stateRef.current.query = query; }, [query]);
-  useEffect(() => { stateRef.current.verbose = verbose; }, [verbose]);
-  useEffect(() => { stateRef.current.results = results; }, [results]);
-  useEffect(() => { stateRef.current.response = response; }, [response]);
+  // The unmount snapshot reads the latest committed search state.
+  const stateRef = useRef({ query, verbose, results, response });
+  useLayoutEffect(() => {
+    stateRef.current = { query, verbose, results, response };
+  }, [query, verbose, results, response]);
 
   // Pick corpus-anchored example values once at mount. Best-effort:
   // any failure leaves `exampleAnchors` null and the help block falls
@@ -160,10 +158,11 @@ export function SearchView({ initialQuery = "" } = {}) {
 
   // Auto-focus search input on mount; restore scroll position from cache
   // Save scroll position + state to sessionStorage on unmount
-  useEffect(() => {
+  useLayoutEffect(() => {
     inputRef.current?.focus();
+    let restoreScrollFrame;
     if (cached?.scrollY != null && (!initialQuery || initialQuery === cached?.query)) {
-      requestAnimationFrame(() => window.scrollTo(0, cached.scrollY));
+      restoreScrollFrame = requestAnimationFrame(() => window.scrollTo(0, cached.scrollY));
     }
     // Backfill people-bubbles when restoring from cache (the bubble
     // map isn't persisted). Fire-and-forget; bubbles are optional.
@@ -176,6 +175,7 @@ export function SearchView({ initialQuery = "" } = {}) {
       }
     }
     return () => {
+      if (restoreScrollFrame !== undefined) cancelAnimationFrame(restoreScrollFrame);
       searchSequence.current++;
       const s = stateRef.current;
       if (s.results) {
@@ -365,11 +365,12 @@ export function SearchView({ initialQuery = "" } = {}) {
         <div class="search-controls">
           <label class="toggle-label">
             <input type="checkbox" checked=${verbose} onChange=${(e) => setVerbose(e.target.checked)} />
-            Verbose
+            Show search diagnostics
           </label>
         </div>
       </form>
 
+      <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">${loading ? "Searching…" : !error && hasSearched ? `${results?.length ?? 0} results found.` : ""}</div>
       <${IndexerWarmingCard} readiness=${readiness} />
 
       ${!loading && error && html`
@@ -382,7 +383,7 @@ export function SearchView({ initialQuery = "" } = {}) {
         </div>
       `}
 
-      ${loading && html`<div class="loading"><span class="spinner"></span> Searching...</div>`}
+      ${loading && html`<${Loading} label="Searching…" />`}
 
       ${!loading && !error && hasSearched && results.length === 0 && html`
         <div class="empty-state">
@@ -392,7 +393,7 @@ export function SearchView({ initialQuery = "" } = {}) {
       `}
 
       ${!loading && !hasSearched && html`
-        <${SearchHelp} anchors=${exampleAnchors} />
+        <${SearchHelp} anchors=${exampleAnchors} onSearch=${(text) => { setQuery(text); doSearch(text, verbose); }} />
       `}
 
       ${!loading && results && results.length > 0 && html`
@@ -474,7 +475,7 @@ function pickPersonEmail(person) {
  * be added over time (negation, `has:`, `is:`, person-graph traversal,
  * etc.).
  */
-function SearchHelp({ anchors }) {
+function SearchHelp({ anchors, onSearch }) {
   const person = anchors?.topPerson ?? null;
   // Pick a one-word name fragment (the people graph does a
   // case-insensitive substring match on `name`-type aliases, so a
@@ -490,9 +491,17 @@ function SearchHelp({ anchors }) {
   const bareType = sourceTypeOf(fullSource) || "gmail";
 
   return html`
-    <div class="empty-state">
-      <h2>Search your data</h2>
-      <p>Type a query and press Enter. Mix plain text with the filter tokens below.</p>
+    <div class="search-start">
+      <h2>Find something in your data</h2>
+      <p>Start with a few words, a person or a date. Use filters when you want to narrow it down.</p>
+      <div class="search-examples">
+        ${[
+          { text: 'after:"last week"', label: "From last week" },
+          { text: `from:${firstName}`, label: `From ${firstName}` },
+          { text: "type:note", label: "Your notes" },
+        ].map((example) => html`<button type="button" class="search-example" onClick=${() => onSearch(example.text)}>${example.label}</button>`)}
+      </div>
+      <details><summary>Search filters and syntax</summary>
       <dl class="syntax-help">
         <dt>from:${firstName}</dt>
         <dd>By sender — name fragment (case-insensitive substring match against the people graph)</dd>
@@ -523,6 +532,7 @@ function SearchHelp({ anchors }) {
         Filters of the same intent OR (<code>from:alice from:bob</code> → either). Different filters AND.
         Boolean operators (<code>AND</code>/<code>OR</code>/<code>NOT</code>) aren't supported — quote a phrase to match it literally.
       </p>
+      </details>
     </div>
   `;
 }

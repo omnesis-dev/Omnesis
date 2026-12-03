@@ -7,6 +7,7 @@
   "incognito": "not_allowed",
   "permissions": [
     "storage",
+    "identity",
     "unlimitedStorage",
     "alarms",
     "scripting",

@@ -45,6 +45,45 @@ class WearCodecTest {
     }
 
     @Test
+    fun released_messages_without_capture_authority_stay_unowned() {
+        val ask = decode("""{"kind":"ask","question":"Original question","ref":"legacy-ask"}""") as AskRequest
+        assertNull(ask.ownerKey)
+        val note = TextNote.of("Original note", captureTime, "legacy-note")
+        assertNull((decode(json(note)) as TextNote).ownerKey)
+        val recording = VoiceRecording("legacy-audio", captureTime, "en-GB").toMetadata()
+        assertNull((decode(json(recording)) as RecordingMetadata).toRecording()!!.ownerKey)
+        val gate = decode("""{"kind":"dictationGate","active":true,"maxAudioBytes":1000,"updatedAt":1}""") as DictationGate
+        assertEquals(false, gate.captureOwnershipSupported)
+        assertNull(gate.ownerKey)
+    }
+
+    @Test
+    fun old_receipts_stay_unversioned_and_new_custody_receipts_round_trip_the_version() {
+        val oldNote = decode("""{"kind":"noteAck","outcome":"saved","ref":"n"}""") as NoteAck
+        val oldRecording = decode("""{"kind":"recordingReceived","ref":"r"}""") as RecordingReceipt
+        assertNull(oldNote.captureOwnershipVersion)
+        assertNull(oldRecording.captureOwnershipVersion)
+        val note = NoteAck.of(NoteOutcome.SAVED, "n")
+        assertEquals(1, note.captureOwnershipVersion)
+        assertEquals(note, decode(json(note)))
+        val recording = RecordingReceipt("r", CAPTURE_OWNERSHIP_VERSION)
+        assertEquals(recording, decode(json(recording)))
+    }
+
+    @Test
+    fun immutable_capture_authority_survives_every_delivery_shape() {
+        val owner = "original-gateway-device"
+        val messages = listOf<WearMessage>(
+            AskRequest("Original question", "ask", ownerKey = owner),
+            TextNote.of("Original note", captureTime, "note", ownerKey = owner),
+            VoiceRecording("audio", captureTime, "en-GB", ownerKey = owner).toMetadata(),
+            DictationGate(true, 1000, 1, captureOwnershipSupported = true, ownerKey = owner),
+            QueuedRelay(AskRequest("Original question", "queued", ownerKey = owner), 1),
+        )
+        messages.forEach { assertEquals(it, decode(json(it))) }
+    }
+
+    @Test
     fun each_kind_has_its_stable_discriminator() {
         val kinds = mapOf(
             AskRequest("q", "r") to "ask",

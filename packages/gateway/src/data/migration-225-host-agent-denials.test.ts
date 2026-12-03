@@ -16,7 +16,14 @@ import { authorizeInteractiveAccess } from "../access/test-utils.js";
 import { createDatabase } from "../db.js";
 import { createHostAgentGrantTables } from "./migration-223-host-agent-grants.js";
 import { allowHostAgentDenials } from "./migration-225-host-agent-denials.js";
-import { LATEST_SCHEMA_VERSION, MIGRATIONS, runMigrations } from "./migrations.js";
+import {
+  KEYED_MIGRATIONS,
+  KEYED_SCHEMA_VERSION,
+  LATEST_SCHEMA_VERSION,
+  LEGACY_SCHEMA_HEAD,
+  MIGRATIONS,
+  runMigrations,
+} from "./migrations.js";
 import type { Db } from "./types.js";
 
 const LIVE = "00000000-0000-4000-8000-0000000000a1";
@@ -404,9 +411,10 @@ describe("a database another build took through 225 with its own step at 224", (
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   // That build recorded its own description at 224 and holds the same host
-  // tables. It opens here at the same version without replaying anything, and
-  // the next migration this build appends still runs on it.
-  it("opens at the same version, keeps its host access, and runs the next migration", () => {
+  // tables, at numbered version 225, from before keyed migrations. It opens
+  // here without replaying anything, switches to keyed migrations, and the
+  // next migration this build appends still runs on it.
+  it("opens without replaying, keeps its host access, and runs the next migration", () => {
     const db = createDatabase(dbPath);
     const level = createAccessLevel(db, {
       name: "Fictional reader",
@@ -437,25 +445,44 @@ describe("a database another build took through 225 with its own step at 224", (
     db.prepare("UPDATE schema_migrations SET description = ? WHERE version = 224").run(
       "a step of the other build's own",
     );
+    // Back to the other build's numbered state: no keyed migrations yet.
+    db.exec("DROP TABLE applied_migrations");
+    db.exec("ALTER TABLE sync_state DROP COLUMN cursor_compat_keys");
+    db.exec("PRAGMA user_version = 225");
     const before = db.prepare("SELECT * FROM access_host_agent_grants ORDER BY id").all();
+    const numberedRunsBefore = db.prepare("SELECT version FROM schema_migrations").all();
     db.close();
 
     const reopened = createDatabase(dbPath);
     try {
-      expect(LATEST_SCHEMA_VERSION).toBe(225);
-      expect(reopened.pragma("user_version", { simple: true })).toBe(225);
+      expect(LEGACY_SCHEMA_HEAD).toBe(225);
+      expect(reopened.pragma("user_version", { simple: true })).toBe(KEYED_SCHEMA_VERSION);
+      expect(reopened.prepare("SELECT version FROM schema_migrations").all()).toEqual(
+        numberedRunsBefore,
+      );
       expect(reopened.prepare("SELECT * FROM access_host_agent_grants ORDER BY id").all()).toEqual(
         before,
       );
-      const ran: number[] = [];
+      expect(
+        reopened
+          .prepare<[], { key: string }>("SELECT key FROM applied_migrations ORDER BY key")
+          .all()
+          .map((row) => row.key),
+      ).toEqual(KEYED_MIGRATIONS.map((m) => m.key).sort());
+      const ran: string[] = [];
       runMigrations(reopened, {
-        migrations: [
-          ...MIGRATIONS,
-          { version: 226, description: "the next migration", up: () => void ran.push(226) },
+        keyed: [
+          ...KEYED_MIGRATIONS,
+          {
+            key: "2099-01-01-the-next-migration",
+            description: "the next migration",
+            invalidatesSourceCursors: false,
+            up: () => void ran.push("next"),
+          },
         ],
       });
-      expect(ran).toEqual([226]);
-      expect(reopened.pragma("user_version", { simple: true })).toBe(226);
+      expect(ran).toEqual(["next"]);
+      expect(reopened.pragma("user_version", { simple: true })).toBe(KEYED_SCHEMA_VERSION);
     } finally {
       reopened.close();
     }

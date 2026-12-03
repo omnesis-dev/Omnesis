@@ -63,6 +63,11 @@ export class QuoContactNames {
     private readonly phoneRegion?: string,
   ) {}
 
+  /** Whether Quo refused a contact search less than an hour ago, so names may be missing. */
+  refusing(): boolean {
+    return this.now() < this.refusedUntil;
+  }
+
   async namesFor(
     phones: Iterable<string>,
     signal?: AbortSignal,

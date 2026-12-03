@@ -4,15 +4,15 @@
 /**
  * Migration 138 introduces the pending-absence ledger and the audit trail for
  * the deletions it eventually authorises. Two properties matter beyond "the
- * tables exist": the migrated shape must equal the head shape a fresh install
- * gets from `runSchemaSetup`, or an upgraded install would behave differently
+ * tables exist": after the remaining migration chain, the migrated shape must
+ * equal a fresh install's head shape, or upgraded installs would behave differently
  * from a new one; and the foreign key must actually cascade, because that is
  * the only thing preventing an absence from outliving its document.
  */
 
 import SqliteDatabase from "better-sqlite3";
 import { describe, expect, test } from "vitest";
-import { MIGRATIONS } from "./migrations.js";
+import { MIGRATIONS, runMigrations } from "./migrations.js";
 import { runSchemaSetup } from "./schema.js";
 import type { Db } from "./types.js";
 
@@ -26,18 +26,6 @@ const TABLES = [
   "snapshot_absence_cascade_outbox",
   "snapshot_absence_deletions",
 ];
-
-/**
- * Objects migration 138 owns; later migrations may add indexes or columns to
- * these tables, which is why the shape below is compared column by column and
- * the upgraded database replays every later step before the comparison.
- */
-const MIGRATION_OBJECTS = new Set([
-  ...TABLES,
-  "idx_document_absence_observations_created",
-  "idx_document_absences_scope",
-  "idx_snapshot_absence_deletions_at",
-]);
 
 function definitionsOf(db: Db): Record<string, string> {
   const rows = db
@@ -60,22 +48,23 @@ function definitionsOf(db: Db): Record<string, string> {
       )
       .join("; ");
   return Object.fromEntries(
-    rows
-      .filter((row) => MIGRATION_OBJECTS.has(row.name))
-      .map((row) => [
-        row.name,
-        row.type === "table" ? columns(row.name) : row.sql.replace(/\s+/g, " ").trim(),
-      ]),
+    rows.map((row) => [
+      row.name,
+      row.type === "table" ? columns(row.name) : row.sql.replace(/\s+/g, " ").trim(),
+    ]),
   );
 }
 
-/** The steps that shape these tables, in order: 138 creates them, 151 widens one. */
-const SHAPING_MIGRATIONS = [138, 151];
-
+/** Isolate the ledger's historical shape while retaining every other migration prerequisite. */
 function upgradeFrom138(db: Db): void {
-  for (const version of SHAPING_MIGRATIONS) {
-    MIGRATIONS.find((candidate) => candidate.version === version)!.up(db);
-  }
+  runSchemaSetup(db);
+  runMigrations(db, {
+    migrations: MIGRATIONS.filter((step) => step.version < 138),
+    keyed: [],
+  });
+  expect(db.pragma("user_version", { simple: true })).toBe(137);
+  for (const table of TABLES) db.exec(`DROP TABLE ${table}`);
+  runMigrations(db);
 }
 
 describe("migration 138", () => {
@@ -106,13 +95,11 @@ describe("migration 138", () => {
 
   test("the migrated shape equals the shape a fresh install is created with", () => {
     const migrated = new SqliteDatabase(":memory:") as unknown as Db;
-    migrated.exec(
-      "CREATE TABLE documents (id TEXT PRIMARY KEY, provider_id TEXT NOT NULL, source_id TEXT NOT NULL, external_id TEXT NOT NULL, stream_id TEXT NOT NULL DEFAULT '')",
-    );
     upgradeFrom138(migrated);
 
     const fresh = new SqliteDatabase(":memory:") as unknown as Db;
     runSchemaSetup(fresh);
+    runMigrations(fresh);
 
     expect(definitionsOf(migrated)).toEqual(definitionsOf(fresh));
   });

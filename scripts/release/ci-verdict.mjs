@@ -8,7 +8,10 @@
  * The evidence is the repository's own `full-validation` workflow runs for
  * that commit. Only a scheduled run or an explicit all-lanes manual dispatch
  * counts: push and Linux-only manual runs omit macOS, and a pull-request run
- * validates a merge commit, not the commit being released.
+ * validates a merge commit, not the commit being released. The schedule runs
+ * on `main` alone, so a release commit on another branch is validated by a
+ * dispatch on that branch; a dispatch counts on any ref, since what it proves
+ * is bound to the exact commit, not to the branch it ran on.
  */
 
 /** The dispatch's run name records whether macOS was included. */
@@ -20,8 +23,10 @@ function isFullRun(run) {
   );
 }
 
-/** The command that starts a fresh full validation of the current `main`. */
-export const RERUN_COMMAND = "gh workflow run full-validation.yml --ref main";
+/** The command that starts a full validation of the tip of `ref`. */
+export function rerunCommand(ref = "main") {
+  return `gh workflow run full-validation.yml --ref ${ref}`;
+}
 
 export function fullCiVerdict(runs, targetSha) {
   const own = (runs ?? [])
@@ -55,9 +60,10 @@ async function readStdin() {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-// Reads the GitHub API's workflow-runs listing on stdin.
+// `ci-verdict.mjs <sha> [<ref>]` reads the GitHub API's workflow-runs listing
+// on stdin; `<ref>` names the branch the rerun command should validate.
 if (import.meta.main) {
-  const targetSha = process.argv[2];
+  const [targetSha, ref] = process.argv.slice(2);
   let listing;
   try {
     listing = JSON.parse(await readStdin());
@@ -67,6 +73,8 @@ if (import.meta.main) {
   }
   const verdict = fullCiVerdict(listing.workflow_runs, targetSha);
   console.log(formatVerdict(verdict));
-  if (!verdict.ok) console.log(`Validate the commit with: ${RERUN_COMMAND}`);
+  if (!verdict.ok) {
+    console.log(`Validate the commit with: ${rerunCommand(ref ?? "<branch carrying the commit>")}`);
+  }
   process.exit(verdict.ok ? 0 : 1);
 }

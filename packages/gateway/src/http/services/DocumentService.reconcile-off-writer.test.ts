@@ -22,7 +22,12 @@ import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { SCOPE_WRITE_ALL, SourceId, type DocumentInput } from "@omnesis/types";
-import { bumpWipeEpoch, countPendingAbsences } from "../../db.js";
+import {
+  recordDeletionClaims,
+  recordPresenceClaims,
+} from "../../data/repositories/ReplicaDeletionClaimRepository.js";
+import { planRestorerSnapshot } from "../../absence/restorer-snapshot.js";
+import { upsertDocuments, bumpWipeEpoch, countPendingAbsences } from "../../db.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { getActivePriority, runWithPriority } from "../../priority.js";
 import {
@@ -34,6 +39,7 @@ import { markSourceRemoved } from "../../data/repositories/SourceRepository.js";
 import { directWriteGate, type WriteGate } from "../../write-gate.js";
 import { DocumentService } from "./DocumentService.js";
 import { EventService } from "./EventService.js";
+import type { OmnesisConfig } from "@omnesis/config";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
@@ -77,6 +83,7 @@ interface SpiedCalls {
 
 function makeService(opts: {
   ioGate: boolean;
+  config?: OmnesisConfig;
   afterCompute?: (plan: SnapshotAbsencePlan) => void | Promise<void>;
 }): {
   service: DocumentService;
@@ -112,11 +119,16 @@ function makeService(opts: {
     },
   };
   const service = new DocumentService({
+    config: opts.config,
     db,
     writeGate: spied,
     events: new EventService(db, undefined, false),
     ioGate: opts.ioGate
       ? {
+          restorerSnapshot: async (...args) => {
+            calls.sequence.push("restorerSnapshot");
+            return planRestorerSnapshot(db, ...args);
+          },
           snapshotAbsencePlan: async (
             providerId,
             sourceId,
@@ -184,6 +196,31 @@ afterEach(() => {
 });
 
 describe("upsertWithCursor snapshot reconcile off the writer", () => {
+  test("the service preserves complete-inventory certification at the absence-plan boundary", async () => {
+    const planned = vi.fn();
+    const { service } = makeService({
+      ioGate: true,
+      afterCompute: planned,
+      config: { sources: { default: { maxAge: "1d" } } },
+    });
+    // Existing history predates the current import-only window.
+    upsertDocuments(db, [doc("retained")]);
+    expect(survivingExternalIds()).toEqual(["retained"]);
+    await service.upsertWithCursor({
+      callerScopes: [SCOPE_WRITE_ALL],
+      body: {
+        providerId: "google",
+        sourceId: "gmail",
+        presentExternalIds: [],
+        membershipCoverage: "all-history",
+        cursor: {},
+        hasMore: false,
+      },
+    });
+    expect(planned).toHaveBeenCalledOnce();
+    expect(countPendingAbsences(db)).toBe(1);
+  });
+
   test("a removed page stops before authority refresh or writes while preserving scope checks", async () => {
     const { service, calls } = makeService({ ioGate: true });
     markSourceRemoved(db, SourceId("gmail"));
@@ -612,3 +649,171 @@ describe("the /documents/reconcile endpoint", () => {
     expect(survivingExternalIds()).toEqual(["a", "b", "c"]);
   });
 });
+
+test.each([true, false])(
+  "standalone snapshot preserves history outside the configured import window (IO gate %s)",
+  async (ioGate) => {
+    const { service } = makeService({ ioGate, config: { sources: { default: { maxAge: "1d" } } } });
+    upsertDocuments(db, [doc("retained-old")]);
+    await service.reconcile("google", "gmail", []);
+    expect(countPendingAbsences(db)).toBe(0);
+    expect(survivingExternalIds()).toEqual(["retained-old"]);
+  },
+);
+
+test("cursor-page snapshots receive the import-window guard off the writer", async () => {
+  const { service, calls } = makeService({
+    ioGate: true,
+    config: { sources: { default: { maxAge: "1d" } } },
+  });
+  upsertDocuments(db, [doc("retained-old")]);
+  await service.upsertWithCursor({
+    callerScopes: [SCOPE_WRITE_ALL],
+    body: {
+      providerId: "google",
+      sourceId: "gmail",
+      documents: [],
+      cursor: {},
+      hasMore: false,
+      presentExternalIds: [],
+    },
+  });
+  expect(calls.upsertWithCursorArgs.at(-1)?.absencePlan?.importWindow?.cutoff).not.toBeNull();
+  expect(countPendingAbsences(db)).toBe(0);
+});
+
+test("a replicated cursor page projects restorer protection through IO and treats its arrivals as present", async () => {
+  const { service, calls } = makeService({ ioGate: true });
+  await seed(service, ["arriving", "absent"]);
+  recordDeletionClaims(db, "google", "gmail", "member-a", ["arriving", "absent"], 1);
+  recordPresenceClaims(db, "google", "gmail", "member-b", ["arriving", "absent"], 2);
+  const page = {
+    callerScopes: [SCOPE_WRITE_ALL],
+    replicaClaimDeviceId: "member-b",
+    body: {
+      providerId: "google",
+      sourceId: "gmail",
+      documents: [doc("arriving")],
+      presentExternalIds: [],
+      membershipCoverage: "all-history" as const,
+      observationId: "cursor-snapshot",
+      hasMore: false,
+      cursor: { page: 2 },
+    },
+  };
+  await service.upsertWithCursor(page);
+  await service.upsertWithCursor({
+    ...page,
+    body: { ...page.body, membershipCoverage: undefined },
+  });
+  expect(
+    db
+      .prepare("SELECT count(*) AS n FROM replica_snapshot_observations WHERE observation_id = ?")
+      .get("cursor-snapshot"),
+  ).toEqual({ n: 1 });
+  expect(calls.sequence).toContain("restorerSnapshot");
+  const claims = db
+    .prepare(
+      "SELECT external_id, omissions FROM replica_deletion_claims WHERE device_id='member-b' ORDER BY external_id",
+    )
+    .all();
+  expect(claims).toEqual([
+    { external_id: "absent", omissions: 1 },
+    { external_id: "arriving", omissions: 0 },
+  ]);
+});
+
+test("a standalone replicated snapshot projects through IO after its absence write", async () => {
+  const { service, calls } = makeService({ ioGate: true });
+  await seed(service, ["named", "absent"]);
+  recordDeletionClaims(db, "google", "gmail", "member-a", ["named", "absent"], 1);
+  recordPresenceClaims(db, "google", "gmail", "member-b", ["named", "absent"], 2);
+  calls.sequence.length = 0;
+  await service.reconcile(
+    "google",
+    "gmail",
+    ["named"],
+    undefined,
+    false,
+    "",
+    "",
+    "fixture-snapshot",
+    "member-b",
+  );
+  expect(calls.sequence).toEqual(["applySnapshotAbsencePlan", "restorerSnapshot"]);
+  expect(
+    db
+      .prepare("SELECT count(*) AS n FROM replica_snapshot_observations WHERE observation_id = ?")
+      .get("fixture-snapshot"),
+  ).toEqual({ n: 1 });
+  expect(
+    db
+      .prepare(
+        "SELECT external_id, omissions FROM replica_deletion_claims WHERE device_id='member-b' ORDER BY external_id",
+      )
+      .all(),
+  ).toEqual([
+    { external_id: "absent", omissions: 1 },
+    { external_id: "named", omissions: 0 },
+  ]);
+});
+
+test.each(["cursor", "standalone"] as const)(
+  "partition certification judges only its covered old restorer omissions (%s)",
+  async (mode) => {
+    const { service } = makeService({
+      ioGate: true,
+      config: { sources: { default: { maxAge: "1d" } } },
+    });
+    const ids = ["complete", "windowed", "unread"];
+    upsertDocuments(
+      db,
+      ids.map((id) => ({ ...doc(id), partitionKey: id })),
+    );
+    recordDeletionClaims(db, "google", "gmail", "member-a", ids, 1);
+    recordPresenceClaims(db, "google", "gmail", "member-b", ids, 2);
+    if (mode === "cursor")
+      await service.upsertWithCursor({
+        callerScopes: [SCOPE_WRITE_ALL],
+        replicaClaimDeviceId: "member-b",
+        body: {
+          providerId: "google",
+          sourceId: "gmail",
+          cursor: {},
+          hasMore: false,
+          observationId: "partition-observation",
+          presentClaims: [
+            { partition: "complete", ids: [], membershipCoverage: "all-history" },
+            { partition: "windowed", ids: [] },
+          ],
+        },
+      });
+    else
+      await service.reconcile(
+        "google",
+        "gmail",
+        [],
+        undefined,
+        false,
+        "",
+        "",
+        "partition-observation",
+        "member-b",
+        ["complete", "windowed"],
+        undefined,
+        undefined,
+        ["complete"],
+      );
+    expect(
+      db
+        .prepare(
+          "SELECT external_id, omissions FROM replica_deletion_claims WHERE device_id = 'member-b' ORDER BY external_id",
+        )
+        .all(),
+    ).toEqual([
+      { external_id: "complete", omissions: 1 },
+      { external_id: "unread", omissions: 0 },
+      { external_id: "windowed", omissions: 0 },
+    ]);
+  },
+);

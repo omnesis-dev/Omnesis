@@ -207,6 +207,11 @@
       "device": "macbook"
     },
     {
+      "descriptorId": "quo-calls",
+      "accountIds": ["ORexample01"],
+      "device": "macbook"
+    },
+    {
       "descriptorId": "kondo",
       "accountIds": ["900000101"],
       "device": "macbook"

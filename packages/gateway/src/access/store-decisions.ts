@@ -20,6 +20,7 @@ import {
   uniqueLiveName,
 } from "./store-level-writes.js";
 import {
+  addsWatchesWhileLabOff,
   normalizeGrantRules,
   readLevelRuleInputs,
   type StoredGrantRules,
@@ -189,6 +190,7 @@ function createDecisionLevel(
   } catch {
     throw new DecisionRefusedError("invalid-selection");
   }
+  if (addsWatchesWhileLabOff(db, rules, [])) throw new DecisionRefusedError("invalid-selection");
   let levelId: string;
   try {
     levelId = insertLevel(db, name, rules, actorTokenId, now).id;
@@ -287,6 +289,7 @@ export function resolveSelection(
   if (levelId === undefined) {
     const rules = normalizeGrantRules(selection.rules);
     validateGrantRuleReferences(db, rules);
+    if (addsWatchesWhileLabOff(db, rules, [])) throw new DecisionRefusedError("invalid-selection");
     levelId = insertLevel(
       db,
       uniqueLiveName(db, "access_levels", principalName),

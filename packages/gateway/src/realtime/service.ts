@@ -93,6 +93,7 @@ export interface RealtimeConnection {
   fail(reason: "invalid_client_event" | "client_socket_error"): void;
 }
 export interface RealtimeDeps {
+  isEnabled?(): boolean;
   getConfig(): OmnesisConfig;
   getApiKey(backend: string): string | undefined;
   getAgent(): AgentService | undefined;
@@ -164,7 +165,7 @@ export class RealtimeService {
   }
 
   private backend(): string | undefined {
-    if (this.disposing) return undefined;
+    if (this.disposing || !this.deps.isEnabled?.()) return undefined;
     return realtimeBackend(this.deps.getConfig(), (name) => this.deps.getApiKey(name));
   }
 

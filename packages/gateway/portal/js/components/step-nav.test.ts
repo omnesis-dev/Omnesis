@@ -15,8 +15,8 @@ beforeEach(() => {
   vi.stubGlobal("window", dom.window);
   host = dom.document.querySelector("main") as unknown as HTMLElement;
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
 });
 

@@ -4,6 +4,7 @@
 import JSZip from "jszip";
 import { DOMParser } from "linkedom";
 import { createLogger } from "@omnesis/core";
+import { normalizeExtractedText as normalizeText } from "./normalize-extracted-text.js";
 import type { ExtractionResult } from "./types.js";
 
 const log = createLogger("attachments:opendocument");
@@ -270,16 +271,6 @@ function elementTag(element: Element): string {
 function csvCell(value: string): string {
   const normalized = value.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
   return /[",\n]/.test(normalized) ? `"${normalized.replace(/"/g, '""')}"` : normalized;
-}
-
-function normalizeText(text: string): string {
-  return text
-    .replace(/\u0000/g, "")
-    .replace(/\r\n/g, "\n")
-    .replace(/\r/g, "\n")
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
 }
 
 function clipText(text: string, maxLen: number): ExtractionResult | null {

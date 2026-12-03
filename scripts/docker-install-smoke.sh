@@ -215,6 +215,33 @@ step "install.sh --docker"
 "${omnesis_env[@]}" sh "$REPO/scripts/install.sh" \
   --docker --no-model --no-keyring --version "$TAG_A" --port "$GATEWAY_PORT" 2>&1 | tee "$WORK/install.out"
 
+# Probe the real optional native dependency as the generated service's host
+# uid. Health alone never exercises Whisper's import-time HOME cache creation.
+for service in gateway collector; do
+  docker compose -f "$COMPOSE_FILE" exec -T "$service" node --input-type=module -e '
+    import assert from "node:assert/strict";
+    import { mkdirSync, statSync } from "node:fs";
+    import { createRequire } from "node:module";
+    import { join } from "node:path";
+    import { homedir } from "node:os";
+    assert.equal(statSync(homedir()).uid, process.getuid());
+    assert.equal(statSync(homedir()).mode & 0o777, 0o700);
+    mkdirSync(join(homedir(), ".smart-whisper", "models"), { recursive: true });
+    let installed = true;
+    try { createRequire(import.meta.url).resolve("smart-whisper"); }
+    catch (error) {
+      if (error.code !== "MODULE_NOT_FOUND") throw error;
+      installed = false;
+      process.stdout.write("Whisper optional package absent; writable home verified\n");
+    }
+    if (installed) {
+      const { Whisper } = await import("smart-whisper");
+      assert.equal(typeof Whisper, "function");
+    }
+  '
+done
+ok "private writable homes and installed Whisper runtimes work under the host uid"
+
 # Compose's own pull progress, written anywhere but a terminal, is a line per
 # layer per state change; the installer prints one line per image instead. The
 # one-shot containers the CLI and the socket probe run in are created quietly.

@@ -3,7 +3,12 @@
 
 import { join } from "node:path";
 import { rmSync } from "node:fs";
-import { DEFAULT_CONFIG_DIR, createLogger, resolveAttachmentConfig } from "@omnesis/core";
+import {
+  DEFAULT_CONFIG_DIR,
+  createLogger,
+  ownedProcessCleanupReceipt,
+  resolveAttachmentConfig,
+} from "@omnesis/core";
 import { defineSource } from "@omnesis/source-sdk";
 import { SyncError } from "@omnesis/types";
 import { whatsappStateSpec } from "./state.js";
@@ -208,62 +213,95 @@ export default defineSource<WhatsAppSyncCursor>({
     // state, and passes it on as the keyring root; handing it the state dir
     // would nest those one level deeper and break every secret lookup.
     const provider = new WhatsAppProvider(accountId, host?.configDir);
-    await provider.initialize();
+    try {
+      await provider.initialize();
 
-    // A link WhatsApp refused stays down across a restart: no connection is
-    // attempted until the owner links the device again.
-    const refusal = await provider.persistedRefusal();
-    if (refusal) throw new SyncError("auth", refusal);
-    if (!(await provider.isAuthenticated())) {
-      throw new Error(`WhatsApp account ${accountId} has invalid credentials`);
-    }
+      // A link WhatsApp refused stays down across a restart: no connection is
+      // attempted until the owner links the device again.
+      const refusal = await provider.persistedRefusal();
+      if (refusal) throw new SyncError("auth", refusal);
+      if (!(await provider.isAuthenticated())) {
+        throw new Error(`WhatsApp account ${accountId} has invalid credentials`);
+      }
 
-    log.info(`Connecting WhatsApp account: ${accountId}`);
-    await provider.authenticate();
+      log.info(`Connecting WhatsApp account: ${accountId}`);
+      await provider.authenticate();
 
-    const attachmentConfig = resolveAttachmentConfig(sourceConfig, { defaultEnabled: true });
+      const attachmentConfig = resolveAttachmentConfig(sourceConfig, { defaultEnabled: true });
 
-    const source = new WhatsAppMessagesSource(provider.getStore(), accountId, {
-      dataCutoff,
-      attachmentConfig,
-      extractAttachment: host?.extractAttachment,
-      transcribeAudio: host?.transcribeAudio,
-      isTranscriptionVocabularyEnabled: host?.isTranscriptionVocabularyEnabled,
-      downloadMedia: provider.getMediaDownloader(),
-      onConnectionError: (handler) => provider.onConnectionError(handler),
-      offConnectionError: (handler) => provider.offConnectionError(handler),
-      connectionFailure: () => provider.connectionFailure(),
-    });
+      const source = new WhatsAppMessagesSource(provider.getStore(), accountId, {
+        dataCutoff,
+        attachmentConfig,
+        extractAttachment: host?.extractAttachment,
+        transcribeAudio: host?.transcribeAudio,
+        isTranscriptionVocabularyEnabled: host?.isTranscriptionVocabularyEnabled,
+        downloadMedia: provider.getMediaDownloader(),
+        onConnectionError: (handler) => provider.onConnectionError(handler),
+        offConnectionError: (handler) => provider.offConnectionError(handler),
+        connectionFailure: () => provider.connectionFailure(),
+      });
 
-    return {
-      // Surface the icon at the runtime instance level. The collector
-      // only ships instance-level icons (`SourceInstance.icon`) up to
-      // the gateway's `sync_state.icon` column — descriptor-level icons
-      // are visible only to the source picker. Same fix shape as
-      // `notion-source-icon-missing-in-portal` (commit 0f3849f).
-      icon: {
-        sfSymbol: "message.fill",
-        color: "#25D366",
-        bgColor: "#12251C",
-        url: whatsappIconUrl,
-      },
-      sync: (cursor, opts) => source.sync(cursor, opts) as Promise<SyncResult<WhatsAppSyncCursor>>,
-      credentialState: () => provider.credentialState(),
-      probeLocalStores: async ({ signal }: { signal: AbortSignal }) => [
-        await inspectMessageStore(
-          join(host?.configDir ?? DEFAULT_CONFIG_DIR, "whatsapp", accountId),
-          signal,
-        ),
-      ],
-      onPushEvent: (cb: () => void) => source.onPushEvent(cb),
-      onSourceError: (cb: (error: string) => void) => source.onSourceError(cb),
-      onResync: () => source.onResync(),
-      importHistory: (values, callbacks) => provider.importHistory(values, callbacks),
-      suspend: () => provider.suspend(),
-      resume: () => provider.resume(),
-      async dispose() {
+      return {
+        // Surface the icon at the runtime instance level. The collector
+        // only ships instance-level icons (`SourceInstance.icon`) up to
+        // the gateway's `sync_state.icon` column — descriptor-level icons
+        // are visible only to the source picker. Same fix shape as
+        // `notion-source-icon-missing-in-portal` (commit 0f3849f).
+        icon: {
+          sfSymbol: "message.fill",
+          color: "#25D366",
+          bgColor: "#12251C",
+          url: whatsappIconUrl,
+        },
+        sync: (cursor, opts) =>
+          source.sync(cursor, opts) as Promise<SyncResult<WhatsAppSyncCursor>>,
+        credentialState: () => provider.credentialState(),
+        probeLocalStores: async ({ signal }: { signal: AbortSignal }) => [
+          await inspectMessageStore(
+            join(host?.configDir ?? DEFAULT_CONFIG_DIR, "whatsapp", accountId),
+            signal,
+          ),
+        ],
+        onPushEvent: (cb: () => void) => source.onPushEvent(cb),
+        onSourceError: (cb: (error: string) => void) => source.onSourceError(cb),
+        onResync: () => source.onResync(),
+        importHistory: (values, callbacks) => provider.importHistory(values, callbacks),
+        suspend: () => provider.suspend(),
+        resume: () => provider.resume(),
+        async dispose() {
+          await provider.disconnect();
+        },
+      };
+    } catch (error) {
+      // The factory owns the provider until it returns a disposable source.
+      // Even a refusal has opened the message-store database in its constructor.
+      const failures: unknown[] = [error];
+      try {
         await provider.disconnect();
-      },
-    };
+      } catch (cleanupError) {
+        failures.push(cleanupError);
+      }
+      if (failures.length > 1) {
+        const combined = new AggregateError(
+          failures,
+          "WhatsApp source creation and cleanup failed",
+          { cause: error },
+        );
+        const creationReceipt = ownedProcessCleanupReceipt(error);
+        const cleanupReceipt = ownedProcessCleanupReceipt(failures[1]);
+        // Terminal cleanup uncertainty dominates independently pending work.
+        const receipt =
+          creationReceipt && !creationReceipt.pending
+            ? creationReceipt
+            : (cleanupReceipt ?? creationReceipt);
+        throw receipt
+          ? Object.assign(combined, {
+              cleanupFailure: receipt.failure,
+              cleanupPending: receipt.pending,
+            })
+          : combined;
+      }
+      throw error;
+    }
   },
 });

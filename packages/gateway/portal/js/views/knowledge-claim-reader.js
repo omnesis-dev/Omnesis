@@ -38,8 +38,9 @@ export function KnowledgeClaimReader({ node, references = EMPTY_REFERENCES, onCl
       current?.target.contains(document.activeElement) || popup.current?.contains(document.activeElement) ? current : null,
     ), 180);
   }
+  // Reset stale markup before the new page can receive hover or focus.
+  useLayoutEffect(() => { close(); }, [rendered]);
   useEffect(() => {
-    close();
     const escape = (event) => {
       if (event.key !== "Escape" || !currentPreview.current) return;
       event.stopPropagation();

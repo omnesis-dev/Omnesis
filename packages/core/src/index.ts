@@ -337,6 +337,7 @@ export {
   type CompatManifest,
   type StoreCompat,
   type StorePolicy,
+  type KeyedMigrationsCompat,
   type HttpApiCompat,
   type ClientCompat,
 } from "./compat.js";

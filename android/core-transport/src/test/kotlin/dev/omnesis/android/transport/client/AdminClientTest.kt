@@ -1451,10 +1451,11 @@ class AdminClientTest {
                 """{"approval":{"id":"approval-example","subscriptionId":"subscription-example","workflowHandle":"workflow-example","integration":{"displayName":"OpenClaw","source":"token"},"status":"pending","interpretedCondition":{"summary":"A fictional update requests a decision","pushDetail":"existence"},"interpretation":{"summary":"A fictional update requests a decision","pushDetail":"existence"},"workflowId":"workflow-example","integrationDeviceId":"integration-device-example","integrationDevice":{"id":"integration-device-example","name":"Fictional OpenClaw integration","kind":"agent"},"workflow":{"id":"workflow-example","name":"Fictional workflow","purpose":"Review invented project updates"},"revisionId":"revision-example","revision":1,"createdAt":100,"expiresAt":200,"condition":{"kind":"natural-language","description":"A fictional condition"},"reaction":{"kind":"agent-workflow","instruction":"Prepare an invented checklist."},"categories":[],"policyRevision":"policy-example"}}""",
             ),
         )
-        val missingCategories = runCatching {
+        // A watch compiled by the Watch V2 engine records no categories.
+        val noCategories = runCatching {
             client().privacySubscriptionApproval("approval-example")
         }.exceptionOrNull()
-        assertTrue(missingCategories != null)
+        assertTrue(noCategories == null)
 
         server.enqueue(
             MockResponse().setBody(
@@ -1465,6 +1466,67 @@ class AdminClientTest {
             client().privacySubscriptionApproval("approval-example")
         }.exceptionOrNull()
         assertTrue(mismatchedIdentity != null)
+    }
+
+    @Test
+    fun subscription_approval_detail_accepts_exactly_one_owner() = runTest {
+        fun approvalJson(owner: String) =
+            """{"approval":{"id":"approval-example","subscriptionId":"subscription-example","workflowHandle":"workflow-example","integration":{"displayName":"Example MCP client","source":"token"},"status":"pending","interpretedCondition":{"summary":"A fictional update requests a decision","pushDetail":"existence"},"interpretation":{"summary":"A fictional update requests a decision","pushDetail":"existence"},"workflowId":"workflow-example",$owner,"workflow":{"id":"workflow-example","name":"Fictional workflow","purpose":"Review invented project updates"},"revisionId":"revision-example","revision":1,"createdAt":100,"expiresAt":200,"resolvedAt":null,"condition":{"kind":"natural-language","description":"A fictional condition"},"reaction":{"kind":"agent-workflow","instruction":"Prepare an invented checklist."},"categories":["documents"],"policyRevision":"policy-example"}}"""
+        val device =
+            """"integrationDeviceId":"integration-device-example","integrationDevice":{"id":"integration-device-example","name":"Fictional OpenClaw integration","kind":"agent"}"""
+        val connection = """"connection":{"grantId":"grant-example","name":"Example MCP client"}"""
+
+        server.enqueue(
+            MockResponse().setBody(
+                approvalJson(""""integrationDeviceId":null,"integrationDevice":null,$connection"""),
+            ),
+        )
+        val connectionOwned = client().privacySubscriptionApproval("approval-example")
+        assertEquals("grant-example", connectionOwned.connection?.grantId)
+        assertEquals("Example MCP client", connectionOwned.connection?.name)
+        assertEquals(null, connectionOwned.integrationDeviceId)
+        assertEquals(null, connectionOwned.integrationDevice)
+
+        server.enqueue(MockResponse().setBody(approvalJson("$device,\"connection\":null")))
+        val deviceOwned = client().privacySubscriptionApproval("approval-example")
+        assertEquals("integration-device-example", deviceOwned.integrationDevice?.id)
+        assertEquals(null, deviceOwned.connection)
+
+        server.enqueue(MockResponse().setBody(approvalJson("$device,$connection")))
+        val bothOwners = runCatching {
+            client().privacySubscriptionApproval("approval-example")
+        }.exceptionOrNull()
+        assertTrue(bothOwners != null)
+
+        server.enqueue(
+            MockResponse().setBody(
+                approvalJson(""""integrationDeviceId":null,"integrationDevice":null,"connection":null"""),
+            ),
+        )
+        val noOwner = runCatching {
+            client().privacySubscriptionApproval("approval-example")
+        }.exceptionOrNull()
+        assertTrue(noOwner != null)
+
+        server.enqueue(
+            MockResponse().setBody(
+                approvalJson(""""connection":{"grantId":"","name":"Example MCP client"}"""),
+            ),
+        )
+        val blankGrant = runCatching {
+            client().privacySubscriptionApproval("approval-example")
+        }.exceptionOrNull()
+        assertTrue(blankGrant != null)
+
+        server.enqueue(
+            MockResponse().setBody(
+                approvalJson(""""integrationDeviceId":"integration-device-example",$connection"""),
+            ),
+        )
+        val strayDeviceId = runCatching {
+            client().privacySubscriptionApproval("approval-example")
+        }.exceptionOrNull()
+        assertTrue(strayDeviceId != null)
     }
 
     @Test

@@ -2,15 +2,20 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import "./chrome-api.js";
-import { normalizeCaptureDomain, screenshotsEnabled } from "@omnesis/provider-web/capture-policy";
-import { GatewayUrlError } from "../push/index.js";
-import { loadConfig, loadProfileLabel } from "./storage.js";
+import { normalizeCaptureDomain } from "@omnesis/provider-web/capture-policy";
+import { normalizeGatewayUrl } from "../push/index.js";
+import { isLikelyTailscaleAddress } from "./tailscale-guidance.js";
+import { loadConfig, loadProfileLabel, normalizeProfileLabel } from "./storage.js";
+import {
+  BrowserAccountSignIn,
+  DEFAULT_ACCOUNT_RELAY_URL,
+  type GatewayChoice,
+} from "./account-signin.js";
 import {
   hasCapturePermission,
-  hasScreenshotPermission,
   needsCapturePermissionRepair,
+  requestAccountPermission,
   requestCapturePermission,
-  requestScreenshotPermission,
 } from "./host-permission.js";
 import { hasCaptureAccess } from "./content-registration.js";
 import {
@@ -22,6 +27,7 @@ import {
   unpairBrowser,
   withBestEffortRefresh,
 } from "./options-actions.js";
+import { installScreenshotSettings } from "./screenshot-settings.js";
 import type {
   CapturePolicySnapshot,
   ExclusionAck,
@@ -32,10 +38,9 @@ import type {
 /**
  * Options / pairing page controller.
  *
- * Takes a gateway URL + pairing code (generated via `omnesis devices pair
- * --kind browser` or the portal admin), redeems the code against
- * `POST /devices/pair`, and stores the returned `write:web` token + gateway
- * URL in `chrome.storage.local`. Pairing codes are pasted into the form.
+ * Connects through account sign-in or a pasted pairing code. Account sign-in
+ * requires approval on an existing device and an explicit code comparison
+ * before asking the worker to redeem and commit its restricted capture grant.
  *
  * IP literals are rejected before the network call (see `normalizeGatewayUrl`):
  * the gateway's certificate covers its trusted hostname, not a bare IP.
@@ -54,6 +59,7 @@ export interface OptionsChrome {
 
 export interface OptionsHooks {
   beforeUnpair?: () => Promise<boolean>;
+  accountSignIn?: Pick<BrowserAccountSignIn, "signIn" | "connect">;
 }
 
 /** Wire the options document and load both of its views. */
@@ -63,6 +69,12 @@ export function initOptions(
   hooks: OptionsHooks = {},
 ): void {
   let pairingInFlight = false;
+  let accountController: AbortController | null = null;
+  let accountClient: Pick<BrowserAccountSignIn, "signIn" | "connect"> | undefined;
+  let captureInFlight = false;
+  let pendingConnection: { gatewayUrl: string; pairingCode: string } | null = null;
+  let accountConnecting = false;
+  let approvedAccount: Awaited<ReturnType<BrowserAccountSignIn["connect"]>> | null = null;
 
   const pairingActions = {
     requestPermission: requestCapturePermission,
@@ -79,7 +91,26 @@ export function initOptions(
     const el = $("status");
     el.textContent = message;
     el.className = `status status-${kind}`;
+    el.hidden = false;
+    $("account-status").hidden = true;
   }
+
+  /** Show account progress beside its controls and success beside the paired state. */
+  function setAccountStatus(message: string, kind: "ok" | "error" | "info"): void {
+    setStatus(message, kind);
+    const el = $("account-status");
+    el.textContent = message;
+    el.className = `status status-${kind}`;
+    el.hidden = false;
+    $("status").hidden = !$("account-pairing").hidden;
+  }
+
+  const screenshotSettings = installScreenshotSettings({
+    element: $,
+    setStatus,
+    send: (message) => chrome.runtime.sendMessage<PauseAck>(message),
+    refresh: refreshExclusions,
+  });
 
   /** A pairing change decides whether there are shared exclusions to show. */
   async function refreshPairedAndExclusions(): Promise<void> {
@@ -89,76 +120,269 @@ export function initOptions(
 
   async function refreshPairedState(): Promise<void> {
     const [config, profileLabel] = await Promise.all([loadConfig(), loadProfileLabel()]);
+    if (config && (pendingConnection || accountController)) resetAccountSetup();
+    const setup = !config && pendingConnection !== null;
     const pairedBlock = $("paired") as HTMLDivElement;
     const form = $("pair-form") as HTMLFormElement;
     const missingPermission = $("capture-permission-missing") as HTMLDivElement;
     const unpairedAccess = $("unpaired-capture-access") as HTMLDivElement;
     const profileInput = $("profile-label") as HTMLInputElement;
     const saveProfileLabel = $("save-profile-label") as HTMLButtonElement;
-    const missingProfileLabel = $("profile-label-missing") as HTMLDivElement;
-    if (profileLabel) profileInput.value = profileLabel;
+    if (profileLabel && (!setup || !profileInput.value)) profileInput.value = profileLabel;
     saveProfileLabel.hidden = !config;
-    missingProfileLabel.hidden = !config || profileLabel !== null;
+    $("profile-label-missing").hidden = !config || profileLabel !== null;
+    $("onboarding-connect").hidden = Boolean(config) || setup;
+    $("capture-setup-form").hidden = !config && !setup;
+    $("capture-setup-actions").hidden = Boolean(config);
+    $("account-pairing").hidden = Boolean(config) || setup;
+    $("capture-disclosure").hidden = Boolean(config) || !setup;
+    // A hidden required checkbox must not trap Enter in the editable profile
+    // field once this same form is serving ordinary paired Settings.
+    ($("capture-consent") as HTMLInputElement).disabled = !setup;
+    $("settings-exclusions").hidden = !config;
+    $("options-title").textContent = config
+      ? "Browser settings"
+      : setup
+        ? "Set up browser capture"
+        : "Connect to Omnesis";
+    $("options-description").textContent = config
+      ? "Manage this browser’s connection and capture settings."
+      : setup
+        ? "Choose a profile name and confirm what this browser may capture."
+        : "Create a Browser extension pairing code in Settings → Devices on your gateway.";
+    $("setup-gateway").hidden = !setup;
+    $("setup-gateway").textContent =
+      setup && pendingConnection ? `Gateway: ${pendingConnection.gatewayUrl}` : "";
+    $("tailscale-guidance").hidden =
+      !setup || !pendingConnection || !isLikelyTailscaleAddress(pendingConnection.gatewayUrl);
+    form.style.display = config || setup ? "none" : "block";
+    pairedBlock.style.display = config ? "block" : "none";
     if (config) {
-      pairedBlock.style.display = "block";
-      form.style.display = "none";
       $("paired-gateway").textContent = config.gatewayUrl;
       $("paired-scopes").textContent = config.scopes.join(", ");
       missingPermission.hidden = !needsCapturePermissionRepair(true, await hasCaptureAccess());
       unpairedAccess.hidden = true;
     } else {
-      pairedBlock.style.display = "none";
-      form.style.display = "block";
       missingPermission.hidden = true;
       unpairedAccess.hidden = !(await hasCapturePermission());
     }
   }
 
+  function resetAccountSetup(): void {
+    accountController?.abort();
+    accountController = null;
+    accountClient = undefined;
+    accountConnecting = false;
+    approvedAccount = null;
+    pendingConnection = null;
+    pairingInFlight = false;
+    ($("capture-consent") as HTMLInputElement).checked = false;
+    ($("account-sign-in") as HTMLButtonElement).disabled = false;
+    ($("pair-submit") as HTMLButtonElement).disabled = false;
+    $("account-cancel").hidden = true;
+    $("account-gateways").hidden = true;
+    $("account-verification").hidden = true;
+    $("account-confirm").hidden = true;
+    $("account-gateway-list").replaceChildren();
+  }
+
+  function accountCaptureConsent(): void {
+    if (!($("capture-consent") as HTMLInputElement).checked)
+      throw new Error("Read the capture disclosure and confirm you want to start browser capture.");
+  }
+
+  function accountFailure(error: unknown, controller: AbortController): void {
+    if (accountController !== controller || controller.signal.aborted) return;
+    resetAccountSetup();
+    // Reflect any previously granted capture access when returning to Connect.
+    void refreshPairedState().catch(() => {});
+    setAccountStatus(
+      `Sign-in failed: ${error instanceof Error ? error.message : String(error)}`,
+      "error",
+    );
+  }
+
+  async function connectAccountGateway(
+    gateway: GatewayChoice,
+    controller: AbortController,
+  ): Promise<void> {
+    if (
+      accountController !== controller ||
+      controller.signal.aborted ||
+      !accountClient ||
+      accountConnecting
+    )
+      return;
+    accountConnecting = true;
+    $("account-gateways").hidden = true;
+    setAccountStatus(`Connecting to ${gateway.displayName ?? gateway.publicOrigin}…`, "info");
+    try {
+      // Gateway access is requested from this gateway button’s click gesture.
+      await requestAccountPermission(gateway.publicOrigin);
+      if (accountController !== controller || controller.signal.aborted) return;
+      const result = await accountClient.connect(gateway, controller.signal, (code) => {
+        if (accountController !== controller || controller.signal.aborted) return;
+        $("account-verification").hidden = false;
+        $("account-verification-code").textContent = code;
+        $("account-verification-state").textContent = "Waiting for your approval…";
+        setAccountStatus("Approve this browser on a device you already use.", "info");
+      });
+      if (accountController !== controller || controller.signal.aborted) return;
+      approvedAccount = result;
+      $("account-verification").hidden = false;
+      $("account-verification-code").textContent = result.verificationCode;
+      $("account-verification-state").textContent =
+        "Approved. Confirm that this is the code you compared on your other device.";
+      $("account-confirm").hidden = false;
+      setAccountStatus("Confirm the codes matched to finish connecting.", "info");
+    } catch (error) {
+      accountFailure(error, controller);
+    }
+  }
+
+  async function onAccountSignIn(): Promise<void> {
+    if (pairingInFlight) return;
+    const controller = new AbortController();
+    try {
+      accountController = controller;
+      pairingInFlight = true;
+      ($("account-sign-in") as HTMLButtonElement).disabled = true;
+      ($("pair-submit") as HTMLButtonElement).disabled = true;
+      $("account-cancel").hidden = false;
+      setAccountStatus("Sign in with Google or a passkey in the Omnesis window.", "info");
+      // Authentication needs only the relay’s origin. Broad page access is a
+      // separate choice after connection approval, in the capture setup step.
+      await requestAccountPermission(DEFAULT_ACCOUNT_RELAY_URL);
+      if (accountController !== controller || controller.signal.aborted) return;
+      accountClient = hooks.accountSignIn ?? new BrowserAccountSignIn();
+      const gateways = await accountClient.signIn("Browser", controller.signal);
+      if (accountController !== controller || controller.signal.aborted) return;
+      if (gateways.length === 0)
+        throw new Error(
+          "This account has no gateways. Connect your gateway to this Omnesis account, then try again.",
+        );
+      const list = $("account-gateway-list");
+      list.replaceChildren();
+      for (const gateway of gateways) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "secondary account-gateway";
+        button.textContent = `${gateway.displayName ?? gateway.publicOrigin} — ${gateway.online ? "Online" : "Offline"}`;
+        button.addEventListener("click", () => void connectAccountGateway(gateway, controller));
+        list.appendChild(button);
+      }
+      $("account-gateways").hidden = false;
+      setAccountStatus("Choose the gateway to connect this browser to.", "info");
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (accountController === null && !pairingInFlight)
+        setAccountStatus(
+          `Sign-in failed: ${error instanceof Error ? error.message : String(error)}`,
+          "error",
+        );
+      else accountFailure(error, controller);
+    }
+  }
+
+  async function onConfirmAccount(): Promise<void> {
+    const result = approvedAccount;
+    const controller = accountController;
+    if (!result || !controller || controller.signal.aborted) return;
+    try {
+      pendingConnection = { gatewayUrl: result.gatewayUrl, pairingCode: result.pairingCode };
+      await refreshPairedState();
+      setStatus("Choose your capture settings to finish connecting.", "info");
+    } catch (error) {
+      pendingConnection = null;
+      setAccountStatus(
+        `Could not continue: ${error instanceof Error ? error.message : String(error)}`,
+        "error",
+      );
+    }
+  }
+
+  /** Manual connection collects credentials before asking about page capture. */
   async function onSubmit(event: Event): Promise<void> {
     event.preventDefault();
     if (pairingInFlight) return;
-    pairingInFlight = true;
-    const submit = $("pair-submit") as HTMLButtonElement;
-    submit.disabled = true;
-    const gatewayUrl = ($("gateway-url") as HTMLInputElement).value;
-    const pairingCode = ($("pairing-code") as HTMLInputElement).value;
-    const profileLabel = ($("profile-label") as HTMLInputElement).value;
-    setStatus("Pairing…", "info");
     try {
-      const warning = await withBestEffortRefresh(
-        () => commitBrowserPairing(gatewayUrl, pairingCode, profileLabel, pairingActions),
-        refreshPairedState,
+      const gatewayUrl = normalizeGatewayUrl(($("gateway-url") as HTMLInputElement).value);
+      const pairingCode = ($("pairing-code") as HTMLInputElement).value.trim();
+      if (!pairingCode || pairingCode.length > 256)
+        throw new Error("Enter the pairing code from your gateway.");
+      pendingConnection = { gatewayUrl, pairingCode };
+      pairingInFlight = true;
+      await refreshPairedState();
+      setStatus("Choose your capture settings to finish connecting.", "info");
+    } catch (error) {
+      pendingConnection = null;
+      pairingInFlight = false;
+      setStatus(
+        `Could not continue: ${error instanceof Error ? error.message : String(error)}`,
+        "error",
       );
+    }
+  }
+
+  /** Only this explicit capture action may request all HTTPS access and redeem. */
+  async function onCaptureSetup(event: Event): Promise<void> {
+    event.preventDefault();
+    const pending = pendingConnection;
+    if (!pending || captureInFlight) return;
+    const submit = $("capture-start") as HTMLButtonElement;
+    const back = $("setup-back") as HTMLButtonElement;
+    try {
+      accountCaptureConsent();
+      const profileLabel = normalizeProfileLabel(($("profile-label") as HTMLInputElement).value);
+      if (!profileLabel) throw new Error("Enter this Chrome profile's name.");
+      captureInFlight = true;
+      submit.disabled = true;
+      back.disabled = true;
+      setStatus("Starting browser capture…", "info");
+      // commitBrowserPairing begins the Chrome permission request synchronously
+      // within this submit gesture, before any asynchronous work.
+      const warning = await withBestEffortRefresh(
+        () =>
+          commitBrowserPairing(
+            pending.gatewayUrl,
+            pending.pairingCode,
+            profileLabel,
+            pairingActions,
+          ),
+        refreshPairedAndExclusions,
+      );
+      resetAccountSetup();
       setStatus(
         warning ? `${warning}. Grant HTTPS page access below.` : "Paired. You can close this page.",
         warning ? "error" : "ok",
       );
-      // The service worker owns the toolbar badge and hasn't seen the new config
-      // yet — ask it to re-probe with the new token and repaint the badge now, so
-      // the "!" clears immediately instead of at the next capture. Best-effort: if
-      // the SW is momentarily unavailable, the next drain/probe reconciles anyway.
-      try {
-        await pairingActions.send({ type: "check-now" });
-      } catch {
-        // SW not reachable this instant — the periodic drain will refresh it.
-      }
-    } catch (err) {
-      // Keep the permission the user explicitly granted. It is inert without a
-      // committed config, and another Options tab may be completing a valid pair.
-      const detail = err instanceof Error ? err.message : String(err);
-      const message =
-        err instanceof GatewayUrlError || detail.startsWith("Pairing failed:")
-          ? detail
-          : `Pairing failed: ${detail}`;
-      setStatus(message, "error");
-      try {
-        await refreshPairedState();
-      } catch {
-        // The pairing error remains primary; reopening Settings retries rendering.
-      }
+      await pairingActions.send({ type: "check-now" }).catch(() => {});
+    } catch (error) {
+      // Keep the approved code so an unknown redemption outcome retries with
+      // the worker’s existing idempotency key rather than losing credentials.
+      setStatus(
+        `Could not start capture: ${error instanceof Error ? error.message : String(error)}`,
+        "error",
+      );
+      await refreshPairedState().catch(() => {});
     } finally {
-      pairingInFlight = false;
+      captureInFlight = false;
       submit.disabled = false;
+      back.disabled = false;
+    }
+  }
+
+  async function onSetupBack(): Promise<void> {
+    if (captureInFlight) return;
+    resetAccountSetup();
+    try {
+      await refreshPairedState();
+      setStatus("Connection setup cancelled. Choose how to connect again.", "info");
+    } catch (error) {
+      setStatus(
+        `Could not load connection settings: ${error instanceof Error ? error.message : String(error)}`,
+        "error",
+      );
     }
   }
 
@@ -254,7 +478,7 @@ export function initOptions(
         : "No domains excluded yet.";
     empty.style.display = list.length ? "none" : "block";
     ($("exclusion-form") as HTMLFormElement).hidden = !paired;
-    await renderScreenshots(paired, snapshot);
+    await screenshotSettings.render(paired, snapshot);
     for (const domain of list) {
       const li = document.createElement("li");
       li.className = "exclusion-item";
@@ -296,97 +520,6 @@ export function initOptions(
     }
   }
 
-  /** Whether this browser holds Chrome's screenshot grant, read at each render. */
-  let screenshotGrant = false;
-
-  /** The shared screenshot switch, as the worker's copy of the policy has it. */
-  async function renderScreenshots(
-    paired: boolean,
-    snapshot: CapturePolicySnapshot,
-  ): Promise<void> {
-    const toggle = $("screenshots-toggle") as HTMLInputElement;
-    const hint = $("screenshots-hint");
-    const allow = $("allow-screenshots") as HTMLButtonElement;
-    screenshotGrant = await hasScreenshotPermission().catch(() => false);
-    const enabled = snapshot.policy !== null && screenshotsEnabled(snapshot.policy);
-    const unavailable = snapshot.policy?.screenshots?.available === false;
-    // A gateway older than page screenshots sends no `screenshots` block and
-    // has no route to turn them on.
-    const unsupported = snapshot.policy !== null && snapshot.policy.screenshots === undefined;
-    toggle.disabled = !paired || snapshot.policy === null || unavailable || unsupported;
-    toggle.checked = enabled;
-    allow.hidden = !paired || !enabled || screenshotGrant;
-    hint.textContent = !paired
-      ? "Pair this browser to change this setting for your paired browsers."
-      : snapshot.policy === null
-        ? "Capture settings have not been loaded from the gateway yet."
-        : unsupported
-          ? "Your gateway needs an update before page screenshots can be turned on."
-          : unavailable
-            ? "Your gateway cannot store screenshots right now, so none are taken."
-            : enabled && !screenshotGrant
-              ? "Screenshots are on for your paired browsers, but Chrome has not allowed this browser to take them."
-              : "This setting is shared by every browser paired to this gateway. Chrome asks each browser for permission to take screenshots.";
-  }
-
-  /** Ask Chrome for the screenshot grant; must be called inside the click. */
-  function askForScreenshotGrant(): Promise<boolean> {
-    return requestScreenshotPermission().catch(() => false);
-  }
-
-  async function onAllowScreenshots(): Promise<void> {
-    const granted = await askForScreenshotGrant();
-    setStatus(
-      granted
-        ? "This browser now takes page screenshots."
-        : "Chrome did not allow screenshots in this browser.",
-      granted ? "ok" : "error",
-    );
-    await refreshExclusions();
-  }
-
-  async function onToggleScreenshots(): Promise<void> {
-    const toggle = $("screenshots-toggle") as HTMLInputElement;
-    const enabled = toggle.checked;
-    // Chrome only shows its permission prompt from inside the user's click,
-    // so the grant is asked for before anything is awaited.
-    const grant = enabled && !screenshotGrant ? askForScreenshotGrant() : Promise.resolve(true);
-    toggle.disabled = true;
-    try {
-      if (!(await grant)) {
-        setStatus(
-          "Chrome did not allow screenshots in this browser, so they were not turned on.",
-          "error",
-        );
-        await refreshExclusions();
-        return;
-      }
-      const result = await chrome.runtime.sendMessage<PauseAck>({
-        type: "set-screenshots",
-        enabled,
-      } satisfies OptionsToSwMessage);
-      if (!result?.ok) {
-        setStatus(
-          `Could not change screenshots: ${result?.reason ?? "worker unavailable"}`,
-          "error",
-        );
-      } else {
-        setStatus(
-          enabled
-            ? "Every paired browser now saves a screenshot of each page it captures."
-            : "Paired browsers no longer save page screenshots. Saved ones stay with their pages.",
-          "ok",
-        );
-      }
-    } catch (error) {
-      setStatus(
-        `Could not change screenshots: ${error instanceof Error ? error.message : String(error)}`,
-        "error",
-      );
-    }
-    await refreshExclusions();
-  }
-
   async function onAddExclusion(event: Event): Promise<void> {
     event.preventDefault();
     const input = $("exclusion-input") as HTMLInputElement;
@@ -426,6 +559,17 @@ export function initOptions(
   }
 
   ($("pair-form") as HTMLFormElement).addEventListener("submit", (e) => void onSubmit(e));
+  $("capture-setup-form").addEventListener("submit", (e) => void onCaptureSetup(e));
+  $("setup-back").addEventListener("click", () => void onSetupBack());
+  $("account-sign-in").addEventListener("click", () => void onAccountSignIn());
+  $("account-confirm").addEventListener("click", () => void onConfirmAccount());
+  $("account-cancel").addEventListener("click", () => {
+    if (($("account-cancel") as HTMLButtonElement).disabled) return;
+    resetAccountSetup();
+    setAccountStatus("Sign-in cancelled. Close the sign-in window if it is still open.", "info");
+    void refreshPairedState().catch(() => {});
+  });
+  document.defaultView?.addEventListener("pagehide", () => accountController?.abort());
   ($("unpair") as HTMLButtonElement).addEventListener("click", () => void onUnpair());
   ($("save-profile-label") as HTMLButtonElement).addEventListener(
     "click",
@@ -442,14 +586,6 @@ export function initOptions(
   ($("exclusion-form") as HTMLFormElement).addEventListener(
     "submit",
     (e) => void onAddExclusion(e),
-  );
-  ($("screenshots-toggle") as HTMLInputElement).addEventListener(
-    "change",
-    () => void onToggleScreenshots(),
-  );
-  ($("allow-screenshots") as HTMLButtonElement).addEventListener(
-    "click",
-    () => void onAllowScreenshots(),
   );
   void loadInitialOptionsState(refreshPairedState, refreshExclusions).then((error) => {
     if (error) {

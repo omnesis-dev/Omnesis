@@ -133,7 +133,11 @@ class HealthViewModelTest {
 
     private fun coordinator(livePass: LiveSyncPass = LiveSyncPass()): HealthSyncCoordinator {
         val http = GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true).apply {
+            // These UI flows exercise ordinary sync; inventory recovery has its
+            // own complete-history source and acknowledgment tests.
+            revokePermission(androidx.health.connect.client.permission.HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY)
+        })
         return HealthSyncCoordinator(
             sourceFactory = {
                 HealthConnectSource(
@@ -144,6 +148,7 @@ class HealthViewModelTest {
                 )
             },
             analytics = AnalyticsClient(http),
+            workDispatcher = Dispatchers.Unconfined,
             settings = settings,
             availability = { HealthConnectAvailability.Available },
             sendEvent = { _, _ -> },

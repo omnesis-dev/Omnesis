@@ -1365,6 +1365,60 @@ describe("OutlookEmailSource", () => {
       return { graph: g, calledUrls };
     }
 
+    test.each([4, 5])(
+      "bounds actual attachment bytes (%i) when Graph reports a smaller size",
+      async (actualBytes) => {
+        const { graph: g } = setupGraphWithAttachments();
+        const originalGet = g.get;
+        g.get = vi.fn((url: string) =>
+          url.includes("/attachments")
+            ? Promise.resolve({
+                value: [
+                  {
+                    "@odata.type": "#microsoft.graph.fileAttachment",
+                    id: "attachment-bounded",
+                    name: "report.pdf",
+                    contentType: "application/pdf",
+                    size: 1,
+                    contentBytes: Buffer.alloc(actualBytes, 97).toString("base64"),
+                  },
+                ],
+              })
+            : originalGet(url),
+        );
+        const extractAttachment = vi.fn(async (_bytes: Uint8Array) => ({
+          text: "File text",
+          truncated: false,
+        }));
+        const attSource = createOutlookEmailSource(g, {
+          attachmentConfig: {
+            enabled: true,
+            maxSizeBytes: 4,
+            allowedTypes: ["application/pdf"],
+            maxTextLength: 500_000,
+          },
+          extractAttachment,
+        });
+        const result = await attSource.sync(null);
+        expect(result.documents[0]!.externalId).toBe("msg-1");
+        if (actualBytes > 4) {
+          expect(result.documents).toHaveLength(1);
+          expect(extractAttachment).not.toHaveBeenCalled();
+          expect(result.documents[0]!.metadata.extra?.attachments).toEqual([
+            expect.objectContaining({
+              filename: "report.pdf",
+              extracted: false,
+              reason: "too-large",
+            }),
+          ]);
+        } else {
+          expect(result.documents).toHaveLength(2);
+          expect(extractAttachment).toHaveBeenCalledTimes(1);
+          expect(extractAttachment.mock.calls[0]![0]).toHaveLength(4);
+        }
+      },
+    );
+
     test("extracts PDF and skips non-PDF attachments", async () => {
       const { graph: g } = setupGraphWithAttachments();
       const attSource = createOutlookEmailSource(g, {

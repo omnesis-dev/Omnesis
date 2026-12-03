@@ -15,6 +15,7 @@
         "scripts/desktop/codex-backend-test-fixture.mjs",
         "scripts/desktop/prepare-node-test-fixture.mjs",
         "scripts/desktop/smoke-runtime.mjs",
+        "scripts/upgrade-compat/*.mjs",
         "scripts/site/*.mjs",
         "scripts/install-e2e/cli-trace.cjs",
         "scripts/tailnet-helper/*.mjs",
@@ -27,7 +28,9 @@
         "macos/Tests/Support/api-context-fixture.mjs",
         "scripts/desktop/codex-backend-test-program.mjs",
         "scripts/desktop/private-key-test-program.mjs",
-        "scripts/desktop/test-account-container.mjs"
+        "scripts/desktop/test-account-container.mjs",
+        "plugins/omnesis-watches/hooks/register.ts",
+        "scripts/release/omnesis-watches/*.engine-test.ts"
       ]
     },
     "packages/agent": {

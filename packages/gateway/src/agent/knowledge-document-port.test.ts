@@ -356,6 +356,7 @@ it("keeps corpus authorization and read-size limits effective for aliases", asyn
         releaseMode: null,
         policyFamilyId: null,
         policyRevision: null,
+        watches: "off",
         privacyPolicy: null,
       },
     ],

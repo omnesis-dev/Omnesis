@@ -6,6 +6,8 @@ import type { SnapshotClaim } from "@omnesis/source-sdk";
 /** What a page is allowed to assert about what still exists. */
 export interface PageSnapshot {
   presentExternalIds?: string[];
+  /** Complete membership inventory, including items outside the content import window. */
+  membershipCoverage?: "all-history";
   presentClaims?: SnapshotClaim[];
 }
 
@@ -29,6 +31,8 @@ export function pageSnapshot(
   result: {
     hasMore: boolean;
     presentExternalIds?: string[];
+    /** Complete membership inventory, including items outside the content import window. */
+    membershipCoverage?: "all-history";
     presentClaims?: SnapshotClaim[];
     documents?: readonly { partitionKey?: string }[];
   },
@@ -41,6 +45,11 @@ export function pageSnapshot(
     return {};
   };
   const asserted = result.presentExternalIds !== undefined || result.presentClaims !== undefined;
+  if (result.membershipCoverage !== undefined && result.presentExternalIds === undefined) {
+    return refuse(
+      "Membership coverage requires presentExternalIds; partition claims certify their own coverage.",
+    );
+  }
   if (!asserted) return {};
   if (result.hasMore) {
     return refuse(
@@ -72,7 +81,12 @@ export function pageSnapshot(
   reportAssessment?.();
   return result.presentClaims !== undefined
     ? { presentClaims: result.presentClaims }
-    : { presentExternalIds: result.presentExternalIds };
+    : {
+        presentExternalIds: result.presentExternalIds,
+        ...(result.membershipCoverage === undefined
+          ? {}
+          : { membershipCoverage: result.membershipCoverage }),
+      };
 }
 
 /** Whether a page asserted anything the gateway will reconcile against. */

@@ -51,7 +51,7 @@ class OutboxEngineTest {
     }
 
     private fun WatchHarness.addNote(ref: String, text: String = "Water the ferns on Friday") {
-        core.store.add(TextNote.of(text, captureTime(), ref))
+        core.store.add(TextNote.of(text, captureTime(), ref, ownerKey = "test-owner"))
     }
 
     private fun WatchHarness.refs() = core.store.entries().map { it.ref }.toSet()
@@ -84,7 +84,7 @@ class OutboxEngineTest {
     fun a_receipt_releases_the_recording_and_deletes_its_item() = outbox {
         addRecording("a")
         core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
-        fromPhone(RecordingReceipt("a"), WearDataLayer.RECORDING_RECEIVED_PATH)
+        fromPhone(RecordingReceipt("a", captureOwnershipVersion = 1), WearDataLayer.RECORDING_RECEIVED_PATH)
         assertTrue(refs().isEmpty())
         assertNull(link.item(recordingA))
         assertFalse(core.store.audioFile("a").exists())
@@ -130,11 +130,24 @@ class OutboxEngineTest {
     }
 
     @Test
-    fun any_reply_releases_the_note_even_a_refusal() = outbox {
+    fun a_refusal_without_durable_custody_keeps_the_note_for_redelivery() = outbox {
         link.respond = { _, _ -> link.reply(NoteAck.of(NoteOutcome.REJECTED, "n")) }
         addNote("n")
         core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
         settle()
+        assertEquals(setOf("n"), refs())
+        assertTrue(link.items.containsKey(queuedN))
+    }
+
+    @Test
+    fun an_async_failure_acknowledgement_does_not_release_the_original_note() = outbox {
+        link.reachable = false
+        addNote("n")
+        core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
+        fromPhone(NoteAck.of(NoteOutcome.CAPTURE_FAILED, "n"), WearDataLayer.NOTE_ACK_PATH)
+        assertEquals(setOf("n"), refs())
+        assertTrue(link.items.containsKey(queuedN))
+        fromPhone(NoteAck.of(NoteOutcome.QUEUED_ON_PHONE, "n"), WearDataLayer.NOTE_ACK_PATH)
         assertTrue(refs().isEmpty())
     }
 
@@ -244,7 +257,7 @@ class OutboxEngineTest {
     }
 
     @Test
-    fun a_note_waiting_for_a_phone_app_is_dropped_by_the_pass_scheduled_for_its_expiry() = outbox {
+    fun expired_audio_is_retained_without_scheduling_a_retry_in_the_past() = outbox {
         link.reachable = false
         addRecording("a")
         core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
@@ -254,9 +267,9 @@ class OutboxEngineTest {
         pass(OutboxPolicy.RETENTION + 1.seconds)
         core.retryOutbox()
 
-        assertTrue(refs().isEmpty())
-        assertEquals(1, core.store.droppedCount)
-        assertNull("an empty outbox schedules nothing", retries.last())
+        assertEquals(setOf("a"), refs())
+        assertEquals(0, core.store.droppedCount)
+        assertTrue(checkNotNull(retries.last()) > now)
     }
 
     @Test
@@ -266,7 +279,7 @@ class OutboxEngineTest {
         addNote("n")
         core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
 
-        fromPhone(RecordingReceipt("a"), WearDataLayer.RECORDING_RECEIVED_PATH)
+        fromPhone(RecordingReceipt("a", captureOwnershipVersion = 1), WearDataLayer.RECORDING_RECEIVED_PATH)
         assertTrue("one note still waits", retries.last() != null)
         fromPhone(NoteAck.of(NoteOutcome.SAVED, "n"), WearDataLayer.NOTE_PATH)
 
@@ -284,17 +297,18 @@ class OutboxEngineTest {
     }
 
     @Test
-    fun a_note_that_waited_a_week_is_dropped_and_the_person_is_told() = outbox {
+    fun old_text_notes_expire_while_original_audio_remains_recoverable() = outbox {
         link.reachable = false
         addRecording("a")
         addNote("n")
         core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
         pass(OutboxPolicy.RETENTION + 1.minutes)
-        assertTrue(core.outbox.flush(Trigger.RETRY).isEmpty())
-        assertTrue(refs().isEmpty())
-        assertTrue(link.items.isEmpty())
-        assertEquals(2, core.store.droppedCount)
-        assertEquals(VoiceNoteState.Dropped(2), core.voiceNote.state.value)
+        assertEquals(setOf("a"), core.outbox.flush(Trigger.RETRY))
+        assertEquals(setOf("a"), refs())
+        assertTrue(link.items.containsKey(recordingA))
+        assertFalse(link.items.containsKey(queuedN))
+        assertEquals(1, core.store.droppedCount)
+        assertEquals(VoiceNoteState.Dropped(1), core.voiceNote.state.value)
     }
 
     @Test
@@ -315,10 +329,10 @@ class OutboxEngineTest {
         pass(RelayQueue.ASK_EXPIRY + 1.seconds)
         core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
         assertTrue(link.items.containsKey(path))
-        // No phone took it for as long as the outbox keeps anything.
+        // The original question remains for local recovery even after a week.
         pass(OutboxPolicy.RETENTION)
         core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
-        assertFalse(link.items.containsKey(path))
+        assertTrue(link.items.containsKey(path))
     }
 
     @Test
@@ -368,4 +382,209 @@ class OutboxEngineTest {
         core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
         assertEquals(setOf("new"), refs())
     }
+    @Test
+    fun an_artifact_only_released_question_is_adopted_durably_before_its_old_item_is_removed() = outbox {
+        link.reachable = false
+        val legacy = WearDataLayer.LEGACY_QUEUED_PATH_PREFIX + "legacy-question"
+        link.items[legacy] = WearCodec.encode(QueuedRelay(AskRequest("Original old question", "legacy-question"), now))
+        core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
+        assertFalse(link.items.containsKey(legacy))
+        val restarted = OutboxStore(java.io.File(storage, "outbox"), environment::now)
+        val original = restarted.entries().single().content as AskRequest
+        assertEquals("Original old question", original.question)
+        assertNull(original.ownerKey)
+        assertTrue(original.recoveryOnly)
+        val safe = link.item(WearDataLayer.queuedPath(original.ref)) as QueuedRelay
+        assertEquals(original, safe.message)
+    }
+
+    @Test
+    fun failed_durable_adoption_keeps_the_sole_legacy_question_artifact() = outbox {
+        val blocked = java.io.File(storage, "outbox")
+        blocked.writeText("not a directory")
+        val legacy = WearDataLayer.LEGACY_QUEUED_PATH_PREFIX + "legacy-question"
+        val original = QueuedRelay(AskRequest("Original old question", "legacy-question"), now)
+        link.items[legacy] = WearCodec.encode(original)
+        core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
+        assertEquals(original, link.item(legacy))
+        assertFalse(link.items.containsKey(WearDataLayer.queuedPath("legacy-question")))
+    }
+
+    @Test
+    fun legacy_items_do_not_count_as_safe_carried_copies_of_new_outbox_entries() = outbox {
+        link.reachable = false
+        addNote("n", "Original owned note")
+        val legacy = WearDataLayer.LEGACY_QUEUED_PATH_PREFIX + "n"
+        link.items[legacy] = WearCodec.encode(QueuedRelay(TextNote.of("Stale old copy", captureTime(), "n"), now))
+        core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
+        assertFalse(link.items.containsKey(legacy))
+        val safe = link.item(WearDataLayer.queuedPath("n")) as QueuedRelay
+        assertEquals("Original owned note", (safe.message as TextNote).text)
+        assertEquals("test-owner", (safe.message as TextNote).ownerKey)
+    }
+
+    @Test
+    fun a_legacy_asset_without_a_local_original_is_retained_for_new_phone_recovery() = outbox {
+        val legacy = WearDataLayer.LEGACY_RECORDING_PATH_PREFIX + "asset-only"
+        link.items[legacy] = WearCodec.encode(VoiceRecording("asset-only", captureTime(), "en-GB").toMetadata())
+        link.audio[legacy] = byteArrayOf(4, 5, 6)
+        core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
+        assertTrue(link.items.containsKey(legacy))
+        assertArrayEquals(byteArrayOf(4, 5, 6), link.audio[legacy])
+    }
+
+    @Test
+    fun a_live_question_is_staged_before_the_first_request_and_restart_never_replays_it() = outbox {
+        link.respond = { _, _ -> kotlinx.coroutines.awaitCancellation() }
+        core.enterQuestion()
+        settle()
+        core.textEntered(TextInputPurpose.QUESTION, "Original interrupted question")
+        settle()
+        assertEquals(1, link.requests.size)
+        val original = core.store.entries().single().content as AskRequest
+        assertTrue(original.recoveryOnly)
+        assertTrue(link.items.isEmpty())
+        val restarted = WatchHarness(test, storage)
+        restarted.core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
+        assertTrue("restart only hands over manual recovery, never another live ask", restarted.link.requests.isEmpty())
+        val queued = restarted.link.item(WearDataLayer.queuedPath(original.ref)) as QueuedRelay
+        assertEquals(original, queued.message)
+    }
+
+    @Test
+    fun unsupported_live_ask_with_failed_local_storage_keeps_visible_original_text_without_speaking_it() = outbox {
+        java.io.File(storage, "outbox").writeText("not a directory")
+        link.respond = { _, _ -> LinkReply.Failed() }
+        core.enterQuestion()
+        settle()
+        core.textEntered(TextInputPurpose.QUESTION, "Original unsaved question")
+        settle()
+        val shown = core.ask.state.value as AskState.Answered
+        assertTrue(shown.text.contains("Original unsaved question"))
+        assertTrue(shown.text.contains("Could not keep"))
+        assertTrue(speech.spoken.none { it.first.contains("Original unsaved question") })
+        assertTrue("a failed staging write must precede every live request", link.requests.isEmpty())
+        assertTrue(core.store.entries().isEmpty())
+    }
+
+    @Test
+    fun a_cached_capable_gate_never_sends_captures_to_an_older_recipient_and_retains_live_ask() = outbox {
+        link.gate = dev.omnesis.android.wearprotocol.DictationGate(false, 0, now,
+            captureOwnershipSupported = true, ownerKey = "gateway-a")
+        var wrongGatewayCalls = 0
+        // The actual released service accepts only these exact request paths.
+        link.respond = { path, message ->
+            if (path == "/omnesis/ask" || path == "/omnesis/note") {
+                wrongGatewayCalls++
+                when (message) {
+                    is TextNote -> link.reply(NoteAck("saved", message.ref))
+                    is AskRequest -> link.reply(dev.omnesis.android.wearprotocol.AskResult.of(dev.omnesis.android.wearprotocol.AskOutcome.Answered("Control answer"), message.ref))
+                    else -> LinkReply.Failed()
+                }
+            } else LinkReply.Failed()
+        }
+        // Positive control: this source-derived old dispatcher really would forward a legacy note.
+        link.request("/omnesis/note", WearCodec.encode(TextNote.of("Control", captureTime(), "control")))
+        link.request("/omnesis/ask", WearCodec.encode(AskRequest("Control", "control-ask")))
+        assertEquals(2, wrongGatewayCalls)
+        wrongGatewayCalls = 0
+        link.requests.clear()
+        core.store.recordingFile("a").writeBytes(byteArrayOf(7, 8, 9))
+        core.store.add(VoiceRecording("a", captureTime(), "en-GB", ownerKey = "gateway-a"))
+        core.store.add(TextNote.of("Original note", captureTime(), "n", ownerKey = "gateway-a"))
+        core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
+        core.enterQuestion()
+        settle()
+        core.textEntered(TextInputPurpose.QUESTION, "Original question")
+        settle()
+        assertEquals(0, wrongGatewayCalls)
+        assertTrue(link.requests.all { it.first.startsWith("/omnesis/capture-v1/") })
+        assertTrue(link.items.keys.all { it.startsWith("/omnesis/capture-v1/") })
+        val retained = core.store.entries().first { it.content is AskRequest }.content as AskRequest
+        assertEquals("gateway-a", retained.ownerKey)
+        assertEquals("Original question", retained.question)
+        assertTrue(retained.recoveryOnly)
+        assertArrayEquals(byteArrayOf(7, 8, 9), core.store.audioFile("a").readBytes())
+        assertEquals(3, core.store.entries().size)
+        // An upgraded phone accepts the v1 payloads into durable custody.
+        // Production service/SQLite tests separately exercise this boundary.
+        val phoneAudio = java.io.File(storage, "new-phone-original.m4a")
+        phoneAudio.writeBytes(link.audio.getValue(WearDataLayer.recordingPath("a")))
+        fromPhone(RecordingReceipt("a", captureOwnershipVersion = 1), WearDataLayer.RECORDING_RECEIVED_PATH)
+        val recovered = mutableListOf<AskRequest>()
+        for ((path, payload) in link.items.toMap()) {
+            val queued = WearCodec.decode(payload) as? QueuedRelay ?: continue
+            val question = queued.message as? AskRequest
+            if (question != null) {
+                assertTrue(question.recoveryOnly)
+                recovered += question
+            }
+            val ref = WearDataLayer.queuedRef(path) ?: continue
+            fromPhone(NoteAck.of(NoteOutcome.QUEUED_ON_PHONE, ref), WearDataLayer.NOTE_ACK_PATH)
+        }
+        assertEquals(listOf("Original question"), recovered.map { it.question })
+        assertArrayEquals(byteArrayOf(7, 8, 9), phoneAudio.readBytes())
+        assertTrue(core.store.entries().isEmpty())
+        assertEquals(0, wrongGatewayCalls)
+    }
+
+    @Test
+    fun expired_legacy_text_survives_its_first_flush_to_an_already_upgraded_phone() = outbox {
+        core.store.add(TextNote.of("Original legacy note", captureTime(), "legacy"))
+        pass(8.days)
+        link.reachable = false
+        core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
+        assertEquals(setOf("legacy"), refs())
+        assertEquals(0, core.store.droppedCount)
+        val queued = link.item(WearDataLayer.queuedPath("legacy")) as QueuedRelay
+        assertNull((queued.message as TextNote).ownerKey)
+        assertEquals("Original legacy note", (queued.message as TextNote).text)
+        fromPhone(NoteAck("saved", "legacy"), WearDataLayer.NOTE_ACK_PATH)
+        assertEquals(setOf("legacy"), refs())
+        fromPhone(NoteAck.of(NoteOutcome.QUEUED_ON_PHONE, "legacy"), WearDataLayer.NOTE_ACK_PATH)
+        assertTrue(refs().isEmpty())
+    }
+
+    @Test
+    fun a_delayed_old_note_ack_after_a_new_gate_does_not_prove_durable_custody() = outbox {
+        link.gate = checkNotNull(core.gates.current()).copy(captureOwnershipSupported = false)
+        addNote("n")
+        core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
+        fromPhone(NoteAck("saved", "n"), WearDataLayer.NOTE_ACK_PATH)
+        assertEquals(setOf("n"), refs())
+        link.gate = link.gate!!.copy(captureOwnershipSupported = true)
+        link.reachable = false
+        core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
+        fromPhone(NoteAck("saved", "n"), WearDataLayer.NOTE_ACK_PATH)
+        assertEquals(setOf("n"), refs())
+        fromPhone(NoteAck("saved", "n", captureOwnershipVersion = 999), WearDataLayer.NOTE_ACK_PATH)
+        assertEquals(setOf("n"), refs())
+        fromPhone(NoteAck.of(NoteOutcome.QUEUED_ON_PHONE, "n"), WearDataLayer.NOTE_ACK_PATH)
+        assertTrue(refs().isEmpty())
+    }
+
+    @Test
+    fun an_old_phone_keeps_audio_on_watch_across_restart_age_limit_and_old_ack() = outbox {
+        link.gate = checkNotNull(core.gates.current()).copy(captureOwnershipSupported = false)
+        addRecording("a")
+        core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
+        core.outbox.confirmed("a")
+        assertEquals(setOf("a"), refs())
+        assertTrue(link.items.isEmpty())
+        pass(8.days)
+        core.outbox.flush(Trigger.RETRY)
+        assertEquals(setOf("a"), refs())
+        val reloaded = OutboxStore(java.io.File(storage, "outbox"), environment::now)
+        assertArrayEquals(byteArrayOf(7, 8, 9), reloaded.audioFile("a").readBytes())
+        link.gate = link.gate!!.copy(captureOwnershipSupported = true)
+        core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
+        // Expired captures stay locally recoverable; they are never silently pruned.
+        assertEquals(setOf("a"), refs())
+        // An old phone's ACK can arrive after the new capability gate.
+        fromPhone(RecordingReceipt("a"), WearDataLayer.RECORDING_RECEIVED_PATH)
+        assertEquals(setOf("a"), refs())
+        fromPhone(RecordingReceipt("a", captureOwnershipVersion = 1), WearDataLayer.RECORDING_RECEIVED_PATH)
+        assertTrue(refs().isEmpty())
+    }
+
 }

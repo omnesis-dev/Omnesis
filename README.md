@@ -193,6 +193,8 @@ Native macOS development lives in [`macos/`](macos/README.md). The managed runti
 
 Building a new source? The contract is on [Building sources](https://omnesis.dev/docs/building-sources), and the repository ships a shared `source-review` skill for Codex (`$source-review`) and Claude Code (`/source-review`) (`.agents/skills/source-review/SKILL.md`) that checks a source against it before you open the pull request.
 
+Preparing a release? [The release guide](docs/releasing.md#frozen-release-candidates) describes freezing a candidate while development continues on main. Codex (`$release-candidate`) and Claude Code (`/release-candidate`) share the [release-candidate workflow](.agents/skills/release-candidate/SKILL.md). [Historical upgrade CI](docs/upgrade-compatibility.md) checks actual released runtimes and is required on the exact release commit.
+
 Contributions are covered by a Contributor License Agreement — a copyright assignment plus a relicensing grant; see [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CLA.md`](CLA.md).
 
 ## Community & Support

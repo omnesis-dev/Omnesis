@@ -51,6 +51,7 @@ import {
   sourceMergeBaseSpec,
   sourceApplyPlan,
   sourceHeadSpec,
+  sourceLeftBehindSpec,
   sourceUpdateSpecs,
   sourceFetchSpec,
   sourceManagedSpec,
@@ -693,6 +694,14 @@ describe("stable source tags", () => {
       "d\trefs/tags/epic-internal",
     ].join("\n");
     expect(newestStableTag(output)).toBe("v0.10.0");
+  });
+
+  // A patch to an older line can be released after a newer release; an
+  // update never moves a host from the newer line back to it.
+  test("keeps the highest release when a lower patch is listed after it", () => {
+    const output = ["a\trefs/tags/v0.8.1", "b\trefs/tags/v0.9.0", "c\trefs/tags/v0.8.3"].join("\n");
+    expect(newestStableTag(output)).toBe("v0.9.0");
+    expect(newestStableTag(output.split("\n").reverse().join("\n"))).toBe("v0.9.0");
   });
 
   test("returns null without a strict stable tag", () => {
@@ -2037,6 +2046,16 @@ describe("assessUpdate", () => {
     expect(a.notes.join(" ")).toMatch(/resets? any source|resync/i);
   });
 
+  // A package channel whose dist-tag ever named a patch to an older line
+  // would be refused, not followed backwards.
+  test("a patch to an older line is a downgrade from a newer line", () => {
+    const a = assessUpdate("0.9.0", "0.8.3");
+    expect(a.direction).toBe("downgrade");
+    expect(a.requiresForce).toBe(true);
+    expect(assessUpdate("0.8.2", "0.9.0").direction).toBe("upgrade");
+    expect(assessUpdate("0.9.9", "0.10.0").direction).toBe("upgrade");
+  });
+
   test("same version is a no-op with no notes", () => {
     const a = assessUpdate("0.2.0", "v0.2.0");
     expect(a.direction).toBe("same");
@@ -2172,6 +2191,34 @@ describe("source update commands against a replaced repository history (real git
         git(origin, "rev-parse", "main").stdout.trim(),
       );
       expect(run(sourceAncestrySpec(checkout, "origin/main", installed)).status).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("an update off a patch release leaves behind only what the target lacks", () => {
+    const dir = mkdtempSync(join(tmpdir(), "omnesis-left-behind-"));
+    try {
+      git(dir, "init", "-q", "-b", "main");
+      release(dir, "0.8.1");
+      writeFileSync(join(dir, "fix.txt"), "a fix\n");
+      git(dir, "add", "fix.txt");
+      git(dir, "commit", "-q", "-m", "A fix");
+      release(dir, "0.9.0");
+      git(dir, "switch", "-q", "-c", "release/0.8", "v0.8.1");
+      git(dir, "cherry-pick", "-x", "main~1");
+      writeFileSync(join(dir, "branch-only.txt"), "only on the patch line\n");
+      git(dir, "add", "branch-only.txt");
+      git(dir, "commit", "-q", "-m", "A branch-only fix");
+      release(dir, "0.8.2");
+
+      const leftBehind = run(sourceLeftBehindSpec(dir, "v0.9.0", "v0.8.2", 10));
+      expect(leftBehind.status).toBe(0);
+      const subjects = leftBehind.stdout
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => line.replace(/^\S+ /u, ""));
+      expect(subjects).toEqual(["0.8.2", "A branch-only fix"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

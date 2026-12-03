@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { afterEach, describe, expect, test } from "vitest";
@@ -18,7 +20,7 @@ import { sweepOrphanPreviews } from "./orphan-sweep.js";
 const paths: string[] = [];
 
 function tempPath(suffix: string): string {
-  const path = `/tmp/omnesis-preview-store-${randomUUID()}${suffix}`;
+  const path = join(tmpdir(), `omnesis-preview-store-${randomUUID()}${suffix}`);
   paths.push(path);
   return path;
 }

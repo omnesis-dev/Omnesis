@@ -47,6 +47,8 @@ let languages: (string | undefined)[];
 let held: Promise<void> | null = null;
 /** Stands in for importing the optional Whisper runtime, which a local assignment probes. */
 let loadWhisperRuntime: () => Promise<{ Whisper: unknown }>;
+/** Decoder readiness is independent of the model runtime and supplied at its production seam. */
+let checkAudioDecoder: () => Promise<boolean>;
 const localWhisper: ResolvedAssignment = {
   role: "transcriber",
   kind: "local",
@@ -95,9 +97,13 @@ beforeEach(() => {
   loadWhisperRuntime = async () => {
     throw new Error("Cannot find module 'smart-whisper'");
   };
+  checkAudioDecoder = async () => true;
   const transcribeService = new TranscribeService({
     resolveAssignment: () => resolved,
-    deps: { loadModule: () => loadWhisperRuntime() },
+    deps: {
+      loadModule: () => loadWhisperRuntime(),
+      checkAudioDecoder: () => checkAudioDecoder(),
+    },
   });
   const transcribe = transcribeService.transcribe.bind(transcribeService);
   transcribeService.transcribe = async (audio, mime, opts) => {
@@ -304,17 +310,26 @@ describe("GET /status dictation", () => {
     expect(await statusDictation()).toMatchObject({ visible: true, active: true });
   });
 
-  test("a local model is not advertised until the Whisper runtime probe confirms it", async () => {
+  test("a local model is not advertised until both runtime probes confirm it", async () => {
     resolved = localWhisper;
     let finishProbe!: (module: { Whisper: unknown }) => void;
+    let finishDecoder!: (ready: boolean) => void;
+    checkAudioDecoder = () => new Promise((resolve) => (finishDecoder = resolve));
     loadWhisperRuntime = () => new Promise((resolve) => (finishProbe = resolve));
     expect(await statusDictation()).toMatchObject({
       modelAssigned: false,
       active: false,
-      reason: "Checking for the local transcription runtime.",
+      reason: "Checking for the transcription runtime.",
     });
 
     finishProbe({ Whisper: class {} });
+    await vi.waitFor(() => expect(finishDecoder).toBeTypeOf("function"));
+    expect(await statusDictation()).toMatchObject({
+      modelAssigned: false,
+      active: false,
+      reason: "Checking for the transcription runtime.",
+    });
+    finishDecoder(true);
     await vi.waitFor(async () =>
       expect(await statusDictation()).toMatchObject({ modelAssigned: true, active: true }),
     );

@@ -9,7 +9,7 @@
  * behind the trusted gateway boundary.
  */
 
-import type { PrivacyExternalAgentIdentity } from "./privacy.js";
+import type { PrivacyExternalAgentIdentity, PrivacyReviewRecord } from "./privacy.js";
 
 /** Largest positive epoch-millisecond value accepted by JavaScript Date. */
 export const MAX_SUBSCRIPTION_EXPIRY_MS = 8_640_000_000_000_000;
@@ -246,9 +246,36 @@ export interface SubscriptionDetail extends SubscriptionSummary {
   approval: SubscriptionApprovalSummary | null;
   categories: string[];
   policyRevision: string;
-  /** Trusted display metadata; never contains a token or secret. */
-  integrationDevice: { id: string; name: string; kind: string };
+  /**
+   * The paired agent device that owns this record. Trusted display metadata;
+   * never contains a token or secret. Null when a connection owns it.
+   */
+  integrationDevice: { id: string; name: string; kind: string } | null;
+  /** The connected app (MCP access grant) that owns this record, or null for a device. */
+  connection: SubscriptionConnectionOwner | null;
   workflow: { id: string; name: string; purpose: string };
+}
+
+/**
+ * A connected app that owns a watch: an MCP client holding an access grant,
+ * with no paired device. Exactly one of a record's `integrationDevice` and
+ * `connection` is set.
+ */
+export interface SubscriptionConnectionOwner {
+  grantId: string;
+  name: string;
+  /**
+   * The agent of an agent host the record is kept for, when the connection
+   * carries many agents; absent for a record the connection keeps as a whole.
+   */
+  agent?: SubscriptionHostAgent;
+}
+
+/** One agent of an agent host: the host's issuer, the person it acts for, and the agent. */
+export interface SubscriptionHostAgent {
+  issuer: string;
+  person: string;
+  agent: string;
 }
 
 /**
@@ -279,6 +306,42 @@ export interface SubscriptionApprovalSummary {
   createdAt: number;
   expiresAt: number;
   resolvedAt: number | null;
+  /** Whether the privacy policy reviewed the request; the review is on the detail. */
+  reviewed: boolean;
+  /**
+   * Who decided the request: the privacy `policy`, the `owner` from a paired
+   * device or the portal, or `operator` for a watch the owner wrote. Null while
+   * it waits, and once it expired undecided.
+   */
+  resolvedBy: "policy" | "owner" | "operator" | null;
+}
+
+/**
+ * A destination an agent supplied for its watch, which the owner confirms
+ * when approving it: a Claude scheduled task. Never its token.
+ */
+export interface SubscriptionApprovalDestination {
+  kind: "claude_task";
+  /** The watch the task is the destination of, which confirming it addresses. */
+  watchId: string;
+  /** The task's trigger id, as Claude shows it. */
+  triggerId: string;
+  /** Whether it still waits for the owner to confirm it. */
+  awaitingOwner: boolean;
+  /** The connection allowed to ask Omnesis about the watch's firings. */
+  askGrantId: string | null;
+  /** That connection's name, as Access lists it; null when it is gone. */
+  askConnectionName: string | null;
+}
+
+/**
+ * What a connection's watch says to do when it fires, as its agent wrote it:
+ * the instructions a run woken by a firing reads, and whether a firing should
+ * continue the conversation that made the watch or start a new run.
+ */
+export interface SubscriptionApprovalInstructions {
+  instructions: string | null;
+  prefer: "same_conversation" | "fresh_run" | null;
 }
 
 /** Trusted approval detail. It still omits the private compiled plan. */
@@ -287,13 +350,28 @@ export interface SubscriptionApprovalDetail extends SubscriptionApprovalSummary 
   reaction: SubscriptionReaction;
   interpretation: SubscriptionInterpretation;
   workflowId: string;
-  integrationDeviceId: string;
+  /** Null when a connection owns the record. */
+  integrationDeviceId: string | null;
   categories: string[];
   policyRevision: string;
-  integrationDevice: { id: string; name: string; kind: string };
+  integrationDevice: { id: string; name: string; kind: string } | null;
+  connection: SubscriptionConnectionOwner | null;
   workflow: { id: string; name: string; purpose: string };
   /** Null when the compiled plan watches documents, or when nothing was measured. */
   grounding: SubscriptionWatchGrounding | null;
+  /**
+   * The privacy policy's review of this watch's existence signal, the same
+   * record an Answer exchange carries. Null when no review ran: a watch the
+   * owner approves without one, or one whose review failed.
+   */
+  privacyReview: PrivacyReviewRecord | null;
+  /** Where an agent asked for the watch's firings to go, when it named a destination. */
+  deliverTo?: SubscriptionApprovalDestination;
+  /**
+   * What the watch's agent says to do when it fires, as the watch has it now;
+   * absent when it said nothing. Approving the watch approves these.
+   */
+  instructions?: SubscriptionApprovalInstructions;
 }
 
 export interface SubscriptionFiringSummary {

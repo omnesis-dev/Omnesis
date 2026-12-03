@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import type { AbsenceImportWindow } from "./absence/import-window.js";
 import {
   reconcileStorageRetentionBindings,
   bindStorageRetentionPolicy,
@@ -449,7 +450,59 @@ import {
   finalizeSubscriptionFiringAnswerEgress,
   expireSubscriptions,
   reconcileSubscriptionsPolicy,
+  retireConnectionSubscriptions,
+  finalizeConnectionFiringAnswerEgress,
 } from "./subscriptions/store-mutations.js";
+import {
+  claimFiringFollowUps,
+  recordFiringOwnerTold,
+  type FiringFollowUp,
+  type FiringFollowUpReason,
+} from "./subscriptions/store-firing-delivery.js";
+import {
+  removeConnectionHook,
+  setConnectionHook,
+  type SetConnectionHookResult,
+} from "./mcp/events/connection-hook.js";
+import {
+  confirmWatchHook,
+  proposeWatchHook,
+  removeWatchHook,
+  setWatchHook,
+  type ProposeWatchHookResult,
+  type SetWatchHookResult,
+  type WatchHook,
+} from "./mcp/events/watch-hook.js";
+import {
+  decideWatchInstructionsChange,
+  removeWatchInstructions,
+  requestWatchInstructionsChange,
+  saveWatchInstructions,
+  type DecideWatchInstructionsChangeResult,
+  type RequestWatchInstructionsChangeResult,
+} from "./subscriptions/watch-instructions.js";
+import {
+  claimWebhookDeliveries,
+  pruneMcpEvents,
+  settleWebhookDelivery,
+  subscribeWebhook,
+  unsubscribeWebhook,
+  type ClaimedWebhookDelivery,
+  type SuspendedWebhook,
+  type WebhookAttemptOutcome,
+  type WebhookDeliveryTiming,
+  type WebhookSubscribeInput,
+  type WebhookSubscribeResult,
+} from "./mcp/events/store.js";
+import {
+  closeAllEventStreams,
+  closeEventStream,
+  issueEventTicket,
+  openEventStream,
+  recordStreamDeliveries,
+  revokeEventTickets,
+  type IssuedEventTicket,
+} from "./mcp/events/stream-store.js";
 import type {
   AuthorizeSubscriptionDeliveryCommitMutation,
   AuthorizeSubscriptionDeliveryCommitMutationResult,
@@ -477,7 +530,12 @@ import type {
   RevokeSubscriptionMutationResult,
   ReviseSubscriptionMutation,
   ReviseSubscriptionMutationResult,
+  SetSubscriptionStatusMutation,
   SetSubscriptionStatusMutationResult,
+  RetireConnectionSubscriptionsMutation,
+  RetireConnectionSubscriptionsMutationResult,
+  FinalizeConnectionFiringAnswerEgressMutation,
+  FinalizeConnectionFiringAnswerEgressMutationResult,
   SettleSubscriptionDeliveryMutation,
   SettleSubscriptionDeliveryMutationResult,
   SettleSubscriptionEvaluationMutation,
@@ -925,7 +983,12 @@ export interface WriteGate extends KnowledgeWriteGate {
    */
   sweepDueAbsences(
     documentIds: string[],
-    opts: { minObservations: number; dueBefore: number; now: number },
+    opts: {
+      minObservations: number;
+      dueBefore: number;
+      now: number;
+      importWindows?: readonly AbsenceImportWindow[];
+    },
   ): Promise<AbsenceSweepBatch>;
   acknowledgeAbsenceCascade(id: number, part: "index" | "cognition"): Promise<void>;
   deleteAllBySource(sourceId: string): Promise<number>;
@@ -2077,14 +2140,9 @@ export interface WriteGate extends KnowledgeWriteGate {
   settleAnswerCompletionDelivery(input: SettleAnswerCompletionDeliveryInput): Promise<boolean>;
   /** Subscription lifecycle and semantic-evaluation writes. */
   createSubscription(input: CreateSubscriptionMutation): Promise<CreateSubscriptionMutationResult>;
-  setSubscriptionStatus(input: {
-    subscriptionId: string;
-    integrationDeviceId: string;
-    expectedRevision: number;
-    status: "active" | "paused";
-    policyRevision: string;
-    updatedAt: number;
-  }): Promise<SetSubscriptionStatusMutationResult>;
+  setSubscriptionStatus(
+    input: SetSubscriptionStatusMutation,
+  ): Promise<SetSubscriptionStatusMutationResult>;
   resolveSubscriptionApproval(
     input: ResolveSubscriptionApprovalMutation,
   ): Promise<ResolveSubscriptionApprovalMutationResult>;
@@ -2122,6 +2180,82 @@ export interface WriteGate extends KnowledgeWriteGate {
     input: FinalizeSubscriptionFiringAnswerEgressMutation,
   ): Promise<FinalizeSubscriptionFiringAnswerEgressMutationResult>;
   expireSubscriptions(now: number): Promise<number>;
+  /** Revoke and terminate what connections that lost their access still hold; bounded. */
+  retireConnectionSubscriptions(
+    input: RetireConnectionSubscriptionsMutation,
+  ): Promise<RetireConnectionSubscriptionsMutationResult>;
+  /** Release a connection's Answer about a firing, revalidated with its egress in one commit. */
+  finalizeConnectionFiringAnswerEgress(
+    input: FinalizeConnectionFiringAnswerEgressMutation,
+  ): Promise<FinalizeConnectionFiringAnswerEgressMutationResult>;
+  /** Register or refresh an MCP Events webhook, enqueueing any replay. */
+  subscribeWebhook(input: WebhookSubscribeInput): Promise<WebhookSubscribeResult>;
+  unsubscribeWebhook(input: { id: string; grantId: string; now: number }): Promise<boolean>;
+  /** Save, move or re-key the hook the owner set on a connection. */
+  setConnectionHook(input: {
+    grantId: string;
+    url: string;
+    secret: string;
+    rotate: boolean;
+    actorTokenId: string | null;
+    now: number;
+  }): Promise<SetConnectionHookResult>;
+  /** Remove the hook the owner set on a connection; whether there was one. */
+  removeConnectionHook(input: {
+    grantId: string;
+    actorTokenId: string | null;
+    now: number;
+  }): Promise<boolean>;
+  /** Save a watch's own hook as the owner sets it: a signed webhook or a Claude task. */
+  setWatchHook(input: Parameters<typeof setWatchHook>[1]): Promise<SetWatchHookResult>;
+  /** Record the Claude task an agent supplied for its watch, waiting for the owner. */
+  proposeWatchHook(input: Parameters<typeof proposeWatchHook>[1]): Promise<ProposeWatchHookResult>;
+  /** The owner confirms the Claude task an agent supplied; null when none waits. */
+  confirmWatchHook(input: Parameters<typeof confirmWatchHook>[1]): Promise<WatchHook | null>;
+  /** Remove a watch's own hook; whether there was one. */
+  removeWatchHook(input: Parameters<typeof removeWatchHook>[1]): Promise<boolean>;
+  /** Keep the instructions a watch was created with; whether it saved them. */
+  saveWatchInstructions(input: Parameters<typeof saveWatchInstructions>[1]): Promise<boolean>;
+  /** Ask the owner to change a watch's instructions; the current version keeps serving. */
+  requestWatchInstructionsChange(
+    input: Parameters<typeof requestWatchInstructionsChange>[1],
+  ): Promise<RequestWatchInstructionsChangeResult>;
+  /** The owner approves the change that waits, or keeps the current instructions. */
+  decideWatchInstructionsChange(
+    input: Parameters<typeof decideWatchInstructionsChange>[1],
+  ): Promise<DecideWatchInstructionsChangeResult>;
+  /** Forget a watch's instructions; whether it had any. */
+  removeWatchInstructions(input: Parameters<typeof removeWatchInstructions>[1]): Promise<boolean>;
+  /** Claim due webhook messages; bounded by `limit`. */
+  claimWebhookDeliveries(input: { now: number; limit: number }): Promise<ClaimedWebhookDelivery[]>;
+  settleWebhookDelivery(input: {
+    deliveryId: string;
+    attempts: number;
+    outcome: WebhookAttemptOutcome;
+    now: number;
+    timing?: WebhookDeliveryTiming;
+  }): Promise<{ suspended: SuspendedWebhook | null }>;
+  /** Bounded retention for the MCP event log and webhook outbox. */
+  pruneMcpEvents(input: { now: number; limit: number }): Promise<number>;
+  /** A delivery ticket for one watch; the bearer is returned once and never stored. */
+  issueMcpEventTicket(input: Parameters<typeof issueEventTicket>[1]): Promise<IssuedEventTicket>;
+  revokeMcpEventTickets(input: Parameters<typeof revokeEventTickets>[1]): Promise<number>;
+  /** Record a push stream a client opened, closed, or every stream closed at start. */
+  openMcpEventStream(input: Parameters<typeof openEventStream>[1]): Promise<void>;
+  closeMcpEventStream(input: { id: string; now: number }): Promise<void>;
+  closeAllMcpEventStreams(now: number): Promise<number>;
+  /** Firings a push stream wrote out, each delivered the first time. */
+  recordMcpStreamDeliveries(input: { firingIds: readonly string[]; now: number }): Promise<void>;
+  claimFiringFollowUps(input: {
+    now: number;
+    limit: number;
+    streamClosedMs?: number;
+  }): Promise<FiringFollowUp[]>;
+  recordFiringOwnerTold(input: {
+    firingId: string;
+    reason: FiringFollowUpReason;
+    now: number;
+  }): Promise<void>;
   reconcileSubscriptionsPolicy(policyRevision: string, reconciledAt: number): Promise<number>;
   /**
    * LLM temporal-annotation ops. This is the only mutable temporal store:
@@ -3128,6 +3262,32 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     finalizeSubscriptionFiringAnswerEgress: (input) =>
       call("subscriptions.answerEgressFinalize", [input]),
     expireSubscriptions: (now) => call("subscriptions.expire", [now]),
+    retireConnectionSubscriptions: (input) => call("subscriptions.retireConnections", [input]),
+    finalizeConnectionFiringAnswerEgress: (input) =>
+      call("subscriptions.connectionAnswerEgressFinalize", [input]),
+    subscribeWebhook: (input) => call("mcpEvents.subscribe", [input]),
+    unsubscribeWebhook: (input) => call("mcpEvents.unsubscribe", [input]),
+    setConnectionHook: (input) => call("mcpEvents.setConnectionHook", [input]),
+    removeConnectionHook: (input) => call("mcpEvents.removeConnectionHook", [input]),
+    setWatchHook: (input) => call("mcpEvents.setWatchHook", [input]),
+    proposeWatchHook: (input) => call("mcpEvents.proposeWatchHook", [input]),
+    confirmWatchHook: (input) => call("mcpEvents.confirmWatchHook", [input]),
+    removeWatchHook: (input) => call("mcpEvents.removeWatchHook", [input]),
+    saveWatchInstructions: (input) => call("watchInstructions.save", [input]),
+    requestWatchInstructionsChange: (input) => call("watchInstructions.requestChange", [input]),
+    decideWatchInstructionsChange: (input) => call("watchInstructions.decide", [input]),
+    removeWatchInstructions: (input) => call("watchInstructions.remove", [input]),
+    claimWebhookDeliveries: (input) => call("mcpEvents.claim", [input]),
+    settleWebhookDelivery: (input) => call("mcpEvents.settle", [input]),
+    pruneMcpEvents: (input) => call("mcpEvents.prune", [input]),
+    issueMcpEventTicket: (input) => call("mcpEvents.issueTicket", [input]),
+    revokeMcpEventTickets: (input) => call("mcpEvents.revokeTickets", [input]),
+    openMcpEventStream: (input) => call("mcpEvents.openStream", [input]),
+    closeMcpEventStream: (input) => call("mcpEvents.closeStream", [input]),
+    closeAllMcpEventStreams: (now) => call("mcpEvents.closeAllStreams", [now]),
+    recordMcpStreamDeliveries: (input) => call("mcpEvents.recordStreamDeliveries", [input]),
+    claimFiringFollowUps: (input) => call("subscriptions.claimFiringFollowUps", [input]),
+    recordFiringOwnerTold: (input) => call("subscriptions.recordFiringOwnerTold", [input]),
     reconcileSubscriptionsPolicy: (policyRevision, reconciledAt) =>
       call("subscriptions.reconcilePolicy", [policyRevision, reconciledAt]),
     markDocsBootstrapProcessed: (docIds, nowIso) =>
@@ -3923,6 +4083,32 @@ export function directWriteGate(db: Db): WriteGate {
     finalizeSubscriptionFiringAnswerEgress: async (input) =>
       finalizeSubscriptionFiringAnswerEgress(db, input),
     expireSubscriptions: async (now) => expireSubscriptions(db, now),
+    retireConnectionSubscriptions: async (input) => retireConnectionSubscriptions(db, input),
+    finalizeConnectionFiringAnswerEgress: async (input) =>
+      finalizeConnectionFiringAnswerEgress(db, input),
+    subscribeWebhook: async (input) => subscribeWebhook(db, input),
+    unsubscribeWebhook: async (input) => unsubscribeWebhook(db, input),
+    setConnectionHook: async (input) => setConnectionHook(db, input),
+    removeConnectionHook: async (input) => removeConnectionHook(db, input),
+    setWatchHook: async (input) => setWatchHook(db, input),
+    proposeWatchHook: async (input) => proposeWatchHook(db, input),
+    confirmWatchHook: async (input) => confirmWatchHook(db, input),
+    removeWatchHook: async (input) => removeWatchHook(db, input),
+    saveWatchInstructions: async (input) => saveWatchInstructions(db, input),
+    requestWatchInstructionsChange: async (input) => requestWatchInstructionsChange(db, input),
+    decideWatchInstructionsChange: async (input) => decideWatchInstructionsChange(db, input),
+    removeWatchInstructions: async (input) => removeWatchInstructions(db, input),
+    claimWebhookDeliveries: async (input) => claimWebhookDeliveries(db, input),
+    settleWebhookDelivery: async (input) => settleWebhookDelivery(db, input),
+    pruneMcpEvents: async (input) => pruneMcpEvents(db, input),
+    issueMcpEventTicket: async (input) => issueEventTicket(db, input),
+    revokeMcpEventTickets: async (input) => revokeEventTickets(db, input),
+    openMcpEventStream: async (input) => openEventStream(db, input),
+    closeMcpEventStream: async (input) => closeEventStream(db, input),
+    closeAllMcpEventStreams: async (now) => closeAllEventStreams(db, now),
+    recordMcpStreamDeliveries: async (input) => recordStreamDeliveries(db, input),
+    claimFiringFollowUps: async (input) => claimFiringFollowUps(db, input),
+    recordFiringOwnerTold: async (input) => recordFiringOwnerTold(db, input),
     reconcileSubscriptionsPolicy: async (policyRevision, reconciledAt) =>
       reconcileSubscriptionsPolicy(db, policyRevision, reconciledAt),
     markDocsBootstrapProcessed: async (docIds, nowIso) =>

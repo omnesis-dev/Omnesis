@@ -559,9 +559,8 @@ fun HomeScaffold(
             if (!lab.watches) { vm.consumeWatchFiringRequest(); return@LaunchedEffect }
             vm.recordExplicitLaunch()
             closeDrawer()
-            nav.navigate(
-                "watches/${Uri.encode(request.watchId)}?firingKey=${Uri.encode(request.firingKey)}",
-            ) { launchSingleTop = true }
+            val firing = request.firingKey?.let { "?firingKey=${Uri.encode(it)}" } ?: ""
+            nav.navigate("watches/${Uri.encode(request.watchId)}$firing") { launchSingleTop = true }
             vm.consumeWatchFiringRequest()
         }
     }
@@ -884,6 +883,7 @@ fun HomeScaffold(
                 PrivacySubscriptionApprovalScreen(
                     onBack = { nav.popBackStack() },
                     onOpenSettings = openSettings,
+                    onOpenPolicy = openPolicy,
                 )
             }
             // The whole audit conversation, every exchange stacked.
@@ -1058,10 +1058,13 @@ fun HomeScaffold(
                         vm.refreshConversations()
                         bringAgentForward()
                     },
-                    onAsk = { text ->
-                        vm.askFromCapture(text)
-                        nav.popBackStack()
-                        nav.navigate("agent") { launchSingleTop = true }
+                    onAsk = { question ->
+                        val accepted = vm.askFromCapture(question)
+                        if (accepted) {
+                            nav.popBackStack()
+                            nav.navigate("agent") { launchSingleTop = true }
+                        }
+                        accepted
                     },
                     onOpenSettings = openSettings,
                     onOpenTask = { taskId -> vm.focusTask(taskId); nav.navigate("tasks") { launchSingleTop = true } },

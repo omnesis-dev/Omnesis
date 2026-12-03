@@ -75,6 +75,7 @@ class RecordingGateway implements Partial<GatewayClient> {
         documents?: DocumentInput[];
         documentTemporalProjections?: DocumentTemporalProjectionSpec[];
         presentExternalIds?: string[];
+        membershipCoverage?: "all-history";
         presentClaims?: SnapshotClaim[];
         observationId?: string;
         hasMore: boolean;
@@ -170,6 +171,7 @@ class RecordingGateway implements Partial<GatewayClient> {
     documentTemporalProjections?: DocumentTemporalProjectionSpec[];
     deletedExternalIds?: string[];
     presentExternalIds?: string[];
+    membershipCoverage?: "all-history";
     presentClaims?: SnapshotClaim[];
     observationId?: string;
     hasMore: boolean;
@@ -182,6 +184,7 @@ class RecordingGateway implements Partial<GatewayClient> {
       documents: args.documents,
       documentTemporalProjections: args.documentTemporalProjections,
       presentExternalIds: args.presentExternalIds,
+      membershipCoverage: args.membershipCoverage,
       presentClaims: args.presentClaims,
       observationId: args.observationId,
       hasMore: args.hasMore,
@@ -328,6 +331,49 @@ describe("SourceSyncRunner — structured branch", () => {
     });
     return { client, pending: () => pending };
   }
+
+  test.each([undefined, "all-history"] as const)(
+    "durable document inventory replay preserves optional coverage (%s)",
+    async (membershipCoverage) => {
+      const { client, pending } = withJournal();
+      const upserts = vi.mocked(client.upsertWithCursor);
+      upserts.mockRejectedValueOnce(new Error("document response unavailable"));
+      const sync = vi.fn(async () => ({
+        documents: [makeDoc("inventory-item", "inventory-replay")],
+        presentExternalIds: ["inventory-item"],
+        membershipCoverage,
+        cursor: { page: 1 },
+        hasMore: false,
+      }));
+      const source = makeStructuredSource("inventory-replay", sync);
+      const { registry } = makeRegistry();
+      registry.registerProvider(makeProvider(source));
+      const run = () =>
+        new SourceSyncRunner(client as unknown as GatewayClient, registry, 60_000).runOne(source);
+      await run();
+      expect(pending()?.result.membershipCoverage).toBe(membershipCoverage);
+      expect(pending()?.cursorCommitted).toBe(false);
+      const observationId = pending()!.id;
+      // New provider code may now certify a previously windowed inventory, or
+      // withdraw certification. Neither change may rewrite an already prepared page.
+      sync.mockResolvedValue({
+        documents: [makeDoc("replacement-item", "inventory-replay")],
+        presentExternalIds: ["replacement-item"],
+        membershipCoverage: membershipCoverage === undefined ? "all-history" : undefined,
+        cursor: { page: 2 },
+        hasMore: false,
+      });
+      await run();
+      expect(sync).toHaveBeenCalledTimes(1);
+      expect(upserts.mock.calls.map(([page]) => page.observationId)).toEqual([
+        observationId,
+        observationId,
+      ]);
+      expect(upserts.mock.calls.at(-1)?.[0].membershipCoverage).toBe(membershipCoverage);
+      expect(upserts.mock.calls.at(-1)?.[0].presentExternalIds).toEqual(["inventory-item"]);
+      expect(pending()).toBeNull();
+    },
+  );
 
   test("durable preparation failure sends neither analytics nor documents", async () => {
     const { client } = withJournal();

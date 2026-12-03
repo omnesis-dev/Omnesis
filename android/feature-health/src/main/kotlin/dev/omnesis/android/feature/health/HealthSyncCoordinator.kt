@@ -21,6 +21,9 @@ import dev.omnesis.android.transport.dto.SyncStateBody
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -59,6 +62,7 @@ class HealthSyncCoordinator(
     private val sendEvent: (String, JsonObject) -> Unit,
     private val clock: () -> Instant = Instant::now,
     private val livePass: LiveSyncPass = LiveSyncPass(),
+    private val workDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : DeliveryReporter {
     enum class FailureOrigin { GATEWAY, SOURCE_READ }
 
@@ -133,7 +137,7 @@ class HealthSyncCoordinator(
         }
         if (!owner) return mine.await()
         try {
-            val result = runSync()
+            val result = withContext(workDispatcher) { runSync() }
             mine.complete(result)
             return result
         } catch (t: Throwable) {
@@ -216,6 +220,8 @@ class HealthSyncCoordinator(
                             sourceId = SOURCE_ID,
                             deletedIds = page.deletedIds.ifEmpty { null },
                             deleteKeyColumn = page.deleteKeyColumn,
+                            presentKeys = page.presentKeys,
+                            observationId = page.observationId,
                         ),
                     )
                 } catch (e: CancellationException) {

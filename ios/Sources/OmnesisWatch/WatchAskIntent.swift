@@ -56,7 +56,7 @@ struct AskOmnesisIntent: AppIntent {
         // the relay — even after a prior note left the presenter on `.note`.
         await MainActor.run {
             WatchPresenter.shared.screen = .ask
-            WatchAskRouter.shared.submit(question: trimmed)
+            WatchAskRouter.shared.submit(question: trimmed, owner: WatchLink.shared.captureOwner)
         }
         return .result(dialog: "On it.")
     }

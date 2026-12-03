@@ -42,6 +42,15 @@ export const LAB_FEATURES = [
       '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4m-4 0h8"/><path d="M2 8v4m20-4v4"/>',
     ),
   },
+  {
+    id: "realtimeCalling",
+    name: "Real-time calling",
+    description:
+      "Have a live spoken conversation with Omnesis. Enable this experiment, then choose a speech-to-speech model in Settings → Models.",
+    iconSvg: icon(
+      '<path d="M5 3h4l2 5-3 2a15 15 0 0 0 6 6l2-3 5 2v4a2 2 0 0 1-2 2A18 18 0 0 1 3 5a2 2 0 0 1 2-2Z"/>',
+    ),
+  },
 ] as const;
 
 export type LabFeatureId = (typeof LAB_FEATURES)[number]["id"];
