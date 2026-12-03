@@ -222,6 +222,8 @@ export const FOCUSED_UNIT_FILES = [
   "packages/agent-integration/src/hermes-windows-bridge.test.ts",
   "packages/agent/src/codex-private-state.windows.test.ts",
   "packages/cli/src/harness-restart.windows.test.ts",
+  "packages/cli/src/commands/devices-pair-code.test.ts",
+  "packages/cli/src/commands/devices-pair-code-windows-read.test.ts",
   "packages/agent-integration/src/credentials.windows.test.ts",
   "packages/agent-integration/src/windows-files.test.ts",
   "packages/agent-integration/src/windows-commands.test.ts",
