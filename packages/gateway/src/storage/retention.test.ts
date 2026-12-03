@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -123,7 +125,7 @@ describe("storage retention command facade", () => {
   });
 
   test("a trim removes the trimmed documents' previews through the deleted-documents cascade", async () => {
-    const previewPath = `/tmp/omnesis-retention-previews-${randomUUID()}.db`;
+    const previewPath = join(tmpdir(), `omnesis-retention-previews-${randomUUID()}.db`);
     const previews = DocumentPreviewStore.open(previewPath, null);
     try {
       const cognition = {

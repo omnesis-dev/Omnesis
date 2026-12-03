@@ -28,11 +28,13 @@ public enum NoteCaptureService {
         /// the gateway is reachable again.
         case unreachable
         /// The gateway 404s the `/notes` routes (older version) —
-        /// delivers after the gateway is upgraded.
+        /// delivers once the gateway offers and enables voice-note delivery.
         case featureOff
         /// 401/403 — the pairing token is no longer accepted; delivers
         /// after a re-pair.
         case unauthorized
+        /// The original recording needs explicit local export/recovery.
+        case recordingTooLarge
     }
 
     public enum Outcome: Equatable, Sendable {
@@ -61,8 +63,8 @@ public enum NoteCaptureService {
     ///
     /// `audio` makes it a voice note (`VoiceNoteDelivery`): the text is the
     /// phone's own transcript and may be empty. The call owns the recording
-    /// from here — it is deleted once delivered or refused, or kept with the
-    /// note in the queue.
+    /// from here — it is deleted once accepted or an invalid note is refused.
+    /// A sole recording refused by voice capability/size stays in the queue.
     public static func capture(
         text: String,
         surface: NoteSurface,
@@ -73,7 +75,9 @@ public enum NoteCaptureService {
         location: NoteLocation? = nil,
         noteId: String? = nil,
         audio: NoteAudio? = nil,
-        taskId: String? = nil
+        taskId: String? = nil,
+        owner: NotePairingOwner? = nil,
+        deliverySession: NoteDeliverySession? = nil
     ) async
         -> Outcome {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -82,6 +86,9 @@ public enum NoteCaptureService {
             audio.map { try? FileManager.default.removeItem(at: $0.file) }
             return .rejected("Too long — notes are capped at \(maxTextLength) characters. Shorten it and try again.")
         }
+        let captureOwner = owner ?? client.flatMap { client in
+            deviceId.flatMap { NotePairingOwner(baseURL: client.baseURL, deviceId: $0) }
+        }
         let noteId = noteId ?? UUID().uuidString.lowercased()
         var reason: QueueReason = .unreachable
         var diagnostics = PendingNoteDeliveryDiagnostics(
@@ -89,7 +96,7 @@ public enum NoteCaptureService {
             lastAttemptAt: nil,
             lastFailure: PendingNoteDeliveryFailure(kind: .unpaired)
         )
-        if let client {
+        if let client, deliverySession?.isCurrent != false {
             do {
                 try await VoiceNoteDelivery.deliver(
                     VoiceNoteUpload(
@@ -108,28 +115,26 @@ public enum NoteCaptureService {
                     client: client,
                     location: location
                 )
-                audio.map { try? FileManager.default.removeItem(at: $0.file) }
-                return .saved
-            } catch is VoiceNoteDelivery.TextlessVoiceNoteRefused {
-                audio.map { try? FileManager.default.removeItem(at: $0.file) }
-                return .rejected(VoiceNoteDelivery.refusedMessage)
+                if acknowledge(audio: audio, deliverySession: deliverySession) { return .saved }
             } catch {
-                if let rejection = deterministicRejection(error) {
-                    audio.map { try? FileManager.default.removeItem(at: $0.file) }
+                if let rejection = deterministicRejection(error), acknowledge(audio: audio, deliverySession: deliverySession) {
                     return .rejected(rejection)
                 }
                 reason = queueReason(for: error)
                 diagnostics = PendingNoteDeliveryDiagnostics(
                     attemptCount: 1,
                     lastAttemptAt: Date(),
-                    lastFailure: deliveryFailure(for: error)
+                    lastFailure: deliveryFailure(for: error),
+                    redeliveryFailed: voiceNeedsAttention(error)
                 )
                 // Fall through to the queue for everything transient.
             }
         }
+        diagnostics = heldDiagnostics(diagnostics, owner: captureOwner, held: client == nil || deliverySession?.isCurrent == false)
         do {
             try await store.enqueue(
                 PendingNote(
+                    owner: captureOwner,
                     noteId: noteId,
                     text: trimmed,
                     capturedAt: captureTime.capturedAt,
@@ -145,9 +150,32 @@ public enum NoteCaptureService {
             )
             return .queued(reason)
         } catch {
-            audio.map { try? FileManager.default.removeItem(at: $0.file) }
+            // Failed persistence leaves ownership with the caller for recovery.
             return .failed(String(describing: error))
         }
+    }
+
+    private static func acknowledge(audio: NoteAudio?, deliverySession: NoteDeliverySession?) -> Bool {
+        let remove = { audio.map { try? FileManager.default.removeItem(at: $0.file) }
+            return true
+        }
+        guard let deliverySession else { return remove() }
+        return deliverySession.ifCurrent(remove) == true
+    }
+
+    private static func heldDiagnostics(
+        _ diagnostics: PendingNoteDeliveryDiagnostics,
+        owner: NotePairingOwner?,
+        held: Bool
+    )
+        -> PendingNoteDeliveryDiagnostics {
+        guard held, diagnostics.lastFailure.kind != .recordingTooLarge else { return diagnostics }
+        return PendingNoteDeliveryDiagnostics(
+            attemptCount: diagnostics.attemptCount,
+            lastAttemptAt: diagnostics.lastAttemptAt,
+            lastFailure: PendingNoteDeliveryFailure(kind: owner == nil ? .ownerUnknown : .pairingChanged),
+            redeliveryFailed: true
+        )
     }
 
     /// Self-contained variant for App Intents running without the app
@@ -161,21 +189,33 @@ public enum NoteCaptureService {
         captureTime: NoteCaptureTime = .now(),
         location: NoteLocation? = nil,
         noteId: String? = nil,
-        audio: NoteAudio? = nil
+        audio: NoteAudio? = nil,
+        owner expectedOwner: NotePairingOwner? = nil,
+        requireOwner: Bool = false
     ) async
         -> Outcome {
         let pairing = (try? PairingService().current()).flatMap { $0 }
-        let client = pairing.map { NotesClient(baseURL: $0.url, token: $0.token) }
+        let currentOwner = pairing.flatMap { NotePairingOwner(baseURL: $0.url, deviceId: $0.deviceId) }
+        let owner = expectedOwner ?? (requireOwner ? nil : currentOwner)
+        let client = pairing.flatMap { pairing in
+            owner != nil && currentOwner == owner ? NotesClient(baseURL: pairing.url, token: pairing.token) : nil
+        }
+        let deliverySession = NoteDeliverySession {
+            let current = (try? PairingService().current()).flatMap { $0 }
+            return current.flatMap { NotePairingOwner(baseURL: $0.url, deviceId: $0.deviceId) } == owner
+        }
         return await capture(
             text: text,
             surface: surface,
             client: client,
-            deviceId: pairing?.deviceId,
+            deviceId: owner?.deviceId,
             store: PendingNoteStore(),
             captureTime: captureTime,
             location: location,
             noteId: noteId,
-            audio: audio
+            audio: audio,
+            owner: owner,
+            deliverySession: deliverySession
         )
     }
 
@@ -190,8 +230,19 @@ public enum NoteCaptureService {
         return "The gateway rejected this note (\(status)). Edit it and try again."
     }
 
+    private static func voiceNeedsAttention(_ error: Error) -> Bool {
+        guard let refusal = error as? VoiceNoteDelivery.TextlessVoiceNoteRefused else { return false }
+        return refusal.status == 404 || refusal.status == 409 || refusal.status == 413
+    }
+
     private static func queueReason(for error: Error) -> QueueReason {
         switch error {
+        case let refusal as VoiceNoteDelivery.TextlessVoiceNoteRefused:
+            switch refusal.status {
+            case 404, 409: .featureOff
+            case 413: .recordingTooLarge
+            default: .unreachable
+            }
         case GatewayClient.Error.notFound: .featureOff
         case GatewayClient.Error.unauthorized, GatewayClient.Error.forbidden: .unauthorized
         default: .unreachable
@@ -202,18 +253,25 @@ public enum NoteCaptureService {
     /// diagnostic queue. Never stores an HTTP response body or URL.
     static func deliveryFailure(for error: Error) -> PendingNoteDeliveryFailure {
         switch error {
+        case let refusal as VoiceNoteDelivery.TextlessVoiceNoteRefused:
+            let kind: PendingNoteDeliveryFailure.Kind = switch refusal.status {
+            case 404, 409: .featureOff
+            case 413: .recordingTooLarge
+            default: .unreachable
+            }
+            return PendingNoteDeliveryFailure(kind: kind, code: refusal.status)
         case GatewayClient.Error.notFound:
-            PendingNoteDeliveryFailure(kind: .featureOff, code: 404)
+            return PendingNoteDeliveryFailure(kind: .featureOff, code: 404)
         case GatewayClient.Error.unauthorized:
-            PendingNoteDeliveryFailure(kind: .unauthorized, code: 401)
+            return PendingNoteDeliveryFailure(kind: .unauthorized, code: 401)
         case GatewayClient.Error.forbidden:
-            PendingNoteDeliveryFailure(kind: .unauthorized, code: 403)
+            return PendingNoteDeliveryFailure(kind: .unauthorized, code: 403)
         case GatewayClient.Error.serverError(let status, _):
-            PendingNoteDeliveryFailure(kind: .unreachable, code: status)
+            return PendingNoteDeliveryFailure(kind: .unreachable, code: status)
         case let error as URLError:
-            PendingNoteDeliveryFailure(kind: .unreachable, code: error.code.rawValue)
+            return PendingNoteDeliveryFailure(kind: .unreachable, code: error.code.rawValue)
         default:
-            PendingNoteDeliveryFailure(kind: .unreachable)
+            return PendingNoteDeliveryFailure(kind: .unreachable)
         }
     }
 }

@@ -1,0 +1,129 @@
+name: Upgrade compatibility
+run-name: "Upgrade compatibility (${{ github.event_name }})"
+
+# Historical binaries and stores are expensive: run once a day and on demand,
+# independently of PR validation. Both release gates require success on the
+# exact candidate commit, including when it lives on a release branch.
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upgrade-compatibility-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  OMNESIS_RUNTIME_MODE: test
+  OMNESIS_SYNTHETIC: "0"
+  OMNESIS_EXPERIMENTAL: "0"
+  OMNESIS_TELEMETRY: "0"
+
+jobs:
+  cohort:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.cohort.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Pin the release cohort and candidate once
+        id: cohort
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node scripts/upgrade-compat/cohort.mjs --output "$RUNNER_TEMP/cohort.json" > "$RUNNER_TEMP/matrix.json"
+          echo "matrix=$(cat "$RUNNER_TEMP/matrix.json")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: upgrade-cohort
+          path: ${{ runner.temp }}/cohort.json
+          if-no-files-found: error
+          retention-days: 14
+
+  upgrade:
+    name: Upgrade from ${{ matrix.tag }} @ ${{ matrix.sha }}
+    needs: cohort
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.cohort.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.sha }}
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            candidate/package-lock.json
+            baseline/package-lock.json
+      - name: Keep both runtimes off production Omnesis services
+        id: production-network
+        run: candidate/scripts/ci/production-network.sh isolate
+      - name: Install the baseline's own locked dependencies
+        working-directory: baseline
+        run: node ../candidate/scripts/ci/npm-ci.mjs
+      - name: Install the candidate's own locked dependencies
+        working-directory: candidate
+        run: node scripts/ci/npm-ci.mjs
+      - name: Exercise historical state and both mixed-version directions
+        working-directory: candidate
+        env:
+          BASELINE_TAG: ${{ matrix.tag }}
+          BASELINE_SHA: ${{ matrix.sha }}
+          CANDIDATE_SHA: ${{ github.sha }}
+        run: |
+          node scripts/upgrade-compat/run.mjs \
+            --baseline-checkout "$GITHUB_WORKSPACE/baseline" \
+            --candidate-checkout "$GITHUB_WORKSPACE/candidate" \
+            --baseline-tag "$BASELINE_TAG" --baseline-sha "$BASELINE_SHA" \
+            --candidate-sha "$CANDIDATE_SHA" --output "$RUNNER_TEMP/upgrade-results"
+      - name: Keep the production-network invariant
+        if: ${{ always() && steps.production-network.outcome == 'success' }}
+        run: candidate/scripts/ci/production-network.sh verify
+      # Never upload the live databases, credentials, actor input or raw logs.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: upgrade-${{ matrix.tag }}
+          path: |
+            ${{ runner.temp }}/upgrade-results/summary.json
+            ${{ runner.temp }}/upgrade-results/state/report.json
+            ${{ runner.temp }}/upgrade-results/wire/wire-results.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  verdict:
+    if: always()
+    needs: [cohort, upgrade]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every pinned historical baseline passed
+        env:
+          COHORT_RESULT: ${{ needs.cohort.result }}
+          UPGRADE_RESULT: ${{ needs.upgrade.result }}
+        run: |
+          test "$COHORT_RESULT" = success
+          test "$UPGRADE_RESULT" = success

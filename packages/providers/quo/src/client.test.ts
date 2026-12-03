@@ -164,6 +164,30 @@ describe("QuoClient", () => {
     await c.listMessages({});
     expect(sleeps).toEqual([120, 120]);
   });
+
+  test("concurrent requests from both sources each wait for their own slot", async () => {
+    const fake = new FakeQuo();
+    const sentAt: number[] = [];
+    const spacing = 25;
+    let now = 0;
+    const c = new QuoClient(FAKE_API_KEY, {
+      fetchImpl: (input, init) => {
+        sentAt.push(now);
+        return fake.fetch(input, init);
+      },
+      minSpacingMs: spacing,
+      now: () => now,
+      sleep: async (ms) => {
+        // Yield before advancing time so concurrent waiters can overlap.
+        await Promise.resolve();
+        now += ms;
+      },
+    });
+    for (let i = 0; i < 4; i++) {
+      await Promise.all([c.listUsers(), c.listPhoneNumbers(), c.listCalls({})]);
+    }
+    expect(sentAt).toEqual(Array.from({ length: 12 }, (_, i) => i * spacing));
+  });
 });
 
 describe("parseRetryAfterMs", () => {

@@ -406,15 +406,13 @@ class AssistantActionViewModelTest {
     private fun voiceNotesRepo(store: PendingNotesStore) = NotesRepository(
         store,
         gateway = { null },
-        audioFiles = VoiceNoteFiles(File(context.noBackupFilesDir, "voice-notes")),
+        audioFiles = audioFiles,
         now = { NOW },
     )
 
-    private fun session(): FakeVoiceNoteSession =
-        FakeVoiceNoteSession(
-            File(File(context.noBackupFilesDir, "voice-notes").apply { mkdirs() }, "recording-a.wav"),
-            writtenAtMs = NOW.toEpochMilli(),
-        )
+    private val audioFiles = VoiceNoteFiles(File(context.noBackupFilesDir, "voice-notes"))
+
+    private fun session(): FakeVoiceNoteSession = FakeVoiceNoteSession(audioFiles.newRecording("wav"))
 
     private suspend fun awaitFinished(vm: AssistantActionViewModel) {
         // Persistence uses real IO; suspend so the shared test scheduler can resume

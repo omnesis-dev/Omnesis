@@ -463,7 +463,10 @@ beforeEach(async () => {
   db = createFreshTestDatabase(dbPath);
   analyticsDb = new AnalyticsDb(analyticsPath);
   await analyticsDb.open();
-  previewPath = `/tmp/omnesis-extension-contract-${randomUUID()}.previews.db`;
+  previewPath = fixtureJoin(
+    fixtureTmpdir(),
+    `omnesis-extension-contract-${randomUUID()}.previews.db`,
+  );
   previewStore = DocumentPreviewStore.open(previewPath, null);
   notesRuntime = undefined;
   app = createServer(db, undefined, {

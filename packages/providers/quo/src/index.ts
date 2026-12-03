@@ -2,16 +2,21 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * The Quo source: a Quo (formerly OpenPhone) workspace's text
- * messages, read through Quo's public API with a workspace API key — every
- * number, both directions, one document per message.
+ * The Quo provider: a Quo (formerly OpenPhone) workspace read through Quo's
+ * public API with one workspace API key. Two sources share the key:
+ * quo-messages, one document per text message, and quo-calls, one document
+ * per call with its summary, transcript and voicemail. Both cover every
+ * number and both directions.
  */
 
 import { readProviderAccountCredentials } from "@omnesis/core";
 import { config, defineProvider, readConnectionState } from "@omnesis/source-sdk";
 import { QuoClient } from "./client.js";
 import { quoCredentialsSpec } from "./credentials-spec.js";
-import { quoIcon } from "./icons.js";
+import { quoCallsDocumentProfile } from "./calls-profile.js";
+import { QuoCallsSource } from "./calls-source.js";
+import { quoCallsStateSpec } from "./calls-state.js";
+import { quoCallsIcon, quoIcon } from "./icons.js";
 import { QUO_MESSAGE_URL_PATTERN } from "./normalizer.js";
 import { quoDocumentProfile } from "./profile.js";
 import {
@@ -29,9 +34,13 @@ export { QuoClient } from "./client.js";
 export { quoCredentialsSpec } from "./credentials-spec.js";
 export { normalizeMessage, quoLid, quoMessageUrl } from "./normalizer.js";
 export { QuoMessagesSource } from "./source.js";
+export { QuoCallsSource } from "./calls-source.js";
+export { normalizeCall } from "./calls-normalizer.js";
+export { quoCallsStateSpec } from "./calls-state.js";
+export type { QuoCallsCursor } from "./calls-state.js";
 export { quoMessagesStateSpec } from "./state.js";
 export type { QuoCursor } from "./state.js";
-export type { QuoMessage } from "./schemas.js";
+export type { QuoCall, QuoMessage } from "./schemas.js";
 
 /** The account context every Quo source is created with. */
 export interface QuoContext {
@@ -40,6 +49,28 @@ export interface QuoContext {
   organizationName?: string;
   configDir?: string;
 }
+
+const callSettings = config.object({
+  historyDays: config.number({
+    label: "Initial history in days",
+    help: "Bounds only the first sync. Indexed calls do not expire.",
+    default: 180,
+    min: 1,
+    max: 3650,
+    integer: true,
+  }),
+  lookbackHours: config.number({
+    label: "Hours to wait for summaries and transcripts",
+    help:
+      "Quo writes a call's summary and transcript after it ends. A call indexed before they " +
+      "exist is read again until they arrive or this many hours have passed. Blank keeps 24.",
+    default: 24,
+    min: 1,
+    max: 168,
+    integer: true,
+    advanced: true,
+  }),
+});
 
 const settings = config.object({
   historyDays: config.number({
@@ -143,6 +174,45 @@ export default defineProvider<QuoContext>({
           icon: quoIcon,
           ...(ctx.organizationName ? { label: ctx.organizationName } : {}),
           sync: (cursor, opts) => source.sync(quoMessagesStateSpec.decode(cursor), opts),
+        });
+      },
+    },
+    {
+      id: "quo-calls",
+      name: "Quo calls",
+      description:
+        "Calls from a Quo (formerly OpenPhone) workspace — every number, placed and received, one searchable document per call with its summary, transcript and voicemail",
+      unitName: "calls",
+      icon: quoCallsIcon,
+      config: callSettings,
+      multiDevice: { mode: "exclusive" },
+      defaultSyncInterval: "5m",
+      selfIdentity: { aliasPrefix: "quo", accountPattern: "^OR[A-Za-z0-9]+$" },
+      documentEventProfile: quoCallsDocumentProfile,
+      contract: {
+        apiVersion: 2,
+        outputRevision: 1,
+        state: quoCallsStateSpec,
+        requires: ["state-envelope", "scoped-host", "typed-config"],
+      },
+      create(options, ctx) {
+        if (!options.host) {
+          return Promise.reject(new Error("Quo requires a source-scoped host"));
+        }
+        const source = new QuoCallsSource({
+          client: ctx.client,
+          providerId: options.providerId,
+          sourceId: options.sourceId,
+          organizationId: ctx.accountId,
+          host: options.host,
+          historyDays: Number(options.config?.historyDays ?? 180),
+          lookbackHours: Number(options.config?.lookbackHours ?? 24),
+          dataCutoff: options.dataCutoff,
+        });
+        return Promise.resolve({
+          icon: quoCallsIcon,
+          ...(ctx.organizationName ? { label: ctx.organizationName } : {}),
+          sync: (cursor, opts) => source.sync(quoCallsStateSpec.decode(cursor), opts),
         });
       },
     },

@@ -6047,7 +6047,7 @@ extension PreviewMocks {
             deliveryDiagnostics: PendingNoteDeliveryDiagnostics(
                 attemptCount: 2,
                 lastAttemptAt: Date(timeIntervalSinceNow: -120),
-                lastFailure: PendingNoteDeliveryFailure(kind: .unreachable, code: -1004),
+                lastFailure: PendingNoteDeliveryFailure(kind: .ownerUnknown),
                 redeliveryFailed: true
             )
         ),

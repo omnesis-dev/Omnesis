@@ -26,6 +26,13 @@ public final class NotesClient: Sendable {
         self.encoder = JSONEncoder()
     }
 
+    /// A capability-held voice note resumes only when the gateway advertises dictation readiness.
+    public func voiceNotesAvailable() async throws -> Bool {
+        struct VoiceStatus: Decodable { let dictation: DictationStatus? }
+        let (data, _) = try await dispatch(method: "GET", path: "/status", body: nil)
+        return try decodeOrThrow(VoiceStatus.self, from: data).dictation?.routesToGateway == true
+    }
+
     /// `POST /notes` — create one note. Capture entry points pass the
     /// instant, IANA zone, and observed UTC offset together so immediate
     /// and offline-queued delivery land on the original local day. `id` is an

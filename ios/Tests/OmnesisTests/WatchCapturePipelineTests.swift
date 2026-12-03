@@ -28,7 +28,13 @@ final class WatchCapturePipelineTests: XCTestCase {
     private func receive(_ route: WatchCaptureRoute, ref: String = UUID().uuidString) throws -> WatchVoiceInbox.Item {
         let file = directory.appendingPathComponent(UUID().uuidString + ".m4a")
         try Data([1, 2, 3]).write(to: file)
-        let metadata = WatchVoiceRecording(ref: ref, captureTime: .now(), locale: "en_GB", route: route).metadata
+        let metadata = WatchVoiceRecording(
+            ref: ref,
+            captureTime: .now(),
+            locale: "en_GB",
+            route: route,
+            owner: NotePairingOwner(baseURL: URL(string: "https://gateway.example.test")!, deviceId: "watch-device")
+        ).metadata
         XCTAssertEqual(metadata["voiceKind"], "capture")
         return try XCTUnwrap(inbox.admit(file: file, metadata: metadata))
     }
@@ -38,7 +44,8 @@ final class WatchCapturePipelineTests: XCTestCase {
         gateway: Bool,
         route: WatchCaptureRoute = .note,
         localText: String? = "The bicycle is at the workshop",
-        saved: Bool = true
+        saved: Bool = true,
+        acceptedAsk: Bool = true
     )
         -> WatchCapturePipeline
         .Dependencies {
@@ -56,7 +63,9 @@ final class WatchCapturePipelineTests: XCTestCase {
             saveNote: { text, _, audio in await events.add(audio == nil ? "note:\(text)" : "audio-note")
                 return saved
             },
-            ask: { _ in await events.add("ask") },
+            ask: { _ in await events.add("ask")
+                return acceptedAsk
+            },
             notify: { _ in await events.add("notice") }
         )
     }
@@ -161,7 +170,52 @@ final class WatchCapturePipelineTests: XCTestCase {
         await WatchCapturePipeline().handle(item, inbox: inbox, deps: dependencies(events, gateway: true))
         let actual = await events.events
         XCTAssertTrue(actual.isEmpty)
-        XCTAssertTrue(inbox.claimLeftovers().isEmpty)
+        XCTAssertFalse(inbox.claimLeftovers().isEmpty)
+        XCTAssertFalse(inbox.hasDurableCustody(ref))
+    }
+
+    func testExpiredOwnedRecordingRetainsItsOnlyAudioForRecovery() async throws {
+        var item = try receive(.ask)
+        let original = try XCTUnwrap(WatchVoiceRecording(metadata: item.state.metadata))
+        item.state.metadata = WatchVoiceRecording(
+            ref: original.ref,
+            captureTime: .now(date: Date().addingTimeInterval(-2 * WatchOutboxPolicy.retention)),
+            locale: "en_GB",
+            route: .ask,
+            owner: item.state.owner
+        ).metadata
+        try inbox.save(item)
+        let events = CaptureEvents()
+        await WatchCapturePipeline().handle(item, inbox: inbox, deps: dependencies(events, gateway: true))
+        let actual = await events.events
+        XCTAssertEqual(actual, ["notice"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: inbox.audioURL(item.id).path))
+        XCTAssertFalse(inbox.hasDurableCustody(original.ref))
+    }
+
+    func testFailedAskRetainsItsOnlyAudioAndNeverReasksBeforeManualRecovery() async throws {
+        let item = try receive(.ask)
+        let bytes = try Data(contentsOf: inbox.audioURL(item.id))
+        let events = CaptureEvents()
+        let pipeline = WatchCapturePipeline()
+        await pipeline.handle(item, inbox: inbox, deps: dependencies(events, gateway: true, acceptedAsk: false))
+        let retry = try XCTUnwrap(inbox.claimLeftovers(only: item.id).first)
+        XCTAssertEqual(retry.state.askStarted, true)
+        XCTAssertEqual(try Data(contentsOf: inbox.audioURL(item.id)), bytes)
+        let recording = try XCTUnwrap(WatchVoiceRecording(metadata: retry.state.metadata))
+        XCTAssertFalse(inbox.hasDurableCustody(recording.ref))
+        await pipeline.handle(retry, inbox: inbox, deps: dependencies(events, gateway: true))
+        let actual = await events.events
+        XCTAssertEqual(actual.filter { $0 == "ask" }.count, 1)
+        let held = try XCTUnwrap(inbox.claimLeftovers(only: item.id).first)
+        let pending = PendingNoteStore(directory: directory.appendingPathComponent("manual-ask"))
+        let accepted = await inbox.holdForRecovery(held, store: pending, forceManual: true)
+        XCTAssertTrue(accepted)
+        let notes = await pending.list()
+        let note = try XCTUnwrap(notes.first)
+        XCTAssertEqual(note.deliveryDiagnostics?.lastFailure.kind, .manualRecovery)
+        let audio = await pending.audioFile(for: note.id)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(audio)), bytes)
     }
 
     func testCapabilityRoundTripAndLegacyFallback() {
@@ -176,5 +230,23 @@ final class WatchCapturePipelineTests: XCTestCase {
         let old = WatchDictationGate(active: true, maxAudioBytes: 10000, updatedAt: Date())
         XCTAssertFalse(old.decisionGate)
         XCTAssertFalse(old.captureSupported)
+    }
+}
+
+extension WatchCapturePipelineTests {
+    func testPairingSwitchDuringClassificationNeverSendsNoteOrAcknowledgesCapture() async throws {
+        let events = CaptureEvents()
+        let item = try receive(.automatic)
+        let session = NoteDeliverySession()
+        var deps = dependencies(events, gateway: true)
+        deps.classify = { _ in session.invalidate()
+            return .note
+        }
+        deps.ownerIsCurrent = { _ in session.isCurrent }
+        await WatchCapturePipeline().handle(item, inbox: inbox, deps: deps)
+        let actual = await events.events
+        XCTAssertFalse(actual.contains(where: { $0.hasPrefix("note:") || $0 == "audio-note" || $0 == "ask" }))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: inbox.audioURL(item.id).path))
+        XCTAssertFalse(try inbox.wasCompleted(XCTUnwrap(WatchVoiceRecording(metadata: item.state.metadata)).ref))
     }
 }

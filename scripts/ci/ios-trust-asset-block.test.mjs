@@ -7,6 +7,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { parse } from "yaml";
+import {
+  bashExecutable,
+  bashEnvironment,
+  bashFixturePath,
+  prependPath,
+} from "../lib/test-shell.mjs";
 
 const root = join(import.meta.dirname, "..", "..");
 const SCRIPT = join(root, "scripts", "ci", "ios-trust-asset-block.sh");
@@ -178,22 +184,26 @@ function blockFixture(scenario) {
   dirs.push(dir);
   const bin = join(dir, "bin");
   mkdirSync(bin);
-  const shim = `#!${process.execPath}
-const fs = require('node:fs');
-const {join,basename} = require('node:path');
+  const shim = `const fs = require('node:fs');
+const {join,normalize} = require('node:path');
 const root = process.env.OWNED_TRUST_FIXTURE;
 const scenario = process.env.OWNED_TRUST_SCENARIO;
 const domains = ${JSON.stringify(trustDomains)};
 const record = join(root,'ios-trust-assets/dns-sink.log');
-const args = process.argv.slice(2), role = basename(process.argv[1]);
+const args = process.argv.slice(3), role = process.argv[2];
 const audit = value => fs.appendFileSync(join(root,'audit'),JSON.stringify(value)+'\\n');
 const refusal = domain => fs.appendFileSync(record,'00:00:00 DNS query for '+domain+'\\n');
 const refused = () => { process.stderr.write('Unexpected owned command\\n');process.exit(91); };
+const fixturePath = value => {
+ if (process.platform !== 'win32') return value;
+ if (value[0] === '/' && value[2] === '/' && /^[a-z]$/i.test(value[1])) value = value[1] + ':' + value.slice(2);
+ return normalize(value).toLowerCase();
+};
 if (role === 'uname') {
  if (args.length !== 1 || args[0] !== '-s') refused();
  fs.writeFileSync(1,'Darwin\\n');
 } else if (role === 'nohup') {
- if (JSON.stringify(args) !== JSON.stringify(['python3',${JSON.stringify(join(root, "scripts/ci/dns-sink.py"))},'5534',record])) refused();
+ if (args.length !== 4 || args[0] !== 'python3' || fixturePath(args[1]) !== fixturePath(${JSON.stringify(join(root, "scripts/ci/dns-sink.py"))}) || args[2] !== '5534' || fixturePath(args[3]) !== fixturePath(record)) refused();
  if (scenario === 'stale') refusal('gdmf.apple.com');
  audit({kind:'sink-ready'});fs.writeFileSync(1,'ready\\n');
 } else if (role === 'sudo') {
@@ -227,29 +237,49 @@ if (role === 'uname') {
  process.exitCode = resolves ? 0 : 1;
 } else refused();
 `;
+  const shimPath = join(bin, "fixture.cjs");
+  writeFileSync(shimPath, shim);
   for (const name of ["uname", "nohup", "sudo", "node"])
-    writeFileSync(join(bin, name), shim, { mode: 0o700 });
+    writeFileSync(
+      join(bin, name),
+      `#!/usr/bin/env bash\nMSYS2_ARG_CONV_EXCL='*' exec "$OWNED_TRUST_NODE" "$OWNED_TRUST_SHIM" ${name} "$@"\n`,
+      { mode: 0o700 },
+    );
   // The actual script's fake sink is a direct owned background job. Even a
   // failing block returns only after this isolated shell has joined that job.
   const result = spawnSync(
-    "/bin/bash",
+    bashExecutable(),
     [
       "--noprofile",
       "--norc",
       "-c",
       "trap 'wait' EXIT; source \"$1\" block",
       "owned-trust-fixture",
-      SCRIPT,
+      bashFixturePath(SCRIPT),
     ],
     {
-      env: {
-        PATH: `${bin}:/usr/bin:/bin`,
-        HOME: dir,
-        LANG: "C",
-        RUNNER_TEMP: dir,
-        OWNED_TRUST_FIXTURE: dir,
-        OWNED_TRUST_SCENARIO: scenario,
-      },
+      env: bashEnvironment(
+        {
+          ...process.env,
+          PATH: prependPath(bin),
+          HOME: dir,
+          LANG: "C",
+          RUNNER_TEMP: dir,
+          OWNED_TRUST_FIXTURE: dir,
+          OWNED_TRUST_SCENARIO: scenario,
+          OWNED_TRUST_NODE: process.execPath,
+          OWNED_TRUST_SHIM: shimPath,
+        },
+        {
+          pathKeys: [
+            "HOME",
+            "RUNNER_TEMP",
+            "OWNED_TRUST_FIXTURE",
+            "OWNED_TRUST_NODE",
+            "OWNED_TRUST_SHIM",
+          ],
+        },
+      ),
       encoding: "utf8",
       timeout: 15000,
     },

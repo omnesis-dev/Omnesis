@@ -52,6 +52,14 @@ final class WatchVoiceOutbox: @unchecked Sendable {
         try Self.writeDurably(JSONEncoder().encode(entry), to: entryURL(ref))
     }
 
+    /// The OS transfer may be a legacy Ask's only persistent copy.
+    func adoptLegacy(metadata: [String: Any], audio: URL? = nil, cancel: () -> Void) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        try prepareDirectory()
+        try WatchLegacyTransferAdoption.adopt(metadata: metadata, sourceAudio: audio, directory: directory, cancel: cancel)
+    }
+
     /// The waiting notes. A recording without its metadata, or a recorded
     /// note's metadata without its recording, is left over from a note that
     /// never made it in, and is deleted.
@@ -80,14 +88,14 @@ final class WatchVoiceOutbox: @unchecked Sendable {
         directory.appendingPathComponent("\(ref).\(WatchVoiceFormat.fileExtension)")
     }
 
-    /// A transfer delivered the note: it leaves the outbox.
+    /// The phone confirmed durable app custody: the Watch copy may be released.
     func remove(_ ref: String) {
         lock.lock()
         defer { lock.unlock() }
         removeFiles(ref)
     }
 
-    /// A transfer failed: count it, for the backoff.
+    /// A transfer failed or awaits app custody: count it for backed-off retry.
     func recordFailure(_ ref: String, now: Date = Date()) {
         lock.lock()
         defer { lock.unlock() }

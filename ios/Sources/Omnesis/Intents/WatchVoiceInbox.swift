@@ -25,6 +25,7 @@ final class WatchVoiceInbox: @unchecked Sendable {
     /// Metadata and progress of one recording, persisted beside it.
     struct State: Codable, Equatable, Sendable {
         var metadata: [String: String]
+        let owner: NotePairingOwner?
         /// How many times processing has started. An item that keeps ending
         /// the process before it finishes is given up rather than retried
         /// forever.
@@ -68,7 +69,7 @@ final class WatchVoiceInbox: @unchecked Sendable {
         let id: String = if let capture, capture.route != nil {
             "capture-" + capture.ref.lowercased()
         } else { UUID().uuidString }
-        let item = Item(id: id, state: State(metadata: metadata.compactMapValues { $0 as? String }))
+        let item = Item(id: id, state: State(metadata: metadata.compactMapValues { $0 as? String }, owner: capture?.owner))
         lock.lock()
         guard !owned.contains(id) else { lock.unlock()
             return nil
@@ -91,15 +92,54 @@ final class WatchVoiceInbox: @unchecked Sendable {
         return item
     }
 
+    /// Move a retained recording into the phone's local recovery queue.
+    /// Unknown owners remain unknown; accepting the file never adopts a pairing.
+    func holdForRecovery(_ item: Item, store: PendingNoteStore, forceManual: Bool = false) async -> Bool {
+        guard let recording = WatchVoiceRecording(metadata: item.state.metadata) else {
+            release(item)
+            return false
+        }
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        do {
+            try FileManager.default.copyItem(at: audioURL(item.id), to: copy)
+            let manual = forceManual || recording.route == .ask || recording.route == .automatic
+            let kind: PendingNoteDeliveryFailure.Kind = manual ? .manualRecovery
+                : item.state.owner == nil ? .ownerUnknown : .pairingChanged
+            try await store.enqueue(PendingNote(
+                owner: item.state.owner,
+                noteId: UUID(uuidString: recording.ref)?.uuidString.lowercased(),
+                text: item.state.transcript ?? "",
+                capturedAt: recording.captureTime.capturedAt,
+                capturedTimeZoneId: recording.captureTime.timeZoneId,
+                capturedUtcOffsetSeconds: recording.captureTime.utcOffsetSeconds,
+                surface: NoteSurface.watch.rawValue,
+                deliveryDiagnostics: PendingNoteDeliveryDiagnostics(
+                    attemptCount: 0,
+                    lastAttemptAt: nil,
+                    lastFailure: PendingNoteDeliveryFailure(kind: kind),
+                    redeliveryFailed: true
+                ),
+                voice: PendingNoteVoice(locale: recording.locale)
+            ), audio: copy)
+            try recordDurableCustody(recording.ref)
+            discard(item)
+            return true
+        } catch {
+            try? FileManager.default.removeItem(at: copy)
+            release(item)
+            return false
+        }
+    }
+
     /// Claim the recordings a previous process left behind. An item already
     /// owned in this process is skipped; a state file without its recording,
     /// or a recording without its state file, is deleted.
-    func claimLeftovers() -> [Item] {
+    func claimLeftovers(only requestedId: String? = nil) -> [Item] {
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         let ids = Set(files.filter { ["json", WatchVoiceFormat.fileExtension].contains($0.pathExtension) }
             .map { $0.deletingPathExtension().lastPathComponent })
         var claimed: [Item] = []
-        for id in ids.sorted() {
+        for id in ids.sorted() where requestedId == nil || requestedId == id {
             lock.lock()
             let free = !owned.contains(id)
             if free { owned.insert(id) }
@@ -110,7 +150,7 @@ final class WatchVoiceInbox: @unchecked Sendable {
                   let data = try? Data(contentsOf: stateURL(id)),
                   let state = try? JSONDecoder().decode(State.self, from: data)
             else {
-                discard(Item(id: id, state: State(metadata: [:])))
+                discard(Item(id: id, state: State(metadata: [:], owner: nil)))
                 continue
             }
             claimed.append(Item(id: id, state: state))
@@ -148,10 +188,31 @@ final class WatchVoiceInbox: @unchecked Sendable {
         return FileManager.default.fileExists(atPath: receiptsURL.appendingPathComponent(ref.lowercased()).path)
     }
 
+    /// Only receipts written after a successful durable save authorize custody ACKs.
+    /// Historical completion markers also covered failed/expired processing.
+    func hasDurableCustody(_ ref: String) -> Bool {
+        guard UUID(uuidString: ref) != nil else { return false }
+        return FileManager.default.fileExists(atPath: directory
+            .appendingPathComponent("custody-v1", isDirectory: true)
+            .appendingPathComponent(ref.lowercased()).path)
+    }
+
+    func recordDurableCustody(_ ref: String) throws {
+        // Accepted questions must never replay while a Watch outbox may retain
+        // them indefinitely, even if clocks change or a custody ACK was lost.
+        try writeReceipt(ref, directory: directory.appendingPathComponent("custody-v1", isDirectory: true), prune: false)
+    }
+
     func complete(_ ref: String) throws {
+        try writeReceipt(ref, directory: receiptsURL)
+    }
+
+    private func writeReceipt(_ ref: String, directory receiptsURL: URL, prune: Bool = true) throws {
+        try prepareDirectory()
         guard UUID(uuidString: ref) != nil else { throw CocoaError(.fileWriteInvalidFileName) }
         try FileManager.default.createDirectory(at: receiptsURL, withIntermediateDirectories: true)
         try Data().write(to: receiptsURL.appendingPathComponent(ref.lowercased()), options: .atomic)
+        guard prune else { return }
         let receipts = (try? FileManager.default.contentsOfDirectory(
             at: receiptsURL,
             includingPropertiesForKeys: [.contentModificationDateKey]
@@ -171,6 +232,33 @@ final class WatchVoiceInbox: @unchecked Sendable {
         values.isExcludedFromBackup = true
         var excluded = directory
         try? excluded.setResourceValues(values)
+    }
+}
+
+/// In-flight notes are never mistaken for durable custody. Failed acceptance
+/// releases its claim so a retained Watch copy can retry with the same identity.
+actor WatchNoteCustody {
+    private let inbox: WatchVoiceInbox
+    private var inFlight: Set<String> = []
+
+    init(inbox: WatchVoiceInbox) {
+        self.inbox = inbox
+    }
+
+    func accept(ref: String?, operation: @Sendable () async -> WatchNoteOutcome) async -> WatchNoteOutcome {
+        guard let ref else { return await operation() }
+        if inbox.hasDurableCustody(ref) { return .reachedPhone }
+        let key = UUID(uuidString: ref)?.uuidString.lowercased() ?? ref
+        guard inFlight.insert(key).inserted else { return .relayFailed }
+        defer { inFlight.remove(key) }
+        let outcome = await operation()
+        guard outcome != .reachedPhone else { return .relayFailed }
+        if WatchCaptureCustodyWire.positive(outcome) {
+            do {
+                try inbox.recordDurableCustody(ref)
+            } catch { return .captureFailed }
+        }
+        return outcome
     }
 }
 
@@ -228,25 +316,38 @@ struct WatchVoicePipeline: Sendable {
     let notify: @Sendable (WatchRelayNotice) async -> Void
     /// Record a ref as handled; false when it already was.
     let claim: @Sendable (_ ref: String) -> Bool
+    var ownerIsCurrent: @Sendable (NotePairingOwner?) -> Bool = { $0 != nil }
 
     /// Act on one owned inbox item, then discard it.
     func handle(_ owned: WatchVoiceInbox.Item, inbox: WatchVoiceInbox) async -> Outcome {
         var item = owned
-        defer { inbox.discard(item) }
+        var retained = false
+        defer { if retained { inbox.release(item) } else { inbox.discard(item) } }
         guard let recording = WatchVoiceRecording(metadata: item.state.metadata) else { return .dropped(.malformed) }
+        guard ownerIsCurrent(item.state.owner) else { retained = true
+            return .failed
+        }
         item.state.attempts += 1
         guard item.state.attempts <= Self.maxAttempts else {
+            retained = true
             await notify(.voiceNoteFailed)
             return .dropped(.exhausted)
         }
         try? inbox.save(item)
-        guard claim(recording.ref) else { return .dropped(.duplicate) }
+        guard !inbox.hasDurableCustody(recording.ref) else { return .dropped(.duplicate) }
+        guard !inbox.wasCompleted(recording.ref) else {
+            retained = true
+            return .failed
+        }
         let audio = inbox.audioURL(item.id)
         if item.state.transcript == nil {
             let heard = await transcribeOnDevice(audio, recording.locale)?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             item.state.transcript = heard ?? ""
             try? inbox.save(item)
+        }
+        guard ownerIsCurrent(item.state.owner) else { retained = true
+            return .failed
         }
         let text = item.state.transcript ?? ""
         let saved = await saveVoiceNote(
@@ -255,10 +356,16 @@ struct WatchVoicePipeline: Sendable {
             recording.ref,
             NoteAudio(file: audio, locale: recording.locale)
         )
+        guard ownerIsCurrent(item.state.owner) else { retained = true
+            return .failed
+        }
         guard saved else {
+            retained = true
             await notify(.voiceNoteFailed)
             return .failed
         }
+        guard claim(recording.ref) else { return .dropped(.duplicate) }
+        try? inbox.recordDurableCustody(recording.ref)
         return .saved(text: text)
     }
 }
@@ -289,5 +396,54 @@ struct WatchQueuedRelayHandler: Sendable {
             break
         }
         return action
+    }
+}
+
+/// Persist a question before running it. The recovery row never drains as a
+/// note; historical seen markers suppress re-asking without claiming custody.
+actor WatchTextAskCustody {
+    private let inbox: WatchVoiceInbox
+    private let store: PendingNoteStore
+    private var active: Set<String> = []
+
+    init(inbox: WatchVoiceInbox, store: PendingNoteStore = PendingNoteStore()) {
+        self.inbox = inbox
+        self.store = store
+    }
+
+    func accept(
+        question: String, ref: String?, owner: NotePairingOwner?, mayRun: Bool,
+        operation: @Sendable () async -> SiriAskOutcome
+    ) async
+        -> SiriAskOutcome {
+        guard let ref, UUID(uuidString: ref) != nil else { return .relayFailed }
+        if inbox.hasDurableCustody(ref) { return .answerOnPhone }
+        let key = ref.lowercased()
+        guard active.insert(key).inserted else { return .relayFailed }
+        defer { active.remove(key) }
+        let note = PendingNote(
+            owner: owner,
+            noteId: key,
+            text: question,
+            surface: NoteSurface.watch.rawValue,
+            deliveryDiagnostics: PendingNoteDeliveryDiagnostics(
+                attemptCount: 0,
+                lastAttemptAt: nil,
+                lastFailure: PendingNoteDeliveryFailure(kind: .manualRecovery),
+                redeliveryFailed: true
+            )
+        )
+        do {
+            try await store.enqueue(note)
+            try inbox.recordDurableCustody(ref)
+        } catch { return .relayFailed }
+        guard mayRun, owner != nil else {
+            return .failed(reason: "Question kept in Unsent notes on your iPhone for manual recovery.")
+        }
+        let outcome = await operation()
+        if outcome.gatewayAcceptedCapture {
+            _ = try? await store.remove(id: note.id)
+        }
+        return outcome
     }
 }

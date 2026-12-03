@@ -198,7 +198,7 @@ export function buildReleasePlan(state) {
         ? tagBlockers.join("; ")
         : state.localTagExists
           ? `${tag} already exists locally.`
-          : "After full validation is green at the release commit. The tag is never pushed by this script.",
+          : "After full validation and historical upgrade compatibility are green at the exact release commit. The tag is never pushed by this script.",
     ),
   );
 

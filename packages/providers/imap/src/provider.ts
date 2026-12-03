@@ -36,6 +36,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 interface StoredImapCredentials extends Record<string, string> {
   host: string;
+  email: string;
   username: string;
   app_password: string;
 }
@@ -54,10 +55,11 @@ export async function authFlow(
   if (!fields) throw new MissingCredentialsError(FILE_KEY, "IMAP");
   const stored = validateCredentials({
     host: fields.host,
+    email: fields.email,
     username: fields.username,
     app_password: fields.app_password,
   });
-  const accountId = AccountId(stored.username);
+  const accountId = AccountId(stored.email);
   if (callbacks?.accountId && callbacks.accountId !== accountId) {
     throw new Error(
       `These credentials belong to ${accountId}, not ${callbacks.accountId}. Add them as a separate IMAP account.`,
@@ -101,21 +103,10 @@ export async function authFlow(
 }
 
 /**
- * Connect an IMAP mailbox.
- *
- * The hostname, the address and the password are one question: none of the
- * three is a source setting. The hostname is how the connection is made, and
- * the address is both the login and this account's identity, so a form that
- * held either of them would be holding part of the credential.
- *
- * A renewal starts from what is stored and lets all of it be edited, because
- * the repair an operator comes here for is as often a hostname their provider
- * moved as a password their provider revoked. The address is still checked
- * against the account being renewed: a different mailbox is a different
- * account, not a new credential for this one.
- *
- * Nothing is written until the login succeeds, so credentials the server will
- * not accept leave no trace.
+ * Connect an IMAP mailbox. The email address names the account independently
+ * of the server login, which may be a bare or case-sensitive username.
+ * Renewals may change the host, login and password but never the mailbox
+ * identity. Nothing is written until the server accepts the login.
  */
 export async function authenticate(session: AuthSession): Promise<AuthResult> {
   const configDir = session.host.configDir;
@@ -124,23 +115,30 @@ export async function authenticate(session: AuthSession): Promise<AuthResult> {
     ? await readProviderAccountCredentials(FILE_KEY, reauthAccountId, configDir)
     : null;
 
-  const challenge = credentialsChallenge(imapCredentialsSpec, {
-    title: reauthAccountId ? `Reconnect ${reauthAccountId}` : "Connect an IMAP account",
-    instructions:
-      "Omnesis connects with TLS on port 993. Use an app-specific password when your mail " +
-      "provider offers one.",
-  });
+  const challenge = credentialsChallenge(
+    {
+      fields: imapCredentialsSpec.fields.map((field) =>
+        field.name === "email" ? { ...field, required: true } : field,
+      ),
+    },
+    {
+      title: reauthAccountId ? `Reconnect ${reauthAccountId}` : "Connect an IMAP account",
+      instructions:
+        "Omnesis connects with TLS on port 993. Use an app-specific password when your mail " +
+        "provider offers one.",
+    },
+  );
   if (existing) {
     challenge.prefill = {
       ...(existing.host ? { host: existing.host } : {}),
+      email: existing.email || reauthAccountId || existing.username,
       ...(existing.username ? { username: existing.username } : {}),
     };
   }
 
-  // A client of the older shape collected all three fields on a wizard before
-  // the flow started. Asking again would be asking twice; asking only when
-  // something is missing is what makes both clients work from one code path.
-  const answered = isCompleteTriple(session.supplied)
+  // Accept the email-shaped username older clients collected as both identity
+  // and login. New clients supply the mailbox address separately.
+  const answered = hasSuppliedCredentials(session.supplied)
     ? session.supplied
     : await session.ask(challenge);
 
@@ -148,6 +146,7 @@ export async function authenticate(session: AuthSession): Promise<AuthResult> {
   try {
     next = validateCredentials({
       host: answered.host,
+      email: answered.email,
       username: answered.username,
       app_password: answered.app_password,
     });
@@ -155,11 +154,11 @@ export async function authenticate(session: AuthSession): Promise<AuthResult> {
     throw new AuthFailure(
       "credential-rejected",
       error instanceof Error ? error.message : String(error),
-      { remedy: "Check the hostname, the full email address and the password, then try again." },
+      { remedy: "Check the hostname, email address, IMAP username and password, then try again." },
     );
   }
 
-  const accountId = AccountId(next.username);
+  const accountId = AccountId(next.email);
   // Before the server is contacted: a mailbox that is not the one being
   // renewed is refused whether or not its password happens to work.
   if (reauthAccountId && reauthAccountId !== String(accountId)) {
@@ -185,11 +184,12 @@ export async function authenticate(session: AuthSession): Promise<AuthResult> {
   }
 
   // A revalidation that changed nothing must not rewrite the secret: storing
-  // it goes through the keyring, and re-encrypting the same three values buys
+  // it goes through the keyring, and re-encrypting unchanged values buys
   // nothing. Decided by comparing what is stored with what will be stored, so
   // that a pasted value identical to the stored one is the no-op it is.
   const unchanged =
     existing !== null &&
+    (existing.email ?? existing.username?.trim().toLowerCase()) === next.email &&
     existing.host === next.host &&
     existing.username === next.username &&
     existing.app_password === next.app_password;
@@ -205,8 +205,11 @@ export async function authenticate(session: AuthSession): Promise<AuthResult> {
 }
 
 /** Whether a client already collected every field this flow would ask for. */
-function isCompleteTriple(values: Readonly<Record<string, string>>): boolean {
-  return ["host", "username", "app_password"].every((name) => (values[name] ?? "").trim() !== "");
+function hasSuppliedCredentials(values: Readonly<Record<string, string>>): boolean {
+  return (
+    ["host", "app_password"].every((name) => (values[name] ?? "").trim() !== "") &&
+    Boolean((values.email || values.username || "").trim())
+  );
 }
 
 /**
@@ -305,11 +308,12 @@ export async function loadCredentials(
   if (!fields) throw new MissingCredentialsError(FILE_KEY, "IMAP");
   const stored = validateCredentials({
     host: fields.host,
+    email: fields.email,
     username: fields.username,
     app_password: fields.app_password,
   });
-  if (stored.username !== accountId) {
-    throw new Error(`Stored IMAP username does not match account ${accountId}`);
+  if (stored.email !== accountId) {
+    throw new Error(`Stored IMAP email address does not match account ${accountId}`);
   }
   return toConnectionCredentials(stored);
 }
@@ -319,10 +323,12 @@ export async function loadCredentials(
  *
  * Nango has no IMAP integration, so the operator stores the login in a
  * generic **`private-api-basic`** integration (Nango auth mode `BASIC`):
- * `username` is the mailbox's address and `password` its IMAP password (an
+ * `username` is the exact server login and `password` its IMAP password (an
  * app-specific one when the provider issues them). The server is not a secret
  * and is recorded in the binding when the account is linked
- * (`--param host=imap.example.com`); the port and TLS are not settings here,
+ * (`--param host=imap.example.com`). A separate mailbox address is recorded
+ * with `--param email=account@example.com`; new links also pin the login so a
+ * broker-side username change cannot repoint the account. The port and TLS are fixed,
  * since Omnesis only connects with TLS on port 993.
  *
  * The login is asked of the broker each time a connection opens. It is held
@@ -346,14 +352,17 @@ export async function loadBrokeredCredentials(
     async login(opts = {}) {
       let stored: StoredImapCredentials;
       try {
-        stored = await brokeredLogin(credentials, host, opts);
+        stored = await brokeredLogin(credentials, host, opts, credentials.binding.params?.email);
       } catch (error) {
         if (error instanceof SyncError) throw error;
         throw new SyncError("auth", `The broker's IMAP login is unusable: ${describe(error)}`, {
           scope: "connection",
         });
       }
-      if (stored.username !== accountId) {
+      if (
+        stored.email !== accountId ||
+        !matchesBrokerLogin(stored.username, accountId, credentials.binding.params?.username)
+      ) {
         throw new SyncError(
           "auth",
           `The broker's IMAP login no longer matches account ${accountId}; link the connection again`,
@@ -366,15 +375,19 @@ export async function loadBrokeredCredentials(
 }
 
 /**
- * The account check a sync makes on a brokered login (the username, normalised
- * as a paste is, must be the account), as a broker spec `verify` so
+ * The account check a sync makes on a brokered login (the exact pinned login,
+ * or the email-shaped account key on legacy links), as a broker spec `verify` so
  * `omnesis broker status` reports a login swapped at the broker.
  */
 export function verifyImapLogin(
   accountId: string,
+  username?: string,
 ): (purpose: string, result: BrokerCredentialResult) => void {
   return (_purpose, { credential }) => {
-    if (credential.type === "basic" && credential.username.trim().toLowerCase() !== accountId) {
+    if (
+      credential.type === "basic" &&
+      !matchesBrokerLogin(credential.username.trim(), accountId, username)
+    ) {
       throw new BrokerCredentialError(
         "identity-changed",
         `The broker's IMAP login no longer matches account ${accountId}; link the connection again`,
@@ -386,8 +399,8 @@ export function verifyImapLogin(
 /**
  * Which mailbox a brokered login is for, checked against the server first.
  *
- * The account is the login, normalised as a paste is, so the binding lands
- * where a paste of the same login would have stored it. The connection is
+ * The mailbox address names the account independently of its login, just as
+ * it does for locally stored credentials. The exact login is pinned. The connection is
  * tried before anything is written, for the reason the paste flow tries it:
  * a hostname or password the server will not accept should leave no account.
  */
@@ -395,7 +408,7 @@ export async function resolveBrokeredAccount(
   credentials: BrokeredCredentials,
   params: Record<string, string>,
 ): Promise<{ accountId: string; params: Record<string, string> }> {
-  const stored = await brokeredLogin(credentials, params.host);
+  const stored = await brokeredLogin(credentials, params.host, {}, params.email);
   const client = createImapClient(toConnectionCredentials(stored));
   try {
     await client.connect();
@@ -408,7 +421,10 @@ export async function resolveBrokeredAccount(
       log.warn("Failed to close IMAP authentication connection");
     }
   }
-  return { accountId: stored.username, params: { host: stored.host } };
+  return {
+    accountId: stored.email,
+    params: { host: stored.host, email: stored.email, username: stored.username },
+  };
 }
 
 /** The broker's Basic login for this account, validated as a pasted one is. */
@@ -416,6 +432,7 @@ async function brokeredLogin(
   credentials: BrokeredCredentials,
   host: string | undefined,
   opts: { fresh?: boolean } = {},
+  email?: string,
 ): Promise<StoredImapCredentials> {
   const { credential } = await credentials.get(
     DEFAULT_BROKER_PURPOSE,
@@ -425,14 +442,22 @@ async function brokeredLogin(
     throw new BrokerCredentialError(
       "unsupported",
       "The broker's IMAP connection holds a token, not a login; store the mailbox in a " +
-        "private-api-basic integration with the address as username and the IMAP password as password",
+        "private-api-basic integration with the IMAP login as username and the IMAP password as password",
     );
   }
   return validateCredentials({
     host,
+    email,
     username: credential.username,
     app_password: credential.password,
   });
+}
+
+/** Old links used an email-shaped login as the account key; new links pin its exact case. */
+function matchesBrokerLogin(login: string, accountId: string, pinnedUsername?: string): boolean {
+  return pinnedUsername === undefined
+    ? login.toLowerCase() === accountId
+    : login === pinnedUsername;
 }
 
 function describe(error: unknown): string {
@@ -445,18 +470,23 @@ export async function cleanupCredentials(accountId: string, configDir?: string):
 
 function validateCredentials(fields: {
   host?: string;
+  email?: string;
   username?: string;
   app_password?: string;
 }): StoredImapCredentials {
   const host = fields.host?.trim().toLowerCase() ?? "";
-  const username = fields.username?.trim().toLowerCase() ?? "";
+  const email = (fields.email?.trim() || fields.username?.trim() || "").toLowerCase();
+  const username = fields.username?.trim() || fields.email?.trim() || "";
   const appPassword = fields.app_password?.trim() ?? "";
   if (!HOST_PATTERN.test(host)) throw new Error("Enter a valid IMAP hostname");
-  if (username.length > 320 || !EMAIL_PATTERN.test(username)) {
-    throw new Error("Enter a valid email address as IMAP username");
+  if (email.length > 320 || !EMAIL_PATTERN.test(email)) {
+    throw new Error("Enter a valid email address for the IMAP mailbox");
+  }
+  if (username.length > 320 || /[\x00-\x1f\x7f]/.test(username)) {
+    throw new Error("Enter a valid IMAP username");
   }
   if (!appPassword || appPassword.length > 1024) throw new Error("Enter a valid IMAP password");
-  return { host, username, app_password: appPassword };
+  return { host, email, username, app_password: appPassword };
 }
 
 function toConnectionCredentials(stored: StoredImapCredentials): ImapConnectionCredentials {

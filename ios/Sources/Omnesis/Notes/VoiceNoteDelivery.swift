@@ -101,8 +101,8 @@ struct VoiceNoteCaptureState: Equatable {
 /// A voice note goes to `POST /notes/voice`. A gateway that does not take
 /// voice notes — older (404), gateway dictation switched
 /// off (409), no transcriber (503) or a recording over its limit (413) — gets
-/// the note as plain text instead, and the recording is dropped. A voice note
-/// with no text of its own cannot fall back: that is a refusal.
+/// the note as plain text instead when a usable transcript exists. A sole
+/// recording cannot fall back: its status reaches the durable retry/recovery queue.
 enum VoiceNoteDelivery {
     enum Delivered: Equatable {
         case voice
@@ -110,9 +110,12 @@ enum VoiceNoteDelivery {
     }
 
     /// The gateway refused a voice note that has no text to fall back on.
-    struct TextlessVoiceNoteRefused: Error, Equatable {}
-
-    static let refusedMessage = "Couldn't save your voice note."
+    struct TextlessVoiceNoteRefused: Error, Equatable {
+        let status: Int?
+        init(status: Int? = nil) {
+            self.status = status
+        }
+    }
 
     /// Whether a `POST /notes/voice` failure means "send it as text".
     static func fallsBackToText(_ error: Error) -> Bool {
@@ -134,16 +137,19 @@ enum VoiceNoteDelivery {
         location: NoteLocation?
     ) async throws
         -> Delivered {
+        var refusalStatus: Int?
         if let audio, let data = try? Data(contentsOf: audio), !data.isEmpty {
             do {
                 try await client.createVoiceNote(note, audio: data)
                 return .voice
             } catch where fallsBackToText(error) {
-                // Sent as text below.
+                if case GatewayClient.Error.serverError(let status, _) = error { refusalStatus = status }
+                if case GatewayClient.Error.notFound = error { refusalStatus = 404 }
+                // A usable transcript can still be saved as text below.
             }
         }
         guard !note.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw TextlessVoiceNoteRefused()
+            throw TextlessVoiceNoteRefused(status: refusalStatus)
         }
         try await client.createNote(
             id: note.id,

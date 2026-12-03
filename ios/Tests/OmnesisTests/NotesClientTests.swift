@@ -255,3 +255,31 @@ final class NotesClientTests: XCTestCase {
         XCTAssertNotNil(NotesTime.date(fromISO: "2026-03-09T09:31:47Z"))
     }
 }
+
+extension NotesClientTests {
+    func testCaptureOwnerOriginMatchesProductionNoteRequestRouting() async throws {
+        let first = try XCTUnwrap(URL(string: "https://gateway.example.test/team-a//"))
+        let second = try XCTUnwrap(URL(string: "https://gateway.example.test/team-b/"))
+        let session = MockSession()
+        session.responder = { self.makeResponse(status: 201, body: self.entryJSON, url: $0.url!) }
+        _ = try await NotesClient(baseURL: first, token: "token", session: session).createNote(text: "Routing proof")
+        _ = try await NotesClient(baseURL: second, token: "token", session: session).createNote(text: "Routing proof")
+        XCTAssertEqual(
+            session.requests.map(\.url),
+            [URL(string: "https://gateway.example.test/notes"), URL(string: "https://gateway.example.test/notes")]
+        )
+        XCTAssertEqual(NotePairingOwner(baseURL: first, deviceId: "device-a"), NotePairingOwner(baseURL: second, deviceId: "device-a"))
+    }
+}
+
+extension NotesClientTests {
+    func testOlderOrPartialStatusCannotReleaseCapabilityHeldAudio() async throws {
+        for body in ["{}", "{\"dictation\":{\"active\":true}}"] {
+            let session = MockSession()
+            session.responder = { self.makeResponse(status: 200, body: body, url: $0.url!) }
+            let ready = try await NotesClient(baseURL: base, token: "test", session: session).voiceNotesAvailable()
+            XCTAssertFalse(ready)
+            XCTAssertEqual(session.requests.first?.url?.path, "/status")
+        }
+    }
+}

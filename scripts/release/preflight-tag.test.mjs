@@ -4,6 +4,16 @@
 import { expect, test, vi } from "vitest";
 import { preflightTag } from "./preflight-tag.mjs";
 
+// The orchestration tests supply a fixed cohort; real tag selection has its
+// own git-fixture tests, while the gate still checks real job identities here.
+vi.mock("../upgrade-compat/cohort.mjs", async (importOriginal) => ({
+  ...(await importOriginal()),
+  buildCohort: () => ({
+    candidate: { sha: "abc123" },
+    baselines: [{ tag: "v0.7.0", sha: "b".repeat(40) }],
+  }),
+}));
+
 const run = (overrides = {}) => ({
   id: 42,
   head_sha: "abc123",
@@ -38,11 +48,30 @@ const listing = (runs) => ({
  * A fake `gh api` serving the full-validation runs of the release commit and
  * the install/update lane runs on main, by the event each query asks for.
  */
+const upgradeRun = (overrides = {}) =>
+  run({
+    display_title: "Upgrade compatibility (schedule)",
+    ...overrides,
+  });
+
 const ghWith =
-  (fullValidation, install = [installRun()]) =>
+  (fullValidation, install = [installRun()], upgrades = [upgradeRun()]) =>
   (_root, args) => {
     const path = args[1];
     if (path.includes("full-validation.yml")) return listing(fullValidation);
+    if (path.includes("upgrade-compatibility.yml")) return listing(upgrades);
+    if (path.includes("/attempts/"))
+      return {
+        code: 0,
+        stdout: JSON.stringify({
+          jobs: ["cohort", "verdict", `Upgrade from v0.7.0 @ ${"b".repeat(40)}`].map((name) => ({
+            name,
+            status: "completed",
+            conclusion: "success",
+          })),
+        }),
+        stderr: "",
+      };
     const event = /event=([a-z_]+)/u.exec(path)?.[1];
     return listing(install.filter((r) => r.event === event));
   };
@@ -96,6 +125,7 @@ test("passes the exact clean origin/main commit with an unused tag", () => {
   expect(notes).toEqual([
     "ℹ Tagging abc123 on main: 0 commit(s) origin/main lacks, 0 commit(s) on origin/main not in this release.",
     "✔ full-validation: green — https://github.com/example/repo/actions/runs/42",
+    "✔ Historical upgrade compatibility: green — https://github.com/example/repo/actions/runs/42",
     expect.stringMatching(/^✔ Install\/update lanes: green \(full run, .*runs\/7$/u),
   ]);
 });
@@ -225,13 +255,13 @@ test("refuses a validated commit while a push run newer than the full run is red
 test("passes over a cancelled install/update run to the one before it", () => {
   const cancelled = installRun({ conclusion: "cancelled", created_at: "2026-09-08T05:00:00Z" });
   const { notes } = preflight(ghWith([run()], [installRun(), cancelled]));
-  expect(notes[2]).toMatch(/^✔ Install\/update lanes: green/u);
+  expect(notes[3]).toMatch(/^✔ Install\/update lanes: green/u);
 });
 
 test("warns and proceeds with no full install/update run yet", () => {
   const { sha, notes } = preflight(ghWith([run()], []));
   expect(sha).toBe("abc123");
-  expect(notes[2]).toMatch(/No completed full install\/update run on main yet/u);
+  expect(notes[3]).toMatch(/No completed full install\/update run on main yet/u);
 });
 
 test("refuses when the install/update runs cannot be read, naming the override", () => {
@@ -330,4 +360,19 @@ test("a release whose line's earlier tags are all in its history passes", () => 
   ).not.toThrow();
   expect(git.calls).toContain("merge-base --is-ancestor v0.8.1 HEAD");
   expect(git.calls).not.toContain("merge-base --is-ancestor v0.7.9 HEAD");
+});
+
+test.each([{}, { allowFailedInstallE2e: true }, { allowSchemaChange: true }])(
+  "tagging cannot override missing historical upgrade evidence: %j",
+  (options) => {
+    expect(() => preflight(ghWith([run()], [installRun()], []), options)).toThrow(
+      /Historical upgrade compatibility.*missing/u,
+    );
+  },
+);
+
+test("a green full-validation run cannot mask a failing historical upgrade cohort", () => {
+  expect(() =>
+    preflight(ghWith([run()], [installRun()], [upgradeRun({ conclusion: "failure" })])),
+  ).toThrow(/Historical upgrade compatibility.*failure/u);
 });

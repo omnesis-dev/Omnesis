@@ -56,13 +56,13 @@ const SHORT_CODE = /^\d{3,8}$/;
 const WITHHELD = /^(anonymous|blocked|restricted)$/i;
 
 /** What a `from` or `to` value is: a dialable number, or something that names nobody. */
-type Party =
+export type Party =
   | { kind: "phone"; value: string }
   | { kind: "short-code"; value: string }
   | { kind: "withheld"; value: string }
   | { kind: "sender-id"; value: string };
 
-function classify(raw: string, region?: string): Party {
+export function classify(raw: string, region?: string): Party {
   const value = raw.trim();
   if (E164.test(value)) {
     // Quo already writes numbers in E.164. A number the phone library does
