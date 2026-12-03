@@ -7,6 +7,7 @@ import { fstatSync } from "node:fs";
 import { basename, isAbsolute, resolve } from "node:path";
 import {
   managedRuntimeLauncherContext,
+  nativeFileIdentityNumber,
   type ManagedDesktopDataScope,
   type NodeCommandInvocation,
 } from "./node-command.js";
@@ -136,8 +137,8 @@ function assertBackgroundOwner(scope: Scope, retirement: boolean): ManagedDeskto
   const pipe = fstatSync(0, { bigint: true });
   if (
     !pipe.isFIFO() ||
-    pipe.dev.toString() !== value.pipe.device ||
-    pipe.ino.toString() !== value.pipe.inode
+    nativeFileIdentityNumber(pipe.dev) !== value.pipe.device ||
+    nativeFileIdentityNumber(pipe.ino) !== value.pipe.inode
   )
     throw fail();
   return structuredClone(value) as unknown as ManagedDesktopBackgroundOwner;

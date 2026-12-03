@@ -15,6 +15,17 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { pathToFileURL } from "node:url";
 import type { StdioOptions } from "node:child_process";
 
+// Plain-Node check scripts load this file directly, so it imports only `node:` modules.
+
+/**
+ * The decimal form the native app writes for a device or inode number: unsigned 64-bit.
+ * Node's bigint stats are signed, so a pipe or socket inode at or above 2^63 (macOS
+ * derives them from kernel addresses) would otherwise print as a negative number.
+ */
+export function nativeFileIdentityNumber(value: bigint): string {
+  return BigInt.asUintN(64, value).toString();
+}
+
 export interface ResolveNpmInvocationOptions {
   command?: string;
   env?: NodeJS.ProcessEnv;
@@ -222,8 +233,8 @@ export function assertManagedDesktopDataDescriptor(data: ManagedDesktopDataConte
     published.isSymbolicLink() ||
     held.dev !== published.dev ||
     held.ino !== published.ino ||
-    held.dev.toString() !== data.lease.device ||
-    held.ino.toString() !== data.lease.inode
+    nativeFileIdentityNumber(held.dev) !== data.lease.device ||
+    nativeFileIdentityNumber(held.ino) !== data.lease.inode
   )
     throw new Error("The managed data authority descriptor is unavailable");
 }
@@ -545,8 +556,8 @@ export function assertManagedDesktopSnapshotGcAuthority(
       published.isSymbolicLink() ||
       held.dev !== published.dev ||
       held.ino !== published.ino ||
-      held.dev.toString() !== identity.device ||
-      held.ino.toString() !== identity.inode
+      nativeFileIdentityNumber(held.dev) !== identity.device ||
+      nativeFileIdentityNumber(held.ino) !== identity.inode
     )
       throw fail();
   };
