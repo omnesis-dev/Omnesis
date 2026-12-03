@@ -3,6 +3,7 @@
 
 // @ts-nocheck — renders the plain-JS portal component in a lightweight DOM.
 import { h, render } from "preact";
+import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SearchProvenance } from "./search-provenance.js";
@@ -20,7 +21,7 @@ beforeEach(() => {
   vi.stubGlobal("window", dom.window); vi.stubGlobal("document", dom.document);
   host = dom.document.querySelector("main");
 });
-afterEach(() => { render(null, host); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(() => render(null, host)); vi.unstubAllGlobals(); });
 const mount = (provenance, resultDocumentId = "root", knownDocuments = documents) => render(h(SearchProvenance, { provenance, resultDocumentId, documents: knownDocuments, panelId: "context" }), host);
 // Decorative source icons are separate from the readable relationship and title.
 function proseText(node) {

@@ -54,7 +54,7 @@ beforeEach(() => {
   api.getDocumentSummariesBulk.mockResolvedValue({ docs: { "doc-message": { id: "doc-message", title: "Sharing note", source_id: "example-messages:account" } } });
   api.search.mockResolvedValue(normal()); api.searchAgentContext.mockResolvedValue(diagnostic());
 });
-afterEach(() => { render(null, host); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(() => render(null, host)); vi.unstubAllGlobals(); });
 
 describe("direct search graph diagnostics", () => {
   it("saves the departing search's state and scroll before another route owns the window", async () => {

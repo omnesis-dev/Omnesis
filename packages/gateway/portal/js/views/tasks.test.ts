@@ -76,8 +76,8 @@ beforeEach(() => {
   }));
 });
 
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
 });
 

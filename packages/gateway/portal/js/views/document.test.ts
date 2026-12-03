@@ -64,8 +64,8 @@ beforeEach(() => {
   api.getDocumentNearDupes.mockResolvedValue({ edges: [], nextCursor: null });
   api.getDocumentAnnotations.mockResolvedValue({ annotations: [], nextCursor: null });
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
 });
 async function settleReads() {

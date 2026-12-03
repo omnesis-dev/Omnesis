@@ -45,8 +45,8 @@ vi.mock("@codemirror/view", async (importOriginal) => {
 });
 
 let host: HTMLElement;
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
   current.view = null;
   current.dispatches = 0;

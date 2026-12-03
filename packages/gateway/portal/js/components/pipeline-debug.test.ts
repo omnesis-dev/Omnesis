@@ -4,6 +4,7 @@
 // @ts-nocheck — renders the plain-JS portal component in a lightweight DOM.
 // The verbose pipeline view shows the time a query named and the lane that read it.
 import { h, render } from "preact";
+import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PipelineDebug, formatTemporalWindow } from "./pipeline-debug.js";
@@ -16,8 +17,8 @@ beforeEach(() => {
   vi.stubGlobal("document", dom.document);
   host = dom.document.querySelector("main");
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
 });
 

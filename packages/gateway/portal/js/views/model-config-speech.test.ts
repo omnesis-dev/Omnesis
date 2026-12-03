@@ -17,8 +17,8 @@ beforeEach(() => {
   const parsed=parseHTML("<html><body><main id='root'></main></body></html>");
   Object.assign(globalThis,{document:parsed.document,window:parsed.window});host=document.querySelector("#root");
 });
-afterEach(() => {
-  render(null,host);
+afterEach(async () => {
+  await act(() => render(null,host));
   if(oldDocument===undefined)delete globalThis.document;else globalThis.document=oldDocument;
   if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow;
 });

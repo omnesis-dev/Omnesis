@@ -86,8 +86,8 @@ describe("portal conversation list — unread", () => {
     firstRenderMarks = apiFetch.mock.calls.filter(([path]) => String(path).includes("/seen"));
   });
 
-  afterAll(() => {
-    render(null, host);
+  afterAll(async () => {
+    await act(() => render(null, host));
     globalThis.Event = originalEvent;
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else globalThis.document = originalDocument;

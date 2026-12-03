@@ -64,7 +64,7 @@ async function renderChallenge(
   const selects = [...host.querySelectorAll("select")].map((sel) =>
     [...sel.querySelectorAll("option")].map((o) => o.value),
   );
-  render(null, host);
+  await act(() => render(null, host));
   globalThis.document = originalDocument;
   globalThis.window = originalWindow;
   return { text, inputs, labels, links, selects };

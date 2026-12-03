@@ -80,8 +80,8 @@ describe("useTailscaleAdmin polling", () => {
     Object.defineProperty(doc, "hidden", { configurable: true, get: () => hidden });
     host = dom.document.querySelector("main") as unknown as HTMLElement;
   });
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });

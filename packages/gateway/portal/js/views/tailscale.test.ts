@@ -79,8 +79,8 @@ beforeEach(() => {
   host = dom.document.querySelector("main") as unknown as HTMLElement;
   qr.toCanvas.mockResolvedValue(undefined);
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });

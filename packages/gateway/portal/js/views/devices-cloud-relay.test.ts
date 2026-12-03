@@ -85,8 +85,8 @@ beforeEach(() => {
   relayApi.stopTrustingSignIn.mockReset();
   relayApi.stopTrustingSignIn.mockResolvedValue({});
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
 });
 const card = (props: Record<string, unknown> = {}) =>

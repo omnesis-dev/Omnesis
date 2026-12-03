@@ -76,8 +76,8 @@ beforeEach(() => {
   mocks.loadSourceMeta.mockReset().mockReturnValue(pending);
 });
 
-afterEach(() => {
-  unmount?.();
+afterEach(async () => {
+  if (unmount) await act(unmount);
   unmount = undefined;
   vi.unstubAllGlobals();
 });
@@ -148,9 +148,11 @@ test("keeps the shell usable when metadata fails", async () => {
 test("ignores metadata settlement after the app has unmounted", async () => {
   await mount();
   await vi.waitFor(() => expect(mocks.loadSourceMeta).toHaveBeenCalledTimes(1));
-  unmount!();
-  mocks.metadataReady = true;
-  await act(async () => resolveMetadata());
-  expect(host.childElementCount).toBe(0);
-  expect(mocks.mounts).toBe(1);
+  await act(async () => {
+    unmount!();
+    mocks.metadataReady = true;
+    await act(async () => resolveMetadata());
+    expect(host.childElementCount).toBe(0);
+    expect(mocks.mounts).toBe(1);
+  });
 });

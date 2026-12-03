@@ -48,8 +48,8 @@ beforeEach(() => {
   opener = document.querySelector("#opener")!;
   active = opener;
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
