@@ -164,12 +164,11 @@ export const githubCommitsStateSpec: SourceStateSpec<GithubCommitsCursor> = {
 
   decode(value: unknown): GithubCommitsCursor | null {
     if (!isValidCursorShape(value)) return null;
-    // An untagged cursor is accepted for the same reason as the threads lane:
-    // it predates the tag and makes no claim about rendering, so re-walking
-    // the account's commit history to re-answer it costs requests and gains
-    // nothing.
+    // Legacy render tags still describe valid cursor shapes. The source
+    // refreshes their documents before reusing known SHAs, while this boundary
+    // retains the declared state migration chain and refuses unknown tags.
     const tag = (value as { renderVersion?: unknown }).renderVersion;
-    if (tag !== undefined && tag !== COMMITS_RENDER_VERSION) return null;
+    if (tag !== undefined && tag !== 1 && tag !== COMMITS_RENDER_VERSION) return null;
     return value as GithubCommitsCursor;
   },
 
