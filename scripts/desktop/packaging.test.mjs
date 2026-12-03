@@ -16,6 +16,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import { assertNodeRuntimeSupported } from "@omnesis/core/runtime-node";
 import { writeFileSync } from "node:fs";
 import { stagePinnedDuckDbExtensions } from "./pinned-extensions.mjs";
 import { tmpdir } from "node:os";
@@ -275,10 +276,15 @@ describe("app assembly", () => {
 describe("pinned Node runtime", () => {
   test("uses exact official per-architecture artifacts", () => {
     expect(nodeArchiveSpec("arm64").url).toBe(
-      "https://nodejs.org/download/release/v24.21.0/node-v24.21.0-darwin-arm64.tar.gz",
+      `https://nodejs.org/download/release/v${NODE_RUNTIME.version}/node-v${NODE_RUNTIME.version}-darwin-arm64.tar.gz`,
     );
     expect(nodeArchiveSpec("arm64").sha256).not.toBe(nodeArchiveSpec("x64").sha256);
     expect(() => nodeArchiveSpec("linux")).toThrow(/Unsupported/);
+  });
+
+  test("is a Node every Omnesis entry point accepts", () => {
+    // The app ships this Node; one below the supported floor would refuse to start the runtime.
+    expect(() => assertNodeRuntimeSupported(NODE_RUNTIME.version)).not.toThrow();
   });
 
   test("rejects corrupt downloads before publishing a cache entry", async () => {
