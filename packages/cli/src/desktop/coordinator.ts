@@ -57,6 +57,7 @@ import type { DesktopRemovalPlan, DesktopRemovalResult } from "./removal.js";
 import type { DesktopProtocolContext, DesktopProtocolRequest } from "./protocol.js";
 import type { DesktopProfile } from "./environment.js";
 import type { DesktopEnrollmentRole, DesktopEnrollmentUI, DesktopPairing } from "./enrollment.js";
+import { DESKTOP_MIN_FREE_DISK_MB, type DesktopInstall } from "./bootstrap.js";
 
 import {
   removalParams,
@@ -68,8 +69,7 @@ import {
 } from "./coordinator-input.js";
 
 const log = createLogger("cli:desktop");
-const searchModelStorageMessage =
-  "Your library is ready, but this Mac is too full to download its search model safely. Free up some disk space, then choose Retry search model download.";
+const searchModelStorageMessage = `Your library is ready, but this Mac is too full to download its search model safely. Omnesis keeps at least ${Math.round(DESKTOP_MIN_FREE_DISK_MB / 1024)} GB free so your library stays safe. Free up some space, then choose Install search.`;
 
 /** Native views receive verified state; credentials stay on the private bridge and scoped files. */
 export class DesktopCoordinator {
@@ -357,7 +357,8 @@ export class DesktopCoordinator {
           mode: "home",
           encrypted: true,
           searchModel,
-          message: "Local search needs its model. Choose Prepare library to retry the download.",
+          message:
+            "Local search isn't installed yet. Choose Install search to finish setting it up.",
         };
       const connection = await this.deps.connection(this.profile);
       const collectorDeviceId = await this.deps.localCollectorDeviceId(this.profile);
@@ -414,16 +415,18 @@ export class DesktopCoordinator {
     await this.deps.startDaemon(this.profile, undefined, context.signal);
     if (input.mode === "home") {
       await this.waitForHome(context.signal);
-      const model = await this.deps.searchModel(this.profile, {
-        start: true,
-        signal: context.signal,
-      });
-      const state = await this.status(context.signal);
-      if (model.state === "needs-download" && model.reason === "storage" && state.phase === "error")
-        return { ...state, message: searchModelStorageMessage };
-      return state;
+      return this.homeState(context.signal);
     }
     return this.status(context.signal);
+  }
+
+  /** A home library's state, after starting its search model's download if it still needs one. */
+  private async homeState(signal: AbortSignal): Promise<DesktopState> {
+    const model = await this.deps.searchModel(this.profile, { start: true, signal });
+    const state = await this.status(signal);
+    if (model.state === "needs-download" && model.reason === "storage" && state.phase === "error")
+      return { ...state, message: searchModelStorageMessage };
+    return state;
   }
 
   private async waitForHome(parentSignal: AbortSignal): Promise<void> {
@@ -467,7 +470,8 @@ export class DesktopCoordinator {
       const state = await this.status(context.signal);
       if (state.phase !== "accountRequired" || params === undefined) return state;
       await this.deps.connectAccount(this.profile, params, context, { request: this.deps.request });
-      return this.status(context.signal);
+      // Search is installed once the library is connected: until then status stops at the account.
+      return this.homeState(context.signal);
     }
     if (install) {
       await this.deps.prepareInstall(this.profile, {
@@ -485,6 +489,20 @@ export class DesktopCoordinator {
     const relayUrl = this.deps.relayUrl();
     if (!relayUrl) throw new Error("Account sign-in is not configured");
     const ui = desktopEnrollmentUI(context);
+    try {
+      return await this.findAndJoin(install, relayUrl, ui, context);
+    } finally {
+      ui.finish();
+    }
+  }
+
+  /** Signs in to find the library this Mac joins, then pairs both of its roles with it. */
+  private async findAndJoin(
+    install: DesktopInstall | null,
+    relayUrl: string,
+    ui: DesktopEnrollmentUI,
+    context: DesktopProtocolContext,
+  ): Promise<DesktopState> {
     if (!install) {
       const homes = await this.deps.discover({
         relayUrl,

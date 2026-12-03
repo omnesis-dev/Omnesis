@@ -77,7 +77,8 @@ struct DesktopRootView: View {
         .omnesisSheet(isPresented: $store.presentAccess, onDismiss: { store.accessFocus = nil }) { DesktopAccessCoach().environment(store) }
         .omnesisSheet(isPresented: $store.presentRecovery) { DesktopRecoveryView().environment(store) }
         .omnesisSheet(isPresented: $store.presentRemoval) { DesktopRemovalView().environment(store) }
-        .omnesisSheet(item: $store.interaction) { interaction in
+        // Setup shows its questions on the page; only an open library asks in a sheet.
+        .omnesisSheet(item: store.state.canOpenLibrary ? $store.interaction : .constant(nil)) { interaction in
             RuntimeInteractionView(interaction: interaction).environment(store)
         }
         .onChange(of: DesktopActionRouter.shared.pending?.id, initial: true) {

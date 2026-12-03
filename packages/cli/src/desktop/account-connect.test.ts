@@ -2,7 +2,11 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { expect, test, vi } from "vitest";
-import { connectDesktopAccount, desktopEnrollmentUI } from "./account-connect.js";
+import {
+  connectDesktopAccount,
+  desktopAccountStep,
+  desktopEnrollmentUI,
+} from "./account-connect.js";
 import { DesktopInteractionBroker } from "./protocol.js";
 import { desktopProfile } from "./environment.js";
 import type { requestDesktopGateway } from "./gateway-access.js";
@@ -13,8 +17,6 @@ function fixture() {
   const prompts: Record<string, unknown>[] = [];
   const broker = new DesktopInteractionBroker(async ({ interaction }) => {
     prompts.push(interaction);
-    if (interaction.kind === "openBrowser" || interaction.kind === "connectCode")
-      queueMicrotask(() => broker.respond(interaction.id, "continue"));
   });
   const context = { signal: controller.signal, interactions: broker };
   const request = vi
@@ -23,32 +25,123 @@ function fixture() {
   return { profile, controller, context, prompts, request };
 }
 
-test("account connection prefers the direct browser URL over the printed-code page and waits for linked status", async () => {
+test("account connection shows each step in turn, moving on as the gateway reports it", async () => {
   const f = fixture();
-  f.request.mockResolvedValueOnce({
-    account: { linked: false },
-    connect: {
-      state: "waiting",
-      authorizeUrl: "https://relay.example.test/sign-in",
-      connectUrl: "https://relay.example.test/_relay/connect",
-      code: "ABCD-EFGH",
+  const steps = [
+    {
+      account: { linked: false },
+      connect: {
+        state: "waiting",
+        verification: { url: "https://dns.example.test/check", expiresAt: 1_900_000_000_000 },
+      },
     },
-  });
+    {
+      account: { linked: false },
+      connect: {
+        state: "waiting",
+        authorizeUrl: "https://relay.example.test/sign-in",
+        connectUrl: "https://relay.example.test/_relay/connect",
+        connectShortUrl: "https://relay.example.test/c",
+        code: "ABCD-EFGH",
+        expiresAt: 1_900_000_000,
+      },
+    },
+    // Polled twice: an unchanged step is not shown again.
+    {
+      account: { linked: false },
+      connect: {
+        state: "waiting",
+        authorizeUrl: "https://relay.example.test/sign-in",
+        connectUrl: "https://relay.example.test/_relay/connect",
+        connectShortUrl: "https://relay.example.test/c",
+        code: "ABCD-EFGH",
+        expiresAt: 1_900_000_000,
+      },
+    },
+    { account: { linked: false }, connect: { state: "registering", step: "certificate" } },
+    { account: { linked: false }, connect: { state: "linking" } },
+    { account: { linked: true }, connect: { state: "done", existingAccount: true } },
+  ];
+  for (const step of steps) f.request.mockResolvedValueOnce(step);
   const result = await connectDesktopAccount(
     f.profile,
-    { intent: "existing", termsAccepted: true },
+    { intent: "create", termsAccepted: true, invite: "fictional-invite" },
     f.context,
     { request: f.request, sleep: async () => {} },
   );
   expect(result.account?.linked).toBe(true);
-  expect(f.prompts[0]).toMatchObject({
-    kind: "openBrowser",
-    url: "https://relay.example.test/sign-in",
-    code: "ABCD-EFGH",
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const id = f.prompts[0]!.id;
+  expect(f.prompts.every((prompt) => prompt.id === id)).toBe(true);
+  expect(f.prompts).toEqual([
+    { id, kind: "accountConnect", stage: "starting", intent: "create" },
+    {
+      id,
+      kind: "accountConnect",
+      stage: "verify",
+      intent: "create",
+      url: "https://dns.example.test/check",
+      expiresAt: 1_900_000_000_000,
+    },
+    {
+      id,
+      kind: "accountConnect",
+      stage: "signIn",
+      intent: "create",
+      url: "https://relay.example.test/sign-in",
+      code: "ABCD-EFGH",
+      connectUrl: "https://relay.example.test/c",
+      expiresAt: 1_900_000_000,
+    },
+    { id, kind: "accountConnect", stage: "secureAddress", intent: "create", step: "certificate" },
+    { id, kind: "accountConnect", stage: "linking", intent: "create" },
+    { id, kind: "accountConnect", stage: "done", intent: "create", existingAccount: true },
+    { id, kind: "ended" },
+  ]);
+  // Nothing waits on an answer from the app.
+  expect(() => f.context.interactions.respond(String(id), "continue")).toThrow();
+  expect(f.request.mock.calls.map(([, path]) => path)).not.toContain(
+    "/admin/cloud-relay/connect/cancel",
+  );
+});
+
+test("the browser code is offered only in its display form", () => {
+  const status = (code: string) => ({
+    connect: {
+      state: "waiting" as const,
+      authorizeUrl: "https://relay.example.test/sign-in",
+      connectUrl: "https://relay.example.test/_relay/connect",
+      code,
+    },
   });
-  expect(f.request.mock.calls.map(([, path]) => path)).toEqual([
-    "/admin/cloud-relay/connect",
-    "/admin/cloud-relay",
+  expect(desktopAccountStep(status("ABCD-EFGH"))).toMatchObject({ code: "ABCD-EFGH" });
+  expect(desktopAccountStep(status("<b>x</b>"))).not.toHaveProperty("code");
+  expect(() =>
+    desktopAccountStep({
+      connect: { state: "waiting", authorizeUrl: "http://relay.example.test" },
+    }),
+  ).toThrow();
+});
+
+test("signing in to find a library shows the page without waiting on the app", async () => {
+  const f = fixture();
+  const ui = desktopEnrollmentUI(f.context);
+  ui.connectCode({ connectUrl: "https://relay.example.test/_relay/connect", code: "WXYZ-1234" });
+  await ui.openBrowser("https://relay.example.test/desktop/begin", f.controller.signal);
+  ui.finish();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const id = f.prompts[0]!.id;
+  expect(f.prompts).toEqual([
+    {
+      id,
+      kind: "accountConnect",
+      stage: "signIn",
+      intent: "find",
+      url: "https://relay.example.test/desktop/begin",
+      code: "WXYZ-1234",
+      connectUrl: "https://relay.example.test/_relay/connect",
+    },
+    { id, kind: "ended" },
   ]);
 });
 
@@ -88,7 +181,9 @@ test("missing consent or invalid browser destination never succeeds", async () =
   await expect(
     connectDesktopAccount(f.profile, { termsAccepted: true }, f.context, { request: f.request }),
   ).rejects.toThrow();
-  expect(f.prompts).toEqual([]);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(f.prompts.some((prompt) => "url" in prompt)).toBe(false);
+  expect(f.prompts.at(-1)).toMatchObject({ kind: "ended" });
   expect(f.request.mock.calls.at(-1)![1]).toBe("/admin/cloud-relay/connect/cancel");
 });
 

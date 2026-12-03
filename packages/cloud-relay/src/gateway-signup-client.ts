@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash, createPublicKey, randomBytes, randomUUID, sign } from "node:crypto";
-import { hostname } from "node:os";
+import { computerDisplayName } from "@omnesis/core";
 import { createLocalJWKSet } from "jose";
 import { accountPublicKeys } from "./account-browser-client.js";
 import { AccountGatewayLinkVerifier } from "./account-enrollment-proof.js";
@@ -120,7 +120,7 @@ export class GatewaySignupClient {
     const { key, ownerPublicKey } = await this.owner();
     const redemptionSecret = randomBytes(32).toString("base64url");
     const issuedAt = Math.floor(Date.now() / 1000);
-    const name = hostname()
+    const name = computerDisplayName()
       .replace(/[\u0000-\u001f\u007f]/g, "")
       .trim()
       .slice(0, 80);

@@ -67,6 +67,12 @@ const cancelSchema = z.object({ interactionId: z.string().uuid().optional() }).s
 
 export type DesktopProtocolRequest = z.infer<typeof requestSchema>;
 export type DesktopInteraction = { id: string; kind: string; [key: string]: unknown };
+/** A displayed interaction the operation keeps current and then takes down. */
+export interface DesktopShownInteraction {
+  readonly id: string;
+  update(payload: Record<string, unknown>): void;
+  end(): void;
+}
 type ProtocolMessage =
   | { id: string | null; ok: true; result: unknown }
   | { id: string | null; ok: false; error: { code: string; message: string } }
@@ -121,6 +127,35 @@ export class DesktopInteractionBroker {
         this.cancel(id),
       );
     });
+  }
+
+  /**
+   * Shows something the app displays without answering, such as a step finished in the browser.
+   * The operation updates it as it learns more and ends it once it is no longer current: an
+   * interaction whose kind is `ended` tells the app to take that id down. Aborting `signal` ends
+   * it too.
+   */
+  show(
+    kind: string,
+    payload: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): DesktopShownInteraction {
+    const id = randomUUID();
+    let ended = this.closed || signal?.aborted === true;
+    const send = (interaction: DesktopInteraction) =>
+      void this.emit({ event: "interaction", interaction }).catch(() => {});
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      signal?.removeEventListener("abort", end);
+      if (!this.closed) send({ id, kind: "ended" });
+    };
+    signal?.addEventListener("abort", end, { once: true });
+    const update = (next: Record<string, unknown>) => {
+      if (!ended && !this.closed) send({ ...next, id, kind });
+    };
+    update(payload);
+    return { id, update, end };
   }
 
   respond(id: string, value: unknown): void {

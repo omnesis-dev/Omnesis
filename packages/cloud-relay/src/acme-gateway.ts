@@ -8,10 +8,7 @@ import {
   randomUUID,
   X509Certificate,
 } from "node:crypto";
-import { readFile, mkdir, mkdtemp, writeFile, link, rm } from "node:fs/promises";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { tmpdir } from "node:os";
+import { readFile, mkdir, link, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { rootCertificates } from "node:tls";
 import { acquireGatewayLock, atomicWriteFile, ownedProcessCleanupReceipt } from "@omnesis/core";
@@ -77,6 +74,9 @@ export function relayDnsPresenter(options: {
   };
 }
 
+const SERVER_AUTH = "1.3.6.1.5.5.7.3.1";
+const ANY_EXTENDED_KEY_USAGE = "2.5.29.37.0";
+
 /** Validate the complete offered chain against public roots before replacing any served material. */
 export function validateAcmeCertificate(
   pem: string,
@@ -97,6 +97,19 @@ export function validateAcmeCertificate(
       publicKeyFingerprint(createPublicKey(createPrivateKey(tlsKey)))
   )
     throw new Error("ACME certificate does not match the gateway key and hostname");
+  // A certificate's extended key usage, when present, must allow serving TLS (what
+  // `openssl verify -purpose sslserver` checks); Node reads it on every platform.
+  for (const certificate of chain) {
+    const usage = certificate.keyUsage;
+    if (
+      usage !== undefined &&
+      !usage.includes(SERVER_AUTH) &&
+      !usage.includes(ANY_EXTENDED_KEY_USAGE)
+    )
+      throw new Error("ACME certificate is not issued for TLS servers");
+  }
+  if (leaf.checkHost(hostname, { wildcards: false }) !== hostname)
+    throw new Error("ACME certificate does not match the gateway key and hostname");
   for (let index = 0; index < chain.length - 1; index++) {
     if (
       !chain[index + 1]!.ca ||
@@ -114,39 +127,6 @@ export function validateAcmeCertificate(
   )
     throw new Error("ACME certificate chain is not publicly trusted");
   return leaf;
-}
-
-async function verifyChain(
-  pem: string,
-  hostname: string,
-  roots: readonly string[],
-  signal: AbortSignal,
-): Promise<void> {
-  const temporary = await mkdtemp(join(tmpdir(), "omnesis-acme-chain-"));
-  try {
-    const chainFile = join(temporary, "chain.pem"),
-      rootsFile = join(temporary, "roots.pem");
-    await writeFile(chainFile, pem, { mode: 0o600 });
-    await writeFile(rootsFile, roots.join("\n"), { mode: 0o600 });
-    await promisify(execFile)(
-      "openssl",
-      [
-        "verify",
-        "-purpose",
-        "sslserver",
-        "-verify_hostname",
-        hostname,
-        "-CAfile",
-        rootsFile,
-        "-untrusted",
-        chainFile,
-        chainFile,
-      ],
-      { signal, timeout: 15_000, maxBuffer: 65_536 },
-    );
-  } finally {
-    await rm(temporary, { recursive: true, force: true });
-  }
 }
 
 function readPrivateText(path: string, options?: SecretFileOptions): Promise<string> {
@@ -291,7 +271,6 @@ export class GatewayAcmeRenewal {
         hostname,
         this.options.trustedRoots,
       );
-      await verifyChain(renewed, hostname, this.options.trustedRoots ?? rootCertificates, signal);
       this.assertContinuing(signal);
       if (!leaf.verify(leaf.publicKey) && Date.parse(candidate.validTo) <= Date.parse(leaf.validTo))
         throw new Error("ACME renewal did not extend the certificate lifetime");

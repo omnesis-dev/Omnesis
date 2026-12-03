@@ -6,7 +6,12 @@ import { mkdtemp, mkdir, readFile, realpath, rm, stat, symlink, writeFile } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { prepareDesktopInstall, readDesktopInstall, withDesktopInstallLease } from "./bootstrap.js";
+import {
+  DESKTOP_MIN_FREE_DISK_MB,
+  prepareDesktopInstall,
+  readDesktopInstall,
+  withDesktopInstallLease,
+} from "./bootstrap.js";
 import { writeDesktopRetirement } from "./retirement.js";
 import { prepareDesktopRuntime } from "./runtime-state.js";
 import { writeDesktopUpdateState } from "./update-state.js";
@@ -69,6 +74,9 @@ describe("encrypted desktop bootstrap", () => {
     const config = JSON.parse(await readFile(path, "utf8"));
     expect(config.inference.allowRemoteInference).toBe(true);
     expect(config.inference.assignments.embedder).toBe(install.embedder);
+    // A Mac that is 96% full with gigabytes free must still index.
+    expect(config.gateway.storage.maxDiskUsedPercent).toBe(99);
+    expect(config.gateway.minFreeDiskMb).toBe(DESKTOP_MIN_FREE_DISK_MB);
     config.inference.assignments.agent = "example-model";
     await writeFile(path, JSON.stringify(config));
     dependencies.markStorageEncryptionRequired.mockResolvedValue();

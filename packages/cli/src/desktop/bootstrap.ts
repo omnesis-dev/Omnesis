@@ -22,6 +22,9 @@ import {
 } from "./process-authority.js";
 import { assertDesktopMutationAllowed } from "./update-admission.js";
 
+/** Free space the desktop keeps on its volume before it pauses ingestion and indexing. */
+export const DESKTOP_MIN_FREE_DISK_MB = 5120;
+
 const installSchema = z
   .object({
     version: z.literal(1),
@@ -144,7 +147,15 @@ async function prepareLockedInstall(
 
   if (journal.phase === "protected") {
     const config = omnesisConfigSchema.parse({
-      gateway: { memoryLimitMb: journal.memoryLimitMb, localMcp: { enabled: false } },
+      gateway: {
+        memoryLimitMb: journal.memoryLimitMb,
+        localMcp: { enabled: false },
+        // A personal Mac runs close to full as a matter of course. The
+        // percentage limit suited to a server would stop a laptop with tens
+        // of gigabytes free, so the desktop pauses only on a fixed reserve.
+        minFreeDiskMb: DESKTOP_MIN_FREE_DISK_MB,
+        storage: { maxDiskUsedPercent: 99 },
+      },
       inference: {
         allowRemoteInference: true,
         ...(journal.embedder ? { assignments: { embedder: journal.embedder } } : {}),

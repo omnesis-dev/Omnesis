@@ -258,6 +258,22 @@ test("a disk too full for the search model finishes setup and says how to retry"
   });
 });
 
+test("connecting the account goes on to install search, and a full disk says how to continue", async () => {
+  const f = fixture("home");
+  f.deps.searchModel.mockResolvedValueOnce({ state: "needs-download", reason: "storage" });
+  f.deps.searchModel.mockResolvedValueOnce({ state: "needs-download" });
+  const state = await f.run("connect", { intent: "existing", termsAccepted: true });
+  expect(f.deps.connectAccount).toHaveBeenCalledOnce();
+  expect(f.deps.searchModel).toHaveBeenCalledWith(
+    f.profile,
+    expect.objectContaining({ start: true }),
+  );
+  expect(state).toMatchObject({
+    phase: "error",
+    message: expect.stringContaining("Free up some space, then choose Install search"),
+  });
+});
+
 test("an unavailable or unprotected home never claims readiness", async () => {
   const f = fixture("home");
   f.deps.protected.mockResolvedValue(false);

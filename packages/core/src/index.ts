@@ -1471,6 +1471,7 @@ export { homebrewCliPaths, mkcertCliCandidates } from "./host-cli.js";
 export {
   COLLECTOR_HOSTNAME_ENV,
   collectorHostname,
+  computerDisplayName,
   deviceNameHost,
   hostNameStem,
 } from "./collector-hostname.js";

@@ -225,16 +225,40 @@ struct DesktopModelsView: View {
                         Text(reason).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                     }
                     if let login {
-                        if let code = login
-                            .userCode { Text(code).font(DesktopDesignTokens.Typography.pageTitle.monospaced()).textSelection(.enabled) }
+                        if login.status == "pending" {
+                            Text("Open the sign-in page and enter this code there. Omnesis continues by itself once you’ve signed in.")
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let code = login.userCode {
+                            HStack(spacing: DesktopDesignTokens.Space.medium) {
+                                Text(code).font(DesktopDesignTokens.Typography.pageTitle.monospaced()).textSelection(.enabled)
+                                Button {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(code, forType: .string)
+                                } label: { Label("Copy code", systemImage: "doc.on.doc") }
+                                    .help("Copy the code to the clipboard")
+                            }
+                        }
                         if let link = login.verificationUri,
                            let url = URL(string: link) { Button("Open sign-in page") { store.openBrowser(url) } }
-                        Text(login.reason ?? login.status).foregroundStyle(DesktopTheme.secondary)
-                        Button("Check sign-in") { context?.run { _ in await checkLogin() } }
+                        if login.status == "pending" {
+                            HStack(spacing: DesktopDesignTokens.Space.small) {
+                                ProgressView().controlSize(.small)
+                                Text("Waiting for you to sign in…").foregroundStyle(DesktopTheme.secondary)
+                            }
+                        } else if let reason = login.reason { Text(reason).foregroundStyle(DesktopTheme.secondary) }
                         Button("Cancel sign-in") { context?.run { scope in
                             _ = try? await scope.perform { try await $0.admin.cancelCodexLogin() }
                             if scope.isCurrent { self.login = nil }
                         } }
+                        .task(id: login.userCode) {
+                            // The sign-in finishes in the browser; checking moves on without a button.
+                            while !Task.isCancelled, self.login?.status == "pending" {
+                                try? await Task.sleep(for: .seconds(3))
+                                guard !Task.isCancelled else { return }
+                                await checkLogin()
+                            }
+                        }
                     }
                 }
             }

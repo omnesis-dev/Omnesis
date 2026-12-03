@@ -94,7 +94,7 @@ public struct DesktopState: Codable, Equatable, Sendable {
         case .preparing: "Preparing your private library"
         case .ready: canOpenLibrary ? "Connected" : "Checking your library’s protection"
         case .waiting: waitingForLocalLibrary ? "Starting your library" : "Waiting to connect"
-        case .error: "Omnesis needs your attention"
+        case .error: searchModel?.state == "needs-download" ? "Finish setting up search" : "Omnesis needs your attention"
         }
     }
 }

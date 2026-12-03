@@ -27,7 +27,8 @@ let directory: string,
   root: string,
   bootstrap: string,
   key: string,
-  otherRoot: string;
+  otherRoot: string,
+  clientLeaf: string;
 let files: ReturnType<typeof tlsFiles>;
 const hostname = "gateway.example.test";
 beforeAll(async () => {
@@ -60,53 +61,57 @@ beforeAll(async () => {
   root = await readFile(authority.certFile, "utf8");
   systemTrust.certificates.push(root);
   otherRoot = await readFile(other.certFile, "utf8");
-  const csr = join(directory, "request.csr"),
-    extensions = join(directory, "extensions"),
-    output = join(directory, "signed.crt");
-  await writeFile(
-    extensions,
-    "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n",
-  );
-  execFileSync(
-    "openssl",
-    [
-      "req",
-      "-new",
-      "-key",
-      files.keyFile,
-      "-out",
-      csr,
-      "-subj",
-      `/CN=${hostname}`,
-      "-addext",
-      `subjectAltName=DNS:${hostname}`,
-    ],
-    { stdio: "ignore" },
-  );
-  execFileSync(
-    "openssl",
-    [
-      "x509",
-      "-req",
-      "-in",
-      csr,
-      "-CA",
-      authority.certFile,
-      "-CAkey",
-      authority.keyFile,
-      "-CAcreateserial",
-      "-out",
-      output,
-      "-days",
-      "90",
-      "-copy_extensions",
-      "copy",
-      "-extfile",
+  const signLeaf = async (name: string, extendedKeyUsage: string) => {
+    const csr = join(directory, `${name}.csr`),
+      extensions = join(directory, `${name}.extensions`),
+      output = join(directory, `${name}.crt`);
+    await writeFile(
       extensions,
-    ],
-    { stdio: "ignore" },
-  );
-  leaf = await readFile(output, "utf8");
+      `basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=${extendedKeyUsage}\n`,
+    );
+    execFileSync(
+      "openssl",
+      [
+        "req",
+        "-new",
+        "-key",
+        files.keyFile,
+        "-out",
+        csr,
+        "-subj",
+        `/CN=${hostname}`,
+        "-addext",
+        `subjectAltName=DNS:${hostname}`,
+      ],
+      { stdio: "ignore" },
+    );
+    execFileSync(
+      "openssl",
+      [
+        "x509",
+        "-req",
+        "-in",
+        csr,
+        "-CA",
+        authority.certFile,
+        "-CAkey",
+        authority.keyFile,
+        "-CAcreateserial",
+        "-out",
+        output,
+        "-days",
+        "90",
+        "-copy_extensions",
+        "copy",
+        "-extfile",
+        extensions,
+      ],
+      { stdio: "ignore" },
+    );
+    return readFile(output, "utf8");
+  };
+  leaf = await signLeaf("signed", "serverAuth");
+  clientLeaf = await signLeaf("client", "clientAuth");
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -150,6 +155,7 @@ test("only a complete matching server leaf/chain with a trusted root is accepted
   expect(() => validateAcmeCertificate(leaf, wrongKey, hostname, [root])).toThrow("match");
   expect(() => validateAcmeCertificate(leaf, key, hostname, [otherRoot])).toThrow("trusted");
   expect(() => validateAcmeCertificate(leaf, key, hostname, [])).toThrow("trusted");
+  expect(() => validateAcmeCertificate(clientLeaf, key, hostname, [root])).toThrow("TLS servers");
 });
 test("failed issuance/activation, file races and cancellation preserve previously usable files", async () => {
   const certPath = join(directory, "managed.crt"),

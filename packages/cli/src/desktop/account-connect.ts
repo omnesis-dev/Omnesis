@@ -6,7 +6,7 @@ import { z } from "zod";
 import { requestDesktopGateway } from "./gateway-access.js";
 import type { DesktopEnrollmentUI } from "./enrollment.js";
 import type { DesktopProfile } from "./environment.js";
-import type { DesktopProtocolContext } from "./protocol.js";
+import type { DesktopProtocolContext, DesktopShownInteraction } from "./protocol.js";
 
 export const desktopAccountSchema = z.object({
   account: z.object({ linked: z.boolean() }).optional(),
@@ -20,9 +20,13 @@ export const desktopAccountSchema = z.object({
   connect: z
     .object({
       state: z.enum(["idle", "waiting", "registering", "linking", "done", "failed"]),
+      step: z.enum(["registering", "certificate", "tunnel"]).optional(),
+      existingAccount: z.literal(true).optional(),
       authorizeUrl: z.string().optional(),
       connectUrl: z.string().optional(),
+      connectShortUrl: z.string().optional(),
       code: z.string().optional(),
+      expiresAt: z.number().optional(),
       verification: z.object({ url: z.string(), expiresAt: z.number() }).optional(),
       error: z.string().optional(),
     })
@@ -48,6 +52,59 @@ export function safeBrowserUrl(value: string): string {
 export function continued(value: unknown): true {
   if (value !== "continue") throw new Error("Invalid browser response");
   return true;
+}
+
+/**
+ * Where connecting an account stands, as the app shows it: one step at a time, each moving on by
+ * itself once the gateway sees it done. `verify` is the relay's check that a person is
+ * connecting; `signIn` the account page; `secureAddress` the gateway registering, getting its
+ * certificate and opening its connection; `linking` attaching it to the account; `done` the end,
+ * saying whether an account that already existed was used.
+ */
+export type DesktopAccountStep =
+  | { stage: "starting" }
+  | { stage: "verify"; url: string; expiresAt?: number }
+  | {
+      stage: "signIn";
+      url: string;
+      code?: string;
+      connectUrl?: string;
+      expiresAt?: number;
+    }
+  | { stage: "secureAddress"; step?: "registering" | "certificate" | "tunnel" }
+  | { stage: "linking" }
+  | { stage: "done"; existingAccount: boolean };
+
+const displayCode = (code: string | undefined) =>
+  code !== undefined && /^[A-Z0-9-]{4,16}$/.test(code) ? code : undefined;
+
+/** The step a gateway's connection status shows. Only HTTPS destinations are passed on. */
+export function desktopAccountStep(status: DesktopAccount): DesktopAccountStep {
+  const connect = status.connect;
+  if (status.account?.linked)
+    return { stage: "done", existingAccount: connect?.existingAccount === true };
+  if (connect?.verification)
+    return {
+      stage: "verify",
+      url: safeBrowserUrl(connect.verification.url),
+      expiresAt: connect.verification.expiresAt,
+    };
+  if (connect?.state === "waiting" && connect.authorizeUrl) {
+    const code = displayCode(connect.code);
+    const other = connect.connectShortUrl ?? connect.connectUrl;
+    return {
+      stage: "signIn",
+      url: safeBrowserUrl(connect.authorizeUrl),
+      ...(code && other ? { code, connectUrl: safeBrowserUrl(other) } : {}),
+      ...(connect.expiresAt === undefined ? {} : { expiresAt: connect.expiresAt }),
+    };
+  }
+  if (connect?.state === "registering")
+    return { stage: "secureAddress", ...(connect.step ? { step: connect.step } : {}) };
+  if (connect?.state === "linking") return { stage: "linking" };
+  if (connect?.state === "done")
+    return { stage: "done", existingAccount: connect.existingAccount === true };
+  return { stage: "starting" };
 }
 
 const accountRemedies: Readonly<Record<string, string>> = {
@@ -80,35 +137,31 @@ export async function connectDesktopAccount(
   const input = accountConnectParams.parse(params);
   const request = dependencies.request ?? requestDesktopGateway;
   const signal = AbortSignal.any([context.signal, AbortSignal.timeout(10 * 60_000)]);
-  const shown = new Set<string>();
   let linked = false;
+  const progress = context.interactions.show(
+    "accountConnect",
+    { stage: "starting", intent: input.intent },
+    signal,
+  );
+  let shown = "";
+  const report = (step: DesktopAccountStep) => {
+    const next = JSON.stringify(step);
+    if (next === shown) return;
+    shown = next;
+    progress.update({ ...step, intent: input.intent });
+  };
   try {
     let status = desktopAccountSchema.parse(
       await request(profile, "/admin/cloud-relay/connect", { method: "POST", body: input, signal }),
     );
     for (;;) {
       signal.throwIfAborted();
+      if (status.connect?.state === "failed") throw new DesktopAccountFailure(status.connect.error);
+      const step = desktopAccountStep(status);
+      report(step);
       if (status.account?.linked) {
         linked = true;
         return status;
-      }
-      if (status.connect?.state === "failed") throw new DesktopAccountFailure(status.connect.error);
-      const url =
-        status.connect?.verification?.url ??
-        status.connect?.authorizeUrl ??
-        status.connect?.connectUrl;
-      if (url && !shown.has(url)) {
-        shown.add(url);
-        await context.interactions.ask(
-          "openBrowser",
-          {
-            url: safeBrowserUrl(url),
-            code: status.connect?.code,
-            message: "Finish connecting your Omnesis account in your browser.",
-          },
-          continued,
-          signal,
-        );
       }
       await (
         dependencies.sleep ?? ((currentSignal) => delay(1000, undefined, { signal: currentSignal }))
@@ -116,31 +169,51 @@ export async function connectDesktopAccount(
       status = desktopAccountSchema.parse(await request(profile, "/admin/cloud-relay", { signal }));
     }
   } finally {
-    if (!linked)
+    // The app keeps its own record of the finished connection's `done` step.
+    progress.end();
+    if (!linked) {
       await request(profile, "/admin/cloud-relay/connect/cancel", {
         method: "POST",
         body: {},
         signal: AbortSignal.timeout(5000),
       }).catch(() => {});
+    }
   }
 }
 
-export function desktopEnrollmentUI(context: DesktopProtocolContext): DesktopEnrollmentUI {
-  let code: string | undefined;
+/**
+ * The native side of signing in to find a library. The sign-in page is shown, not asked: the
+ * relay sign-in that opened it keeps polling and moves on once the browser finishes, which ends
+ * the shown step. `finish` takes down whatever is still shown when the operation ends.
+ */
+export function desktopEnrollmentUI(
+  context: DesktopProtocolContext,
+): DesktopEnrollmentUI & { finish(): void } {
+  let code: { code: string; connectUrl: string } | undefined;
+  let shown: DesktopShownInteraction | undefined;
+  const finish = () => {
+    shown?.end();
+    shown = undefined;
+  };
   return {
+    finish,
     connectCode: (value) => {
-      code = value.code;
+      const display = displayCode(value.code);
+      code = display
+        ? { code: display, connectUrl: safeBrowserUrl(value.connectShortUrl ?? value.connectUrl) }
+        : undefined;
     },
     openBrowser: async (url, signal) => {
-      await context.interactions.ask(
-        "openBrowser",
-        { url: safeBrowserUrl(url), code, message: "Sign in to find your Omnesis library." },
-        continued,
+      finish();
+      shown = context.interactions.show(
+        "accountConnect",
+        { stage: "signIn", intent: "find", url: safeBrowserUrl(url), ...code },
         signal,
       );
     },
-    chooseGateway: async (choices, signal) =>
-      context.interactions.ask(
+    chooseGateway: async (choices, signal) => {
+      finish();
+      return context.interactions.ask(
         "chooseGateway",
         {
           choices: choices.map((choice) => ({
@@ -154,9 +227,11 @@ export function desktopEnrollmentUI(context: DesktopProtocolContext): DesktopEnr
           return value;
         },
         signal,
-      ),
-    compareCode: async (value, signal) =>
-      context.interactions.ask(
+      );
+    },
+    compareCode: async (value, signal) => {
+      finish();
+      return context.interactions.ask(
         "compareCode",
         {
           code: value.verificationCode,
@@ -168,6 +243,7 @@ export function desktopEnrollmentUI(context: DesktopProtocolContext): DesktopEnr
           return true;
         },
         signal,
-      ),
+      );
+    },
   };
 }

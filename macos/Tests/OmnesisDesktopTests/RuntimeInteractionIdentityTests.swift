@@ -20,7 +20,7 @@ final class RuntimeInteractionIdentityTests: XCTestCase {
     }
 
     func testRenderedResponsesCannotClearOrAnswerAReplacementOrAbsentPrompt() throws {
-        for (kind, value) in [("compareCode", "approve"), ("chooseGateway", "fixture-choice"), ("openBrowser", "continue")] {
+        for (kind, value) in [("compareCode", "approve"), ("chooseGateway", "fixture-choice")] {
             for replacement in [false, true] {
                 let bridge = RuntimeBridge()
                 let store = DesktopStore(startRuntime: false, runtimeBridge: bridge, monitorPrerequisites: false)
@@ -42,7 +42,7 @@ final class RuntimeInteractionIdentityTests: XCTestCase {
     }
 
     func testMatchingRenderedResponsesKeepExistingClearingWithoutClaimingTransportAcceptance() throws {
-        for (kind, value) in [("compareCode", "approve"), ("chooseGateway", "fixture-choice"), ("openBrowser", "continue")] {
+        for (kind, value) in [("compareCode", "approve"), ("chooseGateway", "fixture-choice")] {
             let bridge = RuntimeBridge()
             let store = DesktopStore(startRuntime: false, runtimeBridge: bridge, monitorPrerequisites: false)
             try bridge.onEnvelope?(promptEnvelope("22222222-2222-4222-8222-222222222222", kind: kind))
@@ -87,30 +87,23 @@ final class RuntimeInteractionIdentityTests: XCTestCase {
         XCTAssertFalse(store.busy)
     }
 
-    func testRenderedBrowserActionRefusesReplacementOrAbsentPromptBeforeExistingURLValidation() throws {
-        // An invalid scheme exercises the original validation branch without opening any browser.
-        for replacement in [false, true] {
-            let bridge = RuntimeBridge()
-            let store = DesktopStore(startRuntime: false, runtimeBridge: bridge, monitorPrerequisites: false)
-            try bridge.onEnvelope?(promptEnvelope("11111111-1111-4111-8111-111111111111", kind: "openBrowser"))
-            let rendered = try XCTUnwrap(store.interaction)
-            let invalidURL = try XCTUnwrap(rendered.url)
-            let delayedAction = { store.openInteractionBrowser(invalidURL, interactionID: rendered.id) }
-            if replacement {
-                try bridge.onEnvelope?(promptEnvelope("22222222-2222-4222-8222-222222222222", kind: "openBrowser"))
-            } else { store.interaction = nil }
-            let current = store.interaction, state = store.state
-            store.failure = "Existing fixture diagnostic"
-            delayedAction()
-            XCTAssertEqual(store.interaction, current)
-            XCTAssertEqual(store.state, state)
-            XCTAssertEqual(store.failure, "Existing fixture diagnostic")
-            XCTAssertFalse(store.busy)
-            if let current {
-                store.openInteractionBrowser(invalidURL, interactionID: current.id)
-                XCTAssertEqual(store.interaction, current)
-                XCTAssertEqual(store.failure, "Omnesis received an invalid sign-in link. Try starting sign-in again.")
-            }
-        }
+    func testABrowserPageIsOpenedAndAnsweredWithoutBecomingAPrompt() throws {
+        let bridge = RuntimeBridge()
+        let store = DesktopStore(startRuntime: false, runtimeBridge: bridge, monitorPrerequisites: false)
+        var opened: [URL] = []
+        store.openURL = { opened.append($0) }
+        var prompt = try promptEnvelope("11111111-1111-4111-8111-111111111111", kind: "openBrowser")
+        bridge.onEnvelope?(prompt)
+        XCTAssertNil(store.interaction)
+        XCTAssertTrue(opened.isEmpty, "An unsafe scheme is refused before anything opens")
+        XCTAssertEqual(store.failure, "Omnesis received an invalid sign-in link. Try starting sign-in again.")
+
+        prompt = try JSONDecoder().decode(BridgeEnvelope.self, from: JSONSerialization.data(withJSONObject: [
+            "version": 1, "event": "interaction",
+            "interaction": ["id": "33333333-3333-4333-8333-333333333333", "kind": "openBrowser", "url": "https://library.example.org/portal/"],
+        ]))
+        bridge.onEnvelope?(prompt)
+        XCTAssertNil(store.interaction)
+        XCTAssertEqual(opened.map(\.absoluteString), ["https://library.example.org/portal/"])
     }
 }

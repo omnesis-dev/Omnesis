@@ -85,6 +85,14 @@ final class DesktopStore {
     private(set) var sourceMetadataFailure: String?
     var reviewModelsAfterRestore = false
     var interaction: RuntimeInteraction?
+    /// Connecting an Omnesis account, shown as steps on the setup screen until the runtime ends it.
+    private(set) var accountProgress: DesktopAccountProgress?
+    /// This session's finished account connection, so later screens can confirm it.
+    private(set) var accountConnected: DesktopAccountProgress?
+    /// Pages already opened for a connection: each is opened once, then on request.
+    private var openedAccountPages: Set<URL> = []
+    /// Opens a checked web page in the browser. Tests record it instead.
+    var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
     var failure: String?
     var restartGeneration = 0
     var update: DesktopUpdatePresentation?
@@ -342,6 +350,7 @@ final class DesktopStore {
         self.automaticStartup.bindInstallation(nil)
         recoveryDraft = nil
         interaction = nil
+        accountProgress = nil
         replyWaiter?.failAll(message)
         updateInteractionTask?.cancel()
         if reportFailure { failure = message }
@@ -696,10 +705,26 @@ final class DesktopStore {
                 self.command("respond", params: ["interactionId": .string(prompt.id), "value": .string("continue")])
             } else if DesktopUpdateInteraction.supported.contains(prompt.kind) {
                 handleUpdateInteraction(prompt)
+            } else if prompt.kind == "ended" {
+                // A finished connection stays up until setup moves past the account step.
+                if accountProgress?.id == prompt.id, accountProgress?.finished != true { accountProgress = nil }
+                if interaction?.id == prompt.id { interaction = nil }
+            } else if prompt.kind == "accountConnect" {
+                showAccountProgress(prompt)
+            } else if prompt.kind == "openBrowser" {
+                // A page to look at, not a question: open it and let the operation go on.
+                if let url = prompt.url, openBrowser(url) {
+                    self.command("respond", params: ["interactionId": .string(prompt.id), "value": .string("continue")])
+                } else {
+                    let refusal = failure
+                    self.command("cancel", params: ["interactionId": .string(prompt.id)])
+                    failure = refusal ?? "Omnesis received an invalid link. Try again."
+                }
             } else { interaction = prompt }
         }
         if let next = envelope.state ?? envelope.result {
             state = next
+            if accountProgress?.finished == true, next.phase != .accountRequired { accountProgress = nil }
             let identity = next.canOpenLibrary && next.encrypted == true ? next.installationId : nil
             automaticStartup.bindInstallation(identity)
             if startupInstallation != identity {
@@ -740,6 +765,31 @@ final class DesktopStore {
         }
     }
 
+    private func showAccountProgress(_ prompt: RuntimeInteraction) {
+        guard let progress = DesktopAccountProgress(prompt, previous: accountProgress) else {
+            command("cancel")
+            failure = "Omnesis received an invalid sign-in step. Try connecting again."
+            return
+        }
+        let leftBrowser = accountProgress?.waitsOnBrowser == true && !progress.waitsOnBrowser
+        if accountProgress?.id != progress.id { openedAccountPages = [] }
+        accountProgress = progress
+        if let url = progress.stage.browserURL, openedAccountPages.insert(url).inserted { openBrowser(url) }
+        if progress.finished { accountConnected = progress }
+        // Back from the browser: bring Omnesis forward to show what happens next.
+        if leftBrowser || progress.finished { NSApplication.shared.activate() }
+    }
+
+    /// Opens the current step's page again, for a window closed too early.
+    func reopenAccountPage() {
+        if let url = accountProgress?.stage.browserURL { openBrowser(url) }
+    }
+
+    func cancelAccountConnection() {
+        command("cancel")
+        accountProgress = nil
+    }
+
     func respond(_ value: String, interactionID: String) {
         guard let prompt = interaction, prompt.id == interactionID else { return }
         command("respond", params: ["interactionId": .string(prompt.id), "value": .string(value)])
@@ -750,11 +800,6 @@ final class DesktopStore {
         guard interaction?.id == interactionID else { return }
         command("cancel")
         interaction = nil
-    }
-
-    func openInteractionBrowser(_ url: URL, interactionID: String) {
-        guard interaction?.id == interactionID else { return }
-        openBrowser(url)
     }
 
     func request(_ name: String, params: [String: BridgeValue] = [:]) async throws -> BridgeValue {
@@ -819,14 +864,16 @@ final class DesktopStore {
         command(name, params: params)
     }
 
-    func openBrowser(_ url: URL) {
+    /// Opens a web page after checking it is HTTPS (or plain HTTP on this Mac); false if refused.
+    @discardableResult func openBrowser(_ url: URL) -> Bool {
         let local = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(url.host?.lowercased() ?? "")
         guard url.scheme == "https" || (url.scheme == "http" && local),
               url.user == nil, url.password == nil else {
             failure = "Omnesis received an invalid sign-in link. Try starting sign-in again."
-            return
+            return false
         }
-        NSWorkspace.shared.open(url)
+        openURL(url)
+        return true
     }
 
     func observeModelOverview(_ overview: ModelsOverview) {

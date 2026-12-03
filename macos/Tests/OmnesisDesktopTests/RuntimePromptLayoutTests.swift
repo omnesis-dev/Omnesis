@@ -27,7 +27,7 @@ final class RuntimePromptLayoutTests: XCTestCase {
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         var completedCases = 0
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            for kind in ["chooseGateway", "compareCode", "openBrowser"] {
+            for kind in ["chooseGateway", "compareCode"] {
                 var compactHeight: CGFloat?
                 for variant in kind == "compareCode" ? ["compact", "long", "code-only"] : ["compact", "long"] {
                     let long = variant == "long", empty = variant == "code-only"
@@ -45,7 +45,6 @@ final class RuntimePromptLayoutTests: XCTestCase {
                         ] }
                     }
                     if kind == "compareCode" { payload["code"] = "314159" }
-                    if kind == "openBrowser" { payload["url"] = "https://signin.example.org/fictional" }
                     let prompt = try JSONDecoder().decode(RuntimeInteraction.self, from: JSONSerialization.data(withJSONObject: payload))
                     let bridge = RuntimeBridge()
                     let store = DesktopStore(startRuntime: false, runtimeBridge: bridge, monitorPrerequisites: false)
@@ -53,7 +52,10 @@ final class RuntimePromptLayoutTests: XCTestCase {
                     let suite = "dev.omnesis.prompt-layout-tests." + UUID().uuidString
                     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
                     defer { defaults.removePersistentDomain(forName: suite) }
-                    let hosting = NSHostingView(rootView: DesktopRootView().environment(store).defaultAppStorage(defaults)
+                    // Setup shows prompts on its page; an open library presents them in this sheet.
+                    let hosting = NSHostingView(rootView: Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .omnesisSheet(item: Bindable(store).interaction) { RuntimeInteractionView(interaction: $0).environment(store) }
+                        .omnesisTheme().defaultAppStorage(defaults)
                         .environment(\.desktopAppearanceOverride, appearance == .aqua ? .light : .dark))
                     hosting.sizingOptions = []
                     hosting.autoresizingMask = [.width, .height]
@@ -153,11 +155,6 @@ final class RuntimePromptLayoutTests: XCTestCase {
                         XCTAssertTrue(approve.isAccessibilityEnabled())
                         pinned.append(approve)
                     }
-                    if kind == "openBrowser" {
-                        let proceed = try DesktopAccessibilityDriver.element("runtime-prompt-continue", in: content)
-                        XCTAssertTrue(proceed.isAccessibilityEnabled())
-                        pinned.append(proceed)
-                    }
                     XCTAssertTrue(cancel.isAccessibilityEnabled())
                     let frames = pinned.map { $0.accessibilityFrame() }
                     let viewport = sheet.convertToScreen(content.convert(content.bounds, to: nil))
@@ -183,14 +180,6 @@ final class RuntimePromptLayoutTests: XCTestCase {
                         XCTAssertEqual(gap, 0, accuracy: 1 / sheet.backingScaleFactor)
                         XCTAssertEqual(pinned.map { $0.accessibilityFrame() }, frames)
                         let scrollViewport = sheet.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
-                        if kind == "openBrowser" {
-                            let browser = try DesktopAccessibilityDriver.element("runtime-prompt-browser", in: content)
-                            XCTAssertTrue(browser.isAccessibilityEnabled())
-                            XCTAssertTrue(
-                                scrollViewport.contains(browser.accessibilityFrame()),
-                                "The existing browser action remains reachable without launching it"
-                            )
-                        }
                         if kind == "chooseGateway" {
                             let lastChoiceID = try XCTUnwrap(prompt.choices?.last?.id)
                             let last = try DesktopAccessibilityDriver.element("runtime-prompt-choice-" + lastChoiceID, in: content)
@@ -220,6 +209,6 @@ final class RuntimePromptLayoutTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(completedCases, 14)
+        XCTAssertEqual(completedCases, 10)
     }
 }

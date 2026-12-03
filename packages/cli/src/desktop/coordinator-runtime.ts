@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { hostname, totalmem } from "node:os";
+import { totalmem } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import {
+  computerDisplayName,
   inspectInstallRootKey,
   readCollectorPairingState,
   tokenFingerprint,
@@ -211,7 +212,7 @@ export const desktopCoordinatorDefaults: CoordinatorDependencies = {
   },
   relayUrl: () => installationRelayUrl(process.env),
   memoryBytes: totalmem,
-  name: hostname,
+  name: () => computerDisplayName(),
   sleep: async (signal) => {
     await delay(1000, undefined, { signal });
   },
