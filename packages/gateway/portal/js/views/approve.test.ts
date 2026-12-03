@@ -138,6 +138,24 @@ test("no request, one that is gone, or an unreachable gateway shows that nothing
   expect(host.textContent).toBe("");
 });
 
+test("a response arriving after the approval page's cleanup is ignored without reading its body", async () => {
+  let answer!: (value: Response) => void;
+  transport.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  const approve = vi.fn();
+  await show({ requestId: REQUEST, approve });
+  expect(text()).toContain("Loading the request");
+
+  // Passive cleanup must finish before this deliberately late response arrives.
+  await act(() => render(null, host));
+  const response = new Response(JSON.stringify(held));
+  const readBody = vi.spyOn(response, "json");
+  await act(async () => answer(response));
+
+  expect(readBody).not.toHaveBeenCalled();
+  expect(host.textContent).toBe("");
+  expect(approve).not.toHaveBeenCalled();
+});
+
 test("without a confirmed passkey here, the page says where to approve instead of offering a dead end", async () => {
   transport.mockResolvedValue(new Response(JSON.stringify({ ...held, passkeyApproval: false })));
   await show({ requestId: REQUEST, approve: vi.fn() });
