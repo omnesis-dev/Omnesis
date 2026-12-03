@@ -15,7 +15,7 @@ const base64url = /^[A-Za-z0-9_-]+$/;
 export const enrollmentOpaque = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const devicePublicKeySchema = z.string().min(64).max(256).regex(base64url);
 export const deviceSignatureSchema = z.string().min(64).max(256).regex(base64url);
-export const deviceKindSchema = z.enum(["ios", "android", "collector", "cli", "portal"]);
+export const deviceKindSchema = z.enum(["ios", "android", "collector", "cli", "portal", "browser"]);
 
 const sha256 = (value: Buffer | string): Buffer => createHash("sha256").update(value).digest();
 const hex = (value: Buffer | string): string => sha256(value).toString("hex");

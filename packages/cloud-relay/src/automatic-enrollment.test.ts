@@ -85,7 +85,7 @@ function makeDevice() {
     publicKey: pair.publicKey.export({ type: "spki", format: "der" }).toString("base64url"),
   };
 }
-function makeRequest(devicePublicKey: string, kind: "ios" | "collector" = "ios") {
+function makeRequest(devicePublicKey: string, kind: "ios" | "collector" | "browser" = "ios") {
   const value = {
     requestId: randomUUID(),
     kind,
@@ -1143,5 +1143,29 @@ describe("challenges", () => {
     challenges.issue();
     now += 120_001;
     challenges.issue();
+  });
+});
+
+test("a browser is held for independent approval even with a trusted device-bound sign-in", async () => {
+  const attest = vi.fn(async () => ({
+    issuer: `${RELAY}/_relay/account`,
+    subject: "c".repeat(64),
+    expiresAt: 1,
+  }));
+  const { requests, createPairing } = setup({ attest });
+  const device = makeDevice();
+  const request = makeRequest(device.publicKey, "browser");
+  const pending = await requests.start({
+    ...body(request),
+    identityToken: "attestation",
+    deviceKey: evidence(device, request, requests.issueChallenge().challenge),
+    proof: await googleProof(request.nonce),
+  });
+  expect(pending.status).toBe("pending");
+  expect(createPairing).not.toHaveBeenCalled();
+  await requests.decide(request.value.requestId, true);
+  expect(createPairing).toHaveBeenCalledOnce();
+  expect(requests.poll(request.value.requestId, request.value.secret)).toMatchObject({
+    status: "approved",
   });
 });

@@ -798,7 +798,14 @@ export function installAccountUI() {
         return;
       }
       root.append(
-        ui.node("p", pending.approvalRequired && copy.approval ? copy.approval : copy.ready),
+        ui.node(
+          "p",
+          pending.kind === "browser"
+            ? "Return to the extension, then approve this browser on a device that's already paired and compare the codes."
+            : pending.approvalRequired && copy.approval
+              ? copy.approval
+              : copy.ready,
+        ),
       );
       ui.button(copy.action, ui.continueOperation);
       // Pairing this browser goes on without another press: signing in here was the decision. A

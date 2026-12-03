@@ -297,3 +297,106 @@ test("F43: a link scanner fetching a desktop sign-in link, before or after the p
     expect(await session.json()).toMatchObject({ pending: { purpose: "desktop-discovery" } });
   }
 });
+
+test("extension HTTP sign-in accepts only an extension matching the callback and keeps native operations isolated", async () => {
+  const f = await fixture();
+  const extensionId = "a".repeat(32);
+  const extensionOrigin = `chrome-extension://${extensionId}`;
+  const input = {
+    kind: "browser",
+    name: "Fictional browser",
+    nonce: opaque(),
+    challenge: opaque(),
+    redirectUrl: `https://${extensionId}.chromiumapp.org/omnesis/callback`,
+  };
+  const extensionHeaders = { origin: extensionOrigin, "sec-fetch-site": "cross-site" };
+  const response = await f.post("/_relay/v3/desktop/start", input, extensionHeaders);
+  expect(response.status).toBe(200);
+  const operation = await response.json();
+  expect(
+    (
+      await f.post("/_relay/v3/desktop/start", input, {
+        origin: `chrome-extension://${"b".repeat(32)}`,
+      })
+    ).status,
+  ).toBe(403);
+  expect(
+    (await f.post("/_relay/v3/desktop/start", input, { origin: "https://foreign.example.test" }))
+      .status,
+  ).toBe(403);
+  const cancel = { operationId: operation.operationId, ticket: operation.ticket };
+  expect(
+    (
+      await f.post("/_relay/v3/desktop/cancel", cancel, {
+        origin: `chrome-extension://${"b".repeat(32)}`,
+      })
+    ).status,
+  ).toBe(403);
+  expect((await f.post("/_relay/v3/desktop/cancel", cancel, extensionHeaders)).status).toBe(200);
+  const native = await f.start();
+  expect(
+    (
+      await f.post(
+        "/_relay/v3/desktop/cancel",
+        { operationId: native.operationId, ticket: native.ticket },
+        extensionHeaders,
+      )
+    ).status,
+  ).toBe(403);
+});
+
+test("extension passkey sign-in returns to Chrome's callback and redeems only discovery with its matching secret", async () => {
+  const f = await fixture();
+  const extensionId = "a".repeat(32);
+  const headers = { origin: `chrome-extension://${extensionId}` };
+  const verifier = opaque();
+  const start = await f.post(
+    "/_relay/v3/desktop/start",
+    {
+      kind: "browser",
+      name: "Fictional browser",
+      nonce: opaque(),
+      challenge: createHash("sha256").update(verifier).digest("base64url"),
+      redirectUrl: `https://${extensionId}.chromiumapp.org/omnesis/callback`,
+    },
+    headers,
+  );
+  expect(start.status).toBe(200);
+  const op = await start.json();
+  const launchUrl = new URL(op.authorizeUrl);
+  const launch = await openLaunch(f.url + launchUrl.pathname + launchUrl.search, origin);
+  const cookie = launch.headers.getSetCookie()[0]!.split(";")[0]!;
+  const query = `?desktop=${op.operationId}`;
+  await signInOnOperation(f.url, query, cookie, f.passkey);
+  const consent = await f.post(
+    "/_relay/account/api/continue" + query,
+    {},
+    { origin, cookie: `${cookie}; __Host-omnesis-account=${f.actor.token}` },
+  );
+  expect(consent.status).toBe(200);
+  const callback = new URL((await consent.json()).location);
+  expect(callback.origin + callback.pathname).toBe(
+    `https://${extensionId}.chromiumapp.org/omnesis/callback`,
+  );
+  const request = { operationId: op.operationId, ticket: op.ticket, verifier };
+  expect(await (await f.post("/_relay/v3/desktop/redeem", request, headers)).json()).toMatchObject({
+    status: "pending",
+  });
+  const redeemed = await f.post(
+    "/_relay/v3/desktop/redeem",
+    { ...request, completion: callback.searchParams.get("completion") },
+    headers,
+  );
+  expect(redeemed.status).toBe(200);
+  const result = await redeemed.json();
+  expect(result).toMatchObject({
+    status: "approved",
+    accountId: f.actor.accountId,
+    signInProof: { type: "passkey" },
+  });
+  expect(JSON.stringify(result)).not.toContain(f.actor.token);
+  expect(await f.sessions.verifyAccountDiscovery(result.discoveryToken, origin)).toMatchObject({
+    accountId: f.actor.accountId,
+  });
+  expect(redeemed.headers.get("set-cookie")).toBeNull();
+});

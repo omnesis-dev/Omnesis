@@ -104,6 +104,14 @@
             and focused dwell duration.
           </li>
           <li>
+            <strong>Account sign-in</strong> — if you choose it, the extension opens Omnesis account
+            sign-in with Google or a passkey to discover your gateways and request browser
+            enrollment. The settings tab temporarily holds an enrollment key, sign-in proof,
+            discovery credential and callback verification state until setup finishes or the tab
+            closes or reloads. You approve this browser on an existing device and compare the codes
+            before connecting. Captured page content is not sent to Google for authentication.
+          </li>
+          <li>
             <strong>Pairing information</strong> — the gateway HTTPS URL, one-time pairing code, a
             browser device identifier, the Chrome profile name you enter during pairing, and a
             bearer token limited to writing the browser-capture source. Chrome does not expose its
@@ -197,8 +205,14 @@
         <h2>Chrome permissions</h2>
         <ul>
           <li>
+            <strong>Identity</strong> opens Omnesis account sign-in and returns its result to this
+            extension. It does not read the Google account signed into your Chrome profile.
+          </li>
+          <li>
             <strong>Optional HTTPS page access</strong> lets the extension read rendered pages. It
-            is requested during pairing, not at installation, and removed when unpairing.
+            is requested after you accept the capture disclosure during setup, not at installation,
+            and removed when unpairing. Account sign-in requests access only to its account and
+            selected gateway hosts before this capture grant.
           </li>
           <li>
             <strong>Optional access to all sites</strong> is requested only when you turn on page

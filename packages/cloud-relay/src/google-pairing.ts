@@ -8,6 +8,7 @@ import {
   deviceSignatureSchema,
   devicePublicKeySchema,
   deviceKeyEvidenceSchema,
+  deviceKindSchema,
   enrollmentNonce,
   enrollmentOpaque,
   enrollmentProofSchema,
@@ -29,7 +30,7 @@ import type { GatewayPasskeyCeremony } from "./gateway-account-link.js";
 export const googlePairingRequestSchema = z
   .object({
     requestId: z.string().uuid(),
-    kind: z.enum(["ios", "android", "collector", "cli", "portal"]),
+    kind: deviceKindSchema,
     name: z.string().trim().min(1).max(80),
     secret: z.string().regex(/^[a-f0-9]{64}$/),
     identityToken: z.string().min(1).max(16_384).optional(),
@@ -135,7 +136,7 @@ export const passkeyApprovalSchema = z
 export const gatewayPasskeyOptionsSchema = z
   .object({
     requestId: z.string().uuid(),
-    kind: z.enum(["ios", "android", "collector", "cli", "portal"]),
+    kind: deviceKindSchema,
     name: z.string().trim().min(1).max(80),
     secret: z.string().regex(/^[a-f0-9]{64}$/),
     devicePublicKey: devicePublicKeySchema,
@@ -464,6 +465,9 @@ export class GooglePairingRequests {
       if (request.expiresAt <= Date.now() || this.requests.get(value.requestId) !== request)
         throw new RelayError(404, "Pairing request expired");
       if (
+        // Browser clients use the browser's HTTPS validation, rather than native certificate
+        // pinning, and always require the owner's independent approval.
+        value.kind !== "browser" &&
         !request.revokedDevice &&
         request.signIn?.trusted &&
         this.options.enrollment!.policy() === "automatic" &&
