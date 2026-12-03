@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 // The hooks module against the engine itself, run with
-// `claude plugin test plugins/omnesis-claude`. The tests' hooks stand for the
+// `node scripts/release/test-claude-plugin.mjs`, which places this file in a
+// copy of the plugin as hooks/register.test.ts. The tests' hooks stand for the
 // engine and the helper: nothing is spawned and nothing reaches a network.
 
 import type { On } from "claude-code";

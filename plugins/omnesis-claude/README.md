@@ -32,7 +32,7 @@ A connection hook the owner set in Omnesis takes a watch's firings ahead of the 
 
 The helper sends a ticket only to the configured MCP URL, which must be HTTPS (plain HTTP only to `localhost`). A ticket ends when Claude deletes its watch, when the owner deletes it in Omnesis or its record expires, when its connection is removed, or when Watches is turned off; the gateway then refuses the ticket or answers that the watch is gone, and the plugin stops that stream for good. While the connection's access is held, the gateway refuses the stream and the helper tries again every five minutes. See [Omnesis Watch](https://omnesis.dev/docs/experimental#watch-claude-code) for the gateway's side.
 
-Develop the hooks module with `claude plugin validate plugins/omnesis-claude` and `claude plugin test plugins/omnesis-claude` (the engine-level tests in `hooks/*.test.ts`); the pure logic and the helper are tested with Vitest (`test/*.test.mjs`).
+Develop the hooks module with `claude plugin validate plugins/omnesis-claude` and `node scripts/release/test-claude-plugin.mjs`, which runs the engine-level tests with `claude plugin test` on a copy of the plugin. The pure logic and the helper are tested with Vitest under `scripts/release/omnesis-claude/`. Tests stay outside the plugin so they never ship with it.
 
 ## Updates
 

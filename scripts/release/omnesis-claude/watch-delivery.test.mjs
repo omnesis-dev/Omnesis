@@ -19,7 +19,7 @@ import {
   ticketFromMeta,
   ticketsFromToolUses,
   withTicket,
-} from "../hooks/watch-delivery.ts";
+} from "../../../plugins/omnesis-claude/hooks/watch-delivery.ts";
 
 const NOW = 1_800_000_000_000;
 const TICKET = `omtk_${"A".repeat(43)}`;

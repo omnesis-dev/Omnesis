@@ -73,7 +73,7 @@ export default tseslint.config(
       // which the repository does not hold; `claude plugin validate` and
       // `claude plugin test` check them. Their pure logic is linted.
       "plugins/*/hooks/register.ts",
-      "plugins/*/hooks/*.test.ts",
+      "scripts/release/omnesis-claude/*.engine-test.ts",
     ],
   },
 

@@ -14,7 +14,7 @@
         "evals/universes/*/_build/*.mjs",
         "evals/universes/*/agent-demos/_build/*.mjs",
         "plugins/*/hooks/register.ts",
-        "plugins/*/hooks/*.test.ts"
+        "scripts/release/omnesis-claude/*.engine-test.ts"
       ]
     },
     "packages/agent": {

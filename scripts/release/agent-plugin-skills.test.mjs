@@ -112,6 +112,11 @@ describe("plugin payloads", () => {
       .split("\n")
       .filter(Boolean);
     expect(shipped.length).toBeGreaterThan(0);
-    expect(shipped.filter((path) => !/\.(?:md|json|ya?ml|png|svg)$/u.test(path))).toEqual([]);
+    // A plugin's own code is read by its host: a hooks module and the helper
+    // it starts. Tests never ship; they live under scripts/release.
+    const read = (path) =>
+      /\.(?:md|json|ya?ml|png|svg)$/u.test(path) ||
+      /^plugins\/[^/]+\/(?:hooks\/[^/]+\.ts|helper\/[^/]+\.mjs)$/u.test(path);
+    expect(shipped.filter((path) => !read(path) || /\.test\./u.test(path))).toEqual([]);
   });
 });
