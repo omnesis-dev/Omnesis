@@ -27,7 +27,9 @@ function definition(name) {
       ? installer.indexOf("\nEOF\n}", start) + 6
       : name === "npm_trust_preload" ||
           name === "render_source_npm_trust" ||
-          name === "render_source_daemon_recovery"
+          name === "render_source_daemon_recovery" ||
+          name === "render_source_current_node_selection" ||
+          name === "render_source_legacy_node_selection"
         ? installer.indexOf("\nEOF\n}\n", start) + 7
         : installer.indexOf("\n}\n", start) + 3;
   expect(start).toBeGreaterThan(0);
@@ -38,6 +40,8 @@ const functions = [
   "npm_trust_preload",
   "render_source_npm_trust",
   "render_source_daemon_recovery",
+  "render_source_current_node_selection",
+  "render_source_legacy_node_selection",
   "render_source_wrapper",
   "render_installed_source_wrapper",
   "write_source_wrapper",
@@ -80,9 +84,9 @@ function fixture({ reserved = true, temporaryRoot = tmpdir() } = {}) {
     launcher: join(home, ".local/bin/omnesis"),
   };
 }
-function run(f, command) {
+function run(f, command, shell = "/bin/sh") {
   return spawnSync(
-    "sh",
+    shell,
     [
       "-eu",
       "-c",
@@ -178,6 +182,28 @@ function stableCapture(content, canonical) {
   if (content !== canonical) throw new Error("not the installer-owned launcher");
   return content;
 }
+
+test.each(["/bin/sh", "/bin/bash"])(
+  "%s parses both complete installers and renders both source bootstrap families",
+  (shell) => {
+    for (const path of ["scripts/install.sh", "website/install.sh"]) {
+      const syntax = spawnSync(shell, ["-n", path], { encoding: "utf8", timeout: 15000 });
+      expect(syntax.status, syntax.stderr).toBe(0);
+    }
+    const f = fixture();
+    for (const family of ["current", "legacy"]) {
+      const result = run(f, `render_source_wrapper "$ROOT" ${family}`, shell);
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toBe(render(f, family));
+      const syntax = spawnSync(shell, ["-n"], {
+        input: result.stdout,
+        encoding: "utf8",
+        timeout: 15000,
+      });
+      expect(syntax.status, syntax.stderr).toBe(0);
+    }
+  },
+);
 
 test("legacy bootstrap matches the v0.6.0 canonical reference and current stays distinct", () => {
   const f = fixture();

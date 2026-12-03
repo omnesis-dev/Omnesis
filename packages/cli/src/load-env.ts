@@ -3,7 +3,7 @@
 
 /**
  * Side-effect module: load `$OMNESIS_CONFIG_DIR/.env` into `process.env`
- * before anything else evaluates. Imported FIRST by `index.ts` — ahead of
+ * after runtime qualification, before ordinary CLI modules evaluate. Loaded by `index.ts` ahead of
  * `./utils.js`, which freezes `GATEWAY_URL` from `process.env` at import — so
  * a `.env`-provided `OMNESIS_GATEWAY_URL` / `OMNESIS_TOKEN` is honoured.
  */

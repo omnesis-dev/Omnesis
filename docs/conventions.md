@@ -16,7 +16,8 @@ The doc has three layers:
 
 ### Gateway startup keeps one listener and explicit ownership
 
-`packages/gateway/src/index.ts` is the small HTTPS bootstrap; `runtime.ts` assembles
+`packages/gateway/src/index.ts` qualifies the Node runtime before loading configuration
+or the HTTPS bootstrap in `bootstrap.ts`; `runtime.ts` assembles
 normal services only after the startup listener is open. `startup/manager.ts`
 tracks fixed, sanitized phases without reading stores. The listener changes its
 HTTP dispatcher and attaches WebSocket handling without rebinding the port or
