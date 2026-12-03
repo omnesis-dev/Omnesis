@@ -34,6 +34,7 @@
  * than leaving the gateway to infer one.
  */
 
+import { randomUUID } from "node:crypto";
 import { createLogger } from "@omnesis/core";
 import {
   AbsenceImportWindowChangedError,
@@ -97,6 +98,10 @@ export function observationSpacingMs(policy: SnapshotAbsencePolicy): number {
 
 /** Where a snapshot applies, and what the page carrying it is about to store. */
 export interface SnapshotAbsenceScope {
+  /** Independently certified partitions in a mixed snapshot. */
+  allHistoryPartitions?: readonly string[];
+  /** The completed inventory includes membership outside the content import window. */
+  membershipCoverage?: "all-history";
   importPolicy?: AbsenceImportPolicy;
   /** The stream the snapshot describes; `""` for a source with one stream. */
   streamId?: string;
@@ -135,6 +140,7 @@ export interface SnapshotAbsenceScope {
 
 /** One document whose absence this snapshot records or corroborates. */
 export interface AbsenceMark {
+  membershipCoverage?: "all-history";
   documentId: string;
   externalId: string;
 }
@@ -197,6 +203,7 @@ export interface SnapshotAbsencePlan {
 interface AbsenceRow {
   document_id: string;
   last_absent_at: number;
+  membership_coverage: "all-history" | null;
 }
 
 function absenceScope(
@@ -240,6 +247,7 @@ export function computeSnapshotAbsencePlan(
   const importWindow = opts.importPolicy
     ? resolveAbsenceImportWindow(db, sourceId, opts.importPolicy, opts.observedBy)
     : undefined;
+  const certifiedPartitions = new Set(opts.allHistoryPartitions ?? []);
   const protectedIds = readImportProtectedIds(db, importWindow);
   const { generation, revision } = absenceScope(db, providerId, sourceId, streamId);
   const presentSet = new Set(presentExternalIds);
@@ -251,28 +259,31 @@ export function computeSnapshotAbsencePlan(
   const rows =
     claimed === undefined
       ? db
-          .prepare<[string, string, string], { id: string; external_id: string }>(
-            "SELECT id, external_id FROM documents INDEXED BY idx_documents_provider_source_stream WHERE provider_id = ? AND source_id = ? AND stream_id = ? ORDER BY id",
+          .prepare<
+            [string, string, string],
+            { id: string; external_id: string; partition_key: string }
+          >(
+            "SELECT id, external_id, partition_key FROM documents INDEXED BY idx_documents_provider_source_stream WHERE provider_id = ? AND source_id = ? AND stream_id = ? ORDER BY id",
           )
           .all(providerId, sourceId, streamId)
       : claimed.length === 0
         ? []
         : db
-            .prepare<unknown[], { id: string; external_id: string }>(
-              `SELECT id, external_id FROM documents INDEXED BY idx_documents_provider_source_stream_partition
+            .prepare<unknown[], { id: string; external_id: string; partition_key: string }>(
+              `SELECT id, external_id, partition_key FROM documents INDEXED BY idx_documents_provider_source_stream_partition
                 WHERE provider_id = ? AND source_id = ? AND stream_id = ?
                   AND partition_key IN (${claimed.map(() => "?").join(", ")})
                 ORDER BY id`,
             )
             .all(providerId, sourceId, streamId, ...claimed);
 
-  const pending = new Map<string, number>();
+  const pending = new Map<string, AbsenceRow>();
   for (const row of db
     .prepare<[string, string, string, number], AbsenceRow>(
-      "SELECT document_id, last_absent_at FROM document_absences INDEXED BY idx_document_absences_scope WHERE provider_id = ? AND source_id = ? AND stream_id = ? AND generation = ?",
+      "SELECT document_id, last_absent_at, membership_coverage FROM document_absences INDEXED BY idx_document_absences_scope WHERE provider_id = ? AND source_id = ? AND stream_id = ? AND generation = ?",
     )
     .all(providerId, sourceId, streamId, generation)) {
-    pending.set(row.document_id, row.last_absent_at);
+    pending.set(row.document_id, row);
   }
 
   const spacingMs = observationSpacingMs(policy);
@@ -285,7 +296,22 @@ export function computeSnapshotAbsencePlan(
 
   for (const row of rows) {
     stored.add(row.external_id);
-    if (presentSet.has(row.external_id) || protectedIds.has(row.id)) {
+    const certifiedSnapshot =
+      opts.membershipCoverage === "all-history" || certifiedPartitions.has(row.partition_key);
+    const prior = pending.get(row.id);
+    if (
+      !certifiedSnapshot &&
+      !presentSet.has(row.external_id) &&
+      prior?.membership_coverage === "all-history"
+    )
+      continue;
+    const membershipCoverage =
+      certifiedSnapshot &&
+      (protectedIds.has(row.id) || prior?.membership_coverage === "all-history")
+        ? ("all-history" as const)
+        : undefined;
+    const importProtected = protectedIds.has(row.id) && membershipCoverage === undefined;
+    if (presentSet.has(row.external_id) || importProtected) {
       // Presence or an import limit revokes the deadline outright. A later
       // observable omission starts a fresh clock rather than resuming.
       if (pending.has(row.id)) {
@@ -295,13 +321,24 @@ export function computeSnapshotAbsencePlan(
       continue;
     }
     absentCount += 1;
-    const lastAbsentAt = pending.get(row.id);
+    const lastAbsentAt =
+      prior?.membership_coverage === (membershipCoverage ?? null)
+        ? prior.last_absent_at
+        : undefined;
     // Already corroborated within the spacing window — this snapshot adds no
     // independent evidence, so it writes nothing.
     if (lastAbsentAt === undefined) {
-      freshMarks.push({ documentId: row.id, externalId: row.external_id });
+      freshMarks.push({
+        documentId: row.id,
+        externalId: row.external_id,
+        ...(membershipCoverage ? { membershipCoverage } : {}),
+      });
     } else if (now - lastAbsentAt >= spacingMs) {
-      corroborations.push({ documentId: row.id, externalId: row.external_id });
+      corroborations.push({
+        documentId: row.id,
+        externalId: row.external_id,
+        ...(membershipCoverage ? { membershipCoverage } : {}),
+      });
     }
   }
 
@@ -591,25 +628,31 @@ export function applySnapshotAbsencePlan(
     const upsert = db.prepare(
       `INSERT INTO document_absences
        (document_id, provider_id, source_id, stream_id, external_id, generation,
-        first_absent_at, last_absent_at, observations, observed_by)
-     SELECT ?, ?, ?, ?, ?, ?, ?, ?, 1, ?
+        first_absent_at, last_absent_at, observations, observed_by, membership_coverage, membership_coverage_nonce)
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?
       WHERE EXISTS (SELECT 1 FROM documents WHERE id = ?)
      ON CONFLICT(document_id) DO UPDATE SET
        observations = CASE
-         WHEN generation = excluded.generation THEN observations + 1 ELSE 1 END,
+         WHEN generation = excluded.generation AND membership_coverage IS ? THEN observations + 1 ELSE 1 END,
        first_absent_at = CASE
-         WHEN generation = excluded.generation THEN first_absent_at ELSE excluded.first_absent_at END,
+         WHEN generation = excluded.generation AND membership_coverage IS ? THEN first_absent_at ELSE excluded.first_absent_at END,
        last_absent_at = excluded.last_absent_at,
        observed_by = CASE
          WHEN excluded.observed_by = '' THEN observed_by ELSE excluded.observed_by END,
+       membership_coverage = excluded.membership_coverage,
+       membership_coverage_nonce = excluded.membership_coverage_nonce,
        generation = excluded.generation,
        provider_id = excluded.provider_id,
        source_id = excluded.source_id,
        stream_id = excluded.stream_id,
        external_id = excluded.external_id`,
     );
+    // Renew proof in the same update as the evidence. Older writers leave this
+    // nonce unchanged, which lets the migration trigger revoke their certificate.
+    const nonce = plan.mark.length > 0 ? randomUUID() : null;
     let marked = 0;
     for (const entry of plan.mark) {
+      const membershipCoverage = entry.membershipCoverage;
       const { changes } = upsert.run(
         entry.documentId,
         plan.providerId,
@@ -620,7 +663,11 @@ export function applySnapshotAbsencePlan(
         plan.observedAt,
         plan.observedAt,
         plan.observedBy,
+        membershipCoverage ?? null,
+        nonce,
         entry.documentId,
+        membershipCoverage ?? null,
+        membershipCoverage ?? null,
       );
       marked += changes;
     }
@@ -899,6 +946,7 @@ export function sweepDueAbsences(
       multi_device_mode: string | null;
       source_created_at: string;
       document_type: string | null;
+      membership_coverage: string | null;
     }> = [];
     for (let i = 0; i < documentIds.length; i += ABSENCE_IN_LIST_CHUNK) {
       const chunk = documentIds.slice(i, i + ABSENCE_IN_LIST_CHUNK);
@@ -917,10 +965,11 @@ export function sweepDueAbsences(
               multi_device_mode: string | null;
               source_created_at: string;
               document_type: string | null;
+              membership_coverage: string | null;
             }
           >(
             `SELECT a.document_id, a.provider_id, a.source_id, a.stream_id, a.external_id,
-                    a.observed_by, src.multi_device_mode, d.source_created_at, (SELECT json_extract(t.metadata, '$.documentType') FROM documents t INDEXED BY idx_documents_id_document_type WHERE t.id = d.id) AS document_type
+                    a.observed_by, a.membership_coverage, src.multi_device_mode, d.source_created_at, (SELECT json_extract(t.metadata, '$.documentType') FROM documents t INDEXED BY idx_documents_id_document_type WHERE t.id = d.id) AS document_type
                FROM document_absences AS a
                JOIN document_absence_scopes AS s
                  ON s.provider_id = a.provider_id AND s.source_id = a.source_id
@@ -942,7 +991,11 @@ export function sweepDueAbsences(
       // New corroboration may have changed the observer while the batch queued.
       // Resolve that member's import authority on the next reader pass.
       if (opts.importWindows !== undefined && window === undefined) return false;
-      if (!protectedByImportWindow(window, row.source_created_at, row.document_type)) return true;
+      if (
+        row.membership_coverage === "all-history" ||
+        !protectedByImportWindow(window, row.source_created_at, row.document_type)
+      )
+        return true;
       clearProtected.run(row.document_id);
       return false;
     });

@@ -967,13 +967,25 @@ describe("HttpGatewayClient", () => {
       sourceId: SourceId("gmail"),
       documents: [],
       presentExternalIds: ["msg-1"],
+      membershipCoverage: "all-history",
       observationId: "7:attempt-a",
       hasMore: false,
       cursor: {},
     });
     expect(withCursorBodies.slice(before)).toEqual([
-      expect.objectContaining({ observationId: "7:attempt-a" }),
+      expect.objectContaining({ observationId: "7:attempt-a", membershipCoverage: "all-history" }),
     ]);
+  });
+
+  test("reconcile carries explicit inventory coverage without changing legacy callers", async () => {
+    const before = reconcileBodies.length;
+    await client.reconcileSnapshot(ProviderId("example"), SourceId("inventory"), [], "all-history");
+    await client.reconcileSnapshot(ProviderId("example"), SourceId("inventory"), []);
+    expect(reconcileBodies[before]).toMatchObject({
+      membershipCoverage: "all-history",
+      presentExternalIds: [],
+    });
+    expect(reconcileBodies[before + 1]).not.toHaveProperty("membershipCoverage");
   });
 
   test("snapshot outcome is additive to the legacy numeric reconcile API", async () => {

@@ -99,6 +99,8 @@ import type { SyncIssue } from "@omnesis/types";
  * detecting deletions while a fifth is broken.
  */
 export interface SnapshotClaim {
+  /** Complete membership inventory for this partition across all history. */
+  membershipCoverage?: "all-history";
   partition: string;
   ids: string[];
 }

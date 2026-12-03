@@ -1022,9 +1022,14 @@ export default defineSource({
           // at all otherwise, which an empty claim list would state as if it
           // were a finding.
           ...(snapshot !== undefined
-            ? { presentExternalIds: snapshot }
+            ? { presentExternalIds: snapshot, membershipCoverage: "all-history" }
             : !hasMore && !strayDocument && claims.length > 0
-              ? { presentClaims: claims }
+              ? {
+                  presentClaims: claims.map((claim) => ({
+                    ...claim,
+                    membershipCoverage: "all-history" as const,
+                  })),
+                }
               : {}),
           progress,
         });

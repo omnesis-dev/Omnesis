@@ -187,6 +187,7 @@ export type DeleteDocumentsBody = z.infer<typeof deleteDocumentsBody>;
  * on its documents, or the claim names nothing.
  */
 const snapshotClaimShape = z.object({
+  membershipCoverage: z.literal("all-history").optional(),
   partition: z.string().min(1).max(256),
   ids: z.array(z.string()),
 });
@@ -206,15 +207,51 @@ const snapshotClaimShape = z.object({
 const MAX_SNAPSHOT_CLAIMS = 8192;
 
 /**
- * Refuse a page that sends both spellings of its snapshot. Every endpoint
+ * Refuse contradictory snapshots and orphaned or partial coverage certifications. Every endpoint
  * that accepts one applies this, so a source's mistake is the same 400
  * wherever it lands rather than a 400 on one route and a narrowed sweep on
  * another.
  */
-function refuseBothSpellings(
-  body: { presentExternalIds?: unknown; presentClaims?: unknown },
+export function refineSnapshotClaims(
+  body: {
+    presentExternalIds?: unknown;
+    presentClaims?: readonly { membershipCoverage?: unknown }[];
+    membershipCoverage?: unknown;
+    hasMore?: boolean;
+    observationId?: string;
+  },
   ctx: z.RefinementCtx,
+  requireObservationId = true,
 ): void {
+  const certified =
+    body.membershipCoverage !== undefined ||
+    body.presentClaims?.some((claim) => claim.membershipCoverage !== undefined);
+  if (certified && requireObservationId && body.observationId === undefined) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["observationId"],
+      message: "Membership coverage requires a stable observationId",
+    });
+  }
+  if (body.membershipCoverage !== undefined && body.presentExternalIds === undefined) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["membershipCoverage"],
+      message:
+        "Membership coverage requires presentExternalIds; partition claims certify their own coverage",
+    });
+  }
+  if (
+    body.hasMore &&
+    (body.membershipCoverage !== undefined ||
+      body.presentClaims?.some((claim) => claim.membershipCoverage !== undefined))
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["membershipCoverage"],
+      message: "Membership coverage requires a terminal sync page",
+    });
+  }
   if (body.presentExternalIds === undefined || body.presentClaims === undefined) return;
   ctx.addIssue({
     code: z.ZodIssueCode.custom,
@@ -228,8 +265,11 @@ export const reconcileDocumentsBody = z
   .object({
     providerId: nonEmptyString,
     sourceId: nonEmptyString,
+    // Inspect an explicitly partial assertion instead of stripping its incompleteness.
+    hasMore: z.boolean().optional(),
     /** Everything the source enumerated, when it read the whole source. */
     presentExternalIds: z.array(z.string()).optional(),
+    membershipCoverage: z.literal("all-history").optional(),
     /**
      * The same assertion partition by partition, for a source that read some
      * of its stores and not others. Mutually exclusive with the field above,
@@ -240,7 +280,7 @@ export const reconcileDocumentsBody = z
     observationId: z.string().min(1).max(256).optional(),
   })
   .superRefine((body, ctx) => {
-    refuseBothSpellings(body, ctx);
+    refineSnapshotClaims(body, ctx);
     if (body.presentExternalIds !== undefined || body.presentClaims !== undefined) return;
     // A reconcile with no snapshot has nothing to reconcile against; read as
     // an empty enumeration it would say the source holds nothing.
@@ -389,6 +429,7 @@ export const upsertWithCursorBody = z
      * `upsertWithCursor` doc-comment in `DocumentRepository.ts`.
      */
     presentExternalIds: z.array(z.string()).optional(),
+    membershipCoverage: z.literal("all-history").optional(),
     /**
      * The same assertion made partition by partition, for a source that read
      * some of its stores and not others. Mutually exclusive with the field
@@ -422,7 +463,7 @@ export const upsertWithCursorBody = z
     meta: sourceSyncMetaBody.omit({ contentRetention: true }).optional(),
   })
   .superRefine((body, ctx) => {
-    refuseBothSpellings(body, ctx);
+    refineSnapshotClaims(body, ctx);
     if (body.hasMore && body.watermark !== undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

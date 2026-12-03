@@ -1534,3 +1534,35 @@ describe("OneDriveSource — a re-walk that cannot finish", () => {
     expect(result.presentExternalIds).toEqual([]);
   });
 });
+
+describe("OneDrive full-history inventory authority", () => {
+  test("a partial re-walk cannot certify membership, and a completed raw inventory can", async () => {
+    const graph = makeMockGraph();
+    graph.get
+      .mockRejectedValueOnce(new DeltaExpiredError())
+      .mockResolvedValueOnce({
+        value: [makeFile("older")],
+        "@odata.nextLink": "next-metadata-page",
+      })
+      .mockResolvedValueOnce({ value: [], "@odata.deltaLink": "complete-metadata-cut" });
+    const source = createSource(graph, { dataCutoff: "2026-01-01T00:00:00Z" });
+    const first = await source.sync(
+      certifiedCursor({ phase: "incremental", link: "expired", seen: {} }),
+    );
+    expect(first.hasMore).toBe(true);
+    expect(first.presentExternalIds).toBeUndefined();
+    expect(first.membershipCoverage).toBeUndefined();
+    const final = await source.sync(first.cursor);
+    expect(final.documents).toEqual([]);
+    expect(graph.getBytes).not.toHaveBeenCalled();
+    expect(final.presentExternalIds).toEqual(["older"]);
+    expect(final.membershipCoverage).toBe("all-history");
+  });
+  test("an enumeration without a final delta link cannot certify an empty drive", async () => {
+    const graph = makeMockGraph();
+    graph.get.mockResolvedValueOnce({ value: [] });
+    const final = await createSource(graph).sync(null);
+    expect(final.presentExternalIds).toBeUndefined();
+    expect(final.membershipCoverage).toBeUndefined();
+  });
+});

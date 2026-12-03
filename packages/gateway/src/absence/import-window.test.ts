@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { planRestorerSnapshot } from "./restorer-snapshot.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createDatabase, upsertDocuments, deleteDocumentsByIds } from "../db.js";
@@ -22,6 +25,10 @@ import {
   applyReplicaOmissions,
   upsertWithCursor,
 } from "../data/repositories/DocumentRepository.js";
+import {
+  preparePendingSourcePage,
+  getPendingSourcePage,
+} from "../data/repositories/PendingSourcePageRepository.js";
 import { getSyncState } from "../data/repositories/SyncStateRepository.js";
 import { SourceType, AccountId, type DocumentInput } from "@omnesis/types";
 import {
@@ -51,8 +58,16 @@ function doc(id: string, createdAt = "2020-01-01T00:00:00Z", type = "file"): Doc
     metadata: { documentType: type },
   } as DocumentInput;
 }
-function observe(now: number, importPolicy?: AbsenceImportPolicy) {
-  const plan = computeSnapshotAbsencePlan(db, PROVIDER, SOURCE, [], POLICY, { now, importPolicy });
+function observe(
+  now: number,
+  importPolicy?: AbsenceImportPolicy,
+  membershipCoverage?: "all-history",
+) {
+  const plan = computeSnapshotAbsencePlan(db, PROVIDER, SOURCE, [], POLICY, {
+    now,
+    importPolicy,
+    membershipCoverage,
+  });
   return { plan, applied: applySnapshotAbsencePlan(db, plan) };
 }
 function ageAbsences() {
@@ -96,7 +111,7 @@ beforeEach(() => {
   db = createDatabase(":memory:");
 });
 afterEach(() => {
-  db.close();
+  if (db.open) db.close();
   vi.restoreAllMocks();
 });
 
@@ -453,4 +468,235 @@ test("a revision change during a non-maturing restorer omission rolls back evide
   ).toEqual({ omissions: 0, first_omitted_at: null, last_omitted_at: null });
   expect(getSyncState(db, SOURCE)).toEqual(priorCursor);
   expect(remaining()).toEqual([{ external_id: "old" }]);
+});
+
+test("full-history omissions earn deletion outside the import window, while legacy observations add no evidence", () => {
+  upsertDocuments(db, [doc("old")]);
+  observe(NOW, limited, "all-history");
+  expect(countPendingAbsences(db)).toBe(1);
+  for (let i = 1; i < 4; i++) observe(NOW + i * DAY, limited);
+  expect(
+    db.prepare("SELECT observations, membership_coverage FROM document_absences").get(),
+  ).toEqual({ observations: 1, membership_coverage: "all-history" });
+  expect(sweep(limited).deletedDocumentIds).toEqual([]);
+  observe(NOW + DAY, limited, "all-history");
+  observe(NOW + 2 * DAY, limited, "all-history");
+  expect(sweep(limited).deletedDocumentIds).toHaveLength(1);
+});
+
+test("certified membership cannot inherit legacy counts or downgrade writer changes", () => {
+  upsertDocuments(db, [doc("old")]);
+  ageAbsences();
+  observe(NOW + 3 * DAY, limited, "all-history");
+  expect(db.prepare("SELECT observations FROM document_absences").get()).toEqual({
+    observations: 1,
+  });
+  // This is the UPDATE the older keyed writer can issue without knowing coverage.
+  db.prepare(
+    "UPDATE document_absences SET observations = observations + 2, last_absent_at = ?",
+  ).run(NOW + 4 * DAY);
+  expect(db.prepare("SELECT membership_coverage FROM document_absences").get()).toEqual({
+    membership_coverage: null,
+  });
+  expect(sweep(limited).deletedDocumentIds).toEqual([]);
+  expect(remaining()).toEqual([{ external_id: "old" }]);
+});
+
+test("actual positive presence clears certified omission evidence", () => {
+  upsertDocuments(db, [doc("old")]);
+  observe(NOW, limited, "all-history");
+  const plan = computeSnapshotAbsencePlan(db, PROVIDER, SOURCE, ["old"], POLICY, {
+    now: NOW + DAY,
+    importPolicy: limited,
+  });
+  expect(applySnapshotAbsencePlan(db, plan).cleared).toBe(1);
+  expect(countPendingAbsences(db)).toBe(0);
+});
+
+test("certified absence authority survives a gateway restart and later legacy omission", async () => {
+  upsertDocuments(db, [doc("old")]);
+  for (let i = 0; i < 3; i++) observe(NOW + i * DAY, limited, "all-history");
+  const folder = mkdtempSync(join(tmpdir(), "omnesis-membership-"));
+  const file = join(folder, "fixture.db");
+  try {
+    await db.backup(file);
+    db.close();
+    db = createDatabase(file);
+    observe(NOW + 3 * DAY, limited);
+    expect(sweep(limited).deletedDocumentIds).toHaveLength(1);
+  } finally {
+    db.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("independent partition coverage cannot authorize another partition's old omissions", () => {
+  upsertDocuments(db, [
+    { ...doc("covered"), partitionKey: "covered" },
+    { ...doc("filtered"), partitionKey: "filtered" },
+  ]);
+  for (let i = 0; i < 3; i++) {
+    const plan = computeSnapshotAbsencePlan(db, PROVIDER, SOURCE, [], POLICY, {
+      now: NOW + i * DAY,
+      importPolicy: limited,
+      claimedPartitions: ["covered", "filtered"],
+      allHistoryPartitions: ["covered"],
+    });
+    expect(plan.mark.map((x) => x.externalId)).toEqual(["covered"]);
+    applySnapshotAbsencePlan(db, plan);
+  }
+  expect(sweep(limited).deletedDocumentIds).toHaveLength(1);
+  expect(remaining()).toEqual([{ external_id: "filtered" }]);
+});
+
+test("a stale full-history plan cannot restore a revoked certificate", () => {
+  upsertDocuments(db, [doc("old")]);
+  observe(NOW, limited, "all-history");
+  const stale = computeSnapshotAbsencePlan(db, PROVIDER, SOURCE, [], POLICY, {
+    now: NOW + DAY,
+    importPolicy: limited,
+    membershipCoverage: "all-history",
+  });
+  const positive = computeSnapshotAbsencePlan(db, PROVIDER, SOURCE, ["old"], POLICY, {
+    now: NOW + DAY,
+    importPolicy: limited,
+  });
+  applySnapshotAbsencePlan(db, positive);
+  expect(applySnapshotAbsencePlan(db, stale)).toEqual({ marked: 0, cleared: 0 });
+  expect(db.prepare("SELECT * FROM document_absences").all()).toEqual([]);
+});
+
+test("authority revoked during recertification rolls back both evidence and its certificate", () => {
+  upsertDocuments(db, [doc("old")]);
+  const revision = new Int32Array(new SharedArrayBuffer(4));
+  const plan = computeSnapshotAbsencePlan(db, PROVIDER, SOURCE, [], POLICY, {
+    now: NOW,
+    importPolicy: { ...limited, authority: { buffer: revision.buffer, revision: 0 } },
+    membershipCoverage: "all-history",
+  });
+  const prepare = db.prepare.bind(db);
+  db.prepare = ((sql: string) => {
+    const statement = prepare(sql);
+    if (sql.startsWith("INSERT INTO document_absences")) {
+      const run = statement.run.bind(statement);
+      statement.run = ((...args: unknown[]) => {
+        const result = run(...args);
+        Atomics.store(revision, 0, 1);
+        return result;
+      }) as typeof statement.run;
+    }
+    return statement;
+  }) as typeof db.prepare;
+  expect(applySnapshotAbsencePlan(db, plan)).toEqual({ marked: 0, cleared: 0 });
+  expect(db.prepare("SELECT * FROM document_absences").all()).toEqual([]);
+});
+
+test("replaying one observation with different coverage cannot add or erase authority", () => {
+  upsertDocuments(db, [doc("old")]);
+  const observeId = (id: string, now: number, membershipCoverage?: "all-history") =>
+    applySnapshotAbsencePlan(
+      db,
+      computeSnapshotAbsencePlan(db, PROVIDER, SOURCE, [], POLICY, {
+        now,
+        importPolicy: limited,
+        observationId: id,
+        membershipCoverage,
+      }),
+    );
+  observeId("legacy-observation", NOW);
+  expect(observeId("legacy-observation", NOW + DAY, "all-history")).toEqual({
+    marked: 0,
+    cleared: 0,
+  });
+  expect(countPendingAbsences(db)).toBe(0);
+  observeId("certified-observation", NOW + DAY, "all-history");
+  observeId("certified-observation", NOW + 2 * DAY);
+  observeId("certified-observation", NOW + 3 * DAY, "all-history");
+  expect(
+    db.prepare("SELECT observations,membership_coverage FROM document_absences").get(),
+  ).toEqual({ observations: 1, membership_coverage: "all-history" });
+});
+
+test("a committed durable page cannot count again after receipt expiry and a long offline gap", () => {
+  register({ maxAge: "30d" });
+  upsertDocuments(db, [doc("old")]);
+  const pageId = "invented-durable-page";
+  preparePendingSourcePage(db, {
+    sourceId: SOURCE,
+    cursorRow: "",
+    deviceId: "invented-collector",
+    writeEpoch: 0,
+    id: pageId,
+    payload: {},
+  });
+  const plan = (now: number) =>
+    computeSnapshotAbsencePlan(db, PROVIDER, SOURCE, [], POLICY, {
+      now,
+      importPolicy: limited,
+      observationId: pageId,
+      membershipCoverage: "all-history",
+    });
+  upsertWithCursor(db, {
+    providerId: PROVIDER,
+    sourceId: SOURCE,
+    pendingPageId: pageId,
+    documents: [],
+    cursor: { page: 2 },
+    hasMore: false,
+    absencePlan: plan(NOW),
+  });
+  expect(getPendingSourcePage(db, SOURCE, "")?.cursorCommitted).toBe(true);
+  db.prepare("DELETE FROM document_absence_observations").run();
+  upsertWithCursor(db, {
+    providerId: PROVIDER,
+    sourceId: SOURCE,
+    pendingPageId: pageId,
+    documents: [],
+    cursor: { page: 2 },
+    hasMore: false,
+    absencePlan: plan(NOW + 30 * DAY),
+  });
+  expect(
+    db.prepare("SELECT observations,membership_coverage FROM document_absences").get(),
+  ).toEqual({ observations: 1, membership_coverage: "all-history" });
+});
+
+test("recent omissions share corroboration across certified and legacy transports", () => {
+  upsertDocuments(db, [doc("recent", "2026-05-20T00:00:00Z")]);
+  observe(NOW, limited, "all-history");
+  observe(NOW + DAY, limited);
+  observe(NOW + 2 * DAY, limited, "all-history");
+  expect(
+    db.prepare("SELECT observations,membership_coverage FROM document_absences").get(),
+  ).toEqual({ observations: 3, membership_coverage: null });
+  expect(sweep(limited).deletedDocumentIds).toHaveLength(1);
+});
+
+test.each([undefined, "all-history"] as const)(
+  "entering protected history resets ordinary corroboration (%s)",
+  (coverage) => {
+    upsertDocuments(db, [doc("aging", "2026-05-20T00:00:00Z")]);
+    observe(NOW, limited, "all-history");
+    observe(NOW + DAY, limited);
+    vi.mocked(Date.now).mockReturnValue(NOW + 30 * DAY);
+    observe(NOW + 30 * DAY, limited, coverage);
+    expect(
+      db.prepare("SELECT observations,membership_coverage FROM document_absences").all(),
+    ).toEqual(coverage ? [{ observations: 1, membership_coverage: "all-history" }] : []);
+  },
+);
+
+test("broader member windows cannot erase a certified clock during collector handoff", () => {
+  upsertDocuments(db, [doc("old")]);
+  observe(NOW, limited, "all-history");
+  observe(NOW + DAY, { config: {} });
+  expect(db.prepare("SELECT observations FROM document_absences").get()).toEqual({
+    observations: 1,
+  });
+  observe(NOW + 2 * DAY, { config: {} }, "all-history");
+  observe(NOW + 3 * DAY, limited, "all-history");
+  expect(
+    db.prepare("SELECT observations,membership_coverage FROM document_absences").get(),
+  ).toEqual({ observations: 3, membership_coverage: "all-history" });
+  expect(sweep(limited).deletedDocumentIds).toHaveLength(1);
 });

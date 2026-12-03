@@ -736,7 +736,10 @@ export class AppleContactsSource {
           snapshotSignature = newSignature;
           lastSnapshotListedAt = now;
         } else {
-          presentClaims = snapshot.claims();
+          presentClaims = snapshot.claims().map((claim) => ({
+            ...claim,
+            membershipCoverage: "all-history" as const,
+          }));
           log.warn(snapshot.withheldReason()!);
         }
       }
@@ -749,6 +752,7 @@ export class AppleContactsSource {
       documents,
       deletedExternalIds,
       presentExternalIds,
+      ...(presentExternalIds !== undefined ? { membershipCoverage: "all-history" as const } : {}),
       presentClaims,
       issues,
       cursor: {

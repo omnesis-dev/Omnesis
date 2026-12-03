@@ -2356,6 +2356,12 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           <a href="operating#storage">Storage protection</a> for capacity limits and what happens
           when space runs low.
         </p>
+        <p>
+          A genuine upstream deletion can still remove an older indexed item when the source
+          confirms complete membership across all ages. This check needs IDs rather than older
+          content. A source whose reads cover only the import window cannot treat an unseen older
+          item as deleted.
+        </p>
 
         <h3 id="day-to-day">Day-to-day tasks</h3>
         <p>

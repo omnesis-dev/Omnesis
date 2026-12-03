@@ -22,6 +22,7 @@
  * decide `invalidatesSourceCursors` explicitly.
  */
 
+import { createReplicaSnapshotObservationsTable } from "./repositories/ReplicaDeletionClaimRepository.js";
 import { createHash } from "node:crypto";
 import { addRealtimeCallingLabFeature } from "../lab/store.js";
 import { migrateMcpWatchEvents } from "./migration-mcp-watch-events.js";
@@ -174,6 +175,33 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
       "keep what a connection's watch says to do when it fires, and a change waiting for the owner",
     invalidatesSourceCursors: false,
     up: createWatchInstructionsTable,
+  },
+  {
+    key: "2026-12-03-snapshot-membership-coverage",
+    description: "retain full-history membership authority on corroborated omission evidence",
+    invalidatesSourceCursors: false,
+    up(db) {
+      for (const table of ["document_absences", "replica_deletion_claims"]) {
+        if (!hasColumn(db, table, "membership_coverage"))
+          db.exec(`ALTER TABLE ${table} ADD COLUMN membership_coverage TEXT
+            CHECK (membership_coverage IS NULL OR membership_coverage = 'all-history')`);
+        if (!hasColumn(db, table, "membership_coverage_nonce"))
+          db.exec(`ALTER TABLE ${table} ADD COLUMN membership_coverage_nonce TEXT`);
+      }
+      createReplicaSnapshotObservationsTable(db);
+      // Older keyed binaries may reopen additive migrations. Their writes must
+      // not leave a certificate on evidence they changed without coverage.
+      db.exec(`CREATE TRIGGER IF NOT EXISTS document_absences_revoke_coverage
+        AFTER UPDATE OF observations, first_absent_at, last_absent_at, generation, provider_id, source_id, stream_id, external_id ON document_absences
+        WHEN OLD.membership_coverage IS NOT NULL AND NEW.membership_coverage_nonce IS OLD.membership_coverage_nonce
+        BEGIN UPDATE document_absences SET membership_coverage = NULL WHERE document_id = NEW.document_id; END;
+        CREATE TRIGGER IF NOT EXISTS replica_claims_revoke_coverage
+        AFTER UPDATE OF omissions, first_omitted_at, last_omitted_at, role, namespace, source_id, external_id, device_id ON replica_deletion_claims
+        WHEN OLD.membership_coverage IS NOT NULL AND NEW.membership_coverage_nonce IS OLD.membership_coverage_nonce
+        BEGIN UPDATE replica_deletion_claims SET membership_coverage = NULL
+          WHERE namespace = NEW.namespace AND source_id = NEW.source_id
+            AND external_id = NEW.external_id AND device_id = NEW.device_id; END;`);
+    },
   },
 ];
 

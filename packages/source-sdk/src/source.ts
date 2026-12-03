@@ -167,6 +167,13 @@ export interface SyncResult<TCursor extends SyncCursor = SyncCursor> {
    *   explicit tombstone path AND a snapshot path.
    */
   presentExternalIds?: string[];
+  /**
+   * Certifies that `presentExternalIds` enumerates membership across all history,
+   * before content/import-window filtering. Set only on a completed inventory;
+   * omitted preserves conservative import-window protection. Partition claims
+   * carry their own certification instead of setting this whole-source field.
+   */
+  membershipCoverage?: "all-history";
 
   /**
    * The same assertion, made partition by partition.
@@ -379,6 +386,8 @@ export function syncPage<TCursor extends SyncCursor>(
     hasMore?: boolean;
     deletedExternalIds?: string[];
     presentExternalIds?: string[];
+    /** Complete membership inventory, including items outside the content import window. */
+    membershipCoverage?: "all-history";
     /** See `SyncResult.presentClaims`. Mutually exclusive with the above. */
     presentClaims?: SnapshotClaim[];
     progress?: SyncProgress;
@@ -395,6 +404,7 @@ export function syncPage<TCursor extends SyncCursor>(
     cursor,
     deletedExternalIds: opts?.deletedExternalIds ?? [],
     presentExternalIds: opts?.presentExternalIds,
+    membershipCoverage: opts?.membershipCoverage,
     presentClaims: opts?.presentClaims,
     edges: opts?.edges,
     hasMore: opts?.hasMore ?? false,

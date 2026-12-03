@@ -536,6 +536,16 @@ export default defineSource({
           configured deadline has passed.
         </p>
         <p>
+          An import-only age window limits content reads, not how long existing documents remain
+          indexed. When a completed inventory enumerates raw membership across all ages, set
+          <code>membershipCoverage: "all-history"</code> beside <code>presentExternalIds</code>.
+          This lets an omitted older item earn the same corroborated deletion as a newer one,
+          without downloading older content. Never certify a date-filtered inventory, a partial
+          page, or cached IDs that no successful current read has confirmed. Without certification,
+          omissions outside the import window remain unassessed; positive presence still cancels
+          pending deletion evidence.
+        </p>
+        <p>
           The delay buys back a bad read that recovers, not one that persists, so a source should
           still withhold the snapshot for any enumeration it cannot vouch for. An omitted snapshot
           has no effect at all; a snapshot built from a doubtful read starts a clock on items that
@@ -568,6 +578,12 @@ export default defineSource({
           <code>SnapshotEnumeration.claims()</code> builds it. Partition keys must be stable and at
           most 256 characters. Emit either claims or a whole-source
           <code>presentExternalIds</code> snapshot, never both, and only on the final page.
+        </p>
+        <p>
+          A partition claim may carry its own <code>membershipCoverage: "all-history"</code> when
+          that partition's raw inventory spans all ages. Certifying one partition does not certify
+          its siblings or the whole source. Pages saved by an older collector without this field
+          retain their conservative meaning when replayed after an upgrade.
         </p>
         <p>
           Claims are for the cycle that could not read everything. When every store was read in

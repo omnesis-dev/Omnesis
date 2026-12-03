@@ -651,6 +651,81 @@ describe("seeded-state artifacts", () => {
     output.close();
   });
 
+  it.each(["default policy", "explicit allowlist"])(
+    "retains replica replay schema but clears receipt authority with %s",
+    (policy) => {
+      const root = mkdtempSync(join(tmpdir(), "omnesis-seeded-replica-receipts-"));
+      temporaryDirectories.push(root);
+      const sourcePath = join(root, "source.db");
+      const seedPath = join(root, "seed.json");
+      const artifact = join(root, "artifact");
+      writeFileSync(seedPath, '{"universe":"fictional-replica-receipts"}\n');
+      const source = createDatabase(sourcePath);
+      source
+        .prepare(
+          `INSERT INTO replica_snapshot_observations
+        (namespace, source_id, device_id, stream_id, observation_id, observed_at, matured_keys)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          "provider-fictional",
+          "source-fictional",
+          "device-fictional",
+          "",
+          "observation-fictional",
+          200,
+          '["retired-item-fictional"]',
+        );
+      const schema = source
+        .prepare(
+          `SELECT type, name, sql FROM sqlite_schema
+        WHERE tbl_name = 'replica_snapshot_observations' AND type IN ('table', 'index')
+        ORDER BY type, name`,
+        )
+        .all();
+      const names = ["applied_migrations", "replica_snapshot_observations"];
+      const tables =
+        policy === "default policy" ? names.map((name) => seededStateTableSpec(name, [])) : names;
+      source.close();
+
+      const manifest = createSeededStateArtifact(
+        {
+          formatVersion: 1,
+          productVersion: "0.8.1",
+          schemaVersion: LATEST_SCHEMA_VERSION,
+          seed: {
+            name: "fictional-replica-receipts",
+            inputs: [{ name: "seed.json", path: seedPath }],
+          },
+          databases: [{ source: sourcePath, target: "omnesis.db", tables }],
+        },
+        artifact,
+      );
+      const output = openFixtureDatabase(join(artifact, "omnesis.db"), { readonly: true });
+      expect(
+        output
+          .prepare(
+            `SELECT type, name, sql FROM sqlite_schema
+        WHERE tbl_name = 'replica_snapshot_observations' AND type IN ('table', 'index')
+        ORDER BY type, name`,
+          )
+          .all(),
+      ).toEqual(schema);
+      expect(schema.some((entry) => entry.type === "index" && entry.sql !== null)).toBe(true);
+      expect(output.prepare("SELECT * FROM replica_snapshot_observations").all()).toEqual([]);
+      expect(manifest.databases[0].rowCounts.replica_snapshot_observations).toBe(0);
+      // The clone already records this additive migration: it cannot depend
+      // on rerunning it to recreate a missing replay table or lookup index.
+      expect(
+        output
+          .prepare("SELECT key FROM applied_migrations WHERE key = ?")
+          .pluck()
+          .get("2026-12-03-snapshot-membership-coverage"),
+      ).toBe("2026-12-03-snapshot-membership-coverage");
+      output.close();
+    },
+  );
+
   it("retains operational schemas but resets reconciliation and cleanup work", () => {
     const root = mkdtempSync(join(tmpdir(), "omnesis-seeded-absence-"));
     temporaryDirectories.push(root);

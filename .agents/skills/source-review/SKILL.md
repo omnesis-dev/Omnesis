@@ -417,6 +417,23 @@ This section owns the deletion contract; § 13 and § 15 refer back to it.
   and upserting history cannot discover missed deletions. Health or other
   permission-limited stores must cover every record type in a shared table
   and all accessible history before asserting whole-table absence.
+- **Membership coverage is independent of content age.** A completed raw
+  document inventory that includes IDs across all ages must explicitly set
+  `membershipCoverage: "all-history"`; otherwise old omissions remain
+  conservative under an import-only age limit. Do not certify date-filtered,
+  partial, unreadable or merely cached inventories. Prove an older item that
+  genuinely disappears can still be deleted after token expiry, using both
+  current and legacy saved cursors, without importing old content or bypassing
+  the normal corroboration, spacing and age thresholds.
+- Certify partition claims individually: one certified partition must never
+  grant whole-source authority. Test mixed certified/filtered claims, legacy
+  pending-page replay, older collectors interleaved with current ones, gateway
+  restart and supported older-writer access. Filtered omissions cannot add to
+  or clear certified evidence; actual positive presence still revokes it.
+  Persisted certification must not survive an older writer changing its
+  underlying evidence, and a repeated observation ID cannot change coverage.
+  Replay receipts follow source/member cleanup and must not be copied into
+  seeded-state clones; preserve any schema a clone needs to resume syncing.
 - A source with several backing stores may narrow the assertion instead of
   withholding it: `presentClaims` (from `SnapshotEnumeration.claims()`) names
   each store read in full and what it holds, and every document carries the

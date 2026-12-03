@@ -7,7 +7,7 @@ import {
   type AbsenceImportPolicy,
 } from "./import-window.js";
 import {
-  listRestoredExternalIdsByDevice,
+  listRestorerMembershipEvidence,
   readRestorerSnapshotScope,
   type RestorerSnapshot,
 } from "../data/repositories/ReplicaDeletionClaimRepository.js";
@@ -26,35 +26,71 @@ export function planRestorerSnapshot(
   streamId = "",
   tombstones: readonly string[] = [],
   arrivingExternalIds: readonly string[] = [],
+  membershipCoverage?: "all-history",
+  allHistoryPartitions?: readonly string[],
+  claimedPartitions?: readonly string[],
 ): RestorerSnapshot {
   return db.transaction(() => {
     const scope = readRestorerSnapshotScope(db, providerId, sourceId, streamId);
     const importWindow = resolveAbsenceImportWindow(db, sourceId, policy, deviceId);
-    const restored = listRestoredExternalIdsByDevice(db, providerId, sourceId, deviceId);
+    const evidence = listRestorerMembershipEvidence(db, providerId, sourceId, deviceId);
+    const restored = evidence.map((row) => row.external_id);
+    const retainedCertificates = new Set(
+      evidence
+        .filter((row) => row.membership_coverage === "all-history")
+        .map((row) => row.external_id),
+    );
+    const certifiedPartitions = new Set(allHistoryPartitions ?? []);
+    const claimed = claimedPartitions === undefined ? undefined : new Set(claimedPartitions);
+    const scoped = new Set<string>();
+    const certified = new Set<string>();
     const present = new Set([...presentExternalIds, ...arrivingExternalIds]);
     const tombstoned = new Set(tombstones);
     const protectedIds = new Set<string>();
-    for (let i = 0; importWindow.cutoff !== null && i < restored.length; i += METADATA_READ_CHUNK) {
+    for (let i = 0; i < restored.length; i += METADATA_READ_CHUNK) {
       const ids = restored.slice(i, i + METADATA_READ_CHUNK);
       const rows = db
         .prepare<
           unknown[],
-          { external_id: string; source_created_at: string; document_type: string | null }
+          {
+            external_id: string;
+            partition_key: string;
+            source_created_at: string;
+            document_type: string | null;
+          }
         >(
-          `SELECT d.external_id,d.source_created_at,(SELECT json_extract(t.metadata,'$.documentType') FROM documents t INDEXED BY idx_documents_id_document_type WHERE t.id=d.id) AS document_type
+          `SELECT d.external_id,d.partition_key,d.source_created_at,(SELECT json_extract(t.metadata,'$.documentType') FROM documents t INDEXED BY idx_documents_id_document_type WHERE t.id=d.id) AS document_type
          FROM documents d WHERE provider_id=? AND source_id=? AND stream_id=? AND external_id IN (${ids.map(() => "?").join(",")})`,
         )
         .all(providerId, sourceId, streamId, ...ids);
-      for (const row of rows)
-        if (protectedByImportWindow(importWindow, row.source_created_at, row.document_type))
-          protectedIds.add(row.external_id);
+      for (const row of rows) {
+        if (claimed !== undefined && !claimed.has(row.partition_key)) continue;
+        scoped.add(row.external_id);
+        if (
+          retainedCertificates.has(row.external_id) ||
+          protectedByImportWindow(importWindow, row.source_created_at, row.document_type)
+        ) {
+          if (membershipCoverage === "all-history" || certifiedPartitions.has(row.partition_key))
+            certified.add(row.external_id);
+          else if (!present.has(row.external_id)) protectedIds.add(row.external_id);
+        }
+      }
     }
     return {
       scope,
       importWindow,
-      named: restored.filter((id) => present.has(id) || protectedIds.has(id)),
+      importProtected: [...protectedIds],
+      allHistoryExternalIds: [...certified],
+      named: restored.filter(
+        (id) =>
+          (claimed === undefined || scoped.has(id)) && (present.has(id) || protectedIds.has(id)),
+      ),
       omitted: restored.filter(
-        (id) => !present.has(id) && !protectedIds.has(id) && !tombstoned.has(id),
+        (id) =>
+          (claimed === undefined || scoped.has(id)) &&
+          !present.has(id) &&
+          !protectedIds.has(id) &&
+          !tombstoned.has(id),
       ),
     };
   })();

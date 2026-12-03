@@ -55,7 +55,7 @@ import { runWithPriority } from "../../priority.js";
 import { getSource, isSourceRemoved } from "../../data/repositories/SourceRepository.js";
 import { hasFreeDiskSpace, type DiskSpaceCheck } from "../../disk-guard.js";
 import { BadRequestError, InsufficientStorageError } from "../errors.js";
-import { normalizeSnapshot, vouchesForWholeSource } from "../../absence/snapshot-claims.js";
+import { normalizeSnapshot } from "../../absence/snapshot-claims.js";
 import { finishDocumentCascade } from "../../absence/document-cascade.js";
 import { normalizeSourceMetaIcons } from "../../icon-normalizer.js";
 import { getUrlCanonicalizers, getUrlCanonicalizerSpecs } from "../../url-canonicalizers.js";
@@ -215,8 +215,13 @@ interface CursorUpsertRequest {
     documentTemporalProjections?: UpsertWithCursorArgs["documentTemporalProjections"];
     deletedExternalIds?: string[];
     presentExternalIds?: string[];
+    membershipCoverage?: "all-history";
     /** See `SyncResult.presentClaims`. Mutually exclusive with the above. */
-    presentClaims?: readonly { partition: string; ids: readonly string[] }[];
+    presentClaims?: readonly {
+      partition: string;
+      ids: readonly string[];
+      membershipCoverage?: "all-history";
+    }[];
     observationId?: string;
     edges?: UpsertWithCursorArgs["edges"];
     hasMore: boolean;
@@ -848,13 +853,7 @@ export class DocumentService {
     if (
       args.replicaClaimDeviceId !== undefined &&
       snapshot.presentExternalIds !== undefined &&
-      // A claim-shaped snapshot cannot supply this verdict. A restored item is
-      // recorded per device, not per partition, so an item living in a
-      // partition this cycle could not read is absent from the claim's ids for
-      // the same reason a deleted one is — and counting it as omitted deletes
-      // it on the strength of a read that never opened its store. That is the
-      // loss the claim exists to prevent, arriving by another route.
-      vouchesForWholeSource(snapshot) &&
+      // The reader scopes partition claims to stored documents in those partitions.
       !args.body.hasMore
     ) {
       restorerSnapshot = await this.restorerSnapshot(
@@ -864,7 +863,13 @@ export class DocumentService {
         snapshot.presentExternalIds,
         args.streamId ?? "",
         args.body.deletedExternalIds,
+        snapshot.membershipCoverage,
+        snapshot.allHistoryPartitions,
+        snapshot.claimedPartitions,
       );
+      if (args.body.observationId !== undefined) {
+        restorerSnapshot = { ...restorerSnapshot, observationId: args.body.observationId };
+      }
     }
     const reconcileDeferred =
       args.reconcileAuthority === false && snapshot.presentExternalIds !== undefined;
@@ -880,6 +885,7 @@ export class DocumentService {
           ...args.body,
           presentExternalIds: undefined,
           presentClaims: undefined,
+          membershipCoverage: undefined,
         },
       };
       snapshot = { presentExternalIds: undefined, claimedPartitions: undefined };
@@ -1029,6 +1035,7 @@ export class DocumentService {
       restorerSnapshot = {
         ...restorerSnapshot,
         named: [...new Set([...restorerSnapshot.named, ...arriving])],
+        importProtected: restorerSnapshot.importProtected?.filter((id) => !arriving.has(id)),
         omitted: restorerSnapshot.omitted.filter((id) => !arriving.has(id)),
       };
     }
@@ -1046,6 +1053,8 @@ export class DocumentService {
             observationId: body.observationId,
             observedBy: args.replicaClaimDeviceId ?? args.cursorDeviceId ?? "",
             claimedPartitions: snapshot.claimedPartitions,
+            membershipCoverage: snapshot.membershipCoverage,
+            allHistoryPartitions: snapshot.allHistoryPartitions,
             importPolicy: this.absenceImportPolicy(),
           },
         ),
@@ -1201,6 +1210,9 @@ export class DocumentService {
     present: readonly string[],
     streamId: string,
     tombstones: readonly string[] = [],
+    membershipCoverage?: "all-history",
+    allHistoryPartitions?: readonly string[],
+    claimedPartitions?: readonly string[],
   ): Promise<RestorerSnapshot> {
     const policy = this.absenceImportPolicy();
     return runWithPriority("background", () =>
@@ -1213,6 +1225,10 @@ export class DocumentService {
             policy,
             streamId,
             tombstones,
+            [],
+            membershipCoverage,
+            allHistoryPartitions,
+            claimedPartitions,
           )
         : Promise.resolve(
             planRestorerSnapshot(
@@ -1224,6 +1240,10 @@ export class DocumentService {
               policy,
               streamId,
               tombstones,
+              [],
+              membershipCoverage,
+              allHistoryPartitions,
+              claimedPartitions,
             ),
           ),
     );
@@ -1337,6 +1357,8 @@ export class DocumentService {
      */
     claimedPartitions?: readonly string[],
     assertSourceWireAuthority?: () => void,
+    membershipCoverage?: "all-history",
+    allHistoryPartitions?: readonly string[],
   ): Promise<{
     deleted: number;
     deletedIds: string[];
@@ -1360,6 +1382,8 @@ export class DocumentService {
         observationId,
         observedBy: replicaClaimDeviceId ?? cursorRow,
         claimedPartitions,
+        membershipCoverage,
+        allHistoryPartitions,
         importPolicy: this.absenceImportPolicy(),
       };
       const plan = await runWithPriority("background", async () =>
@@ -1393,34 +1417,37 @@ export class DocumentService {
       let deletedIds: string[] = [];
       let deletionDisputed: number | undefined;
       if (replicaClaimDeviceId !== undefined) {
-        // Partition claims cannot express a whole-source restorer verdict.
-        if (claimedPartitions === undefined) {
-          const restorerSnapshot = await this.restorerSnapshot(
+        // The reader judges only explicitly claimed partitions when scope is narrowed.
+        const restorerSnapshot = await this.restorerSnapshot(
+          providerId,
+          sourceId,
+          replicaClaimDeviceId,
+          presentExternalIds,
+          streamId,
+          [],
+          membershipCoverage,
+          allHistoryPartitions,
+          claimedPartitions,
+        );
+        if (observationId !== undefined) restorerSnapshot.observationId = observationId;
+        const outcome = await runWithPriority("background", () =>
+          w.applyReplicaOmissions({
             providerId,
             sourceId,
-            replicaClaimDeviceId,
-            presentExternalIds,
+            deviceId: replicaClaimDeviceId,
+            restorerSnapshot,
+            absencePolicy: policy,
+            wipeEpoch: currentWriteEpoch,
+            cursorRow,
             streamId,
-          );
-          const outcome = await runWithPriority("background", () =>
-            w.applyReplicaOmissions({
-              providerId,
-              sourceId,
-              deviceId: replicaClaimDeviceId,
-              restorerSnapshot,
-              absencePolicy: policy,
-              wipeEpoch: currentWriteEpoch,
-              cursorRow,
-              streamId,
-            }),
-          );
-          deletedIds = outcome.deletedDocumentIds;
-          if (indexWriteGate && deletedIds.length > 0) {
-            await settleIndexCleanup(indexWriteGate.deleteChunksByDocuments(deletedIds));
-          }
-          await this.cascadeCognitionFor(deletedIds);
-          if (outcome.disputed.length > 0) deletionDisputed = outcome.disputed.length;
+          }),
+        );
+        deletedIds = outcome.deletedDocumentIds;
+        if (indexWriteGate && deletedIds.length > 0) {
+          await settleIndexCleanup(indexWriteGate.deleteChunksByDocuments(deletedIds));
         }
+        await this.cascadeCognitionFor(deletedIds);
+        if (outcome.disputed.length > 0) deletionDisputed = outcome.disputed.length;
       }
       this.logSyncPage(sourceId, {
         ingested: 0,

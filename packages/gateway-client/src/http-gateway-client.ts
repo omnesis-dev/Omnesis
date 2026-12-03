@@ -760,8 +760,14 @@ export class HttpGatewayClient implements GatewayClient {
     providerId: ProviderId,
     sourceId: SourceId,
     presentExternalIds: string[],
+    membershipCoverage?: "all-history",
   ): Promise<number> {
-    const data = await this.reconcileSnapshotResponse(providerId, sourceId, presentExternalIds);
+    const data = await this.reconcileSnapshotResponse(
+      providerId,
+      sourceId,
+      presentExternalIds,
+      membershipCoverage,
+    );
     return data.deleted;
   }
 
@@ -769,8 +775,14 @@ export class HttpGatewayClient implements GatewayClient {
     providerId: ProviderId,
     sourceId: SourceId,
     presentExternalIds: string[],
+    membershipCoverage?: "all-history",
   ): Promise<SnapshotAbsenceOutcome | undefined> {
-    const data = await this.reconcileSnapshotResponse(providerId, sourceId, presentExternalIds);
+    const data = await this.reconcileSnapshotResponse(
+      providerId,
+      sourceId,
+      presentExternalIds,
+      membershipCoverage,
+    );
     return data.absence;
   }
 
@@ -778,6 +790,7 @@ export class HttpGatewayClient implements GatewayClient {
     providerId: ProviderId,
     sourceId: SourceId,
     presentExternalIds: string[],
+    membershipCoverage?: "all-history",
   ): Promise<ReconcileResponse> {
     const context = this.sourceWriteEpoch.getStore();
     const writeEpoch = context?.sourceId === sourceId ? context.writeEpoch : undefined;
@@ -791,6 +804,7 @@ export class HttpGatewayClient implements GatewayClient {
         providerId,
         sourceId,
         presentExternalIds,
+        membershipCoverage,
         writeEpoch,
         observationId,
       }),
@@ -1149,6 +1163,8 @@ export class HttpGatewayClient implements GatewayClient {
     documentTemporalProjections?: DocumentTemporalProjectionSpec[];
     deletedExternalIds?: string[];
     presentExternalIds?: string[];
+    /** Complete membership inventory; requires this page's stable observationId on HTTP. */
+    membershipCoverage?: "all-history";
     /** See `SyncResult.presentClaims`. Mutually exclusive with the above. */
     presentClaims?: SnapshotClaim[];
     observationId?: string;

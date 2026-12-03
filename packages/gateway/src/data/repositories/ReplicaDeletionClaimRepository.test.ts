@@ -6,6 +6,8 @@ import SqliteDatabase from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   REPLICA_CLAIM_RETENTION_MS,
+  consumeRestorerObservation,
+  recordRestorerObservationResult,
   clearClaimsForDevice,
   clearClaimsForExternalIds,
   clearClaimsForSource,
@@ -252,6 +254,83 @@ describe("replica deletion claims", () => {
     expect(listClaimedExternalIds(db, PROVIDER, SOURCE, ["n-1", "n-2"])).toEqual(["n-2"]);
     clearClaimsForSource(db, SOURCE);
     expect(rows(db)).toEqual([]);
+  });
+
+  test("source removal clears receipt authority across namespaces and members, preserving sibling sources", () => {
+    const snapshot = { observationId: "same-observation", streamId: "one", named: [], omitted: [] };
+    for (const [namespace, source, device] of [
+      [PROVIDER, SOURCE, "mac-a"],
+      ["analytics:invented_rows", SOURCE, "mac-b"],
+      [PROVIDER, "invented:other", "mac-a"],
+      ["analytics:invented_rows", "invented:other", "mac-b"],
+    ]) {
+      consumeRestorerObservation(db, namespace, source, device, snapshot, T0);
+      recordRestorerObservationResult(db, namespace, source, device, snapshot, [
+        "invented-private-key",
+      ]);
+    }
+    // Receipts can remain after every claim has settled; cleanup cannot depend on active claims.
+    expect(hasAnyReplicaClaims(db)).toBe(false);
+    clearClaimsForSource(db, SOURCE);
+    expect(
+      db.prepare("SELECT DISTINCT source_id FROM replica_snapshot_observations").all(),
+    ).toEqual([{ source_id: "invented:other" }]);
+    expect(consumeRestorerObservation(db, PROVIDER, SOURCE, "mac-a", snapshot, T0 + 1)).toEqual({
+      fresh: true,
+      maturedKeys: [],
+    });
+    expect(
+      consumeRestorerObservation(db, PROVIDER, "invented:other", "mac-a", snapshot, T0 + 1),
+    ).toEqual({ fresh: false, maturedKeys: ["invented-private-key"] });
+  });
+
+  test("member detach clears its receipts in every namespace and stream without touching peers", () => {
+    const snapshot = { observationId: "same-observation", streamId: "one", named: [], omitted: [] };
+    for (const [namespace, source, device, stream] of [
+      [PROVIDER, SOURCE, "mac-a", "one"],
+      ["analytics:invented_rows", SOURCE, "mac-a", "two"],
+      [PROVIDER, SOURCE, "mac-b", "one"],
+      ["analytics:invented_rows", SOURCE, "mac-b", "two"],
+      [PROVIDER, "invented:other", "mac-a", "one"],
+    ]) {
+      const scoped = { ...snapshot, streamId: stream };
+      consumeRestorerObservation(db, namespace, source, device, scoped, T0);
+      recordRestorerObservationResult(db, namespace, source, device, scoped, [
+        "invented-private-key",
+      ]);
+    }
+    clearClaimsForDevice(db, SOURCE, "mac-a");
+    expect(
+      db
+        .prepare(
+          "SELECT source_id,device_id FROM replica_snapshot_observations ORDER BY source_id,namespace",
+        )
+        .all(),
+    ).toEqual([
+      { source_id: SOURCE, device_id: "mac-b" },
+      { source_id: SOURCE, device_id: "mac-b" },
+      { source_id: "invented:other", device_id: "mac-a" },
+    ]);
+    expect(consumeRestorerObservation(db, PROVIDER, SOURCE, "mac-a", snapshot, T0 + 1)).toEqual({
+      fresh: true,
+      maturedKeys: [],
+    });
+    expect(consumeRestorerObservation(db, PROVIDER, SOURCE, "mac-b", snapshot, T0 + 1)).toEqual({
+      fresh: false,
+      maturedKeys: ["invented-private-key"],
+    });
+  });
+
+  test("receipt lifecycle cleanup seeks the source/member index", () => {
+    for (const where of ["source_id = ?", "source_id = ? AND device_id = ?"]) {
+      const args = where.includes("device_id") ? [SOURCE, "mac-a"] : [SOURCE];
+      const plan = db
+        .prepare(`EXPLAIN QUERY PLAN DELETE FROM replica_snapshot_observations WHERE ${where}`)
+        .all(...args) as Array<{ detail: string }>;
+      expect(
+        plan.some((row) => row.detail.includes("idx_replica_snapshot_observations_source_device")),
+      ).toBe(true);
+    }
   });
 
   test("uncontested deletions are pruned after the retention; disputed ones are kept", () => {

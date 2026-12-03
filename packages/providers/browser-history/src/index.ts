@@ -409,6 +409,9 @@ export default defineStructuredSource<BrowserHistoryCursor>({
           cursor: cur,
           hasMore: false,
           presentExternalIds,
+          ...(presentExternalIds !== undefined
+            ? { membershipCoverage: "all-history" as const }
+            : {}),
           issues,
         };
       }
@@ -455,6 +458,9 @@ export default defineStructuredSource<BrowserHistoryCursor>({
           documents,
           edges,
           presentExternalIds,
+          ...(presentExternalIds !== undefined
+            ? { membershipCoverage: "all-history" as const }
+            : {}),
           issues,
         };
       } finally {

@@ -208,6 +208,7 @@ export class OneDriveSource {
       {
         deletedExternalIds,
         presentExternalIds,
+        membershipCoverage: inventoryComplete ? "all-history" : undefined,
         hasMore,
         progress: { phase: "bootstrap", processed: documents.length },
       },
@@ -287,7 +288,12 @@ export class OneDriveSource {
         inventoryComplete: true,
         lastSnapshotListedAt: publish ? now : lastListedAt,
       },
-      { deletedExternalIds, hasMore, presentExternalIds: publish ? [...memberIds] : undefined },
+      {
+        deletedExternalIds,
+        hasMore,
+        presentExternalIds: publish ? [...memberIds] : undefined,
+        membershipCoverage: publish ? "all-history" : undefined,
+      },
     );
   }
 
@@ -480,6 +486,7 @@ export class OneDriveSource {
       {
         deletedExternalIds: [...deleted],
         presentExternalIds: inventoryComplete ? [...memberIds] : undefined,
+        membershipCoverage: inventoryComplete ? "all-history" : undefined,
         progress: { phase: "bootstrap", processed: documents.length },
       },
     );

@@ -821,6 +821,7 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
     expect(queryFilterArg).toBeDefined();
     // Not in snapshot mode → no presentExternalIds.
     expect(result.presentExternalIds).toBeUndefined();
+    expect(result.membershipCoverage).toBeUndefined();
     // lastSnapshotAt unchanged.
     expect((result.cursor as NotionDatabasesCursor).lastSnapshotAt).toBe(recentSnapshotAt);
   });
@@ -1169,9 +1170,12 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
     expect(c.phase).toBe("done");
     // Refused to emit because one database was never read.
     expect(result.presentExternalIds).toBeUndefined();
+    expect(result.membershipCoverage).toBeUndefined();
     // The one that was read is claimed, and the unread one is absent from the
     // claim list — so the gateway sweeps inside "good" and leaves "bad" alone.
-    expect(result.presentClaims).toEqual([{ partition: "good", ids: ["db-good", "row-rowgood"] }]);
+    expect(result.presentClaims).toEqual([
+      { partition: "good", ids: ["db-good", "row-rowgood"], membershipCoverage: "all-history" },
+    ]);
     // lastSnapshotAt NOT updated — try again next cycle.
     expect(c.lastSnapshotAt).toBe(stale);
     // Snapshot transients cleared regardless.
@@ -1220,6 +1224,7 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
     c = result.cursor as NotionDatabasesCursor;
     expect(c.phase).toBe("done");
     expect(result.presentExternalIds).toBeUndefined();
+    expect(result.membershipCoverage).toBeUndefined();
     expect(result.presentClaims?.map((claim) => claim.partition)).toEqual(["good"]);
     expect(c.lastSnapshotAt, "the rewalk must be re-attempted, not marked done").toBe(stale);
   });
@@ -1262,7 +1267,10 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
     expect(c.phase).toBe("done");
     expect(result.hasMore).toBe(false);
     expect(result.presentExternalIds).toBeUndefined();
-    expect(result.presentClaims).toEqual([{ partition: "good", ids: ["db-good", "row-rowgood"] }]);
+    expect(result.membershipCoverage).toBeUndefined();
+    expect(result.presentClaims).toEqual([
+      { partition: "good", ids: ["db-good", "row-rowgood"], membershipCoverage: "all-history" },
+    ]);
     // The rewalk is over, so the next cycle starts a fresh one rather than
     // resuming into a cursor that still believes it is mid-rewalk.
     expect(c.inSnapshotMode).toBe(false);
@@ -1300,6 +1308,7 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
 
     expect(cursor.phase).toBe("done");
     expect(result.presentExternalIds).toBeUndefined();
+    expect(result.membershipCoverage).toBeUndefined();
     expect(result.presentClaims).toBeUndefined();
     expect(cursor.lastSnapshotAt).toBe(stale);
   });
@@ -1378,6 +1387,7 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
     // Only the fresh row is ingested …
     expect(result.documents?.map((d) => d.externalId)).toEqual(["db-a", "row-fresh"]);
     // … and all three are named as present, so none of them is swept.
+    expect(result.membershipCoverage).toBe("all-history");
     expect(result.presentExternalIds?.sort()).toEqual([
       "db-a",
       "row-ancient",
@@ -1560,7 +1570,10 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
     c = result.cursor as NotionDatabasesCursor;
     expect(c.phase).toBe("done");
     expect(result.presentExternalIds).toBeUndefined();
-    expect(result.presentClaims).toEqual([{ partition: "visible", ids: ["db-visible"] }]);
+    expect(result.membershipCoverage).toBeUndefined();
+    expect(result.presentClaims).toEqual([
+      { partition: "visible", ids: ["db-visible"], membershipCoverage: "all-history" },
+    ]);
     expect(c.lastSnapshotAt, "a claiming rewalk is re-attempted next cycle").toBe(stale);
   });
 });
@@ -1604,11 +1617,16 @@ describe("Notion database discovery retirement", () => {
         cursor = page.cursor;
       } while (page.hasMore);
       expect(page.presentExternalIds).toBeUndefined();
-      expect(page.presentClaims).toContainEqual({ partition: "gone", ids: [] });
+      expect(page.presentClaims).toContainEqual({
+        partition: "gone",
+        ids: [],
+        membershipCoverage: "all-history",
+      });
       expect(page.issues).toEqual([expect.objectContaining({ code: "snapshot-withheld" })]);
       expect(page.presentClaims).toContainEqual({
         partition: "good",
         ids: ["db-good", "row-live"],
+        membershipCoverage: "all-history",
       });
       expect(writesFor(page, "notion_gone")).toEqual([
         { tableName: "notion_gone", records: [], presentKeys: [] },
@@ -1623,7 +1641,11 @@ describe("Notion database discovery retirement", () => {
       cursor = page.cursor;
     } while (page.hasMore);
     expect(cursor.missingDatabaseIds).toEqual([]);
-    expect(page.presentClaims).toContainEqual({ partition: "gone", ids: ["db-gone", "row-live"] });
+    expect(page.presentClaims).toContainEqual({
+      partition: "gone",
+      ids: ["db-gone", "row-live"],
+      membershipCoverage: "all-history",
+    });
     expect(writesFor(page, "notion_gone")[0]?.presentKeys).toEqual([{ id: "live" }]);
   });
 
@@ -1653,7 +1675,9 @@ describe("Notion database discovery retirement", () => {
         cursor = page.cursor;
       } while (page.hasMore);
       expect(page.presentExternalIds).toBeUndefined();
-      expect(page.presentClaims).toEqual([{ partition: "good", ids: ["db-good"] }]);
+      expect(page.presentClaims).toEqual([
+        { partition: "good", ids: ["db-good"], membershipCoverage: "all-history" },
+      ]);
       expect(writesFor(page, "notion_gone")).toEqual([]);
       expect(cursor.discoveryIncomplete).toBe(true);
     }
@@ -1683,6 +1707,7 @@ describe("Notion database discovery retirement", () => {
     cursor.databases.push({ id: "never-read", title: "Unread", lastEditedTime: "2026-01-01" });
     const page = await source.syncStructured(cursor);
     expect(page.presentExternalIds).toEqual([]);
+    expect(page.membershipCoverage).toBe("all-history");
     expect(tablesWritten(page).sort()).toEqual(["notion_blocked", "notion_gone", "notion_good"]);
     for (const table of tablesWritten(page))
       expect(writesFor(page, table)[0]?.presentKeys).toEqual([]);

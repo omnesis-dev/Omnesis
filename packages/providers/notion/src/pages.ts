@@ -280,6 +280,7 @@ export class NotionPagesSource {
       return syncPage(documents, newCursor, {
         hasMore: false,
         presentExternalIds,
+        membershipCoverage: "all-history",
         issues: [],
       });
     }
