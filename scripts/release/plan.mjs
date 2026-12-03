@@ -25,7 +25,7 @@ export function parseChangeset(text) {
   const frontmatter = text.match(/^---\r?\n([\s\S]*?)\r?\n---/u)?.[1] ?? "";
   const releases = [
     ...frontmatter.matchAll(
-      /^[ \t]*([^#\s].*?):[ \t]*(["']?)(patch|minor|major|none)\2[ \t]*(?:#.*)?$/gmu,
+      /^[ \t]*([^#\s].*?):[ \t]*(["']?)(patch|minor|major|none)\2[ \t]*(?:#.*)?\r?$/gmu,
     ),
   ];
   const packages = [...frontmatter.matchAll(/^[ \t]*([^#\s].*?):[^\r\n]*$/gmu)].map((match) =>
