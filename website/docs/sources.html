@@ -241,8 +241,9 @@
                   <code
                     >omnesis config set /sources/gmail:you@example.com/params/indexDrafts
                     false</code
-                  >: the next sync reads no drafts and removes those already indexed, and leaves the
-                  mail alone. Set it back to <code>true</code> to read them again. Local draft
+                  >: the next sync reads no drafts and removes the drafts it already tracks, and
+                  leaves the mail alone. Older untracked copies can remain and may need manual
+                  removal. Set it back to <code>true</code> to read drafts again. Local draft
                   identity records remain with the Google account while its other sources are
                   connected; removing its last source removes them.
                 </td>
