@@ -260,7 +260,7 @@ class AskLoopbackTest {
     fun the_same_question_arriving_twice_is_asked_once_and_both_copies_get_the_one_answer() = loopback { test ->
         asker.run = answer
         asker.gate = CompletableDeferred()
-        val request = WearCodec.encode(AskRequest(question, ref(40)))
+        val request = WearCodec.encode(AskRequest(question, ref(40), ownerKey = "test-owner"))
 
         // A send the watch saw fail can still have landed; its retry is the second copy.
         val first = test.backgroundScope.async { phone.relay.onRequest(LoopbackDataLayer.WATCH, WearDataLayer.ASK_PATH, request) }
@@ -291,7 +291,7 @@ class AskLoopbackTest {
         pass(5.seconds)
         assertEquals(1, asker.asked.size)
 
-        val queued = dev.omnesis.android.wearprotocol.QueuedRelay(AskRequest(question, ref(1)), queuedAt = now)
+        val queued = dev.omnesis.android.wearprotocol.QueuedRelay(AskRequest(question, ref(1), ownerKey = "test-owner"), queuedAt = now)
         test.backgroundScope.launch {
             layer.watchLink.putItem(WearDataLayer.queuedPath(ref(1)), WearCodec.encode(queued))
         }

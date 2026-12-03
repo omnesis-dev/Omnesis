@@ -52,10 +52,10 @@ class NoteRouter(
     private val _state = MutableStateFlow<NoteState>(NoteState.Idle)
     val state: StateFlow<NoteState> = _state.asStateFlow()
 
-    fun submit(text: String) {
+    fun submit(text: String, ownerKey: String? = null) {
         cancelCapture()
         val captureTime = NoteCaptureTime.at(environment.now(), environment.zone())
-        val note = TextNote.of(text, captureTime, environment.newRef())
+        val note = TextNote.of(text, captureTime, environment.newRef(), ownerKey)
         try {
             store.add(note)
         } catch (_: IOException) {
@@ -74,7 +74,7 @@ sealed interface VoiceNoteState {
     data class Recording(val startedAt: EpochMillis, val limit: Duration) : VoiceNoteState
 
     /** The note is in the outbox. [recorded] says the gateway will transcribe it. */
-    data class Sent(val recorded: Boolean) : VoiceNoteState
+    data class Sent(val recorded: Boolean, val heldForPhoneUpdate: Boolean = false) : VoiceNoteState
 
     /** The recording could not be kept. */
     data object Failed : VoiceNoteState
@@ -94,6 +94,7 @@ class VoiceNoteFlow(
     private val scope: CoroutineScope,
 ) {
     class Deps(
+        val captureOwnerKey: () -> String? = { null },
         val recorder: AudioRecorder,
         val permission: MicPermission,
         val store: OutboxStore,
@@ -124,8 +125,15 @@ class VoiceNoteFlow(
      * microphone access was refused, or the microphone could not be opened.
      * A second start while recording is absorbed.
      */
+    fun phoneUpdateRequired(held: Boolean) {
+        val sent = _state.value as? VoiceNoteState.Sent ?: return
+        if (held) dismissal?.cancel()
+        _state.value = sent.copy(heldForPhoneUpdate = held)
+    }
+
     suspend fun start(limit: Duration): Boolean {
         if (isRecording) return true
+        val owner = deps.captureOwnerKey()
         startGeneration += 1
         val current = startGeneration
         val allowed = deps.permission.request()
@@ -143,6 +151,7 @@ class VoiceNoteFlow(
             ref = ref,
             captureTime = NoteCaptureTime.at(deps.environment.now(), deps.environment.zone()),
             locale = deps.environment.localeTag(),
+            ownerKey = owner,
         )
         dismissal?.cancel()
         _state.value = VoiceNoteState.Recording(deps.environment.now(), limit)

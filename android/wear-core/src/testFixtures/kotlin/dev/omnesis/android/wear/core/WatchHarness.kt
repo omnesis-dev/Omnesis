@@ -237,6 +237,11 @@ class WatchHarness(
     storage: File = Files.createTempDirectory("omnesis-wear").toFile(),
     val link: FakeLink = FakeLink(),
 ) : WatchRig(test, link, storage) {
+    init {
+        if (link.gate == null && !File(storage, "dictation-gate.json").exists()) {
+            core.gates.remember(DictationGate(false, 0, now, captureOwnershipSupported = true, ownerKey = "test-owner"))
+        }
+    }
     /** A gate the phone published just now. */
     fun publishGate(
         captureSupported: Boolean = true,
@@ -251,6 +256,8 @@ class WatchHarness(
             updatedAt = updatedAt,
             decisionGate = decisionGate,
             captureSupported = captureSupported,
+            captureOwnershipSupported = true,
+            ownerKey = "test-owner",
         )
     }
 

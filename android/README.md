@@ -77,6 +77,15 @@ alive by expedited WorkManager work, since the listener service is bound only
 for its callbacks. Settings → Watch shows the watch's connection, the gateway's
 decision-gate setting and what on-device transcription needs.
 
+Captures carry the gateway/device pairing from capture start, before microphone
+permission or system dictation, through durable delivery. The phone fences each
+request and acknowledgement to that pairing. Legacy unowned captures and uncertain
+or permanently refused relay deliveries are held in Unsent notes for local text/audio
+recovery; they are never adopted by a new pairing. New watches require the phone's
+ownership capability and versioned custody acknowledgement before releasing a copy,
+so update both apps. An older phone leaves new captures on the watch without an age
+discard. Ordinary owned retries resume only with their original pairing.
+
 The relay needs Google Play services' Wearable API. Without it nothing is
 started and the Watch section is hidden.
 

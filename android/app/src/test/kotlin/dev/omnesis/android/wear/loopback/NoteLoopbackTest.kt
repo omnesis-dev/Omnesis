@@ -69,7 +69,8 @@ class NoteLoopbackTest {
         pass()
 
         // The watch said it was sent and has nothing more to show, so the phone says what became of it.
-        assertEquals(listOf(RelayNotice.textNoteFailed), notifier.posted)
+        assertTrue(notifier.posted.isEmpty())
+        assertTrue(notes.recoveryOnly.last())
         assertNothingLeft()
     }
 

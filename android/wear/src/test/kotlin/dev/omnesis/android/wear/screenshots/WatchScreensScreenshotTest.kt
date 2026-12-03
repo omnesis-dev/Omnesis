@@ -243,6 +243,18 @@ class WatchScreensScreenshotTest {
     )
 
     @Test
+    fun voice_note_kept_until_phone_update() = capture(
+        "voice_note_held_phone_update",
+        WatchUiState(screen = WatchScreen.NOTE, voiceNote = VoiceNoteState.Sent(recorded = true, heldForPhoneUpdate = true)),
+    )
+
+    @Test
+    fun capture_kept_until_phone_update() = capture(
+        "capture_held_phone_update",
+        WatchUiState(capture = CaptureState(phase = CapturePhase.Sent(CaptureRoute.NOTE), heldForPhoneUpdate = true)),
+    )
+
+    @Test
     fun voice_note_sent_as_text() = capture(
         "voice_note_sent_text",
         WatchUiState(screen = WatchScreen.NOTE, voiceNote = VoiceNoteState.Sent(recorded = false)),

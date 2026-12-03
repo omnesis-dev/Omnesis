@@ -18,6 +18,7 @@ import dev.omnesis.android.wearprotocol.QueuedRelay
 import dev.omnesis.android.wearprotocol.RelayInbox
 import dev.omnesis.android.wearprotocol.TextNote
 import dev.omnesis.android.wearprotocol.WearDataLayer
+import java.time.ZoneOffset
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
@@ -104,12 +105,16 @@ class TextAskRelay(
     private val gateway: WearGateway,
     private val asker: WatchAsker,
     private val handled: HandledRefs,
+    private val recovery: WatchNoteSaver? = null,
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val ledger = LiveAskLedger<CompletableDeferred<AskResult>>()
 
     suspend fun onRequest(nodeId: String, request: AskRequest): AskResult {
         val ref = request.ref.takeIf { it.isNotEmpty() }
         val question = request.trimmedQuestion ?: return AskResult.of(AskOutcome.Failed(), ref)
+        val original = asker.forOwner(request.ownerKey)
+        if (original == null) return retainQuestion(request, question, ref)
         if (ref != null) {
             val waiter = CompletableDeferred<AskResult>()
             when (val claim = synchronized(ledger) { ledger.claim(ref, handled.claim(ref), waiter) }) {
@@ -124,21 +129,33 @@ class TextAskRelay(
         val run = attempt {
             AskProgressReporter.reporting(gateway, nodeId, ref) { report ->
                 report(AskActivityEvent.RelayReceived)
-                asker.ask(question, request.resumedConversationId, report)
+                original.ask(question, request.resumedConversationId, report)
             }
         } ?: AskRun(AskOutcome.Failed())
-        val result = AskResult.of(run.outcome, ref, run.conversationId, run.messageId)
+        val result = if (asker.forOwner(request.ownerKey) == null) retainQuestion(request, question, ref)
+            else AskResult.of(run.outcome, ref, run.conversationId, run.messageId)
         attempt { gateway.sendMessage(nodeId, WearDataLayer.RESULT_PATH, result) }
         if (ref != null) synchronized(ledger) { ledger.settle(ref, result) }.forEach { it.complete(result) }
         return result
     }
+    private suspend fun retainQuestion(request: AskRequest, question: String, ref: String?): AskResult {
+        val retained = "Kept on your phone for local recovery. Open Unsent notes."
+        val recoveryRef = "recovery:${request.ref}"
+        if (handled.isHandled(recoveryRef)) return AskResult.of(AskOutcome.Failed(retained), ref)
+        if (!handled.claim(recoveryRef, durable = false)) return AskResult.of(AskOutcome.Failed("This question is still being kept. Try again shortly."), ref)
+        val saved = attempt { recovery?.save(question, NoteCaptureTime.at(now(), ZoneOffset.UTC), request.ref,
+            audio = null, locale = null, ownerKey = request.ownerKey, holdForRecovery = true) }
+        val kept = saved == NoteOutcome.SAVED || saved == NoteOutcome.QUEUED_ON_PHONE
+        if (kept) { handled.settle(request.ref); handled.settle(recoveryRef) } else handled.release(recoveryRef)
+        return AskResult.of(AskOutcome.Failed(if (kept) retained else "The original pairing is unavailable. Keep this question and try again."), ref)
+    }
+
 }
 
 /**
- * Saves a note the watch dictated as text and says what became of it. The
- * watch releases a note on any acknowledgement, having already told the
- * person it was sent; so a note that was not kept is reported here, on the
- * phone.
+ * Saves a note the watch dictated as text and acknowledges durable custody.
+ * A refused note is retained for local recovery; a failed save leaves the
+ * watch's copy eligible for redelivery.
  */
 class TextNoteRelay(
     private val notes: WatchNoteSaver,
@@ -149,9 +166,9 @@ class TextNoteRelay(
         val text = note.trimmedText
         val captureTime = note.captureTime
         if (text == null || captureTime == null) return NoteAck.of(NoteOutcome.RELAY_FAILED, note.ref)
-        // An earlier copy is already being saved: say it reached the phone rather than save it twice.
-        if (!handled.claim(note.ref, durable = false)) return NoteAck.of(NoteOutcome.REACHED_PHONE, note.ref)
-        return NoteAck.of(save(text, captureTime, note.ref), note.ref)
+        // A concurrent save is not durable custody: its copy must stay on the watch.
+        if (!handled.claimCapture(note.ref)) return NoteAck.of(if (handled.isCaptureKept(note.ref)) NoteOutcome.REACHED_PHONE else NoteOutcome.CAPTURE_FAILED, note.ref)
+        return NoteAck.of(save(text, captureTime, note.ref, note.ownerKey), note.ref)
     }
 
     /**
@@ -160,10 +177,15 @@ class TextNoteRelay(
      * returned, so a process that dies before then saves the note from its
      * next copy.
      */
-    suspend fun save(text: String, captureTime: NoteCaptureTime, ref: String): NoteOutcome {
-        val outcome = attempt { notes.save(text, captureTime, ref, audio = null, locale = null) }
+    suspend fun save(text: String, captureTime: NoteCaptureTime, ref: String, ownerKey: String? = null, holdForRecovery: Boolean = false): NoteOutcome {
+        var outcome = attempt { notes.save(text, captureTime, ref, audio = null, locale = null, ownerKey = ownerKey, holdForRecovery = holdForRecovery) }
             ?: NoteOutcome.CAPTURE_FAILED
-        handled.settle(ref)
+        if (outcome == NoteOutcome.REJECTED && !holdForRecovery) {
+            outcome = attempt { notes.save(text, captureTime, ref, audio = null, locale = null, ownerKey = ownerKey, holdForRecovery = true) }
+                ?: NoteOutcome.CAPTURE_FAILED
+        }
+        if (outcome == NoteOutcome.SAVED || outcome == NoteOutcome.QUEUED_ON_PHONE || outcome == NoteOutcome.REACHED_PHONE) handled.settleCapture(ref)
+        else handled.releaseCapture(ref)
         if (outcome == NoteOutcome.REJECTED || outcome == NoteOutcome.CAPTURE_FAILED) {
             notifier.post(RelayNotice.textNoteFailed)
         }
@@ -189,14 +211,27 @@ class QueuedRelayHandler(
 ) {
     suspend fun handle(item: WearItem): RelayInbox.Action? {
         val queued = item.payload as? QueuedRelay
+        val queuedAt = queued?.queuedAt ?: now()
+        val question = queued?.message as? AskRequest
+        val originalAsker = question?.let { asker.forOwner(it.ownerKey) }
+        if (question != null &&
+            (originalAsker == null || dev.omnesis.android.wearprotocol.RelayQueue.askIsAbandoned(queuedAt, now()))) {
+            retainQuestion(item, question, queuedAt)
+            return null
+        }
         val action = queued?.let { handled.route(it, now()) }
         when (action) {
             is RelayInbox.Action.SaveNote -> {
-                val outcome = notes.save(action.text, action.captureTime, action.ref)
+                val outcome = notes.save(action.text, action.captureTime, action.ref, (queued?.message as? TextNote)?.ownerKey)
+                if (outcome != NoteOutcome.SAVED && outcome != NoteOutcome.QUEUED_ON_PHONE && outcome != NoteOutcome.REACHED_PHONE) return action
                 acknowledge(item, NoteAck.of(outcome, action.ref))
             }
             is RelayInbox.Action.Ask -> {
-                val run = asker.handOff(action.question, action.conversationId)
+                val run = originalAsker?.handOff(action.question, action.conversationId) ?: return null
+                if (question != null && asker.forOwner(question.ownerKey) == null) {
+                    retainQuestion(item, question, queuedAt)
+                    return action
+                }
                 RelayNotice.queuedAsk(run.outcome, run.conversationId)?.let(notifier::post)
             }
             is RelayInbox.Action.Drop -> when (action.reason) {
@@ -206,6 +241,9 @@ class QueuedRelayHandler(
                     if (handled.claim((queued?.message as? AskRequest)?.ref)) notifier.post(RelayNotice.questionExpired)
                 // The live copy of a note was saved; its queued copy only needs releasing.
                 RelayInbox.DropReason.DUPLICATE -> (queued?.message as? TextNote)?.let {
+                    // The live or another queued copy may still be saving.
+                    // Only durable custody permits releasing the watch's copy.
+                    if (!handled.isCaptureKept(it.ref)) return action
                     acknowledge(item, NoteAck.of(NoteOutcome.REACHED_PHONE, it.ref))
                 }
                 RelayInbox.DropReason.NOTE_WITHOUT_CAPTURE_TIME, RelayInbox.DropReason.UNKNOWN_KIND -> Unit
@@ -214,6 +252,25 @@ class QueuedRelayHandler(
         }
         attempt { gateway.deleteItem(item.path, item.sourceNodeId) }
         return action
+    }
+
+    /** A taken question is never replayed; its original text remains recoverable. */
+    private suspend fun retainQuestion(item: WearItem, question: AskRequest, queuedAt: Long) {
+        val recoveryRef = "recovery:${question.ref}"
+        if (!handled.isHandled(recoveryRef)) {
+            val text = question.trimmedQuestion ?: return
+            if (!handled.claim(recoveryRef, durable = false)) return
+            val outcome = notes.save(text, NoteCaptureTime.at(queuedAt, ZoneOffset.UTC), question.ref,
+                question.ownerKey, holdForRecovery = true)
+            if (outcome != NoteOutcome.SAVED && outcome != NoteOutcome.QUEUED_ON_PHONE && outcome != NoteOutcome.REACHED_PHONE) {
+                handled.release(recoveryRef)
+                return
+            }
+            handled.settle(question.ref)
+            handled.settle(recoveryRef)
+        }
+        acknowledge(item, NoteAck.of(NoteOutcome.QUEUED_ON_PHONE, question.ref))
+        attempt { gateway.deleteItem(item.path, item.sourceNodeId) }
     }
 
     /**

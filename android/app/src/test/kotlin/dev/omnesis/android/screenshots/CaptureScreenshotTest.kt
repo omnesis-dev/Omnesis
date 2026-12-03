@@ -289,6 +289,22 @@ class CaptureScreenshotTest {
         Screen(CaptureUiState(text = "done", save = SaveState.Done(queued = QueueReason.UNPAIRED)))
     }
 
+    @Test fun capture_held_original_pairing_light() = capture("capture_held_original_pairing_light", dark = false) {
+        Screen(CaptureUiState(text = "done", save = SaveState.Done(queued = QueueReason.PAIRING_CHANGED)))
+    }
+
+    @Test fun capture_held_original_pairing_dark() = capture("capture_held_original_pairing_dark", dark = true) {
+        Screen(CaptureUiState(text = "done", save = SaveState.Done(queued = QueueReason.PAIRING_CHANGED)))
+    }
+
+    @Test fun capture_recovery_only_light() = capture("capture_recovery_only_light", dark = false) {
+        Screen(CaptureUiState(text = "done", save = SaveState.Done(queued = QueueReason.RECOVERY_ONLY)))
+    }
+
+    @Test fun capture_recovery_only_dark() = capture("capture_recovery_only_dark", dark = true) {
+        Screen(CaptureUiState(text = "done", save = SaveState.Done(queued = QueueReason.RECOVERY_ONLY)))
+    }
+
     // --- queued because an older gateway does not expose notes (404) ---
 
     @Test

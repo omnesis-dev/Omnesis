@@ -12,6 +12,7 @@ import dev.omnesis.android.wearprotocol.CaptureRouteUpdate
 import dev.omnesis.android.wearprotocol.DictationGate
 import dev.omnesis.android.wearprotocol.DisplayedReceipt
 import dev.omnesis.android.wearprotocol.NoteAck
+import dev.omnesis.android.wearprotocol.NoteOutcome
 import dev.omnesis.android.wearprotocol.OutboxPolicy
 import dev.omnesis.android.wearprotocol.RecordingReceipt
 import dev.omnesis.android.wearprotocol.WearCodec
@@ -40,7 +41,7 @@ sealed interface WatchEffect {
     data object Leave : WatchEffect
 
     /** Open the system text input, and hand what was entered to [WatchCore.textEntered]. */
-    data class RequestTextInput(val purpose: TextInputPurpose) : WatchEffect
+    data class RequestTextInput(val purpose: TextInputPurpose, val ownerKey: String? = null) : WatchEffect
 }
 
 /** Everything [WatchCore] needs from the device. */
@@ -84,16 +85,20 @@ class WatchCore(device: WatchDevice, private val scope: CoroutineScope) {
 
     val store = OutboxStore(File(device.storage, "outbox"), environment::now)
     val gates = GateStore(File(device.storage, "dictation-gate.json"), link)
-    val outbox = OutboxEngine(store, link, environment, log, device.retry, scope) {
+    val outbox = OutboxEngine(store, link, environment, log, device.retry, scope, gates::current, { held ->
+        voiceNote.phoneUpdateRequired(held)
+        capture.phoneUpdateRequired(held)
+    }) {
         voiceNote.showDroppedIfNeeded()
     }
-    private val relay = AskRelay(link, environment, log)
+    private val relay = AskRelay(link, environment, log, gates::current, { request -> store.add(request); outbox.flush(OutboxPolicy.Trigger.LINK_MAY_HAVE_CHANGED) })
 
     val speaker = Speaker(device.speech) { capture.holdsMicrophone || voiceNote.isRecording }
     val ask = AskRouter(relay, speaker, haptics, device.screen, environment, scope) { capture.cancel() }
 
     val voiceNote: VoiceNoteFlow = VoiceNoteFlow(
         VoiceNoteFlow.Deps(
+            captureOwnerKey = gates::captureOwnerKey,
             recorder = device.recorder,
             permission = device.permission,
             store = store,
@@ -132,6 +137,8 @@ class WatchCore(device: WatchDevice, private val scope: CoroutineScope) {
     val note = NoteRouter(store, outbox, haptics, environment, scope, { capture.cancel() }, voiceNote::textNoteSent)
 
     private var noteDictation: Job? = null
+    private var noteInputOwner: String? = null
+    private var questionInputOwner: String? = null
 
     /** The app process started: hand over whatever waited through the last run. */
     fun launched() {
@@ -196,10 +203,14 @@ class WatchCore(device: WatchDevice, private val scope: CoroutineScope) {
 
     /** Ask for a question as text. */
     fun enterQuestion() {
+        questionInputOwner = gates.captureOwnerKey()
         capture.cancel()
         _screen.value = WatchScreen.ASK
         speaker.stop()
-        _effects.tryEmit(WatchEffect.RequestTextInput(TextInputPurpose.QUESTION))
+        scope.launch {
+            questionInputOwner = gates.current()?.ownerKey
+            _effects.emit(WatchEffect.RequestTextInput(TextInputPurpose.QUESTION, questionInputOwner))
+        }
     }
 
     /** Show the note screen. */
@@ -219,25 +230,31 @@ class WatchCore(device: WatchDevice, private val scope: CoroutineScope) {
         _screen.value = WatchScreen.NOTE
         // An answer still being read aloud would talk over the dictation.
         speaker.stop()
+        noteInputOwner = gates.captureOwnerKey()
         noteDictation = scope.launch {
-            val limit = gates.current()?.recordingLimit(environment.now())
+            val gate = gates.current()
+            noteInputOwner = gate?.ownerKey
+            val limit = gate?.recordingLimit(environment.now())
             if (limit != null && voiceNote.start(limit)) return@launch
-            _effects.emit(WatchEffect.RequestTextInput(TextInputPurpose.NOTE))
+            _effects.emit(WatchEffect.RequestTextInput(TextInputPurpose.NOTE, noteInputOwner))
         }
     }
 
     /** The system text input returned [text]. Nothing entered leaves the screen as it was. */
-    fun textEntered(purpose: TextInputPurpose, text: String?) {
+    fun textEntered(purpose: TextInputPurpose, text: String?, ownerKey: String? = when (purpose) {
+        TextInputPurpose.QUESTION -> questionInputOwner
+        TextInputPurpose.NOTE -> noteInputOwner
+    }) {
         val entered = text?.trim().orEmpty()
         if (entered.isEmpty()) return
         when (purpose) {
             TextInputPurpose.QUESTION -> {
                 _screen.value = WatchScreen.ASK
-                ask.submit(entered)
+                ask.submit(entered, ownerKey)
             }
             TextInputPurpose.NOTE -> {
                 _screen.value = WatchScreen.NOTE
-                note.submit(entered)
+                note.submit(entered, ownerKey)
             }
         }
     }
@@ -245,6 +262,7 @@ class WatchCore(device: WatchDevice, private val scope: CoroutineScope) {
     /** The phone published [gate]. */
     fun gatePublished(gate: DictationGate) {
         gates.remember(gate)
+        outbox.ownershipPublished(gate.captureOwnershipSupported)
     }
 
     /**
@@ -269,8 +287,8 @@ class WatchCore(device: WatchDevice, private val scope: CoroutineScope) {
                 if (displayed) scope.launch { link.send(WearDataLayer.DISPLAYED_PATH, receipt) }
                 if (isRequest) return receipt
             }
-            is RecordingReceipt -> outbox.confirmed(message.ref)
-            is NoteAck -> message.ref?.let(outbox::confirmed)
+            is RecordingReceipt -> outbox.confirmed(message.ref, message.captureOwnershipVersion)
+            is NoteAck -> if (NoteOutcome.fromTag(message.outcome) in setOf(NoteOutcome.SAVED, NoteOutcome.QUEUED_ON_PHONE, NoteOutcome.REACHED_PHONE)) message.ref?.let { outbox.confirmed(it, message.captureOwnershipVersion) }
             is DictationGate -> gatePublished(message)
             else -> log.info("Ignored a message on $path")
         }

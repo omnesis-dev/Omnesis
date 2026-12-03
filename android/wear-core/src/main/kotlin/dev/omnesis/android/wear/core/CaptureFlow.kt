@@ -69,12 +69,13 @@ data class CaptureState(
      * as long as [CapturePatience] allows.
      */
     val deferred: Boolean = false,
+    val heldForPhoneUpdate: Boolean = false,
 ) {
     val isSent: Boolean get() = phase is CapturePhase.Sent
 
     /** The line under "Got it." for a sent recording. */
     val sentLine: String?
-        get() = when ((phase as? CapturePhase.Sent)?.route) {
+        get() = if (heldForPhoneUpdate) "Kept on your Watch. Update Omnesis on your phone to send." else when ((phase as? CapturePhase.Sent)?.route) {
             null -> null
             CaptureRoute.NOTE -> WearLine.NOTE_ACCEPTED.text
             CaptureRoute.ASK ->
@@ -149,6 +150,7 @@ class CaptureFlow(
     /** Bumped whenever the flow starts over, so work begun for an earlier run can tell it is stale. */
     private var generation = 0
     private var sentRef: String? = null
+    private var sentOwnerKey: String? = null
     private var answeredRef: String? = null
     private var carried: Deferred<Boolean>? = null
 
@@ -188,7 +190,8 @@ class CaptureFlow(
                 ref = ref,
                 captureTime = NoteCaptureTime.at(deps.environment.now(), deps.environment.zone()),
                 locale = deps.environment.localeTag(),
-                conversationId = resume,
+                conversationId = resume.takeIf { gate?.ownerKey != null && gate.ownerKey == deps.ask.conversationOwnerKey },
+                ownerKey = gate?.ownerKey,
             )
             val limit = captureRecordingLimit(gate, deps.environment.now())
             session = deps.recorder.start(target, limit, Listener(current))
@@ -205,6 +208,10 @@ class CaptureFlow(
                 delay(METER_INTERVAL)
             }
         }
+    }
+
+    fun phoneUpdateRequired(held: Boolean) {
+        _state.update { it.copy(heldForPhoneUpdate = held) }
     }
 
     private fun stale(current: Int) = current != generation || phase != CapturePhase.Preparing
@@ -264,6 +271,7 @@ class CaptureFlow(
         preparing?.cancel()
         preparing = null
         sentRef = null
+        sentOwnerKey = null
         answeredRef = null
         carried = null
         silence?.cancel()
@@ -322,6 +330,7 @@ class CaptureFlow(
         recording = null
         selectedRoute = null
         sentRef = sent.ref
+        sentOwnerKey = sent.ownerKey
         _state.update { it.copy(phase = CapturePhase.Sent(route), level = 0f, activity = null) }
         deps.haptics.play(WatchHaptic.SUCCESS)
         carried = scope.async { sent.ref in deps.outbox.flush(OutboxPolicy.Trigger.LINK_MAY_HAVE_CHANGED) }
@@ -391,10 +400,11 @@ class CaptureFlow(
     fun answered(outcome: AskOutcome, ref: String, conversationId: String? = null): Boolean {
         if (answeredRef == ref) return deps.screen.isVisibleAndAwake()
         if (sentRef != ref || !_state.value.isSent) return false
+        val ownerKey = sentOwnerKey
         cancel()
         answeredRef = ref
         deps.showAsk()
-        deps.ask.answered(outcome, conversationId)
+        deps.ask.answered(outcome, conversationId, ownerKey)
         deps.haptics.play(WatchHaptic.NOTIFICATION)
         return deps.screen.isVisibleAndAwake()
     }
@@ -410,7 +420,7 @@ class CaptureFlow(
             delay(CaptureDismissal.CONFIRMATION_DELAY)
             val handedOver = carried?.await() ?: false
             val settled = phase == CapturePhase.Sent(CaptureRoute.NOTE) || _state.value.deferred
-            if (current != generation || !settled) return@launch
+            if (current != generation || !settled || _state.value.heldForPhoneUpdate) return@launch
             if (CaptureDismissal.shouldLeave(_state.value.isSent, handedOver, deps.otherWorkInFlight())) deps.leave()
         }
     }

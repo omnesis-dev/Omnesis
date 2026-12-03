@@ -10,6 +10,9 @@ import kotlinx.serialization.json.Json
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 
+/** Durable custody receipts understood by both upgraded phone and Watch. */
+const val CAPTURE_OWNERSHIP_VERSION = 1
+
 /**
  * Everything the watch and the phone send each other. Each message is a JSON
  * object whose `kind` names its type; field names follow the iOS watch relay
@@ -36,10 +39,11 @@ sealed interface OutboxContent : WearMessage {
 @SerialName("ask")
 data class AskRequest(
     val question: String,
-    val ref: String,
+    override val ref: String,
     /** The conversation this question follows up, when it follows an answer on screen. */
     val conversationId: String? = null,
-) : WearMessage {
+    val ownerKey: String? = null,
+) : OutboxContent {
     /** The question to ask, or null when there is nothing to ask. */
     val trimmedQuestion: String? get() = question.trim().ifEmpty { null }
 
@@ -122,6 +126,7 @@ data class TextNote(
     val capturedAt: String,
     val capturedTimeZoneId: String,
     val capturedUtcOffsetSeconds: Int,
+    val ownerKey: String? = null,
 ) : OutboxContent {
     /** The note to save, or null when it is blank. */
     val trimmedText: String? get() = text.trim().ifEmpty { null }
@@ -131,12 +136,13 @@ data class TextNote(
         get() = NoteCaptureTime.fromWire(capturedAt, capturedTimeZoneId, capturedUtcOffsetSeconds)
 
     companion object {
-        fun of(text: String, captureTime: NoteCaptureTime, ref: String): TextNote = TextNote(
+        fun of(text: String, captureTime: NoteCaptureTime, ref: String, ownerKey: String? = null): TextNote = TextNote(
             ref = ref,
             text = text,
             capturedAt = captureTime.isoString,
             capturedTimeZoneId = captureTime.timeZoneId,
             capturedUtcOffsetSeconds = captureTime.utcOffsetSeconds,
+            ownerKey = ownerKey,
         )
     }
 }
@@ -180,12 +186,14 @@ data class NoteAck(
     /** A [NoteOutcome.tag]. */
     val outcome: String,
     val ref: String? = null,
+    /** Absent on old phones, whose receipts do not prove durable custody. */
+    val captureOwnershipVersion: Int? = null,
 ) : WearMessage {
     /** What the phone did, or null for an outcome this build does not know. */
     fun toOutcome(): NoteOutcome? = NoteOutcome.fromTag(outcome)
 
     companion object {
-        fun of(outcome: NoteOutcome, ref: String?): NoteAck = NoteAck(outcome.tag, ref)
+        fun of(outcome: NoteOutcome, ref: String?): NoteAck = NoteAck(outcome.tag, ref, CAPTURE_OWNERSHIP_VERSION)
     }
 }
 
@@ -227,6 +235,7 @@ data class RecordingMetadata(
     val captureRoute: CaptureRoute? = null,
     val conversationId: String? = null,
     val locale: String? = null,
+    val ownerKey: String? = null,
 ) : OutboxContent {
     /**
      * The recording these fields describe, or null when they are missing what
@@ -241,6 +250,7 @@ data class RecordingMetadata(
             ref = ref,
             captureTime = captureTime,
             locale = locale,
+            ownerKey = ownerKey,
             route = captureRoute,
             // Only a question can follow up a conversation.
             conversationId = if (captureRoute == CaptureRoute.ASK) conversationId.usableConversationId() else null,
@@ -259,6 +269,7 @@ data class VoiceRecording(
     val route: CaptureRoute? = null,
     /** The answer being followed up. */
     val conversationId: String? = null,
+    val ownerKey: String? = null,
 ) {
     fun toMetadata(): RecordingMetadata = RecordingMetadata(
         voiceKind = if (route == null) VoiceKind.NOTE else VoiceKind.CAPTURE,
@@ -269,13 +280,17 @@ data class VoiceRecording(
         captureRoute = route,
         conversationId = conversationId,
         locale = locale,
+        ownerKey = ownerKey,
     )
 }
 
 /** Phone → watch: the phone owns the recording named by [ref]; the watch may delete its copy. */
 @Serializable
 @SerialName("recordingReceived")
-data class RecordingReceipt(val ref: String) : WearMessage
+data class RecordingReceipt(
+    val ref: String,
+    val captureOwnershipVersion: Int? = null,
+) : WearMessage
 
 /**
  * Watch → phone: nothing but a wake-up, sent after a recording or queued
@@ -363,6 +378,8 @@ data class DictationGate(
     val decisionGate: Boolean = false,
     /** The phone can process recordings from the unified recorder. */
     val captureSupported: Boolean = false,
+    val captureOwnershipSupported: Boolean = false,
+    val ownerKey: String? = null,
 ) : WearMessage {
     companion object {
         /** A gate the phone has not refreshed for this long is not trusted. */

@@ -16,6 +16,9 @@ class GateStore(private val file: File, private val link: PhoneLink) {
     @Volatile
     private var cached: DictationGate? = load()
 
+    /** Last known capture owner, snapshotted before permission or text input. */
+    fun captureOwnerKey(): String? = cached?.ownerKey
+
     /** The gate to act on now: the phone's published one, or the last one seen. */
     suspend fun current(): DictationGate? {
         link.gate()?.let(::remember)

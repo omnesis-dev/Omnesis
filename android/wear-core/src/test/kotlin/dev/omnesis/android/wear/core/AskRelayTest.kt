@@ -47,7 +47,7 @@ class AskRelayTest {
 
             override fun newRef() = "unused"
         }
-        val relay = AskRelay(link, environment, log)
+        val relay = AskRelay(link, environment, log, captureGate = { dev.omnesis.android.wearprotocol.DictationGate(false, 0, environment.now(), captureOwnershipSupported = true) })
 
         fun start(request: AskRequest): Deferred<AskSettlement> =
             test.backgroundScope.async { relay.relay(request) { waking += 1 } }.also { test.runCurrent() }

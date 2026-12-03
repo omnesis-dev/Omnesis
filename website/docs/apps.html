@@ -822,6 +822,28 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           changes the agent already made remain until you undo them.
         </p>
         <p>
+          Android notes and dictated audio stay with the gateway and device pairing that captured
+          them. Pairing with another gateway never sends those queued captures there. Restore the
+          original pairing to resume delivery. Token renewal and connection-route changes keep the
+          same owner; changing the saved gateway address holds existing captures conservatively.
+          Older queued captures without an ownership identity, captures made while unpaired, and
+          items retained only for recovery stay local. In <strong>Unsent notes</strong>, copy their
+          text, choose <strong>Save audio</strong> to save a copy of a recording, or discard the
+          local item. Recovery copies are for export or discard; Retry leaves them local, even after
+          restoring a pairing. Local queue migrations are forward-only: older Android builds cannot
+          reopen newer pending-note or recording queues.
+        </p>
+        <p>
+          Wear OS captures keep the pairing present before microphone permission or system dictation
+          starts. Update both the phone and watch apps: a new watch keeps captures on the watch when
+          the phone cannot acknowledge their ownership and asks you to update the phone. Those held
+          captures are not discarded for age. Captures from an older watch without an ownership
+          identity stay on the phone for local recovery. Expired, ambiguous, or permanently refused
+          watch recordings and queued questions become recovery copies in
+          <strong>Unsent notes</strong>; they never retry automatically, even if the original
+          pairing returns. Ordinary retryable captures resume only with their original pairing.
+        </p>
+        <p>
           With a model assigned to <strong>Agent</strong> (under
           <strong>Settings → Models</strong>), Omnesis also reads each note you capture from your
           own clients: the portal, the apps and the CLI. Notes that external agents add through
@@ -1097,6 +1119,15 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           dictation off, these entry points use the phone's recognition. Existing agent
           conversations, explicit Ask Omnesis, Siri and assistant requests that already carry their
           words keep the phone's or the system's recognition.
+        </p>
+
+        <p>
+          Android keeps a voice note's audio until voice delivery or its text fallback is
+          acknowledged. If the phone has no transcript and the transcriber is temporarily
+          unavailable, the original pairing retries later. A missing or disabled transcription
+          feature leaves the audio waiting for that gateway to support it. Audio refused as too
+          large stays in <strong>Unsent notes</strong> for explicit recovery; Retry does not send
+          that recovery copy again. These local recordings remain outside a gateway backup.
         </p>
 
         <h3 id="gateway-dictation-turning-on">Turning it on and off</h3>

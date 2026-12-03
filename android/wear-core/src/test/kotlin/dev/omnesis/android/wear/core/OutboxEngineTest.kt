@@ -51,7 +51,7 @@ class OutboxEngineTest {
     }
 
     private fun WatchHarness.addNote(ref: String, text: String = "Water the ferns on Friday") {
-        core.store.add(TextNote.of(text, captureTime(), ref))
+        core.store.add(TextNote.of(text, captureTime(), ref, ownerKey = "test-owner"))
     }
 
     private fun WatchHarness.refs() = core.store.entries().map { it.ref }.toSet()
@@ -84,7 +84,7 @@ class OutboxEngineTest {
     fun a_receipt_releases_the_recording_and_deletes_its_item() = outbox {
         addRecording("a")
         core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
-        fromPhone(RecordingReceipt("a"), WearDataLayer.RECORDING_RECEIVED_PATH)
+        fromPhone(RecordingReceipt("a", captureOwnershipVersion = 1), WearDataLayer.RECORDING_RECEIVED_PATH)
         assertTrue(refs().isEmpty())
         assertNull(link.item(recordingA))
         assertFalse(core.store.audioFile("a").exists())
@@ -130,11 +130,24 @@ class OutboxEngineTest {
     }
 
     @Test
-    fun any_reply_releases_the_note_even_a_refusal() = outbox {
+    fun a_refusal_without_durable_custody_keeps_the_note_for_redelivery() = outbox {
         link.respond = { _, _ -> link.reply(NoteAck.of(NoteOutcome.REJECTED, "n")) }
         addNote("n")
         core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
         settle()
+        assertEquals(setOf("n"), refs())
+        assertTrue(link.items.containsKey(queuedN))
+    }
+
+    @Test
+    fun an_async_failure_acknowledgement_does_not_release_the_original_note() = outbox {
+        link.reachable = false
+        addNote("n")
+        core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
+        fromPhone(NoteAck.of(NoteOutcome.CAPTURE_FAILED, "n"), WearDataLayer.NOTE_ACK_PATH)
+        assertEquals(setOf("n"), refs())
+        assertTrue(link.items.containsKey(queuedN))
+        fromPhone(NoteAck.of(NoteOutcome.QUEUED_ON_PHONE, "n"), WearDataLayer.NOTE_ACK_PATH)
         assertTrue(refs().isEmpty())
     }
 
@@ -244,7 +257,7 @@ class OutboxEngineTest {
     }
 
     @Test
-    fun a_note_waiting_for_a_phone_app_is_dropped_by_the_pass_scheduled_for_its_expiry() = outbox {
+    fun expired_audio_is_retained_without_scheduling_a_retry_in_the_past() = outbox {
         link.reachable = false
         addRecording("a")
         core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
@@ -254,9 +267,9 @@ class OutboxEngineTest {
         pass(OutboxPolicy.RETENTION + 1.seconds)
         core.retryOutbox()
 
-        assertTrue(refs().isEmpty())
-        assertEquals(1, core.store.droppedCount)
-        assertNull("an empty outbox schedules nothing", retries.last())
+        assertEquals(setOf("a"), refs())
+        assertEquals(0, core.store.droppedCount)
+        assertTrue(checkNotNull(retries.last()) > now)
     }
 
     @Test
@@ -266,7 +279,7 @@ class OutboxEngineTest {
         addNote("n")
         core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
 
-        fromPhone(RecordingReceipt("a"), WearDataLayer.RECORDING_RECEIVED_PATH)
+        fromPhone(RecordingReceipt("a", captureOwnershipVersion = 1), WearDataLayer.RECORDING_RECEIVED_PATH)
         assertTrue("one note still waits", retries.last() != null)
         fromPhone(NoteAck.of(NoteOutcome.SAVED, "n"), WearDataLayer.NOTE_PATH)
 
@@ -284,17 +297,18 @@ class OutboxEngineTest {
     }
 
     @Test
-    fun a_note_that_waited_a_week_is_dropped_and_the_person_is_told() = outbox {
+    fun old_text_notes_expire_while_original_audio_remains_recoverable() = outbox {
         link.reachable = false
         addRecording("a")
         addNote("n")
         core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
         pass(OutboxPolicy.RETENTION + 1.minutes)
-        assertTrue(core.outbox.flush(Trigger.RETRY).isEmpty())
-        assertTrue(refs().isEmpty())
-        assertTrue(link.items.isEmpty())
-        assertEquals(2, core.store.droppedCount)
-        assertEquals(VoiceNoteState.Dropped(2), core.voiceNote.state.value)
+        assertEquals(setOf("a"), core.outbox.flush(Trigger.RETRY))
+        assertEquals(setOf("a"), refs())
+        assertTrue(link.items.containsKey(recordingA))
+        assertFalse(link.items.containsKey(queuedN))
+        assertEquals(1, core.store.droppedCount)
+        assertEquals(VoiceNoteState.Dropped(1), core.voiceNote.state.value)
     }
 
     @Test
@@ -315,10 +329,10 @@ class OutboxEngineTest {
         pass(RelayQueue.ASK_EXPIRY + 1.seconds)
         core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
         assertTrue(link.items.containsKey(path))
-        // No phone took it for as long as the outbox keeps anything.
+        // The original question remains for local recovery even after a week.
         pass(OutboxPolicy.RETENTION)
         core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
-        assertFalse(link.items.containsKey(path))
+        assertTrue(link.items.containsKey(path))
     }
 
     @Test
@@ -368,4 +382,63 @@ class OutboxEngineTest {
         core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
         assertEquals(setOf("new"), refs())
     }
+    @Test
+    fun expired_legacy_text_survives_its_first_flush_to_an_already_upgraded_phone() = outbox {
+        core.store.add(TextNote.of("Original legacy note", captureTime(), "legacy"))
+        pass(8.days)
+        link.reachable = false
+        core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
+        assertEquals(setOf("legacy"), refs())
+        assertEquals(0, core.store.droppedCount)
+        val queued = link.item(WearDataLayer.queuedPath("legacy")) as QueuedRelay
+        assertNull((queued.message as TextNote).ownerKey)
+        assertEquals("Original legacy note", (queued.message as TextNote).text)
+        fromPhone(NoteAck("saved", "legacy"), WearDataLayer.NOTE_ACK_PATH)
+        assertEquals(setOf("legacy"), refs())
+        fromPhone(NoteAck.of(NoteOutcome.QUEUED_ON_PHONE, "legacy"), WearDataLayer.NOTE_ACK_PATH)
+        assertTrue(refs().isEmpty())
+    }
+
+    @Test
+    fun a_delayed_old_note_ack_after_a_new_gate_does_not_prove_durable_custody() = outbox {
+        link.gate = checkNotNull(core.gates.current()).copy(captureOwnershipSupported = false)
+        addNote("n")
+        core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
+        fromPhone(NoteAck("saved", "n"), WearDataLayer.NOTE_ACK_PATH)
+        assertEquals(setOf("n"), refs())
+        link.gate = link.gate!!.copy(captureOwnershipSupported = true)
+        link.reachable = false
+        core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
+        fromPhone(NoteAck("saved", "n"), WearDataLayer.NOTE_ACK_PATH)
+        assertEquals(setOf("n"), refs())
+        fromPhone(NoteAck("saved", "n", captureOwnershipVersion = 999), WearDataLayer.NOTE_ACK_PATH)
+        assertEquals(setOf("n"), refs())
+        fromPhone(NoteAck.of(NoteOutcome.QUEUED_ON_PHONE, "n"), WearDataLayer.NOTE_ACK_PATH)
+        assertTrue(refs().isEmpty())
+    }
+
+    @Test
+    fun an_old_phone_keeps_audio_on_watch_across_restart_age_limit_and_old_ack() = outbox {
+        link.gate = checkNotNull(core.gates.current()).copy(captureOwnershipSupported = false)
+        addRecording("a")
+        core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
+        core.outbox.confirmed("a")
+        assertEquals(setOf("a"), refs())
+        assertTrue(link.items.isEmpty())
+        pass(8.days)
+        core.outbox.flush(Trigger.RETRY)
+        assertEquals(setOf("a"), refs())
+        val reloaded = OutboxStore(java.io.File(storage, "outbox"), environment::now)
+        assertArrayEquals(byteArrayOf(7, 8, 9), reloaded.audioFile("a").readBytes())
+        link.gate = link.gate!!.copy(captureOwnershipSupported = true)
+        core.outbox.flush(Trigger.LINK_MAY_HAVE_CHANGED)
+        // Expired captures stay locally recoverable; they are never silently pruned.
+        assertEquals(setOf("a"), refs())
+        // An old phone's ACK can arrive after the new capability gate.
+        fromPhone(RecordingReceipt("a"), WearDataLayer.RECORDING_RECEIVED_PATH)
+        assertEquals(setOf("a"), refs())
+        fromPhone(RecordingReceipt("a", captureOwnershipVersion = 1), WearDataLayer.RECORDING_RECEIVED_PATH)
+        assertTrue(refs().isEmpty())
+    }
+
 }

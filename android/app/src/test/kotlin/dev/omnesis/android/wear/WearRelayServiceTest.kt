@@ -89,7 +89,7 @@ class WearRelayServiceTest {
 
     @Test
     fun an_ask_request_is_replied_to_with_the_relay_result() {
-        val request = AskRequest("When is the budget review?", "ref-1")
+        val request = AskRequest("When is the budget review?", "ref-1", ownerKey = "test-owner")
 
         val result = WearCodec.decode(reply(service.onRequest(WATCH, WearDataLayer.ASK_PATH, WearCodec.encode(request))))
 
@@ -103,14 +103,14 @@ class WearRelayServiceTest {
 
         val ack = WearCodec.decode(reply(service.onRequest(WATCH, WearDataLayer.NOTE_PATH, WearCodec.encode(note))))
 
-        assertEquals(NoteAck("saved", "ref-1"), ack)
+        assertEquals(NoteAck("saved", "ref-1", captureOwnershipVersion = 1), ack)
         assertEquals("Buy oat milk", harness.notes.saved.single().text)
     }
 
     @Test
     fun a_request_on_any_other_path_is_not_the_relay_to_answer() {
         assertNull(service.onRequest(WATCH, WearDataLayer.CAPTURE_UPDATE_PATH, ByteArray(0)))
-        assertNull(service.onRequest(WATCH, "/other-app/ask", WearCodec.encode(AskRequest("Question", "ref-1"))))
+        assertNull(service.onRequest(WATCH, "/other-app/ask", WearCodec.encode(AskRequest("Question", "ref-1", ownerKey = "test-owner"))))
         assertTrue(harness.asker.asked.isEmpty())
     }
 

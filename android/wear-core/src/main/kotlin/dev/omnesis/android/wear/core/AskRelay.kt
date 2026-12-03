@@ -4,6 +4,7 @@
 package dev.omnesis.android.wear.core
 
 import dev.omnesis.android.wearprotocol.AskOutcome
+import dev.omnesis.android.wearprotocol.DictationGate
 import dev.omnesis.android.wearprotocol.AskRequest
 import dev.omnesis.android.wearprotocol.AskResult
 import dev.omnesis.android.wearprotocol.QueuedRelay
@@ -36,6 +37,8 @@ class AskRelay(
     private val link: PhoneLink,
     private val environment: WatchEnvironment,
     private val log: WatchLog,
+    private val captureGate: suspend () -> DictationGate? = { link.gate() },
+    private val holdAsk: suspend (AskRequest) -> Unit = { throw java.io.IOException("capture storage unavailable") },
 ) {
     private class Pending(val ref: String, val settled: CompletableDeferred<AskSettlement>)
 
@@ -52,6 +55,12 @@ class AskRelay(
      * answer to a question the person replaced would arrive unprompted.
      */
     suspend fun relay(request: AskRequest, onWaking: () -> Unit): AskSettlement {
+        if (captureGate()?.captureOwnershipSupported != true) {
+            return try {
+                holdAsk(request)
+                AskSettlement(AskOutcome.Failed("Kept on your Watch. Update Omnesis on your phone to send."))
+            } catch (_: java.io.IOException) { AskSettlement(AskOutcome.Failed("Could not keep this question. Try again.")) }
+        }
         val started = environment.now()
         var attempts = 0
         var lastCode: Int? = null

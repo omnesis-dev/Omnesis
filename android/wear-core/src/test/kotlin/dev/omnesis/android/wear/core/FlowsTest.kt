@@ -3,6 +3,8 @@
 
 package dev.omnesis.android.wear.core
 
+import dev.omnesis.android.wearprotocol.DictationGate
+
 import dev.omnesis.android.wearprotocol.AskActivity
 import dev.omnesis.android.wearprotocol.AskActivitySnapshot
 import dev.omnesis.android.wearprotocol.AskOutcome
@@ -61,12 +63,26 @@ class FlowsTest {
     // Asking by text.
 
     @Test
+    fun system_text_input_returns_with_its_original_owner_after_pairing_changes() = watch {
+        publishGate()
+        core.enterQuestion()
+        settle()
+        val input = effects.single() as WatchEffect.RequestTextInput
+        assertEquals("test-owner", input.ownerKey)
+        core.gatePublished(DictationGate(false, 0, now, captureOwnershipSupported = true, ownerKey = "gateway-b"))
+        link.respond = answering(AskOutcome.Answered("Answer"))
+        core.textEntered(input.purpose, "Original question", input.ownerKey)
+        settle()
+        assertEquals("test-owner", (link.requests.single().second as AskRequest).ownerKey)
+    }
+
+    @Test
     fun a_typed_question_is_relayed_shown_signalled_and_read_aloud() = watch {
         val reply = CompletableDeferred<LinkReply>()
         link.respond = { _, _ -> reply.await() }
         core.enterQuestion()
         settle()
-        assertEquals(listOf<WatchEffect>(WatchEffect.RequestTextInput(TextInputPurpose.QUESTION)), effects)
+        assertEquals(listOf<WatchEffect>(WatchEffect.RequestTextInput(TextInputPurpose.QUESTION, "test-owner")), effects)
         core.textEntered(TextInputPurpose.QUESTION, "  When is the school play?  ")
         settle()
         assertEquals("When is the school play?", asking().question)
@@ -322,7 +338,7 @@ class FlowsTest {
             if (gate) publishGate(active = false) else link.gate = null
             core.dictateNote()
             settle()
-            assertEquals(listOf<WatchEffect>(WatchEffect.RequestTextInput(TextInputPurpose.NOTE)), effects)
+            assertEquals(listOf<WatchEffect>(WatchEffect.RequestTextInput(TextInputPurpose.NOTE, core.gates.captureOwnerKey())), effects)
             assertEquals(VoiceNoteState.Idle, core.voiceNote.state.value)
         }
     }
@@ -332,21 +348,21 @@ class FlowsTest {
         publishGate(active = true, maxAudioBytes = 2_000_000, updatedAt = now - 8L * 24 * 60 * 60 * 1000)
         core.dictateNote()
         settle()
-        assertEquals(listOf<WatchEffect>(WatchEffect.RequestTextInput(TextInputPurpose.NOTE)), effects)
+        assertEquals(listOf<WatchEffect>(WatchEffect.RequestTextInput(TextInputPurpose.NOTE, core.gates.captureOwnerKey())), effects)
 
         effects.clear()
         publishGate(active = true, maxAudioBytes = 2_000_000)
         permission.granted = false
         core.dictateNote()
         settle()
-        assertEquals(listOf<WatchEffect>(WatchEffect.RequestTextInput(TextInputPurpose.NOTE)), effects)
+        assertEquals(listOf<WatchEffect>(WatchEffect.RequestTextInput(TextInputPurpose.NOTE, core.gates.captureOwnerKey())), effects)
 
         effects.clear()
         permission.granted = true
         recorder.failsToOpen = true
         core.dictateNote()
         settle()
-        assertEquals(listOf<WatchEffect>(WatchEffect.RequestTextInput(TextInputPurpose.NOTE)), effects)
+        assertEquals(listOf<WatchEffect>(WatchEffect.RequestTextInput(TextInputPurpose.NOTE, core.gates.captureOwnerKey())), effects)
     }
 
     @Test
@@ -452,7 +468,7 @@ class FlowsTest {
     @Test
     fun dropped_notes_are_told_on_the_next_visit_until_acknowledged() = watch {
         link.reachable = false
-        core.note.submit("Feed the neighbour's cat")
+        core.note.submit("Feed the neighbour's cat", ownerKey = "test-owner")
         core.voiceNote.dismiss()
         pass(OutboxPolicy.RETENTION + 1.seconds)
         core.launched()
@@ -472,10 +488,10 @@ class FlowsTest {
     @Test
     fun the_dropped_notice_waits_while_something_else_is_on_screen() = watch {
         link.reachable = false
-        core.note.submit("Feed the neighbour's cat")
+        core.note.submit("Feed the neighbour's cat", ownerKey = "test-owner")
         core.voiceNote.dismiss()
         pass(OutboxPolicy.RETENTION + 1.seconds)
-        core.note.submit("Second note")
+        core.note.submit("Second note", ownerKey = "test-owner")
         core.launched()
         settle()
         assertEquals(VoiceNoteState.Sent(recorded = false), core.voiceNote.state.value)
@@ -561,7 +577,7 @@ class FlowsTest {
         core.capture.send(CaptureRoute.ASK)
         settle()
         val ref = core.store.entries().single().ref
-        fromPhone(dev.omnesis.android.wearprotocol.RecordingReceipt(ref), "/omnesis/somewhere-else")
+        fromPhone(dev.omnesis.android.wearprotocol.RecordingReceipt(ref, captureOwnershipVersion = 1), "/omnesis/somewhere-else")
         assertTrue(core.store.entries().isEmpty())
         val reply = fromPhone(CaptureAnswer.of(AskOutcome.Answered("Done."), ref), "/omnesis/somewhere-else", isRequest = true)
         assertEquals(DisplayedReceipt(true, ref), reply)

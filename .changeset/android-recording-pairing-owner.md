@@ -2,4 +2,4 @@
 "omnesis": patch
 ---
 
-Keep queued Android recording audio bound to its original gateway and device pairing, including after a restart or a pairing change during upload. Retain older unowned audio locally with a recovery notice instead of uploading it to a newly paired gateway.
+Keep Android recordings, quick notes, dictated audio and watch captures bound to their original gateway and device pairing across restarts and pairing changes. Retain older unowned captures and uncertain watch deliveries locally instead of sending them to a newly paired gateway. Unsent notes offer text copying, audio recovery and local discard; recovery-only copies never send automatically. Update both watch and phone to resume automatic wearable delivery when the older component cannot preserve capture ownership.
