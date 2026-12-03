@@ -32,7 +32,7 @@ describe("Baileys companion platform payloads", () => {
         syncFullHistory,
       };
       const payloads = [
-        generateLoginNode("15550100001:1@s.whatsapp.net", config),
+        generateLoginNode("15550100001:1@example.org", config),
         generateRegistrationNode(initAuthCreds(), config),
       ];
 
