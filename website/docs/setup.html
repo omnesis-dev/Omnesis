@@ -1070,11 +1070,13 @@ omnesis.example.com {
           <code>OMNESIS_PAIRING_CODE_FILE</code>, reads it from a file only its owner can read and
           keeps it off every command line: the role refuses a file other users can read, and hands
           the code to <code>omnesis pair --code-file</code> through a private copy it removes
-          afterwards. <code>omnesis pair --code-file -</code> reads the code from standard input. On
-          the gateway host,
-          <code>omnesis devices pair --kind collector --ttl 30m --json</code> mints a code that
-          lasts from one minute to two hours (ten minutes by default) and prints the pairing record,
-          with its <code>pairingCode</code> and <code>expiresAt</code>, for a script to pass on.
+          afterwards. On Windows, the CLI verifies the file's owner and access permissions through
+          the same native handle used to read it, and refuses symbolic links and junctions in its
+          path. <code>omnesis pair --code-file -</code> reads the code from standard input. On the
+          gateway host, <code>omnesis devices pair --kind collector --ttl 30m --json</code> mints a
+          code that lasts from one minute to two hours (ten minutes by default) and prints the
+          pairing record, with its <code>pairingCode</code> and <code>expiresAt</code>, for a script
+          to pass on.
         </p>
         <p>
           On macOS, run from a terminal, the install ends by opening the Full Disk Access settings

@@ -12,8 +12,12 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { execWindowsJob } from "@omnesis/core";
+import {
+  createWindowsPrivateFileSync,
+  secureWindowsPrivatePathSync,
+} from "@omnesis/platform/windows-private-file";
 
 const directory = mkdtempSync(join(tmpdir(), "omnesis-pair-code-"));
 process.env.OMNESIS_CONFIG_DIR = join(directory, "config");
@@ -109,8 +113,13 @@ describe("devices pair --ttl --json", () => {
 describe("pair --code-file", () => {
   function codeFile(name: string, mode: number, content = `${CODE}\n`): string {
     const path = join(directory, name);
-    writeFileSync(path, content, { mode });
-    chmodSync(path, mode);
+    if (process.platform === "win32") {
+      secureWindowsPrivatePathSync(directory, "directory");
+      createWindowsPrivateFileSync(path, Buffer.from(content));
+    } else {
+      writeFileSync(path, content, { mode });
+      chmodSync(path, mode);
+    }
     return path;
   }
 
@@ -118,22 +127,56 @@ describe("pair --code-file", () => {
     expect(readPairingCodeFile(codeFile("owner", 0o600))).toBe(CODE);
   });
 
-  it("refuses a file other users can read", () => {
-    expect(() => readPairingCodeFile(codeFile("shared", 0o644))).toThrow(/open to other users/);
-    expect(() => readPairingCodeFile(codeFile("group", 0o640))).toThrow(/open to other users/);
-  });
+  it("refuses a file other users can read", async () => {
+    const shared = codeFile("shared", 0o644);
+    const group = codeFile("group", 0o640);
+    if (process.platform === "win32") {
+      for (const path of [shared, group]) {
+        await execWindowsJob(
+          join(process.env.SystemRoot!, "System32", "icacls.exe"),
+          [path, "/grant", "*S-1-1-0:(R)"],
+          { timeout: 20_000 },
+        );
+      }
+    }
+    const refusal = process.platform === "win32" ? /EPRIVATE/ : /open to other users/;
+    expect(() => readPairingCodeFile(shared)).toThrow(refusal);
+    expect(() => readPairingCodeFile(group)).toThrow(refusal);
+  }, 60_000);
 
   it("refuses a symlink, even to an owner-only file", () => {
     const target = codeFile("target", 0o600);
     const link = join(directory, "link");
     symlinkSync(target, link);
-    expect(() => readPairingCodeFile(link)).toThrow(/ELOOP|EMLINK|not a regular file/);
+    expect(() => readPairingCodeFile(link)).toThrow(
+      process.platform === "win32" ? /EPRIVATE/ : /ELOOP|EMLINK|not a regular file/,
+    );
   });
+
+  it.runIf(process.platform === "win32")("refuses a junction in the path to a private file", () => {
+    const folder = join(directory, "private-folder");
+    mkdirSync(folder);
+    secureWindowsPrivatePathSync(folder, "directory");
+    const target = join(folder, "pair-code");
+    createWindowsPrivateFileSync(target, Buffer.from(CODE));
+    expect(readPairingCodeFile(target)).toBe(CODE);
+    const alias = join(directory, "folder-alias");
+    symlinkSync(folder, alias, "junction");
+    expect(() => readPairingCodeFile(join(alias, "pair-code"))).toThrow(/EPRIVATE/);
+  });
+
+  it.runIf(process.platform === "win32")(
+    "refuses a private file larger than the native read bound",
+    () => {
+      const target = codeFile("too-large", 0o600, `${CODE}${" ".repeat(16_384)}`);
+      expect(() => readPairingCodeFile(target)).toThrow(/EPRIVATE/);
+    },
+  );
 
   it("refuses something that isn't a regular file", () => {
     const dir = join(directory, "a-directory");
     mkdirSync(dir, { mode: 0o700 });
-    expect(() => readPairingCodeFile(dir)).toThrow(/not a regular file|EISDIR/);
+    expect(() => readPairingCodeFile(dir)).toThrow(/not a regular file|EISDIR|EPRIVATE/);
   });
 
   it("refuses a missing file without quoting anything from it", () => {
@@ -163,7 +206,7 @@ describe("pair --code-file", () => {
   });
 
   it("reads the code from standard input for -", () => {
-    const module = fileURLToPath(new URL("./devices.ts", import.meta.url));
+    const module = new URL("./devices.ts", import.meta.url).href;
     const script =
       `const { readPairingCodeFile } = await import(${JSON.stringify(module)});` +
       `process.stdout.write(JSON.stringify(readPairingCodeFile("-")));`;
