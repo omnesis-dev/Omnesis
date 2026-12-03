@@ -261,8 +261,13 @@
                   Email from any account that offers IMAP over TLS on port 993 — the whole mailbox,
                   or only mail newer than the source's <code>maxAge</code>
                   <a href="operating#configuration">when one is set</a>. Use an app-specific
-                  password when the provider offers one. The hostname is the provider's IMAP server,
-                  such as <code>imap.fastmail.com</code> for Fastmail or
+                  password when the provider offers one. Enter the mailbox's email address
+                  separately from the IMAP username; use the exact login your provider specifies,
+                  including its case. Broker links accept the separate address as
+                  <code>--param email=account@example.com</code>. When they are the same, enter the
+                  email address in both fields. Existing connections keep their account identity;
+                  reconnecting can update the login and password. The hostname is the provider's
+                  IMAP server, such as <code>imap.fastmail.com</code> for Fastmail or
                   <code>imap.mail.me.com</code> for iCloud Mail. The source skips Drafts, Junk, and
                   Trash and indexes up to 512 KiB of each message body. Attachment text is extracted
                   (scans and images are OCR'd when an OCR model is assigned). Senders and recipients

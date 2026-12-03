@@ -65,14 +65,17 @@ const BROKER = { kind: "nango" as const, url: "http://127.0.0.1:3999", secretKey
 const REF = { providerConfigKey: "imap-logins", connectionId: "maya-reeves-mail" };
 const ACCOUNT = "maya.reeves@example.com";
 
-async function brokeredConfigDir(host = "imap.fastmail.com"): Promise<string> {
+async function brokeredConfigDir(
+  host = "imap.fastmail.com",
+  params: Record<string, string> = {},
+): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "omnesis-imap-broker-"));
   tmpDirs.push(dir);
   await writeCredentialBrokerConfig(BROKER, dir);
   await writeBrokerBinding(
     "imap",
     ACCOUNT,
-    { broker: "nango", connections: { default: REF }, params: { host } },
+    { broker: "nango", connections: { default: REF }, params: { host, ...params } },
     dir,
   );
   return dir;
@@ -153,6 +156,33 @@ describe("IMAP with a brokered login", () => {
     expect(readdirSync(join(configDir, "imap", ACCOUNT))).toEqual(["broker.json"]);
   });
 
+  test("uses a distinct pinned login, accepts password rotation, and refuses a switched login", async () => {
+    const configDir = await brokeredConfigDir("imap.example.com", {
+      email: ACCOUNT,
+      username: "MailboxLogin42",
+    });
+    stubBroker({ passwords: ["first-password", "rotated-password"], username: "MailboxLogin42" });
+    const context = await brokeredContext(configDir);
+    for (let i = 0; i < 2; i++) {
+      const client = createImapClient(context.credentials);
+      await client.connect();
+      await client.close();
+      mocks.refused.push("first-password");
+    }
+    expect(mocks.built.map((options) => options.auth)).toEqual([
+      { user: "MailboxLogin42", pass: "first-password" },
+      { user: "MailboxLogin42", pass: "first-password" },
+      { user: "MailboxLogin42", pass: "rotated-password" },
+    ]);
+    stubBroker({ passwords: ["third-password"], username: "mailboxlogin42" });
+    await expect(
+      createImapClient((await brokeredContext(configDir)).credentials).connect(),
+    ).rejects.toMatchObject({
+      kind: "auth",
+    });
+    expect(mocks.built).toHaveLength(3);
+  });
+
   test("the source takes its server from the link", async () => {
     const configDir = await brokeredConfigDir();
     stubBroker({ passwords: ["brokered-app-password"] });
@@ -227,19 +257,36 @@ describe("linking a brokered IMAP login", () => {
     stubBroker({ passwords: ["brokered-app-password"], username: "  Maya.Reeves@Example.com " });
     await expect(
       definition.broker!.resolveAccount(credentialsFor(), { host: "IMAP.Example.com" }),
-    ).resolves.toEqual({ accountId: ACCOUNT, params: { host: "imap.example.com" } });
+    ).resolves.toEqual({
+      accountId: ACCOUNT,
+      params: { host: "imap.example.com", email: ACCOUNT, username: "Maya.Reeves@Example.com" },
+    });
     expect(mocks.built).toEqual([
       expect.objectContaining({
         host: "imap.example.com",
-        auth: { user: ACCOUNT, pass: "brokered-app-password" },
+        auth: { user: "Maya.Reeves@Example.com", pass: "brokered-app-password" },
       }),
     ]);
   });
 
+  test("links a bare IMAP login under its separate mailbox address", async () => {
+    stubBroker({ passwords: ["fictional-password"], username: "MailboxLogin42" });
+    await expect(
+      definition.broker!.resolveAccount(credentialsFor(), {
+        host: "imap.example.com",
+        email: ACCOUNT,
+      }),
+    ).resolves.toEqual({
+      accountId: ACCOUNT,
+      params: { host: "imap.example.com", email: ACCOUNT, username: "MailboxLogin42" },
+    });
+    expect(mocks.built[0]?.auth).toEqual({ user: "MailboxLogin42", pass: "fictional-password" });
+  });
+
   test("declares the server as a required link parameter", () => {
-    expect(definition.broker!.params).toEqual([
-      expect.objectContaining({ name: "host", required: true }),
-    ]);
+    expect(definition.broker!.params).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: "host", required: true })]),
+    );
   });
 
   test("refuses a login the server rejects", async () => {
@@ -279,6 +326,18 @@ describe("the IMAP spec's verify", () => {
       connections: {},
     });
     expect(() => verify("default", result(" Robin@Example.com "))).not.toThrow();
+  });
+
+  test("checks the exact pinned login independently of the email identity", () => {
+    const verify = definition.broker!.verify!("account@example.com", {
+      broker: "nango",
+      connections: {},
+      params: { username: "MailboxLogin42" },
+    });
+    expect(() => verify("default", result("MailboxLogin42"))).not.toThrow();
+    expect(() => verify("default", result("mailboxlogin42"))).toThrow(
+      expect.objectContaining({ reason: "identity-changed" }),
+    );
   });
 
   test("refuses a login swapped at the broker, as a sync would", () => {
