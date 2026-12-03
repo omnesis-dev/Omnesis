@@ -479,6 +479,17 @@
           <a href="#restore">Restore</a>.
         </p>
         <p>
+          Reading a migrated database does not make a downgrade safe. An older gateway may ignore
+          access restrictions introduced by a newer release. Prefer a forward fix; if you must
+          revert, restore a coherent pre-update backup rather than relying on the older code to
+          understand newer state. Restoring also discards changes made after that backup.
+        </p>
+        <p>
+          Mobile apps keep pending uploads locally, outside the gateway backup. Their queue formats
+          and local databases can also change. Avoid downgrading an app with unsent notes or audio;
+          preserve or export those items first.
+        </p>
+        <p>
           A release that predates the search index's current keyword rules cannot write to an index
           a newer release built: on it, deleting a document fails and new documents are not indexed,
           while reads and search keep working. Update to the newer release again, or stop the

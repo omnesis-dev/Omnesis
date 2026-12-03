@@ -6,6 +6,8 @@ description: Freeze, audit, fix and qualify an Omnesis release candidate from a 
 Prepare a release with fixed scope using the existing release conductor. Read
 `AGENTS.md` and `docs/releasing.md`, especially **Frozen release candidates**,
 **Patch releases** (line ownership and migrations), and the publication gates.
+Read `docs/upgrade-compatibility.md` for the historical cohort and its coverage
+limits; it complements full validation, native and installer evidence.
 Follow local worktree and check-admission instructions. Codex invokes this skill
 as `$release-candidate`; Claude Code invokes it as `/release-candidate` through
 its symlink to this same directory.
@@ -55,7 +57,9 @@ code. Re-review coherent fixes along the way and after substantial follow-ups.
 When qualification is in scope, push the candidate branch before PRs or CI
 dispatch as documented in the guide. Use repository commands for versioning and
 qualification, including `release -- plan`, `release -- version`, release PRs targeting the candidate
-branch, and full-validation dispatch on the exact final SHA. Respect existing
+branch, and full-validation plus historical upgrade-compatibility dispatch on
+the exact final SHA. Both must be green before tagging. The historical gate also
+checks current baseline identities; a newer tag can invalidate old evidence. Respect existing
 merge authorization; preparing a candidate does not authorize merging fixes or
 release PRs. Follow the host's CI wait/monitor instructions; a queued run or a
 passing phase is not a passing run. Every candidate edit invalidates earlier
