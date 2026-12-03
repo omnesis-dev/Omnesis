@@ -29,6 +29,7 @@ export const WATCHES_MCP_INSTRUCTIONS =
   "Subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method, which registers a webhook); when a watch fires, Omnesis POSTs that event, carrying the watchId and firingId, to it. To learn what happened, " +
   "call ask_omnesis with that firingId. Keep what to do about a firing in your own instructions: Omnesis does not store them. " +
   "When you create a watch, say in purpose why the user wants it and what you will do when it fires; the user sees it when approving. " +
+  "To have a Claude scheduled task handle a watch's firings, pass deliverTo with the task's API trigger address and token; the user confirms the task when approving the watch, and each firing then fires the task with the firingId to ask about. " +
   "Each watch says in route where its firings go; test_watch_route sends a test firing through it. " +
   "On an agent host, each agent keeps and sees only its own watches; pass target.thread with create_watch and every firing carries the person, the agent and that thread. " +
   "Use list_watches, get_watch, update_watch (pause or resume) and delete_watch to manage watches you created.";
@@ -75,6 +76,22 @@ export const createWatchInputSchema = z.strictObject({
     })
     .optional()
     .describe("Where the firings belong, for an agent host that runs many agents."),
+  deliverTo: z
+    .strictObject({
+      kind: z.literal("claude_task"),
+      url: z
+        .string()
+        .min(1)
+        .max(2_048)
+        .describe(
+          "The task's API trigger address, exactly https://api.anthropic.com/v1/claude_code/routines/trig_…/fire.",
+        ),
+      token: z.string().min(1).max(1_024).describe("The task's API trigger token."),
+    })
+    .optional()
+    .describe(
+      "A Claude scheduled task that receives each firing instead of your webhook. Only a Claude task's trigger address is accepted; the user confirms it when approving the watch. Omnesis never shows the token again.",
+    ),
 });
 
 export const watchIdInputSchema = z.strictObject({ watchId });
@@ -85,6 +102,12 @@ export const updateWatchInputSchema = z.strictObject({
 });
 
 const routeSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("watch_hook"),
+    format: z.enum(["signed", "claude_task"]),
+    host: z.string(),
+    suspended: z.boolean(),
+  }),
   z.object({ kind: z.literal("webhook"), host: z.string(), suspended: z.boolean() }),
   z.object({ kind: z.literal("hook"), host: z.string(), suspended: z.boolean() }),
   z.object({ kind: z.literal("none") }),
@@ -96,6 +119,16 @@ const watchViewSchema = z.object({
   label: z.string().nullable(),
   purpose: z.string().nullable(),
   route: routeSchema.describe("Where this watch's firings go now."),
+  deliverTo: z
+    .object({
+      kind: z.literal("claude_task"),
+      triggerId: z.string(),
+      confirmed: z.boolean(),
+    })
+    .nullable()
+    .describe(
+      "The Claude scheduled task this watch delivers to; until the user confirms it, firings take route.",
+    ),
   status: z.enum(["pending_approval", "active", "paused", "denied", "revoked", "expired", "held"]),
   createdAt: z.string(),
   lastFiredAt: z.string().nullable(),
@@ -129,6 +162,7 @@ export interface McpWatchClient {
     label?: string;
     purpose?: string;
     thread?: string;
+    deliverTo?: { kind: "claude_task"; url: string; token: string };
     requestId: string;
   }): Promise<ConnectionWatchStart>;
   testRoute(watchId: string): Promise<WatchRouteTest>;
@@ -158,7 +192,11 @@ const STATUS_TEXT: Record<ConnectionWatchView["status"], string> = {
 
 function describe(view: ConnectionWatchView): string {
   const name = view.label ?? view.condition;
-  return `Watch ${view.watchId} (${name}) is ${STATUS_TEXT[view.status]}. ${describeWatchRoute(view.route)}`;
+  const task =
+    view.deliverTo && !view.deliverTo.confirmed
+      ? ` The Claude scheduled task ${view.deliverTo.triggerId} waits for the user to confirm it in Omnesis; until then, firings take the route named above.`
+      : "";
+  return `Watch ${view.watchId} (${name}) is ${STATUS_TEXT[view.status]}. ${describeWatchRoute(view.route)}${task}`;
 }
 
 /** One line per receiver a route test reached, or why it reached none. */
@@ -168,10 +206,13 @@ function describeRouteTest(watchId: string, test: WatchRouteTest): string {
       ? `Nothing was sent: no route receives watch ${watchId}. ${subscribeReminder(watchId)}`
       : `Nothing was sent: the route for watch ${watchId} is not taking deliveries now. ${describeWatchRoute(test.route)}`;
   }
+  const claudeTask = test.route.kind === "watch_hook" && test.route.format === "claude_task";
   return test.results
     .map((result) =>
       result.delivered
-        ? `The test reached ${result.host}; it is an ${WATCH_FIRED_EVENT} event with test: true.`
+        ? claudeTask
+          ? "The test fired the Claude scheduled task; its message says it is a test and names no firing."
+          : `The test reached ${result.host}; it is an ${WATCH_FIRED_EVENT} event with test: true.`
         : `The test did not reach ${result.host}: ${result.failure ?? "it failed"}${result.status === undefined ? "" : ` (HTTP ${result.status})`}.`,
     )
     .join("\n");
@@ -245,6 +286,15 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
           ...(args.label ? { label: args.label.trim() } : {}),
           ...(args.purpose ? { purpose: args.purpose.trim() } : {}),
           ...(args.target ? { thread: args.target.thread.trim() } : {}),
+          ...(args.deliverTo
+            ? {
+                deliverTo: {
+                  kind: "claude_task" as const,
+                  url: args.deliverTo.url.trim(),
+                  token: args.deliverTo.token.trim(),
+                },
+              }
+            : {}),
           requestId: args.requestId,
         });
         if (started.status === "compiling") {
@@ -263,7 +313,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
             {
               type: "text" as const,
               text:
-                started.watch.route.kind === "none"
+                started.watch.route.kind === "none" && started.watch.deliverTo === null
                   ? `${describe(started.watch)} ${subscribeReminder(started.watch.watchId)}`
                   : describe(started.watch),
             },

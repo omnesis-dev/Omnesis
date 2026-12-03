@@ -427,14 +427,24 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
         connectionName: stringExtra(auth, "principalName"),
         ...(watchAgent ? { agent: watchAgent } : {}),
       };
+      // A question about a firing reaches the watch service from a connection
+      // that keeps watches, or from one that only has Answer: the owner may
+      // have allowed it to ask about the firings of a watch's Claude task. The
+      // service decides which firings either may ask about.
+      const firingService =
+        watchesAvailable && watchService
+          ? watchService
+          : answerAvailable && deps.mcpEvents?.isEnabled()
+            ? deps.connectionWatches?.()
+            : undefined;
       /** The watch service, for a question about one of this connection's firings. */
       const firingWatches = (): ConnectionWatchService => {
-        if (!watchesAvailable || !watchService) {
+        if (!firingService) {
           throw new ForbiddenError(
             "Asking about a watch firing requires Watches access and a client that supports MCP Events.",
           );
         }
-        return watchService;
+        return firingService;
       };
       /** A firing refusal as the agent reads it: whose it is, or that it is closed. */
       const firingRefusal = (error: unknown): never => {
@@ -620,10 +630,9 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
                   // A task about one of this connection's firings runs under
                   // the firing's own owner, and leaves only through the
                   // firing's boundary.
-                  const firingTask =
-                    watchesAvailable && watchService
-                      ? watchService.firingTask(connectionCaller, taskId)
-                      : null;
+                  const firingTask = firingService
+                    ? firingService.firingTask(connectionCaller, taskId)
+                    : null;
                   const egress = await getAnswerBoundary(
                     answerService,
                     taskId,
@@ -633,10 +642,10 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
                     {
                       ...(options?.waitSeconds ? { waitSeconds: options.waitSeconds } : {}),
                       ...(citations ? { includeCitations: true } : {}),
-                      ...(firingTask && watchService
+                      ...(firingTask && firingService
                         ? {
                             release: firingRelease(
-                              watchService,
+                              firingService,
                               firingTask.firingId,
                               egressAudit,
                               citations,
@@ -750,6 +759,7 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
                   ...(input.label ? { label: input.label } : {}),
                   ...(input.purpose ? { purpose: input.purpose } : {}),
                   ...(input.thread ? { thread: input.thread } : {}),
+                  ...(input.deliverTo ? { deliverTo: input.deliverTo } : {}),
                   idempotencyKey: input.requestId,
                 }),
               (started) =>

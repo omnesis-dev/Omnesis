@@ -74,7 +74,8 @@ function liveHookRow(db: Db, grantId: string): HookRow | undefined {
       `SELECT id, url, previous_secret, secret_rotated_at, suspended_at, active,
               last_delivery_at, last_error, created_at
          FROM mcp_event_subscriptions
-        WHERE access_grant_id = ? AND registered_by = 'owner' AND terminated_at IS NULL`,
+        WHERE access_grant_id = ? AND registered_by = 'owner' AND watch_id IS NULL
+          AND terminated_at IS NULL`,
     )
     .get(grantId);
 }

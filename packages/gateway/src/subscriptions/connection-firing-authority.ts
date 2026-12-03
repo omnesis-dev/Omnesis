@@ -10,6 +10,7 @@
  * answer in. One function for both, so the two checks cannot drift apart.
  */
 
+import { claudeTaskAllowsAsk } from "../mcp/events/watch-hook.js";
 import {
   conditionEvidenceKind,
   parseStoredSubscriptionJson,
@@ -76,6 +77,7 @@ interface FiringAuthorityRow {
   workflow_status: string;
   workflow_expires_at: number;
   connection_live: number;
+  event_watch_id: string | null;
 }
 
 /**
@@ -86,6 +88,11 @@ interface FiringAuthorityRow {
  * its approval stands, the firing was not blocked, and every document it
  * named still exists. Another agent's firing is `not_found`, exactly as
  * another connection's is, so nothing tells a caller it exists.
+ *
+ * One other caller may ask: the connection the owner allowed when confirming
+ * the watch's Claude scheduled task, asking as itself rather than as an agent
+ * host's agent. It may ask about that watch's firings and nothing else, under
+ * every other condition above, which are the watch's connection's.
  */
 export function validateConnectionFiringAnswerAuthority(
   db: Db,
@@ -112,7 +119,8 @@ export function validateConnectionFiringAnswerAuthority(
               g.revoked_at AS grant_revoked_at, g.workflow_id AS grant_workflow_id,
               w.id AS workflow_id, w.owner_id AS workflow_owner_id,
               w.status AS workflow_status, w.expires_at AS workflow_expires_at,
-              ${connectionWatchAuthoritySql("s.access_grant_id")} AS connection_live
+              ${connectionWatchAuthoritySql("s.access_grant_id")} AS connection_live,
+              (SELECT ev.watch_id FROM mcp_events ev WHERE ev.firing_id = f.id) AS event_watch_id
          FROM subscription_firings f
          JOIN subscriptions s ON s.id = f.subscription_id
          JOIN subscription_revisions r
@@ -123,25 +131,28 @@ export function validateConnectionFiringAnswerAuthority(
         WHERE f.id = ?`,
     )
     .get(now, firingId);
-  if (
-    !row ||
-    row.access_grant_id !== grantId ||
-    !sameHostWatchAgent(hostWatchAgentOfColumns(row), caller.agent)
-  ) {
-    return { outcome: "not_found" };
-  }
+  if (!row || row.access_grant_id === null) return { outcome: "not_found" };
+  const keeperAgent = hostWatchAgentOfColumns(row);
+  const keeper = row.access_grant_id === grantId && sameHostWatchAgent(keeperAgent, caller.agent);
+  const allowedByTask =
+    !keeper &&
+    caller.agent === null &&
+    row.event_watch_id !== null &&
+    claudeTaskAllowsAsk(db, row.event_watch_id, grantId);
+  if (!keeper && !allowedByTask) return { outcome: "not_found" };
+  const watchGrantId = row.access_grant_id;
   const unavailable = { outcome: "unavailable" } as const;
   if (
     row.connection_live !== 1 ||
-    (caller.agent !== null && !watchKeeperLive(db, grantId, caller.agent, now)) ||
-    row.owner_id !== subscriptionOwnerIdForGrant(grantId) ||
+    (keeperAgent !== null && !watchKeeperLive(db, watchGrantId, keeperAgent, now)) ||
+    row.owner_id !== subscriptionOwnerIdForGrant(watchGrantId) ||
     row.subscription_status !== "active" ||
     row.subscription_revoked_at !== null ||
     (row.subscription_expires_at !== null && row.subscription_expires_at <= now) ||
     row.current_revision !== row.revision ||
     row.firing_status === "blocked" ||
     row.live_evidence_count !== row.evidence_count ||
-    row.grant_owner !== grantId ||
+    row.grant_owner !== watchGrantId ||
     row.grant_revoked_at !== null ||
     row.grant_expires_at === null ||
     row.grant_expires_at <= now ||

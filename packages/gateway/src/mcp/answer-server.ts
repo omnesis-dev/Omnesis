@@ -154,7 +154,7 @@ export const askOmnesisInputSchema = z.strictObject({
     .max(160)
     .optional()
     .describe(
-      "The firingId of an omnesis.watch.fired event, to ask what that firing saw. Requires Watches access.",
+      "The firingId of an omnesis.watch.fired event, or one an Omnesis watch's message named, to ask what that firing saw. Requires Watches access, or the user allowing this connection to ask about that watch.",
     ),
   approval: z
     .enum(["allow", "never"])

@@ -24,9 +24,16 @@ import { refusalSentence, type RefusalCode } from "@omnesis/watch";
 import { lastAnchorsOwnedBy, wakeDelivery, type AnchorRow } from "../watch/anchors.js";
 import { isSpentAnchorStatus, isStandingAnchorStatus } from "../watch/anchor-order.js";
 import { ANCHOR_CONNECTION_GONE_NOTE, isUnarmedNote, stoppedCause } from "../watch/health.js";
+import { claudeTaskAllowsAsk, getWatchHook, type WatchHook } from "../mcp/events/watch-hook.js";
+import {
+  CLAUDE_TASK_TRIGGER_ORIGIN,
+  claudeTaskTriggerId,
+  isClaudeTaskToken,
+} from "../mcp/events/claude-task.js";
 import { connectionGrantLive } from "./connection-owner.js";
 import { connectionWatchRoute, type WatchRoute } from "./watch-route.js";
 import {
+  hostWatchAgentOfColumns,
   MAX_WATCH_THREAD_CHARS,
   sameHostWatchAgent,
   watchKeeperLive,
@@ -41,7 +48,6 @@ import {
   type ConnectionFiringAnswerAuthority,
 } from "./connection-firing-authority.js";
 import { getSubscriptionCompiledPlan, subscriptionOwnerIdForGrant } from "./store-queries.js";
-import { hostWatchAgentColumns, hostWatchAgentSql } from "./host-watch-agent.js";
 import { isWatchV2Plan } from "./watch-v2-plan.js";
 import { SubscriptionServiceError } from "./service.js";
 import type { SubscriptionService, ConnectionSubscriptionCaller } from "./service.js";
@@ -123,6 +129,12 @@ export interface ConnectionWatchView {
   firingCount: number;
   /** Where its firings go now. */
   route: WatchRoute;
+  /**
+   * The Claude scheduled task the watch delivers to, when it has one: one its
+   * agent supplied waits for the user to confirm it, and takes no firing
+   * until then.
+   */
+  deliverTo: { kind: "claude_task"; triggerId: string; confirmed: boolean } | null;
   /** Why the gateway stopped it, when `status` is `held`. */
   heldReason?: string;
   /** The thread the agent named when it asked, carried in every firing. */
@@ -172,7 +184,10 @@ export interface ConnectionWatchServiceDeps {
   readonly db: Db;
   readonly writeGate: Pick<
     WriteGate,
-    "retireConnectionSubscriptions" | "finalizeConnectionFiringAnswerEgress"
+    | "retireConnectionSubscriptions"
+    | "finalizeConnectionFiringAnswerEgress"
+    | "proposeWatchHook"
+    | "removeWatchHook"
   >;
   /** A thunk: the subscription service is built after this one. */
   readonly subscriptions: () => SubscriptionService | undefined;
@@ -206,6 +221,11 @@ export interface ConnectionWatchServiceDeps {
   readonly onCreatedWithoutRoute?: (watchId: string) => Promise<void>;
   /** Whether Watches is enabled in Omnesis Lab. */
   readonly enabled: () => boolean;
+  /**
+   * The origin a Claude task's trigger address must have: Anthropic's, unless
+   * a test gateway named a loopback stand-in at start.
+   */
+  readonly claudeTaskOrigin?: string;
   /** Whether the gateway is still willing to start a compile. */
   readonly compiles?: Pick<CompilesInFlight, "open">;
   readonly now?: () => number;
@@ -227,7 +247,20 @@ const SETTLED_KEEP_MS = 10 * 60_000;
 /** A connection watch's route and latest firings, as the owner's watch page shows them. */
 export interface ConnectionWatchDelivery {
   route: WatchRoute;
+  /** The watch's own hook, an agent's unconfirmed task included; null when it has none. */
+  hook: WatchHook | null;
+  /** The connection that keeps the watch, which a Claude task's asking defaults to. */
+  grantId: string;
   firings: FiringDeliveryView[];
+}
+
+/** A Claude scheduled task an agent asks a watch to deliver to. */
+export interface ClaudeTaskDestination {
+  kind: "claude_task";
+  /** The task's API trigger address. */
+  url: string;
+  /** The task's bearer token. Stored for sending, never shown or logged. */
+  token: string;
 }
 
 /** What a route test did: the route it used and each receiver's answer. */
@@ -243,6 +276,8 @@ export interface ConnectionWatchCreateInput {
   purpose?: string;
   /** The host's name for the conversation an agent host's agent asks from. */
   thread?: string;
+  /** A Claude scheduled task to deliver to, which the owner confirms. */
+  deliverTo?: ClaudeTaskDestination;
   idempotencyKey: string;
 }
 
@@ -294,6 +329,12 @@ export class ConnectionWatchService {
   private readonly compilesByCondition = new Map<string, string>();
   /** When each watch last had a route test sent, to space them. Bounded by the watches kept. */
   private readonly lastRouteTestAt = new Map<string, number>();
+  /**
+   * The request keys of creates carrying a destination while they compile.
+   * The watch's record is made before the destination can be stored against
+   * the watch, and it must already wait for the owner then.
+   */
+  private readonly destinationsCompiling = new Set<string>();
 
   constructor(private readonly deps: ConnectionWatchServiceDeps) {
     this.now = deps.now ?? Date.now;
@@ -450,6 +491,22 @@ export class ConnectionWatchService {
     if (input.idempotencyKey.length === 0 || input.idempotencyKey.length > 200) {
       throw new ConnectionWatchError("invalid", "An idempotency key is 1 to 200 characters.");
     }
+    const deliverTo = input.deliverTo;
+    if (deliverTo !== undefined) {
+      const origin = this.deps.claudeTaskOrigin ?? CLAUDE_TASK_TRIGGER_ORIGIN;
+      if (claudeTaskTriggerId(deliverTo.url, origin) === null) {
+        throw new ConnectionWatchError(
+          "invalid",
+          `deliverTo accepts only a Claude scheduled task's API trigger address, exactly ${origin}/v1/claude_code/routines/trig_…/fire.`,
+        );
+      }
+      if (!isClaudeTaskToken(deliverTo.token)) {
+        throw new ConnectionWatchError(
+          "invalid",
+          "deliverTo.token must be the task's API token: 16 to 1024 visible characters with no spaces.",
+        );
+      }
+    }
     // Scoped to the keeper, because the key is a name the client chose and two
     // connections, or two agents of one host, can choose the same one.
     const requestKey = `${keeperKey(keeper)}\u0000${input.idempotencyKey}`;
@@ -470,7 +527,8 @@ export class ConnectionWatchService {
       }
       this.creating.set(caller.grantId, inFlight + 1);
     }
-    let result: AuthorWatchResult;
+    if (deliverTo !== undefined) this.destinationsCompiling.add(requestKey);
+    let result: AuthorWatchResult | undefined;
     try {
       result = await this.deps.authorWatch({
         request: condition,
@@ -488,7 +546,16 @@ export class ConnectionWatchService {
         authoredBy: "integration",
         requestKey,
       });
+      if (
+        deliverTo !== undefined &&
+        (result.status === "installed" || result.status === "unarmed")
+      ) {
+        await this.proposeDestination(keeper.grantId, result.watch.id, deliverTo, purpose);
+      }
     } finally {
+      // A compile still running in the background reviews its record later,
+      // so the request keeps its destination's hold until a retry settles it.
+      if (result?.status !== "timed-out") this.destinationsCompiling.delete(requestKey);
       if (retried === null) {
         const left = (this.creating.get(caller.grantId) ?? 1) - 1;
         if (left > 0) this.creating.set(caller.grantId, left);
@@ -533,6 +600,41 @@ export class ConnectionWatchService {
     }
   }
 
+  /**
+   * Store the Claude task an agent supplied, waiting for the owner. A watch
+   * that already has a hook keeps it: an agent's destination never replaces
+   * one, and a retry of the same create finds its own.
+   */
+  private async proposeDestination(
+    grantId: string,
+    watchId: string,
+    deliverTo: ClaudeTaskDestination,
+    purpose: string | undefined,
+  ): Promise<void> {
+    const result = await this.deps.writeGate.proposeWatchHook({
+      grantId,
+      watchId,
+      url: deliverTo.url,
+      token: deliverTo.token,
+      purpose: purpose ?? null,
+      now: this.now(),
+    });
+    if (result.outcome === "proposed") {
+      log.info(`Watch ${watchId} has a Claude task from its agent, waiting for the owner`);
+    }
+  }
+
+  /**
+   * Whether a watch carries a Claude task its agent supplied that the owner
+   * has not confirmed, or one it is still being created with. Its record
+   * then waits for the owner, never the privacy policy.
+   */
+  destinationAwaitsOwner(watchId: string): boolean {
+    const requestKey = this.deps.definitions.get(watchId)?.requestKey;
+    if (requestKey && this.destinationsCompiling.has(requestKey)) return true;
+    return getWatchHook(this.deps.db, watchId, this.now())?.awaitingOwner === true;
+  }
+
   private tellOwnerNoRoute(watchId: string): void {
     const notify = this.deps.onCreatedWithoutRoute;
     if (!notify) return;
@@ -555,6 +657,7 @@ export class ConnectionWatchService {
         records.get(watch.id) ?? null,
         fired.get(watch.id),
         this.routeOf(keeper, watch.id),
+        getWatchHook(this.deps.db, watch.id, this.now()),
       ),
     );
   }
@@ -716,24 +819,47 @@ export class ConnectionWatchService {
   }
 
   /**
-   * The firing an Answer task was started about, when it is one of this
-   * connection's; null for any other task. A reader-side lookup that decides
-   * only which owner to read the task under — its release is checked again by
-   * {@link finalizeFiringAnswerEgress}.
+   * The firing an Answer task was started about, when this caller may ask
+   * about it — one of its own watches' firings, or one of a watch whose Claude
+   * task the owner allowed it to ask about; null for any other task. A
+   * reader-side lookup that decides only which owner to read the task under —
+   * its release is checked again by {@link finalizeFiringAnswerEgress}.
    */
   firingTask(caller: ConnectionCaller, taskId: string): ConnectionFiringTask | null {
-    const ownerId = subscriptionOwnerIdForGrant(caller.grantId);
     const row = this.deps.db
-      .prepare<Array<string | null>, { subscription_firing_id: string }>(
-        `SELECT t.subscription_firing_id
+      .prepare<
+        [string],
+        {
+          subscription_firing_id: string;
+          owner_id: string;
+          access_grant_id: string | null;
+          host_issuer: string | null;
+          host_person: string | null;
+          host_agent: string | null;
+          event_watch_id: string | null;
+        }
+      >(
+        `SELECT t.subscription_firing_id, t.owner_id, s.access_grant_id,
+                s.host_issuer, s.host_person, s.host_agent,
+                (SELECT ev.watch_id FROM mcp_events ev WHERE ev.firing_id = f.id) AS event_watch_id
            FROM answer_tasks t
            JOIN subscription_firings f ON f.id = t.subscription_firing_id
            JOIN subscriptions s ON s.id = f.subscription_id
-          WHERE t.id = ? AND t.owner_id = ? AND s.access_grant_id = ?
-            AND ${hostWatchAgentSql("s")}`,
+          WHERE t.id = ?`,
       )
-      .get(taskId, ownerId, caller.grantId, ...hostWatchAgentColumns(caller.agent));
-    return row ? { firingId: row.subscription_firing_id, ownerId } : null;
+      .get(taskId);
+    if (!row || row.access_grant_id === null) return null;
+    const ownerId = subscriptionOwnerIdForGrant(row.access_grant_id);
+    if (row.owner_id !== ownerId) return null;
+    const keeper =
+      row.access_grant_id === caller.grantId &&
+      sameHostWatchAgent(hostWatchAgentOfColumns(row), caller.agent ?? null);
+    const allowedByTask =
+      !keeper &&
+      caller.agent === undefined &&
+      row.event_watch_id !== null &&
+      claudeTaskAllowsAsk(this.deps.db, row.event_watch_id, caller.grantId);
+    return keeper || allowedByTask ? { firingId: row.subscription_firing_id, ownerId } : null;
   }
 
   /**
@@ -888,13 +1014,45 @@ export class ConnectionWatchService {
         );
       }
     }
-    const retired = result.revokedSubscriptionIds.length + result.terminatedEndpoints;
+    const orphanedHooks = await this.retireOrphanedHooks(now);
+    const retired =
+      result.revokedSubscriptionIds.length + result.terminatedEndpoints + orphanedHooks;
     if (retired > 0 || removals.size > 0 || holds.length > 0 || resumed > 0) {
       log.info(
         `retired ${result.revokedSubscriptionIds.length} record(s), ${result.terminatedEndpoints} event endpoint(s) and ${removals.size} watch(es) of connections that are gone; held ${holds.length} and resumed ${resumed} watch(es) of connections whose watches were turned off or on`,
       );
     }
     return retired;
+  }
+
+  /**
+   * Remove the hooks of watches that are gone, whichever path removed them,
+   * so an address and its secret or token are not kept for a watch that no
+   * longer fires. Returns how many it removed.
+   */
+  private async retireOrphanedHooks(now: number): Promise<number> {
+    // At most one live hook per watch, so this is bounded by the watches kept.
+    const hooked = this.deps.db
+      .prepare<[], { watch_id: string }>(
+        `SELECT watch_id FROM mcp_event_subscriptions
+          WHERE watch_id IS NOT NULL AND terminated_at IS NULL`,
+      )
+      .all();
+    let removed = 0;
+    for (const { watch_id: watchId } of hooked) {
+      if (this.deps.definitions.get(watchId)) continue;
+      if (
+        await this.deps.writeGate.removeWatchHook({
+          watchId,
+          reason: "the watch was removed",
+          actorTokenId: null,
+          now,
+        })
+      ) {
+        removed += 1;
+      }
+    }
+    return removed;
   }
 
   private requireEnabled(): void {
@@ -993,6 +1151,7 @@ export class ConnectionWatchService {
       this.records(keeper).get(watch.id) ?? null,
       this.firingStats(keeper.grantId, watch.id).get(watch.id),
       this.routeOf(keeper, watch.id),
+      getWatchHook(this.deps.db, watch.id, this.now()),
     );
   }
 
@@ -1006,6 +1165,8 @@ export class ConnectionWatchService {
     if (keeper === null) return null;
     return {
       route: this.routeOf(keeper, watchId),
+      hook: getWatchHook(this.deps.db, watchId, this.now()),
+      grantId: keeper.grantId,
       firings: recentConnectionFiringDeliveries(this.deps.db, {
         grantId: keeper.grantId,
         watchId,
@@ -1024,6 +1185,28 @@ export class ConnectionWatchService {
     const keeper = this.keeperOf(watchId);
     if (keeper === null) return null;
     return this.sendTest(keeper, this.viewOne(keeper, this.owned(keeper, watchId)));
+  }
+
+  /** The origin a Claude task's trigger address must have on this gateway. */
+  get claudeTaskOrigin(): string {
+    return this.deps.claudeTaskOrigin ?? CLAUDE_TASK_TRIGGER_ORIGIN;
+  }
+
+  /**
+   * What the owner's hook for a connection's watch needs to know about the
+   * watch: the connection that keeps it, and its label and purpose, which a
+   * Claude task's message names. Null for a watch no connection keeps.
+   */
+  hookSubject(watchId: string): {
+    grantId: string;
+    label: string | null;
+    purpose: string | null;
+  } | null {
+    const watch = this.deps.definitions.get(watchId);
+    const declared = watch ? wakeDelivery(watch.dsl) : null;
+    return declared?.kind === "connection"
+      ? { grantId: declared.grantId, label: declared.label, purpose: declared.purpose }
+      : null;
   }
 
   private keeperOf(watchId: string): WatchKeeper | null {
@@ -1118,6 +1301,7 @@ function view(
   record: AnchorRow | null,
   fired: FiringStats | undefined,
   route: WatchRoute,
+  hook: WatchHook | null,
 ): ConnectionWatchView {
   const declared = wakeDelivery(watch.dsl);
   return {
@@ -1130,6 +1314,10 @@ function view(
     lastFiredAt: fired?.last == null ? null : new Date(fired.last).toISOString(),
     firingCount: fired?.count ?? 0,
     route,
+    deliverTo:
+      hook?.format === "claude_task" && hook.triggerId !== null
+        ? { kind: "claude_task", triggerId: hook.triggerId, confirmed: !hook.awaitingOwner }
+        : null,
     thread: declared?.kind === "connection" ? declared.thread : null,
   };
 }

@@ -464,13 +464,24 @@ import {
   type SetConnectionHookResult,
 } from "./mcp/events/connection-hook.js";
 import {
+  confirmWatchHook,
+  proposeWatchHook,
+  removeWatchHook,
+  setWatchHook,
+  type ProposeWatchHookResult,
+  type SetWatchHookResult,
+  type WatchHook,
+} from "./mcp/events/watch-hook.js";
+import {
   claimWebhookDeliveries,
   pruneMcpEvents,
   settleWebhookDelivery,
   subscribeWebhook,
   unsubscribeWebhook,
   type ClaimedWebhookDelivery,
+  type SuspendedWebhook,
   type WebhookAttemptOutcome,
+  type WebhookDeliveryTiming,
   type WebhookSubscribeInput,
   type WebhookSubscribeResult,
 } from "./mcp/events/store.js";
@@ -2165,6 +2176,14 @@ export interface WriteGate extends KnowledgeWriteGate {
     actorTokenId: string | null;
     now: number;
   }): Promise<boolean>;
+  /** Save a watch's own hook as the owner sets it: a signed webhook or a Claude task. */
+  setWatchHook(input: Parameters<typeof setWatchHook>[1]): Promise<SetWatchHookResult>;
+  /** Record the Claude task an agent supplied for its watch, waiting for the owner. */
+  proposeWatchHook(input: Parameters<typeof proposeWatchHook>[1]): Promise<ProposeWatchHookResult>;
+  /** The owner confirms the Claude task an agent supplied; null when none waits. */
+  confirmWatchHook(input: Parameters<typeof confirmWatchHook>[1]): Promise<WatchHook | null>;
+  /** Remove a watch's own hook; whether there was one. */
+  removeWatchHook(input: Parameters<typeof removeWatchHook>[1]): Promise<boolean>;
   /** Claim due webhook messages; bounded by `limit`. */
   claimWebhookDeliveries(input: { now: number; limit: number }): Promise<ClaimedWebhookDelivery[]>;
   settleWebhookDelivery(input: {
@@ -2172,7 +2191,8 @@ export interface WriteGate extends KnowledgeWriteGate {
     attempts: number;
     outcome: WebhookAttemptOutcome;
     now: number;
-  }): Promise<void>;
+    timing?: WebhookDeliveryTiming;
+  }): Promise<{ suspended: SuspendedWebhook | null }>;
   /** Bounded retention for the MCP event log and webhook outbox. */
   pruneMcpEvents(input: { now: number; limit: number }): Promise<number>;
   claimFiringFollowUps(input: { now: number; limit: number }): Promise<FiringFollowUp[]>;
@@ -3191,6 +3211,10 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     unsubscribeWebhook: (input) => call("mcpEvents.unsubscribe", [input]),
     setConnectionHook: (input) => call("mcpEvents.setConnectionHook", [input]),
     removeConnectionHook: (input) => call("mcpEvents.removeConnectionHook", [input]),
+    setWatchHook: (input) => call("mcpEvents.setWatchHook", [input]),
+    proposeWatchHook: (input) => call("mcpEvents.proposeWatchHook", [input]),
+    confirmWatchHook: (input) => call("mcpEvents.confirmWatchHook", [input]),
+    removeWatchHook: (input) => call("mcpEvents.removeWatchHook", [input]),
     claimWebhookDeliveries: (input) => call("mcpEvents.claim", [input]),
     settleWebhookDelivery: (input) => call("mcpEvents.settle", [input]),
     pruneMcpEvents: (input) => call("mcpEvents.prune", [input]),
@@ -3996,6 +4020,10 @@ export function directWriteGate(db: Db): WriteGate {
     unsubscribeWebhook: async (input) => unsubscribeWebhook(db, input),
     setConnectionHook: async (input) => setConnectionHook(db, input),
     removeConnectionHook: async (input) => removeConnectionHook(db, input),
+    setWatchHook: async (input) => setWatchHook(db, input),
+    proposeWatchHook: async (input) => proposeWatchHook(db, input),
+    confirmWatchHook: async (input) => confirmWatchHook(db, input),
+    removeWatchHook: async (input) => removeWatchHook(db, input),
     claimWebhookDeliveries: async (input) => claimWebhookDeliveries(db, input),
     settleWebhookDelivery: async (input) => settleWebhookDelivery(db, input),
     pruneMcpEvents: async (input) => pruneMcpEvents(db, input),

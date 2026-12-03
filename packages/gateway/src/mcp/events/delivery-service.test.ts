@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { McpEventDeliveryService, webhookBody } from "./delivery-service.js";
 import { decodeCursor, WATCH_FIRED_EVENT } from "./protocol.js";
 import type { ClaimedWebhookDelivery, WebhookAttemptOutcome } from "./store.js";
@@ -17,6 +17,7 @@ function claimed(overrides: Partial<ClaimedWebhookDelivery> = {}): ClaimedWebhoo
     url: "https://hooks.example.com/omnesis",
     ownerEntered: false,
     secrets: [SECRET],
+    hook: null,
     dialect: "mcp",
     webhookId: "msg_fixture",
     attempts: 1,
@@ -49,6 +50,7 @@ function service(input: {
       claimWebhookDeliveries: async () => input.deliveries,
       settleWebhookDelivery: async (settle) => {
         settled.push(settle);
+        return { suspended: null };
       },
       pruneMcpEvents: async () => 0,
     },
@@ -146,5 +148,129 @@ describe("the MCP event delivery drain", () => {
       reply: { ok: true, status: 204, body: Buffer.alloc(0) },
     });
     expect(await on.drain.drainOnce()).toMatchObject({ delivered: 1 });
+  });
+});
+
+describe("delivering to a watch's own hook", () => {
+  const TOKEN = "sk-example-delivery-token-0123456789";
+  const TRIGGER = "https://api.anthropic.com/v1/claude_code/routines/trig_01Delivery/fire";
+
+  function taskDelivery(): ClaimedWebhookDelivery {
+    return claimed({
+      url: TRIGGER,
+      ownerEntered: false,
+      secrets: [],
+      hook: {
+        format: "claude_task",
+        watchId: "watch-1",
+        purpose: "Tell me when a parcel ships",
+        token: TOKEN,
+      },
+    });
+  }
+
+  it("fires a Claude task with its token and a message of ids, and never logs the token", async () => {
+    const output: string[] = [];
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((method) =>
+      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+        output.push(args.map(String).join(" "));
+      }),
+    );
+    try {
+      const { drain, posts, settled } = service({
+        deliveries: [taskDelivery()],
+        reply: { ok: false, failure: "http_5xx", status: 500, requestSent: true },
+      });
+      await drain.drainOnce();
+      const [post] = posts;
+      expect(post!.headers).toEqual({ Authorization: `Bearer ${TOKEN}` });
+      const text = (JSON.parse(post!.body) as { text: string }).text;
+      expect(text).toContain("watch-1");
+      expect(text).toContain('firingId "firing-1"');
+      expect(text).toContain("ask_omnesis");
+      // Nothing the watch saw: the event's own fields beyond its ids stay out.
+      expect(text).not.toContain("matchCount");
+      expect(settled[0]?.outcome).toEqual({
+        kind: "failed",
+        failure: "http_5xx",
+        status: 500,
+        requestSent: true,
+      });
+      expect(output.join("\n")).not.toContain(TOKEN);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
+  it("tells the owner once when a settle suspends a watch's hook", async () => {
+    const told: Array<{ watchId: string; hookId: string; at: number }> = [];
+    const drain = new McpEventDeliveryService({
+      writer: {
+        claimWebhookDeliveries: async () => [taskDelivery()],
+        settleWebhookDelivery: async () => ({
+          suspended: { subscriptionId: "whook_1", grantId: "grant-a", watchId: "watch-1" },
+        }),
+        pruneMcpEvents: async () => 0,
+      },
+      transport: {
+        acceptsUrl: () => true,
+        post: async () => ({ ok: false, failure: "http_4xx", status: 429, requestSent: true }),
+      },
+      isEnabled: () => true,
+      onWatchHookSuspended: async (suspension) => {
+        told.push(suspension);
+      },
+      now: () => NOW,
+    });
+    await drain.drainOnce();
+    expect(told).toEqual([{ watchId: "watch-1", hookId: "whook_1", at: NOW }]);
+  });
+
+  it("does not tell the owner about a suspended webhook that is no watch's hook", async () => {
+    const told: string[] = [];
+    const drain = new McpEventDeliveryService({
+      writer: {
+        claimWebhookDeliveries: async () => [claimed()],
+        settleWebhookDelivery: async () => ({
+          suspended: { subscriptionId: "sub_fixture", grantId: "grant-a", watchId: null },
+        }),
+        pruneMcpEvents: async () => 0,
+      },
+      transport: {
+        acceptsUrl: () => true,
+        post: async () => ({ ok: false, failure: "http_5xx", status: 503, requestSent: true }),
+      },
+      isEnabled: () => true,
+      onWatchHookSuspended: async (suspension) => {
+        told.push(suspension.watchId);
+      },
+      now: () => NOW,
+    });
+    await drain.drainOnce();
+    expect(told).toEqual([]);
+  });
+
+  it("records a request that could not be sent as never having left", async () => {
+    const drain = new McpEventDeliveryService({
+      writer: {
+        claimWebhookDeliveries: async () => [taskDelivery()],
+        settleWebhookDelivery: async (settle) => {
+          outcomes.push(settle.outcome);
+          return { suspended: null };
+        },
+        pruneMcpEvents: async () => 0,
+      },
+      transport: {
+        acceptsUrl: () => true,
+        post: async () => {
+          throw new Error("socket setup failed");
+        },
+      },
+      isEnabled: () => true,
+      now: () => NOW,
+    });
+    const outcomes: WebhookAttemptOutcome[] = [];
+    await drain.drainOnce();
+    expect(outcomes[0]).toMatchObject({ kind: "failed", requestSent: false });
   });
 });

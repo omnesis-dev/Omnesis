@@ -6,8 +6,15 @@ import { createLogger, type Logger } from "@omnesis/core";
 import { encodeCursor, TEST_FIRING_PREFIX, WATCH_FIRED_EVENT } from "./protocol.js";
 import { occurrence } from "./server.js";
 import { newWebhookMessageId, signWebhook } from "./webhook-signing.js";
-import type { ClaimedWebhookDelivery, WebhookAttemptOutcome, WebhookTestTarget } from "./store.js";
-import type { WebhookTransport } from "./webhook-transport.js";
+import { claudeTaskFiringText, claudeTaskRequest, claudeTaskTestText } from "./claude-task.js";
+import type {
+  ClaimedWebhookDelivery,
+  SuspendedWebhook,
+  WebhookAttemptOutcome,
+  WebhookDeliveryTiming,
+  WebhookTestTarget,
+} from "./store.js";
+import type { WebhookPostResult, WebhookTransport } from "./webhook-transport.js";
 
 /**
  * The webhook outbox drain. Claims due messages on the writer, POSTs them off
@@ -22,8 +29,17 @@ export interface McpEventDeliveryWriter {
     attempts: number;
     outcome: WebhookAttemptOutcome;
     now: number;
-  }): Promise<void>;
+    timing?: WebhookDeliveryTiming;
+  }): Promise<{ suspended: SuspendedWebhook | null }>;
   pruneMcpEvents(input: { now: number; limit: number }): Promise<number>;
+}
+
+/** A watch hook's suspension, as the owner is told of it. */
+export interface WatchHookSuspension {
+  watchId: string;
+  hookId: string;
+  /** When it was suspended; one notification per suspension. */
+  at: number;
 }
 
 export interface McpEventDeliveryServiceDeps {
@@ -38,6 +54,13 @@ export interface McpEventDeliveryServiceDeps {
   sweepRevokedConnections?(): Promise<number>;
   /** How often the revocation sweep runs; a minute unless a test shortens it. */
   sweepIntervalMs?: number;
+  /** Retry and suspension timing; the outbox defaults unless a test shortens them. */
+  timing?: WebhookDeliveryTiming;
+  /**
+   * Tell the owner that a watch's own hook stopped receiving firings after a
+   * day of failures. Called once, when the suspension is recorded.
+   */
+  onWatchHookSuspended?(suspension: WatchHookSuspension): Promise<void>;
   log?: Logger;
   now?(): number;
 }
@@ -88,12 +111,22 @@ export class McpEventDeliveryService {
       for (const [position, outcome] of outcomes.entries()) {
         if (outcome.kind === "delivered") result.delivered += 1;
         else result.failed += 1;
-        await this.deps.writer.settleWebhookDelivery({
+        const settledAt = this.now();
+        const settled = await this.deps.writer.settleWebhookDelivery({
           deliveryId: batch[position]!.deliveryId,
           attempts: batch[position]!.attempts,
           outcome,
-          now: this.now(),
+          now: settledAt,
+          ...(this.deps.timing ? { timing: this.deps.timing } : {}),
         });
+        const suspended = settled.suspended;
+        if (suspended?.watchId) {
+          await this.tellSuspended({
+            watchId: suspended.watchId,
+            hookId: suspended.subscriptionId,
+            at: settledAt,
+          });
+        }
       }
     }
     if (result.failed > 0) {
@@ -102,6 +135,18 @@ export class McpEventDeliveryService {
       );
     }
     return result;
+  }
+
+  private async tellSuspended(suspension: WatchHookSuspension): Promise<void> {
+    const { watchId } = suspension;
+    this.log.info(`The hook of watch ${watchId} is suspended after a day of failed deliveries`);
+    try {
+      await this.deps.onWatchHookSuspended?.(suspension);
+    } catch (error) {
+      this.log.warn(
+        `Could not tell the owner that the hook of watch ${watchId} is suspended: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   private async send(delivery: ClaimedWebhookDelivery): Promise<WebhookAttemptOutcome> {
@@ -113,11 +158,31 @@ export class McpEventDeliveryService {
       this.log.warn(
         `MCP event delivery ${delivery.deliveryId} could not be sent: ${error instanceof Error ? error.message : String(error)}`,
       );
-      return { kind: "failed", failure: "connection_refused" };
+      return { kind: "failed", failure: "connection_refused", requestSent: false };
     }
   }
 
   private async post(delivery: ClaimedWebhookDelivery): Promise<WebhookAttemptOutcome> {
+    if (delivery.hook?.format === "claude_task") {
+      if (delivery.message.kind !== "event" || delivery.hook.token === undefined) {
+        return { kind: "failed", failure: "connection_refused", requestSent: false };
+      }
+      const data = delivery.message.event.data;
+      const request = claudeTaskRequest(
+        delivery.hook.token,
+        claudeTaskFiringText({
+          watchId: delivery.hook.watchId,
+          firingId: typeof data["firingId"] === "string" ? data["firingId"] : "",
+          label: typeof data["label"] === "string" ? data["label"] : null,
+          purpose: delivery.hook.purpose,
+        }),
+      );
+      return attemptOutcome(
+        await this.deps.transport.post(delivery.url, request.headers, request.body, {
+          ownerEntered: false,
+        }),
+      );
+    }
     const body = JSON.stringify(webhookBody(delivery, this.now()));
     const timestamp = Math.floor(this.now() / 1000);
     const result = await this.deps.transport.post(
@@ -136,14 +201,20 @@ export class McpEventDeliveryService {
       body,
       { ownerEntered: delivery.ownerEntered },
     );
-    if (result.ok) return { kind: "delivered" };
-    return {
-      kind: "failed",
-      failure: result.failure,
-      ...(result.status === undefined ? {} : { status: result.status }),
-      ...(result.retryAfterMs === undefined ? {} : { retryAfterMs: result.retryAfterMs }),
-    };
+    return attemptOutcome(result);
   }
+}
+
+/** A transport result in the outbox's terms. */
+function attemptOutcome(result: WebhookPostResult): WebhookAttemptOutcome {
+  if (result.ok) return { kind: "delivered" };
+  return {
+    kind: "failed",
+    failure: result.failure,
+    ...(result.status === undefined ? {} : { status: result.status }),
+    ...(result.retryAfterMs === undefined ? {} : { retryAfterMs: result.retryAfterMs }),
+    ...(result.requestSent === undefined ? {} : { requestSent: result.requestSent }),
+  };
 }
 
 /**
@@ -173,7 +244,8 @@ export interface WebhookTestResult {
 /**
  * Send one signed test of `watchId`'s event to a webhook, now, and report what
  * the receiver did. The event is shaped exactly like a firing, marked `test`,
- * with a firing id no stored firing has; nothing is logged or retried.
+ * with a firing id no stored firing has; nothing is logged or retried. A
+ * Claude task is sent a message saying it is a test, naming no firing.
  */
 export async function sendWebhookTest(
   transport: WebhookTransport,
@@ -187,6 +259,7 @@ export async function sendWebhookTest(
     now: number;
   },
 ): Promise<WebhookTestResult> {
+  if (target.hook?.format === "claude_task") return sendClaudeTaskTest(transport, target, input);
   const firingId = `${TEST_FIRING_PREFIX}${randomBytes(12).toString("base64url")}`;
   const body = JSON.stringify({
     eventId: `evt_${firingId}`,
@@ -231,6 +304,40 @@ export async function sendWebhookTest(
       body,
       { ownerEntered: target.ownerEntered },
     );
+    if (result.ok) return { host, delivered: true };
+    return {
+      host,
+      delivered: false,
+      failure: result.failure,
+      ...(result.status === undefined ? {} : { status: result.status }),
+    };
+  } catch {
+    return { host, delivered: false, failure: "connection_refused" };
+  }
+}
+
+async function sendClaudeTaskTest(
+  transport: WebhookTransport,
+  target: WebhookTestTarget,
+  input: { watchId: string; label: string | null },
+): Promise<WebhookTestResult> {
+  let host: string;
+  try {
+    host = new URL(target.url).host;
+  } catch {
+    return { host: "an unreadable address", delivered: false, failure: "connection_refused" };
+  }
+  if (target.hook?.token === undefined) {
+    return { host, delivered: false, failure: "connection_refused" };
+  }
+  const request = claudeTaskRequest(
+    target.hook.token,
+    claudeTaskTestText({ watchId: input.watchId, label: input.label }),
+  );
+  try {
+    const result = await transport.post(target.url, request.headers, request.body, {
+      ownerEntered: false,
+    });
     if (result.ok) return { host, delivered: true };
     return {
       host,

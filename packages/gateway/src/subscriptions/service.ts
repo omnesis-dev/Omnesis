@@ -5,6 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   MAX_SUBSCRIPTION_EXPIRY_MS,
   type CreateSubscriptionRequest,
+  type SubscriptionApprovalDestination,
   type SubscriptionApprovalDetail,
   type SubscriptionApprovalSummary,
   type SubscriptionDetail,
@@ -133,6 +134,14 @@ export interface SubscriptionServiceDeps {
    * for, decided or revoked. Called after the write committed.
    */
   onApprovalsChanged?: () => void;
+  /**
+   * Whether a connection's watch carries a destination its agent supplied
+   * that only the owner may confirm. Such a watch waits for the owner, never
+   * the privacy policy.
+   */
+  watchDestinationAwaitsOwner?: (watchId: string) => boolean;
+  /** The destination an agent supplied for a watch, for its approval to show. */
+  watchDestination?: (watchId: string) => SubscriptionApprovalDestination | null;
   now?: () => number;
   id?: () => string;
 }
@@ -522,6 +531,14 @@ export class SubscriptionService {
     const approvalId = subscription.approval?.id;
     if (!approvalId) return subscription;
     if (this.ownerApprovesConnectionWatch(owner)) return subscription;
+    if (
+      this.recordWatchPasses(
+        subscription.id,
+        subscription.revision,
+        this.deps.watchDestinationAwaitsOwner,
+      )
+    )
+      return subscription;
     if (!this.supportsPolicyDrivenWatches(owner)) {
       // A rolling plugin refresh updates this capability in place. Keep the
       // worklist eligible for another cheap scan so an already-pending watch
@@ -686,6 +703,20 @@ export class SubscriptionService {
       this.deps.onApprovalsChanged?.();
     }
     return resolved;
+  }
+
+  /**
+   * Whether a record's watch passes `check`: false for a record that is no
+   * Watch V2 anchor, or with no check to make.
+   */
+  private recordWatchPasses(
+    subscriptionId: string,
+    revision: number,
+    check: ((watchId: string) => boolean) | undefined,
+  ): boolean {
+    if (!check) return false;
+    const plan = getSubscriptionCompiledPlan(this.deps.db, subscriptionId, revision);
+    return plan !== null && isWatchV2Plan(plan) && check(plan.predicate.watchId);
   }
 
   /**
@@ -1152,7 +1183,22 @@ export class SubscriptionService {
     if (!approval) {
       throw new SubscriptionServiceError("not_found", "Watch approval not found.");
     }
-    return approval;
+    const deliverTo = this.destinationOf(approval);
+    return deliverTo ? { ...approval, deliverTo } : approval;
+  }
+
+  private destinationOf(
+    approval: SubscriptionApprovalDetail,
+  ): SubscriptionApprovalDestination | null {
+    if (!this.deps.watchDestination || approval.connection === null) return null;
+    const plan = getSubscriptionCompiledPlan(
+      this.deps.db,
+      approval.subscriptionId,
+      approval.revision,
+    );
+    return plan !== null && isWatchV2Plan(plan)
+      ? this.deps.watchDestination(plan.predicate.watchId)
+      : null;
   }
 
   resolveApproval(

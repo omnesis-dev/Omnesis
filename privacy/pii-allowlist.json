@@ -1789,6 +1789,11 @@
       "value": "14155550177@s.whatsapp.net",
       "paths": ["packages/providers/whatsapp/src/contact-names-rerender.test.ts"],
       "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "user@api.anthropic.com",
+      "paths": ["packages/gateway/src/mcp/events/watch-hook.test.ts"],
+      "reason": "URL userinfo the Claude task address check must refuse; not a mailbox"
     }
   ],
   "phones": [
@@ -7949,7 +7954,8 @@
         "packages/collector/src/e2e/mcp-watch-events.e2e.test.ts",
         "packages/collector/src/e2e/restart-durability.e2e.test.ts",
         "packages/collector/src/e2e/watch-agent-host.e2e.test.ts",
-        "packages/collector/src/e2e/watch-connection-delivery.e2e.test.ts"
+        "packages/collector/src/e2e/watch-connection-delivery.e2e.test.ts",
+        "packages/collector/src/e2e/watch-hooks.e2e.test.ts"
       ],
       "reason": "reviewed: invented organisation in the synthetic privacy fixtures"
     },

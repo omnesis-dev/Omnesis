@@ -14,6 +14,10 @@ import type { Db } from "../data/types.js";
  *
  * The routes are tried in order, and a firing takes the first one there is:
  *
+ * - `watch_hook`: the watch's own hook, which the owner set on the watch or
+ *   confirmed when an agent supplied it: a signed webhook, or a Claude
+ *   scheduled task. `suspended` as for a webhook, until the owner saves the
+ *   hook again.
  * - `webhook`: the keeper's own webhooks — the ones the connection registered
  *   over MCP Events, or on an agent host, the ones the agent keeping the watch
  *   registered. `host` is the receiver's host name, enough for the owner to
@@ -25,6 +29,12 @@ import type { Db } from "../data/types.js";
  * - `none`: nothing receives the firing. The owner is told instead.
  */
 export type WatchRoute =
+  | {
+      readonly kind: "watch_hook";
+      readonly format: "signed" | "claude_task";
+      readonly host: string;
+      readonly suspended: boolean;
+    }
   | { readonly kind: "webhook"; readonly host: string; readonly suspended: boolean }
   | { readonly kind: "hook"; readonly host: string; readonly suspended: boolean }
   | { readonly kind: "none" };
@@ -37,6 +47,8 @@ export interface WatchRouteEndpoint {
   readonly url: string;
   readonly dialect: string;
   readonly suspended: boolean;
+  /** How a watch hook is sent; null for every other endpoint. */
+  readonly hookFormat: "signed" | "claude_task" | null;
 }
 
 /** The route a firing takes and the endpoints it is queued to, in delivery order. */
@@ -61,12 +73,16 @@ interface EndpointRow {
   dialect: string;
   suspended_at: number | null;
   active: number;
+  hook_format: "signed" | "claude_task" | null;
 }
+
+const ENDPOINT_COLUMNS = "e.id, e.url, e.dialect, e.suspended_at, e.active, e.hook_format";
 
 /**
  * The route a connection's watch takes at `now`, and every endpoint on it.
  *
- * The keeper's own webhooks come first: every live one that receives this
+ * The watch's own hook comes first, once it is confirmed. Then the keeper's
+ * own webhooks: every live one that receives this
  * watch, a working one before a suspended one. A connection's webhook only
  * ever receives its own keeper's firings — an agent's webhook its agent's, a
  * webhook registered without an agent only the firings of watches no agent
@@ -83,9 +99,17 @@ export function connectionWatchReceivers(
     limit: number;
   },
 ): WatchRouteReceivers {
+  const watchHook = db
+    .prepare<[string, string, number, string], EndpointRow>(
+      `SELECT ${ENDPOINT_COLUMNS} ${LIVE_ENDPOINTS}
+          AND e.watch_id = ? AND e.awaiting_owner = 0
+        LIMIT 1`,
+    )
+    .get(input.grantId, WATCH_FIRED_EVENT, input.now, input.watchId);
+  if (watchHook) return { kind: "watch_hook", endpoints: [endpointOf(watchHook)] };
   const own = db
     .prepare<Array<string | number | null>, EndpointRow>(
-      `SELECT e.id, e.url, e.dialect, e.suspended_at, e.active ${LIVE_ENDPOINTS}
+      `SELECT ${ENDPOINT_COLUMNS} ${LIVE_ENDPOINTS}
           AND e.registered_by = 'client'
           AND ${hostWatchAgentSql("e")}
           AND (json_extract(e.arguments_json, '$.watchId') IS NULL
@@ -104,8 +128,8 @@ export function connectionWatchReceivers(
   if (own.length > 0) return { kind: "webhook", endpoints: own.map(endpointOf) };
   const hook = db
     .prepare<[string, string, number], EndpointRow>(
-      `SELECT e.id, e.url, e.dialect, e.suspended_at, e.active ${LIVE_ENDPOINTS}
-          AND e.registered_by = 'owner'
+      `SELECT ${ENDPOINT_COLUMNS} ${LIVE_ENDPOINTS}
+          AND e.registered_by = 'owner' AND e.watch_id IS NULL
         ${ROUTE_ORDER}
         LIMIT 1`,
     )
@@ -120,6 +144,7 @@ function endpointOf(row: EndpointRow): WatchRouteEndpoint {
     url: row.url,
     dialect: row.dialect,
     suspended: row.suspended_at !== null || row.active === 0,
+    hookFormat: row.hook_format,
   };
 }
 
@@ -140,6 +165,14 @@ export function connectionWatchRoute(
   const receivers = connectionWatchReceivers(db, { ...input, limit: 1 });
   const [first] = receivers.endpoints;
   if (receivers.kind === "none" || !first) return { kind: "none" };
+  if (receivers.kind === "watch_hook") {
+    return {
+      kind: "watch_hook",
+      format: first.hookFormat ?? "signed",
+      host: hostOf(first.url),
+      suspended: first.suspended,
+    };
+  }
   return { kind: receivers.kind, host: hostOf(first.url), suspended: first.suspended };
 }
 
@@ -154,6 +187,15 @@ function hostOf(url: string): string {
 /** One sentence naming a route, for a tool answer or the owner. */
 export function describeWatchRoute(route: WatchRoute): string {
   switch (route.kind) {
+    case "watch_hook": {
+      const what =
+        route.format === "claude_task"
+          ? "the Claude scheduled task the owner confirmed for this watch"
+          : `the hook at ${route.host} the owner set on this watch`;
+      return route.suspended
+        ? `Firings go to ${what}, which is suspended after a day of failed deliveries until the owner saves it again in Omnesis.`
+        : `Firings go to ${what}.`;
+    }
     case "webhook":
       return route.suspended
         ? `Firings go to the webhook at ${route.host}, which is suspended after a day of failed deliveries; subscribe again to resume it.`

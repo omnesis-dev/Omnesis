@@ -272,12 +272,14 @@ import { sweepCollapsedCandidates } from "./scheduler/tasks/backfill-helpers.js"
 import { DERIVATION_STAGES, type DerivationStage } from "./domain/DocumentDerivation.js";
 import { subscribeDerivationNudge } from "./scheduler/tasks/derivation-nudge.js";
 import { SubscriptionDeliveryService } from "./subscriptions/delivery.js";
+import { claudeTaskTriggerOrigin } from "./mcp/events/claude-task.js";
 import { McpEventDeliveryService, sendWebhookTest } from "./mcp/events/delivery-service.js";
 import {
   FiringFollowUpService,
+  notifyWatchHookSuspended,
   notifyWatchWithoutRoute,
 } from "./subscriptions/firing-follow-up.js";
-import { webhookTestTargets } from "./mcp/events/store.js";
+import { webhookDeliveryTimingFromEnv, webhookTestTargets } from "./mcp/events/store.js";
 import {
   createWebhookTransport,
   trustedCallbackOriginsFromEnv,
@@ -2757,6 +2759,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       onCreatedWithoutRoute: (watchId) => notifyWatchWithoutRoute(pushBroadcaster, watchId),
       enabled: () => labFeatureEnabled(db, "watches"),
       compiles: compilesInFlight,
+      claudeTaskOrigin: claudeTaskTriggerOrigin(),
     });
     watchV2RouteDeps = {
       enabled: () => labFeatureEnabled(db, "watches"),
@@ -4216,6 +4219,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     sweepRevokedConnections: () =>
       connectionWatches?.sweepRevokedConnections() ?? Promise.resolve(0),
     sweepIntervalMs: optionalEnvInt("OMNESIS_MCP_EVENTS_SWEEP_INTERVAL_MS"),
+    timing: webhookDeliveryTimingFromEnv(process.env) ?? undefined,
+    onWatchHookSuspended: (suspension) => notifyWatchHookSuspended(pushBroadcaster, suspension),
     log: log.child("mcp-events"),
   });
   const mcpEventDeliveriesBundle = createMcpEventDeliveriesTask(

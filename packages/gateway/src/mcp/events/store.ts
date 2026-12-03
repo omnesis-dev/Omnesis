@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { recordConnectionEventSettled } from "../../subscriptions/store-firing-delivery.js";
+import {
+  recordConnectionEventSettled,
+  recordFiringHandled,
+} from "../../subscriptions/store-firing-delivery.js";
 import {
   hostWatchAgentColumns,
   hostWatchAgentOfColumns,
@@ -52,6 +55,55 @@ export const SUSPEND_AFTER_MS = 24 * 60 * 60_000;
 export const DROP_SUSPENDED_AFTER_MS = 7 * 24 * 60 * 60_000;
 /** How long an old secret keeps signing after rotation. */
 export const SECRET_ROTATION_GRACE_MS = 24 * 60 * 60_000;
+/**
+ * The waits between the tries of one message to a watch's own hook: eight
+ * tries over about a day (the waits sum to 23 h 36 min). A hook the owner set
+ * up is worth more patience than an agent's webhook, which an agent refreshes
+ * and re-subscribes; a receiver that is down overnight still gets the firing.
+ */
+export const WATCH_HOOK_RETRY_DELAYS_MS: readonly number[] = [
+  60_000,
+  5 * 60_000,
+  30 * 60_000,
+  2 * 60 * 60_000,
+  5 * 60 * 60_000,
+  8 * 60 * 60_000,
+  8 * 60 * 60_000,
+];
+
+/**
+ * The timing the outbox settles by. The defaults are the constants above; a
+ * test gateway shortens them at start so a day of failures fits in a test.
+ */
+export interface WebhookDeliveryTiming {
+  suspendAfterMs: number;
+  watchHookRetryDelaysMs: readonly number[];
+}
+
+export const DEFAULT_WEBHOOK_DELIVERY_TIMING: WebhookDeliveryTiming = {
+  suspendAfterMs: SUSPEND_AFTER_MS,
+  watchHookRetryDelaysMs: WATCH_HOOK_RETRY_DELAYS_MS,
+};
+
+/**
+ * The timing a test gateway names at start, or null for the defaults:
+ * `OMNESIS_TEST_MCP_EVENTS_SUSPEND_AFTER_MS` and
+ * `OMNESIS_TEST_MCP_EVENTS_HOOK_RETRY_DELAYS_MS`, a comma-separated list of
+ * delays. A value that does not parse is ignored.
+ */
+export function webhookDeliveryTimingFromEnv(env: NodeJS.ProcessEnv): WebhookDeliveryTiming | null {
+  const suspendRaw = env.OMNESIS_TEST_MCP_EVENTS_SUSPEND_AFTER_MS?.trim();
+  const delaysRaw = env.OMNESIS_TEST_MCP_EVENTS_HOOK_RETRY_DELAYS_MS?.trim();
+  const suspend = suspendRaw ? Number(suspendRaw) : Number.NaN;
+  const delays = delaysRaw ? delaysRaw.split(",").map((part) => Number(part.trim())) : [];
+  const delaysValid = delays.length > 0 && delays.every((d) => Number.isInteger(d) && d >= 0);
+  const suspendValid = Number.isInteger(suspend) && suspend > 0;
+  if (!suspendValid && !delaysValid) return null;
+  return {
+    suspendAfterMs: suspendValid ? suspend : SUSPEND_AFTER_MS,
+    watchHookRetryDelaysMs: delaysValid ? delays : WATCH_HOOK_RETRY_DELAYS_MS,
+  };
+}
 
 export interface Position {
   sequence: number;
@@ -472,14 +524,27 @@ export function cancelOpenWebhookDeliveries(
   }
 }
 
+/** What a watch's own hook needs to send a firing, beside the endpoint itself. */
+export interface WatchHookTarget {
+  format: "signed" | "claude_task";
+  watchId: string;
+  /** The watch's purpose, which a Claude task's message names. */
+  purpose: string | null;
+  /** A Claude task's bearer token; absent for a signed hook. */
+  token?: string;
+}
+
 /** A message ready to sign and POST. */
 export interface ClaimedWebhookDelivery {
   deliveryId: string;
   subscriptionId: string;
   url: string;
-  /** Whether the owner set this address, as a connection's hook, rather than the app. */
+  /** Whether the owner typed this address, as a hook, rather than an app or a Claude task naming it. */
   ownerEntered: boolean;
+  /** The signing secrets; empty for a Claude task, which is sent its token instead. */
   secrets: string[];
+  /** Set when the endpoint is a watch's own hook. */
+  hook: WatchHookTarget | null;
   dialect: EventsDialect;
   webhookId: string;
   attempts: number;
@@ -527,11 +592,15 @@ export function claimWebhookDeliveries(
           dialect: EventsDialect;
           access_grant_id: string;
           registered_by: "client" | "owner";
+          watch_id: string | null;
+          hook_format: "signed" | "claude_task" | null;
+          arguments_json: string;
         }
       >(
         `SELECT d.id, d.event_subscription_id, d.event_sequence, d.kind, d.webhook_id,
                 d.control_json, d.attempts, s.url, s.secret, s.previous_secret,
-                s.secret_rotated_at, s.dialect, s.access_grant_id, s.registered_by
+                s.secret_rotated_at, s.dialect, s.access_grant_id, s.registered_by,
+                s.watch_id, s.hook_format, s.arguments_json
            FROM mcp_event_deliveries d
            JOIN mcp_event_subscriptions s ON s.id = d.event_subscription_id
           WHERE ((d.status = 'pending' AND d.next_attempt_at <= ?)
@@ -550,7 +619,8 @@ export function claimWebhookDeliveries(
     const claimed: ClaimedWebhookDelivery[] = [];
     for (const row of rows) {
       if (row.kind === "event" && !grantIsLive(db, row.access_grant_id, input.now)) continue;
-      const secrets = signingSecrets(row, input.now);
+      const hook = watchHookOf(row);
+      const secrets = hook?.format === "claude_task" ? [] : signingSecrets(row, input.now);
       let message: ClaimedWebhookDelivery["message"];
       if (row.kind === "event") {
         const event = db
@@ -576,8 +646,9 @@ export function claimWebhookDeliveries(
         deliveryId: row.id,
         subscriptionId: row.event_subscription_id,
         url: row.url,
-        ownerEntered: row.registered_by === "owner",
+        ownerEntered: row.registered_by === "owner" && hook?.format !== "claude_task",
         secrets,
+        hook,
         dialect: row.dialect,
         webhookId: row.webhook_id,
         attempts: row.attempts + 1,
@@ -592,9 +663,11 @@ export function claimWebhookDeliveries(
 export interface WebhookTestTarget {
   subscriptionId: string;
   url: string;
-  /** Whether the owner set this address, as a connection's hook. */
+  /** Whether the owner typed this address, as a hook. */
   ownerEntered: boolean;
   secrets: string[];
+  /** Set when the endpoint is a watch's own hook. */
+  hook: WatchHookTarget | null;
   /** The safe-to-persist position the test carries, so a receiver that stores it skips nothing. */
   cursor: number;
 }
@@ -635,20 +708,49 @@ export function webhookTestTarget(
         previous_secret: string | null;
         secret_rotated_at: number | null;
         registered_by: "client" | "owner";
+        watch_id: string | null;
+        hook_format: "signed" | "claude_task" | null;
+        arguments_json: string;
       }
     >(
-      `SELECT id, url, secret, previous_secret, secret_rotated_at, registered_by
+      `SELECT id, url, secret, previous_secret, secret_rotated_at, registered_by,
+              watch_id, hook_format, arguments_json
          FROM mcp_event_subscriptions
         WHERE id = ? AND access_grant_id = ? AND terminated_at IS NULL`,
     )
     .get(subscriptionId, grantId);
   if (!row) return null;
+  const hook = watchHookOf(row);
   return {
     subscriptionId: row.id,
     url: row.url,
-    ownerEntered: row.registered_by === "owner",
-    secrets: signingSecrets(row, now),
+    ownerEntered: row.registered_by === "owner" && hook?.format !== "claude_task",
+    secrets: hook?.format === "claude_task" ? [] : signingSecrets(row, now),
+    hook,
     cursor: watermarkOf(db, row.id, grantId),
+  };
+}
+
+/** A row read as a watch hook, or null for every other endpoint. */
+function watchHookOf(row: {
+  secret: string;
+  watch_id: string | null;
+  hook_format: "signed" | "claude_task" | null;
+  arguments_json: string;
+}): WatchHookTarget | null {
+  if (row.watch_id === null || row.hook_format === null) return null;
+  let purpose: string | null = null;
+  try {
+    const parsed = JSON.parse(row.arguments_json) as { purpose?: unknown };
+    if (typeof parsed.purpose === "string") purpose = parsed.purpose;
+  } catch {
+    // A row whose arguments are unreadable names no purpose.
+  }
+  return {
+    format: row.hook_format,
+    watchId: row.watch_id,
+    purpose,
+    ...(row.hook_format === "claude_task" ? { token: row.secret } : {}),
   };
 }
 
@@ -737,7 +839,18 @@ function dropLongSuspended(db: Db, now: number): void {
 
 export type WebhookAttemptOutcome =
   | { kind: "delivered" }
-  | { kind: "failed"; failure: CallbackFailure; status?: number; retryAfterMs?: number };
+  | {
+      kind: "failed";
+      failure: CallbackFailure;
+      status?: number;
+      retryAfterMs?: number;
+      /**
+       * False when the request never left: the address did not resolve, the
+       * connection or its TLS handshake failed, before anything was sent.
+       * Absent when that is not known, which counts as sent.
+       */
+      requestSent?: boolean;
+    };
 
 /**
  * How long to wait before the next try of a message that failed on its
@@ -751,6 +864,40 @@ export function retryDelay(attempts: number, retryAfterMs?: number): number {
   return Math.min(Math.max(retryAfterMs, planned), planned * 2);
 }
 
+/**
+ * How long to wait before the next try of a message to a watch's hook that
+ * failed on its `attempts`-th try: the hook schedule's wait, or the
+ * receiver's `Retry-After`, kept between that wait and twice it as
+ * {@link retryDelay} keeps it.
+ */
+export function watchHookRetryDelay(
+  attempts: number,
+  retryAfterMs: number | undefined,
+  delays: readonly number[] = WATCH_HOOK_RETRY_DELAYS_MS,
+): number {
+  const planned = delays[Math.min(attempts, delays.length) - 1] ?? delays[delays.length - 1] ?? 0;
+  if (retryAfterMs === undefined) return planned;
+  return Math.min(Math.max(retryAfterMs, planned), planned * 2);
+}
+
+/**
+ * Whether a failed try to fire a Claude task is tried again: only a 429,
+ * which asks for exactly that, or a request that never left. Any other
+ * failure may have started the task already, and firing it twice would run
+ * it twice, so the firing is given up on and the owner told.
+ */
+export function claudeTaskRetries(outcome: Extract<WebhookAttemptOutcome, { kind: "failed" }>) {
+  return outcome.status === 429 || outcome.requestSent === false;
+}
+
+/** A hook whose deliveries a settle just suspended, so its owner can be told. */
+export interface SuspendedWebhook {
+  subscriptionId: string;
+  grantId: string;
+  /** The watch, when the endpoint is a watch's own hook. */
+  watchId: string | null;
+}
+
 /** Record what one POST did: acknowledged, retried later, or given up on. */
 export function settleWebhookDelivery(
   db: Db,
@@ -760,9 +907,11 @@ export function settleWebhookDelivery(
     attempts: number;
     outcome: WebhookAttemptOutcome;
     now: number;
+    timing?: WebhookDeliveryTiming;
   },
-): void {
-  db.transaction(() => {
+): { suspended: SuspendedWebhook | null } {
+  const timing = input.timing ?? DEFAULT_WEBHOOK_DELIVERY_TIMING;
+  return db.transaction((): { suspended: SuspendedWebhook | null } => {
     const row = db
       .prepare<
         [string, number],
@@ -772,13 +921,20 @@ export function settleWebhookDelivery(
           attempts: number;
           first_attempt_at: number | null;
           kind: string;
+          access_grant_id: string;
+          watch_id: string | null;
+          hook_format: "signed" | "claude_task" | null;
         }
       >(
-        `SELECT event_subscription_id, event_sequence, attempts, first_attempt_at, kind
-           FROM mcp_event_deliveries WHERE id = ? AND status = 'claimed' AND attempts = ?`,
+        `SELECT d.event_subscription_id, d.event_sequence, d.attempts, d.first_attempt_at, d.kind,
+                s.access_grant_id, s.watch_id, s.hook_format
+           FROM mcp_event_deliveries d
+           JOIN mcp_event_subscriptions s ON s.id = d.event_subscription_id
+          WHERE d.id = ? AND d.status = 'claimed' AND d.attempts = ?`,
       )
       .get(input.deliveryId, input.attempts);
-    if (!row) return;
+    if (!row) return { suspended: null };
+    const hookFormat = row.watch_id === null ? null : row.hook_format;
     if (input.outcome.kind === "delivered") {
       db.prepare(
         "UPDATE mcp_event_deliveries SET status = 'delivered', settled_at = ?, last_error = NULL WHERE id = ?",
@@ -789,6 +945,16 @@ export function settleWebhookDelivery(
           delivered: true,
           now: input.now,
         });
+        // A signed hook is one the owner set up, so its 2xx is the firing
+        // handled; nothing more is expected of the receiver.
+        if (hookFormat === "signed") {
+          const firing = db
+            .prepare<[number], { firing_id: string }>(
+              "SELECT firing_id FROM mcp_events WHERE sequence = ?",
+            )
+            .get(row.event_sequence);
+          if (firing) recordFiringHandled(db, firing.firing_id, input.now);
+        }
       }
       db.prepare(
         `UPDATE mcp_event_subscriptions
@@ -796,14 +962,18 @@ export function settleWebhookDelivery(
                 last_failure_at = NULL, updated_at = ?
           WHERE id = ?`,
       ).run(input.now, input.now, row.event_subscription_id);
-      return;
+      return { suspended: null };
     }
     const { failure, status } = input.outcome;
-    const permanent = status === 410 || status === 413;
+    const refusedOnPurpose = status === 410 || status === 413;
+    const notRetried =
+      refusedOnPurpose || (hookFormat === "claude_task" && !claudeTaskRetries(input.outcome));
     const exhausted =
-      row.attempts >= MAX_DELIVERY_ATTEMPTS ||
-      input.now - (row.first_attempt_at ?? input.now) >= DELIVERY_RETRY_WINDOW_MS;
-    if (permanent || exhausted || row.kind === "terminated") {
+      hookFormat !== null
+        ? row.attempts > timing.watchHookRetryDelaysMs.length
+        : row.attempts >= MAX_DELIVERY_ATTEMPTS ||
+          input.now - (row.first_attempt_at ?? input.now) >= DELIVERY_RETRY_WINDOW_MS;
+    if (notRetried || exhausted || row.kind === "terminated") {
       db.prepare(
         "UPDATE mcp_event_deliveries SET status = 'abandoned', settled_at = ?, last_error = ? WHERE id = ?",
       ).run(input.now, failure, input.deliveryId);
@@ -815,7 +985,14 @@ export function settleWebhookDelivery(
         });
       }
     } else {
-      const backoff = retryDelay(row.attempts, input.outcome.retryAfterMs);
+      const backoff =
+        hookFormat !== null
+          ? watchHookRetryDelay(
+              row.attempts,
+              input.outcome.retryAfterMs,
+              timing.watchHookRetryDelaysMs,
+            )
+          : retryDelay(row.attempts, input.outcome.retryAfterMs);
       db.prepare(
         `UPDATE mcp_event_deliveries
             SET status = 'pending', next_attempt_at = ?, claim_expires_at = NULL, last_error = ?
@@ -824,7 +1001,7 @@ export function settleWebhookDelivery(
     }
     // The endpoint refusing one message on purpose (410, 413) says nothing
     // about whether it is healthy.
-    if (permanent) return;
+    if (refusedOnPurpose) return { suspended: null };
     // A failure streak is failures no more than a day apart. A webhook whose
     // streak has lasted a day stops being tried until the client refreshes it.
     db.prepare(
@@ -837,16 +1014,33 @@ export function settleWebhookDelivery(
         WHERE id = ?`,
     ).run(
       failure,
-      input.now - SUSPEND_AFTER_MS,
+      input.now - timing.suspendAfterMs,
       input.now,
       input.now,
       input.now,
       row.event_subscription_id,
     );
-    db.prepare(
-      `UPDATE mcp_event_subscriptions SET active = 0, suspended_at = ?, updated_at = ?
-        WHERE id = ? AND active = 1 AND failed_since <= ?`,
-    ).run(input.now, input.now, row.event_subscription_id, input.now - SUSPEND_AFTER_MS);
+    const suspended = db
+      .prepare(
+        `UPDATE mcp_event_subscriptions SET active = 0, suspended_at = ?, updated_at = ?
+          WHERE id = ? AND active = 1 AND failed_since <= ?`,
+      )
+      .run(
+        input.now,
+        input.now,
+        row.event_subscription_id,
+        input.now - timing.suspendAfterMs,
+      ).changes;
+    return {
+      suspended:
+        suspended > 0
+          ? {
+              subscriptionId: row.event_subscription_id,
+              grantId: row.access_grant_id,
+              watchId: row.watch_id,
+            }
+          : null,
+    };
   })();
 }
 

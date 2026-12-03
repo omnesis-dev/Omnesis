@@ -216,13 +216,18 @@ import {
 } from "../subscriptions/store-firing-delivery.js";
 import { removeConnectionHook, setConnectionHook } from "../mcp/events/connection-hook.js";
 import {
+  confirmWatchHook,
+  proposeWatchHook,
+  removeWatchHook,
+  setWatchHook,
+} from "../mcp/events/watch-hook.js";
+import {
   claimWebhookDeliveries,
   pruneMcpEvents,
   settleWebhookDelivery,
   subscribeWebhook,
   unsubscribeWebhook,
   type ClaimedWebhookDelivery,
-  type WebhookAttemptOutcome,
   type WebhookSubscribeInput,
   type WebhookSubscribeResult,
 } from "../mcp/events/store.js";
@@ -1958,12 +1963,18 @@ export const writerHandlers = {
     setConnectionHook(db, input),
   "mcpEvents.removeConnectionHook": (db: Db, input: Parameters<typeof removeConnectionHook>[1]) =>
     removeConnectionHook(db, input),
+  "mcpEvents.setWatchHook": (db: Db, input: Parameters<typeof setWatchHook>[1]) =>
+    setWatchHook(db, input),
+  "mcpEvents.proposeWatchHook": (db: Db, input: Parameters<typeof proposeWatchHook>[1]) =>
+    proposeWatchHook(db, input),
+  "mcpEvents.confirmWatchHook": (db: Db, input: Parameters<typeof confirmWatchHook>[1]) =>
+    confirmWatchHook(db, input),
+  "mcpEvents.removeWatchHook": (db: Db, input: Parameters<typeof removeWatchHook>[1]) =>
+    removeWatchHook(db, input),
   "mcpEvents.claim": (db: Db, input: { now: number; limit: number }): ClaimedWebhookDelivery[] =>
     claimWebhookDeliveries(db, input),
-  "mcpEvents.settle": (
-    db: Db,
-    input: { deliveryId: string; attempts: number; outcome: WebhookAttemptOutcome; now: number },
-  ) => settleWebhookDelivery(db, input),
+  "mcpEvents.settle": (db: Db, input: Parameters<typeof settleWebhookDelivery>[1]) =>
+    settleWebhookDelivery(db, input),
   "mcpEvents.prune": (db: Db, input: { now: number; limit: number }) => pruneMcpEvents(db, input),
   "subscriptions.claimFiringFollowUps": (db: Db, input: { now: number; limit: number }) =>
     claimFiringFollowUps(db, input),

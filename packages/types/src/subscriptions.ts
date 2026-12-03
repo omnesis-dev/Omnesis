@@ -316,6 +316,22 @@ export interface SubscriptionApprovalSummary {
   resolvedBy: "policy" | "owner" | "operator" | null;
 }
 
+/**
+ * A destination an agent supplied for its watch, which the owner confirms
+ * when approving it: a Claude scheduled task. Never its token.
+ */
+export interface SubscriptionApprovalDestination {
+  kind: "claude_task";
+  /** The watch the task is the destination of, which confirming it addresses. */
+  watchId: string;
+  /** The task's trigger id, as Claude shows it. */
+  triggerId: string;
+  /** Whether it still waits for the owner to confirm it. */
+  awaitingOwner: boolean;
+  /** The connection allowed to ask Omnesis about the watch's firings. */
+  askGrantId: string | null;
+}
+
 /** Trusted approval detail. It still omits the private compiled plan. */
 export interface SubscriptionApprovalDetail extends SubscriptionApprovalSummary {
   condition: SubscriptionCondition;
@@ -337,6 +353,8 @@ export interface SubscriptionApprovalDetail extends SubscriptionApprovalSummary 
    * owner approves without one, or one whose review failed.
    */
   privacyReview: PrivacyReviewRecord | null;
+  /** Where an agent asked for the watch's firings to go, when it named a destination. */
+  deliverTo?: SubscriptionApprovalDestination;
 }
 
 export interface SubscriptionFiringSummary {

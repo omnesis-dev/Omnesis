@@ -46,6 +46,7 @@ describe("the webhook transport", () => {
     expect(await privateHttps.post("https://hooks.example.com/x", {}, "{}")).toEqual({
       ok: false,
       failure: "connection_refused",
+      requestSent: false,
     });
     expect(received).toHaveLength(0);
   });
@@ -64,6 +65,7 @@ describe("the webhook transport", () => {
     expect(await loopback.post(`${origin}/hook`, {}, "{}")).toEqual({
       ok: false,
       failure: "connection_refused",
+      requestSent: false,
     });
     expect(await loopback.post(`${origin}/hook`, {}, "{}", { ownerEntered: true })).toMatchObject({
       ok: true,
@@ -77,7 +79,7 @@ describe("the webhook transport", () => {
     });
     expect(
       await publicHost.post("http://hooks.example.com/x", {}, "{}", { ownerEntered: true }),
-    ).toEqual({ ok: false, failure: "connection_refused" });
+    ).toEqual({ ok: false, failure: "connection_refused", requestSent: false });
     expect(received).toHaveLength(1);
   });
 
@@ -137,9 +139,11 @@ describe("the webhook transport", () => {
       // Never answers.
     });
     const transport = createWebhookTransport({ trustedOrigins: new Set([origin]), timeoutMs: 100 });
+    // The connection was made, so the request may have reached the receiver.
     expect(await transport.post(`${origin}/hook`, {}, "{}")).toEqual({
       ok: false,
       failure: "timeout",
+      requestSent: true,
     });
   });
 

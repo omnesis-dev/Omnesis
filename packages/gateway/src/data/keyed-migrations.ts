@@ -27,6 +27,7 @@ import { addRealtimeCallingLabFeature } from "../lab/store.js";
 import { migrateMcpWatchEvents } from "./migration-mcp-watch-events.js";
 import { migrateWatchFiringDelivery } from "./migration-watch-firing-delivery.js";
 import { addWatchAgentHostColumns } from "./migration-watch-agent-hosts.js";
+import { addWatchHookColumns } from "./migration-watch-hooks.js";
 import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
 import type { Db } from "./types.js";
 
@@ -152,6 +153,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
       "record the agent host agent that keeps each connection watch, and the connection's own hook",
     invalidatesSourceCursors: false,
     up: addWatchAgentHostColumns,
+  },
+  {
+    key: "2026-12-03-watch-hooks",
+    description: "let a watch deliver to its own hook: a signed webhook or a Claude scheduled task",
+    invalidatesSourceCursors: false,
+    up: addWatchHookColumns,
   },
 ];
 

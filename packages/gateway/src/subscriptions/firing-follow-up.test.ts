@@ -2,7 +2,11 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, expect, it, vi } from "vitest";
-import { FiringFollowUpService, notifyWatchWithoutRoute } from "./firing-follow-up.js";
+import {
+  FiringFollowUpService,
+  notifyWatchHookSuspended,
+  notifyWatchWithoutRoute,
+} from "./firing-follow-up.js";
 import type { FiringFollowUp } from "./store-firing-delivery.js";
 import type { Db } from "../data/types.js";
 
@@ -105,5 +109,20 @@ describe("a watch created with nowhere to go", () => {
       undefined,
       { idempotencyKey: "watch-route:watch-1" },
     );
+  });
+});
+
+describe("a watch's hook suspended after a day of failures", () => {
+  it("tells the owner once per suspension, naming only the watch", async () => {
+    const publish = vi.fn().mockResolvedValue(undefined);
+    await notifyWatchHookSuspended({ publish } as never, {
+      watchId: "watch-1",
+      hookId: "whook_1",
+      at: 1_800_000_000_000,
+    });
+    const [message, targets, options] = publish.mock.calls[0]!;
+    expect(message).toMatchObject({ kind: "watch", data: { watchId: "watch-1" } });
+    expect(targets).toBeUndefined();
+    expect(options).toEqual({ idempotencyKey: "watch-hook-suspended:whook_1:1800000000000" });
   });
 });

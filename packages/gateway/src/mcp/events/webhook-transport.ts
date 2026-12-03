@@ -57,7 +57,19 @@ const MAX_RESPONSE_BYTES = 64 * 1024;
 
 export type WebhookPostResult =
   | { ok: true; status: number; body: Buffer }
-  | { ok: false; failure: CallbackFailure; status?: number; retryAfterMs?: number };
+  | {
+      ok: false;
+      failure: CallbackFailure;
+      status?: number;
+      retryAfterMs?: number;
+      /**
+       * Whether the request may have reached the receiver: false only when it
+       * never left — the address was refused or did not resolve, or the
+       * connection or its TLS handshake failed before anything was written.
+       * Absent counts as sent.
+       */
+      requestSent?: boolean;
+    };
 
 /** Whose address a POST goes to. */
 export interface WebhookAddressOptions {
@@ -121,7 +133,7 @@ export function createWebhookTransport(options: WebhookTransportOptions = {}): W
     async post(value, headers, body, options) {
       const ownerEntered = options?.ownerEntered === true;
       const url = parse(value, ownerEntered);
-      if (!url) return { ok: false, failure: "connection_refused" };
+      if (!url) return { ok: false, failure: "connection_refused", requestSent: false };
       let addresses: ResolvedAddress[];
       try {
         addresses = await withDeadline(resolve(url.hostname), DNS_TIMEOUT_MS);
@@ -129,6 +141,7 @@ export function createWebhookTransport(options: WebhookTransportOptions = {}): W
         return {
           ok: false,
           failure: error instanceof DeadlineError ? "timeout" : "connection_refused",
+          requestSent: false,
         };
       }
       if (ownerEntered) {
@@ -137,13 +150,13 @@ export function createWebhookTransport(options: WebhookTransportOptions = {}): W
           !trusted.has(url.origin) &&
           addresses.some((address) => allPubliclyRoutable([address]))
         ) {
-          return { ok: false, failure: "connection_refused" };
+          return { ok: false, failure: "connection_refused", requestSent: false };
         }
       } else if (!trusted.has(url.origin) && !allPubliclyRoutable(addresses)) {
-        return { ok: false, failure: "connection_refused" };
+        return { ok: false, failure: "connection_refused", requestSent: false };
       }
       const address = addresses[0];
-      if (!address) return { ok: false, failure: "connection_refused" };
+      if (!address) return { ok: false, failure: "connection_refused", requestSent: false };
       return send(url, address, headers, body, timeoutMs);
     },
   };
@@ -158,6 +171,10 @@ function send(
 ): Promise<WebhookPostResult> {
   return new Promise((resolve) => {
     let settled = false;
+    // Set once a connection is up (and, for HTTPS, its handshake done): from
+    // then on the request may have been written. A reused connection is up
+    // already.
+    let connected = false;
     const finish = (result: WebhookPostResult): void => {
       if (settled) return;
       settled = true;
@@ -186,7 +203,9 @@ function send(
           size += chunk.byteLength;
           if (size <= MAX_RESPONSE_BYTES) chunks.push(chunk);
         });
-        response.once("error", () => finish({ ok: false, failure: "connection_refused", status }));
+        response.once("error", () =>
+          finish({ ok: false, failure: "connection_refused", status, requestSent: true }),
+        );
         response.on("end", () => {
           if (status >= 200 && status < 300) {
             finish({ ok: true, status, body: Buffer.concat(chunks) });
@@ -201,18 +220,24 @@ function send(
               ok: false,
               failure: status >= 500 ? "http_5xx" : "http_4xx",
               status,
+              requestSent: true,
               ...(retryAfterMs === null ? {} : { retryAfterMs }),
             });
           }
         });
       },
     );
+    req.once("socket", (socket) => {
+      const ready = url.protocol === "https:" ? "secureConnect" : "connect";
+      if (!socket.connecting) connected = true;
+      else socket.once(ready, () => (connected = true));
+    });
     const deadline = setTimeout(() => {
       req.destroy();
-      finish({ ok: false, failure: "timeout" });
+      finish({ ok: false, failure: "timeout", requestSent: connected });
     }, timeoutMs);
     req.once("error", (error: NodeJS.ErrnoException) =>
-      finish({ ok: false, failure: classify(error) }),
+      finish({ ok: false, failure: classify(error), requestSent: connected }),
     );
     req.end(payload);
   });

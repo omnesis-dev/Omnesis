@@ -22,6 +22,12 @@ import { createAccessLevel } from "../access/store-levels.js";
 import { setHostAgentGrant, setHostIdentityBinding } from "../access/store-host-identity.js";
 import { setLabFlag } from "../lab/store.js";
 import { setConnectionHook } from "../mcp/events/connection-hook.js";
+import {
+  confirmWatchHook,
+  getWatchHook,
+  setWatchHook,
+  watchHookApprovalDestination,
+} from "../mcp/events/watch-hook.js";
 import { directWriteGate } from "../write-gate.js";
 import { authorWatch, retireAuthoredWatch, type AuthorWatchDeps } from "../watch/authoring.js";
 import { createWakeAnchors, wakeDelivery, type WakeAnchors } from "../watch/anchors.js";
@@ -112,7 +118,7 @@ function seedConnection(
   db: Db,
   grantId: string,
   name: string,
-  rules: { watches?: boolean; answer?: boolean } = {},
+  rules: { watches?: boolean | "policy"; answer?: boolean } = {},
 ): ConnectionCaller {
   const principalId = `principal-${grantId}`;
   db.prepare(
@@ -128,7 +134,7 @@ function seedConnection(
       `INSERT INTO access_grant_capabilities
          (grant_id, capability, source_mode, source_ids, release_mode, policy_family_id, watches)
        VALUES (?, 'answer', 'all', '[]', 'unreviewed', NULL, ?)`,
-    ).run(grantId, (rules.watches ?? true) ? "ask" : "off");
+    ).run(grantId, rules.watches === "policy" ? "policy" : (rules.watches ?? true) ? "ask" : "off");
   }
   return { grantId, principalId, credentialId: `credential-${grantId}`, connectionName: name };
 }
@@ -215,6 +221,8 @@ function setup(): Harness {
     },
     now: () => harness.now,
     id: () => `fictional-${++sequence}`,
+    watchDestinationAwaitsOwner: (watchId) => harness.service.destinationAwaitsOwner(watchId),
+    watchDestination: (watchId) => watchHookApprovalDestination(db, watchId, harness.now),
     reviewWatchExistence: () =>
       Promise.resolve({
         decision: harness.verdict,
@@ -1438,5 +1446,137 @@ describe("watches kept by the agents of an agent host", () => {
       .filter((row) => row.kind === "event")
       .map((row) => row.event_subscription_id);
     expect(byEndpoint.sort()).toEqual(["ep-a", hookId].sort());
+  });
+});
+
+describe("a watch delivered to a Claude task", () => {
+  const TRIGGER = "https://api.anthropic.com/v1/claude_code/routines/trig_01ConnTask/fire";
+  const TOKEN = "sk-example-connection-token-0123456789";
+  let h: Harness;
+  let maya: ConnectionCaller;
+  let jamie: ConnectionCaller;
+
+  beforeEach(() => {
+    h = setup();
+    maya = seedConnection(h.db, "grant-maya", "Maya's assistant", { watches: "policy" });
+    jamie = seedConnection(h.db, "grant-jamie", "Jamie's assistant");
+  });
+  afterEach(() => h.db.close());
+
+  it("refuses a destination that is not a Claude task's trigger address, or a bad token", async () => {
+    await expect(
+      h.service.create(maya, {
+        condition: "A fictional invoice arrives.",
+        idempotencyKey: "k",
+        deliverTo: { kind: "claude_task", url: "https://hooks.example.com/fire", token: TOKEN },
+      }),
+    ).rejects.toMatchObject({ code: "invalid" });
+    await expect(
+      h.service.create(maya, {
+        condition: "A fictional invoice arrives.",
+        idempotencyKey: "k",
+        deliverTo: { kind: "claude_task", url: TRIGGER, token: "short" },
+      }),
+    ).rejects.toMatchObject({ code: "invalid" });
+    expect(h.compileCalls).toBe(0);
+  });
+
+  it("waits for the owner, though the policy would allow it, and names the task but never its token", async () => {
+    h.verdict = "allow";
+    const plain = await h.service.create(maya, {
+      condition: "A fictional receipt arrives.",
+      idempotencyKey: "plain",
+    });
+    expect(plain.status).toBe("active");
+    expect(plain.deliverTo).toBeNull();
+
+    const view = await h.service.create(maya, {
+      condition: "A fictional invoice arrives.",
+      idempotencyKey: "task",
+      deliverTo: { kind: "claude_task", url: TRIGGER, token: TOKEN },
+    });
+    expect(view.status).toBe("pending_approval");
+    expect(view.deliverTo).toEqual({
+      kind: "claude_task",
+      triggerId: "trig_01ConnTask",
+      confirmed: false,
+    });
+    expect(JSON.stringify(view)).not.toContain(TOKEN);
+    expect(view.route.kind).not.toBe("watch_hook");
+
+    const [approval] = h.subscriptions.listApprovals().filter((a) => a.status === "pending");
+    const detail = h.subscriptions.getApproval(approval!.id);
+    expect(detail?.deliverTo).toEqual({
+      kind: "claude_task",
+      watchId: view.watchId,
+      triggerId: "trig_01ConnTask",
+      awaitingOwner: true,
+      askGrantId: "grant-maya",
+    });
+    expect(JSON.stringify(detail)).not.toContain(TOKEN);
+  });
+
+  it("lets the connection the owner chose ask about its firings, and only that one beside the watch's own", async () => {
+    const view = await createApproved(h, maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+      deliverTo: { kind: "claude_task", url: TRIGGER, token: TOKEN },
+    });
+    confirmWatchHook(h.db, {
+      watchId: view.watchId,
+      askGrantId: "grant-jamie",
+      actorTokenId: null,
+      now: h.now,
+    });
+    expect(h.service.get(maya, view.watchId)).toMatchObject({
+      route: { kind: "watch_hook", format: "claude_task" },
+      deliverTo: { triggerId: "trig_01ConnTask", confirmed: true },
+    });
+    await fire(h, view.watchId, "1");
+    const firingId = events(h, "grant-maya")[0]!.firing_id;
+
+    expect(h.service.authorizeFiringAnswer(maya, firingId)).toMatchObject({
+      watchId: view.watchId,
+    });
+    expect(h.service.authorizeFiringAnswer(jamie, firingId)).toMatchObject({
+      watchId: view.watchId,
+      ownerId: "access-grant:grant-maya",
+    });
+    const other = seedConnection(h.db, "grant-other", "Another assistant");
+    expect(() => h.service.authorizeFiringAnswer(other, firingId)).toThrow(
+      expect.objectContaining({ code: "not_found" }),
+    );
+
+    // Removing the task takes the permission with it.
+    h.db
+      .prepare("UPDATE mcp_event_subscriptions SET terminated_at = ? WHERE watch_id = ?")
+      .run(h.now, view.watchId);
+    expect(() => h.service.authorizeFiringAnswer(jamie, firingId)).toThrow(
+      expect.objectContaining({ code: "not_found" }),
+    );
+  });
+
+  it("removes the hook of a watch that is gone, whichever way it went", async () => {
+    const view = await createApproved(h, maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    setWatchHook(h.db, {
+      grantId: "grant-maya",
+      watchId: view.watchId,
+      format: "signed",
+      url: "https://receiver.example.com/omnesis",
+      secret: `whsec_${Buffer.alloc(32, 6).toString("base64")}`,
+      rotate: false,
+      purpose: null,
+      askGrantId: null,
+      actorTokenId: null,
+      now: h.now,
+    });
+    await h.service.sweepRevokedConnections();
+    expect(getWatchHook(h.db, view.watchId, h.now)).not.toBeNull();
+    h.definitions.watches.delete(view.watchId);
+    await h.service.sweepRevokedConnections();
+    expect(getWatchHook(h.db, view.watchId, h.now)).toBeNull();
   });
 });

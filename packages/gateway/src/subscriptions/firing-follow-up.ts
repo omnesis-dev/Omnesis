@@ -74,6 +74,29 @@ export async function notifyWatchWithoutRoute(
   );
 }
 
+/**
+ * Tells the owner a watch's own hook has failed for a whole day and is no
+ * longer tried. Names the watch only; the firings wait for the owner to fix
+ * the hook or remove it.
+ */
+export async function notifyWatchHookSuspended(
+  publisher: NotificationPublisher,
+  suspension: { watchId: string; hookId: string; at: number },
+): Promise<void> {
+  const { watchId } = suspension;
+  await publisher.publish(
+    {
+      kind: "watch",
+      title: "A watch's hook stopped answering",
+      body: "Its address has failed for a day, so Omnesis stopped trying it. Open the watch to fix or remove the hook.",
+      data: { watchId },
+      collapseId: `watch-hook:${watchId}`,
+    },
+    undefined,
+    { idempotencyKey: `watch-hook-suspended:${suspension.hookId}:${suspension.at}` },
+  );
+}
+
 export class FiringFollowUpService {
   private readonly log: Logger;
   private readonly now: () => number;

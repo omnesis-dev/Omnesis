@@ -203,6 +203,8 @@ import { OperatorInstructionsStore } from "./instructions/store.js";
 import { DirectMcpExecutionBoundary } from "./mcp/direct-execution-boundary.js";
 import { mountMcpWatchActivityRoutes } from "./http/routes/mcp-watch-activity.js";
 import { mountConnectionHookRoutes } from "./http/routes/connection-hooks.js";
+import { mountWatchHookRoutes } from "./http/routes/watch-hooks.js";
+import { watchHookApprovalDestination } from "./mcp/events/watch-hook.js";
 import { mountMcpStreamableRoutes, type McpHttpRuntime } from "./http/routes/mcp-streamable.js";
 import { mountOAuthAccessRoutes } from "./http/routes/oauth-access.js";
 import { mountLegacyMcpCutoverRoute } from "./http/routes/legacy-mcp-cutover.js";
@@ -2230,6 +2232,13 @@ export function createServer(
         transport: opts.mcpEventsTransport,
         isEnabled: () => labFeatureEnabled(db, "watches"),
       });
+      mountWatchHookRoutes(app, {
+        db,
+        writer: w,
+        transport: opts.mcpEventsTransport,
+        connectionWatches: opts.connectionWatches,
+        isEnabled: () => labFeatureEnabled(db, "watches"),
+      });
     }
   }
   opts?.onMcpHttpRuntime?.(mcpHttpRuntime);
@@ -2253,6 +2262,11 @@ export function createServer(
             agentDeps.privacyReviewer ?? new PrivacyReviewer({ resolveBackend: () => null }),
           ),
           onApprovalsChanged: () => portalSignals.publish("watches"),
+          // A destination an agent supplied with the watch is the owner's to
+          // confirm, so such a watch is never approved by the policy alone.
+          watchDestinationAwaitsOwner: (watchId) =>
+            opts.connectionWatches?.()?.destinationAwaitsOwner(watchId) ?? false,
+          watchDestination: (watchId) => watchHookApprovalDestination(db, watchId, Date.now()),
         })
       : undefined);
   if (subscriptionService) opts?.onSubscriptionService?.(subscriptionService);
