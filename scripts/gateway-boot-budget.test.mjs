@@ -133,6 +133,24 @@ describe("every consumer reads the shared budget", () => {
   });
 
   /**
+   * A harness collector's command socket completes its handshake with a
+   * gateway that has only just booted, so it waits on the same budget. A fixed
+   * ten-second deadline there expired while a healthy handshake was still
+   * queued behind the gateway's start-up writes.
+   */
+  it.each([
+    "packages/collector/src/e2e/synth-harness.ts",
+    "packages/collector/src/e2e/harness.ts",
+    "packages/collector/src/e2e/multi-collector-harness.ts",
+  ])("%s waits for its collector socket on the shared budget", (consumer) => {
+    const source = readFileSync(join(ROOT, consumer), "utf8");
+    const waits = source.match(/waitForCollectorSocket\(\{/g)?.length ?? 0;
+    expect(waits).toBeGreaterThan(0);
+    expect(source.match(/budgetMs: gatewayBootBudgetMs\(\)/g)?.length).toBe(waits);
+    expect(source).not.toMatch(/did not become ready within \d+ms/);
+  });
+
+  /**
    * The guard that would have caught the fifth budget. Four consumers were
    * wired and a second E2E harness was not, so the lane still died in a hook
    * on a 15-second wait nobody had noticed — found by a red lane rather than
