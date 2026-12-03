@@ -120,6 +120,7 @@ export const FOCUSED_UNIT_FILES = [
   "packages/gateway/src/disk-usage.test.ts",
   "packages/cli/src/update/source-launcher.test.ts",
   "packages/cli/src/update/build-heap.test.ts",
+  "packages/providers/whatsapp/src/factory-cleanup.test.ts",
   "packages/agent/src/codex-private-state.test.ts",
   "packages/platform/src/windows-private-traversal.windows.test.ts",
   "packages/agent/src/codex-runtime-pool.test.ts",
