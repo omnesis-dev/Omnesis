@@ -5,6 +5,8 @@ package dev.omnesis.android.feature.recording
 
 import dev.omnesis.android.transport.http.GatewayHttp
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
@@ -48,8 +50,30 @@ class RecordingOwnerTest {
         assertEquals(recordingOwnerKey(base, device), recordingOwnerKey("$base/", device))
     }
 
+    @Test fun queryRoutingIsPreservedAndFragmentsNeverChangeTheDestination() {
+        val base = "https://gateway.example.org/prefix?route=team-a"
+        val owner = recordingOwnerKey(base, device)
+        assertNotNull(owner)
+        assertEquals(owner, recordingOwnerKey("https://gateway.example.org/prefix/?route=team-a#screen", device))
+        assertNotEquals(owner, recordingOwnerKey("https://gateway.example.org/prefix?route=team-b", device))
+        assertNotEquals(owner, recordingOwnerKey("https://gateway.example.org/prefix", device))
+
+        // Exercise the production URL builder over real loopback HTTP: a base
+        // query routes the request after the API path, and no fragment is sent.
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("{}"))
+            server.start()
+            val client = OkHttpClient()
+            val http = GatewayHttp(client, server.url("/prefix?route=team-a#screen"), token = null)
+            client.newCall(http.newRequest(http.urlFor("recordings")).build()).execute().use {
+                assertEquals(200, it.code)
+            }
+            assertEquals("/prefix/recordings?route=team-a", server.takeRequest().path)
+        }
+    }
+
     @Test fun invalidOriginsAndMissingDeviceHaveNoUploadAuthority() {
-        for (origin in listOf("http://gateway.example.org", "https://user@gateway.example.org", "https://gateway.example.org?x=1", "https://gateway.example.org#fragment")) {
+        for (origin in listOf("http://gateway.example.org", "https://user@gateway.example.org")) {
             assertNull(recordingOwnerKey(origin, device))
         }
         assertNull(recordingOwnerKey("https://gateway.example.org", null))

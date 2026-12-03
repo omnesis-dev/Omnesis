@@ -18,11 +18,15 @@ fun recordingOwnerKey(gatewayUrl: String, deviceId: String?): String? {
         require(UUID.fromString(device).toString().equals(device, ignoreCase = true))
         val url = requireNotNull(gatewayUrl.toHttpUrlOrNull())
         require(url.isHttps && url.username.isEmpty() && url.password.isEmpty())
-        require(url.query == null && url.fragment == null)
         // Use the transport's URL parser: pinned/manual pairings can keep a
         // reverse proxy path prefix. Preserve path distinctions, including
         // repeated slashes, while an ordinary final slash is interchangeable.
-        val base = url.toString().removeSuffix("/")
+        val origin = url.newBuilder().encodedPath("/").query(null).fragment(null)
+            .build().toString().removeSuffix("/")
+        // Query routing reaches the server; fragments do not. Keep the former
+        // in the destination identity, without conflating trailing path slashes.
+        val base = origin + url.encodedPath.removeSuffix("/") +
+            (url.encodedQuery?.let { "?$it" } ?: "")
         val bytes = MessageDigest.getInstance("SHA-256").digest("$base\u001f${device.lowercase(java.util.Locale.ROOT)}".toByteArray(Charsets.UTF_8))
         "recording-owner-v1:" + bytes.joinToString("") { "%02x".format(it) }
     }.getOrNull()
