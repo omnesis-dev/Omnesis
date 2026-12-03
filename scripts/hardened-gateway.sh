@@ -497,7 +497,12 @@ EOF
   cat > "$BUILD_DIR/build.sh" <<EOF
 set -eu
 cd "$BUILD_VIEW/src"
-NODE_OPTIONS="--import=file://$BUILD_VIEW/distrust-roots.mjs" npm ci --no-audit --no-fund $build_offline
+# Prepare complete headers before parallel native installs.
+if [ -f scripts/ci/npm-ci.mjs ]; then
+  NODE_OPTIONS="--import=file://$BUILD_VIEW/distrust-roots.mjs" node scripts/ci/npm-ci.mjs --no-audit --no-fund $build_offline
+else
+  NODE_OPTIONS="--import=file://$BUILD_VIEW/distrust-roots.mjs" npm ci --no-audit --no-fund $build_offline
+fi
 heap="\$(node_modules/.bin/tsx --eval 'import("$BUILD_VIEW/src/packages/cli/src/update/build-heap.ts").then((m) => process.stdout.write(m.buildHeapEnv()?.NODE_OPTIONS ?? ""))' 2>/dev/null || true)"
 NODE_OPTIONS="\$heap" npm run build
 EOF
