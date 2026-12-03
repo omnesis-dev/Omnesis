@@ -10,12 +10,20 @@ export const PROCESS_OUTPUT_CHUNK_BYTES = 64 * 1024;
 /** Acknowledgement applies backpressure; rejecting asks the owner to stop and join. */
 export type ProcessOutputConsumer = (bytes: Uint8Array) => Promise<void>;
 
+interface ProcessOutputOptions {
+  timeoutMs?: number;
+  consume?: ProcessOutputConsumer;
+  timeout: () => void;
+  consumerFailed: (error: unknown) => void;
+}
+
 /**
  * Capture ordinary process output, or deliver bounded pieces without retaining
  * the recording. The active process budget excludes time deliberately blocked
  * on its consumer. Cancellation and the caller's overall deadline remain live.
  */
 export class ProcessOutput {
+  private readonly opts: ProcessOutputOptions;
   private readonly captured: Buffer[] = [];
   private delivery: Promise<void> = Promise.resolve();
   private timer: NodeJS.Timeout | undefined;
@@ -27,14 +35,8 @@ export class ProcessOutput {
     this.resolveStopped = resolve;
   });
 
-  constructor(
-    private readonly opts: {
-      timeoutMs?: number;
-      consume?: ProcessOutputConsumer;
-      timeout: () => void;
-      consumerFailed: (error: unknown) => void;
-    },
-  ) {
+  constructor(opts: ProcessOutputOptions) {
+    this.opts = opts;
     this.remainingMs = opts.timeoutMs ?? Infinity;
     this.resumeBudget();
   }
