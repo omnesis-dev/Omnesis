@@ -181,6 +181,7 @@ interface ApprovalDetail {
 interface FiringDelivery {
   firingId: string;
   subscriptionId: string;
+  firedAt: number;
   state: string;
   ownerToldAt: number | null;
 }
@@ -348,6 +349,15 @@ describe("a connection's watches under the privacy policy, and their firings", (
     return (await watchDetail(watchId)).delivery?.firings.find((firing) => firing.firingId === id);
   }
 
+  /**
+   * The firing the test's own mail made. The watch also fires on mail the corpus
+   * already holds, and those firings carry that mail's old dates; the detail
+   * lists the latest-dated first, so the test's mail, dated now, leads it.
+   */
+  async function firingSince(watchId: string, since: number) {
+    return (await watchDetail(watchId)).delivery?.firings.find((firing) => firing.firedAt >= since);
+  }
+
   async function pushMail(title: string): Promise<void> {
     const sourceId = harness.getSourceIds().find((id) => id.startsWith("gmail:"))!;
     await harness.pushDocument({
@@ -422,6 +432,13 @@ describe("a connection's watches under the privacy policy, and their firings", (
           "privacy-reviewer": `verdicts/${reviewer.modelId}`,
           "background-agent": `watch-compiler/${compiler.modelId}`,
         },
+      },
+      // The watches also fire on mail the corpus already holds, in one burst.
+      // Under the default wake allowance (10 a watch a day) that burst can
+      // spend it before the test's own mail arrives, and that firing is then
+      // suppressed rather than delivered.
+      extraGatewayConfig: {
+        gateway: { watch: { wake: { dailyCap: 10_000, perWatchDailyCap: 10_000 } } },
       },
       extraGatewayEnv: {
         OMNESIS_MCP_EVENTS_TRUSTED_CALLBACK_ORIGINS: receiver.origin,
@@ -611,14 +628,17 @@ describe("a connection's watches under the privacy policy, and their firings", (
   }, 120_000);
 
   test("a firing is delivered, then handled once the app asks about it", async () => {
-    // The watch also fires on mail the corpus already holds, so the test
-    // follows a firing it had not seen before its own mail arrived.
-    const seen = new Set(firingIdsPosted());
+    const pushedAt = Date.now();
     await pushMail("Your order has shipped");
     firingId = await waitFor(
-      "a new firing's event",
-      () => firingIdsPosted().find((id) => !seen.has(id)),
+      "the firing for the pushed mail",
+      async () => (await firingSince(allowedId, pushedAt))?.firingId,
       180_000,
+    );
+    await waitFor(
+      "its event at the app",
+      () => firingIdsPosted().includes(firingId) || undefined,
+      60_000,
     );
 
     const delivered = await waitFor(
@@ -628,7 +648,12 @@ describe("a connection's watches under the privacy policy, and their firings", (
         return firing?.state === "delivered" ? firing : undefined;
       },
       60_000,
-    );
+    ).catch(async (error: unknown) => {
+      throw new Error(
+        `${String(error)}; firing ${firingId}; posted ${JSON.stringify(firingIdsPosted())}; ` +
+          `${JSON.stringify((await watchDetail(allowedId)).delivery)}`,
+      );
+    });
     expect(
       delivered.ownerToldAt,
       JSON.stringify((await watchDetail(allowedId)).delivery),
@@ -667,22 +692,25 @@ describe("a connection's watches under the privacy policy, and their firings", (
     });
     expect(removed.error, JSON.stringify(removed)).toBeUndefined();
 
-    const seen = new Set(
-      ((await watchDetail(allowedId)).delivery?.firings ?? []).map((firing) => firing.firingId),
-    );
+    const pushedAt = Date.now();
     await pushMail("Your weekly newsletter");
     const unrouted = await waitFor(
-      "a new firing with no route",
+      "the pushed mail's firing, with no route",
       async () => {
-        const firings = (await watchDetail(allowedId)).delivery?.firings ?? [];
-        return firings.find((firing) => !seen.has(firing.firingId) && firing.state === "no_route");
+        const firing = await firingSince(allowedId, pushedAt);
+        return firing?.state === "no_route" ? firing : undefined;
       },
       180_000,
     ).catch(async (error: unknown) => {
       const detail = await watchDetail(allowedId);
+      const trace = await harness
+        .gatewayJson<{ records: unknown[] }>(
+          `/admin/watch/watches/${encodeURIComponent(allowedId)}/trace?limit=15`,
+        )
+        .catch((traceError: unknown) => ({ records: [String(traceError)] }));
       throw new Error(
-        `${String(error)}; watch ${detail.status}, seen ${seen.size}, posts ${receiver.posts.length}; ` +
-          JSON.stringify(detail.delivery),
+        `${String(error)}; watch ${detail.status}, posts ${receiver.posts.length}; ` +
+          `${JSON.stringify(detail.delivery)}; trace ${JSON.stringify(trace.records)}`,
       );
     });
     const told = await notification(
