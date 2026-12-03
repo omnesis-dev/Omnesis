@@ -12,7 +12,9 @@
         "scripts/blog/*.{mjs,ts}",
         "bench/*.ts",
         "evals/universes/*/_build/*.mjs",
-        "evals/universes/*/agent-demos/_build/*.mjs"
+        "evals/universes/*/agent-demos/_build/*.mjs",
+        "plugins/*/hooks/register.ts",
+        "plugins/*/hooks/*.test.ts"
       ]
     },
     "packages/agent": {
