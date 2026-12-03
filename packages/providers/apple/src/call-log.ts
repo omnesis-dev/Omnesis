@@ -153,6 +153,7 @@ interface CallLogPage {
   documents: DocumentInput[];
   deletedExternalIds: string[];
   presentExternalIds: string[] | undefined;
+  membershipCoverage?: "all-history";
   cursor: SyncCursor;
   hasMore: boolean;
   progress?: SyncProgress;
@@ -203,6 +204,7 @@ export class AppleCallLogSource {
       documents: p.documents,
       deletedExternalIds: p.deletedExternalIds,
       presentExternalIds: p.presentExternalIds,
+      membershipCoverage: p.membershipCoverage,
       cursor: p.cursor,
       hasMore: p.hasMore,
       progress: p.progress,
@@ -217,6 +219,7 @@ export class AppleCallLogSource {
       documents: p.documents,
       deletedExternalIds: p.deletedExternalIds,
       presentExternalIds: p.presentExternalIds,
+      membershipCoverage: p.membershipCoverage,
       cursor: p.cursor,
       hasMore: p.hasMore,
       progress: p.progress,
@@ -422,7 +425,14 @@ export class AppleCallLogSource {
     const cutoff = this.dataCutoff ? isoToCoreData(this.dataCutoff) : null;
     const hash = createHash("sha256");
     // Rendering context can change even when the underlying store does not.
-    hash.update(JSON.stringify([this.selfEmail, this.opts.phoneRegion, this.dataCutoff]));
+    hash.update(
+      JSON.stringify([
+        "all-history-membership",
+        this.selfEmail,
+        this.opts.phoneRegion,
+        this.dataCutoff,
+      ]),
+    );
     for (const row of db
       .prepare(
         `${callRowSelect(schemaFlags.hasCountryCode, schemaFlags.hasDisconnectedCause)}
@@ -465,9 +475,10 @@ export class AppleCallLogSource {
     const hasMore = days.length > PAGE_SIZE;
     let presentExternalIds: string[] | undefined;
     if (!hasMore) {
+      // Day presence covers the complete store; only content reads use the import floor.
       const inventory = db
-        .prepare(`SELECT DISTINCT ${daySql} AS day FROM ZCALLRECORD WHERE ${where}`)
-        .all(...params) as { day: string }[];
+        .prepare(`SELECT DISTINCT ${daySql} AS day FROM ZCALLRECORD WHERE ${CALL_LOG_FILTER}`)
+        .all() as { day: string }[];
       presentExternalIds = inventory.map(({ day }) => `call-log:${day}`);
     }
     // readPage's SQLite transaction keeps the signature and all page reads
@@ -477,6 +488,7 @@ export class AppleCallLogSource {
       documents,
       deletedExternalIds: [],
       presentExternalIds,
+      membershipCoverage: presentExternalIds === undefined ? undefined : "all-history",
       hasMore,
       issues: hasMore ? undefined : [],
       cursor: {

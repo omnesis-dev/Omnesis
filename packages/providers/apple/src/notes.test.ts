@@ -180,6 +180,7 @@ describe("AppleNotesSource", () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     testDb.close();
     await provider.disconnect();
     rmSync(tmpDir, { recursive: true, force: true });
@@ -1020,6 +1021,51 @@ describe("AppleNotesSource", () => {
       "extra.folder",
       "extra.isPinned",
     ]);
+  });
+
+  test("limited content publishes full metadata membership for older gateways", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    insertNote(testDb, {
+      pk: 1,
+      title: "Earlier note",
+      body: "Earlier text",
+      identifier: "note-earlier",
+      creationDate: TS_2024_03_08,
+      modificationDate: TS_2024_03_08,
+    });
+    insertNote(testDb, {
+      pk: 2,
+      title: "Later note",
+      body: "Later text",
+      identifier: "note-later",
+      creationDate: TS_2024_03_09,
+      modificationDate: TS_2024_03_09,
+    });
+    const limited = new AppleNotesSource(provider, {
+      sourceId: "apple-notes:test@example.com",
+      providerId: "apple:test@example.com",
+      dataCutoff: "2024-03-09T00:00:00Z",
+    });
+    const result = await limited.sync(null);
+    expect(result.documents.map((d) => d.externalId)).toEqual(["note-later"]);
+    expect(result.presentExternalIds?.sort()).toEqual(["note-earlier", "note-later"]);
+    expect(result.membershipCoverage).toBe("all-history");
+    const legacy = {
+      ...result.cursor,
+      lastSnapshotSignature: String(result.cursor.lastSnapshotSignature).replace(
+        /:all-history$/,
+        "",
+      ),
+      lastSnapshotListedAt: Date.now(),
+    };
+    const migrated = await limited.sync(legacy);
+    expect(migrated.documents).toEqual([]);
+    expect(migrated.presentExternalIds?.sort()).toEqual(["note-earlier", "note-later"]);
+    testDb.prepare("DELETE FROM ZICCLOUDSYNCINGOBJECT WHERE Z_PK = 1").run();
+    vi.setSystemTime(Date.now() + 24 * 60 * 60_000 + 1);
+    const later = await limited.sync(migrated.cursor);
+    expect(later.documents).toEqual([]);
+    expect(later.presentExternalIds).toEqual(["note-later"]);
   });
 
   describe("dataCutoff", () => {

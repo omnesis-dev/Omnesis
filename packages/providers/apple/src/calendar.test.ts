@@ -295,6 +295,7 @@ describe("AppleCalendarSource", () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     testDb.close();
     await provider.disconnect();
     rmSync(tmpDir, { recursive: true, force: true });
@@ -1106,6 +1107,47 @@ describe("AppleCalendarSource", () => {
     expect(doc.metadata.extra?.conferenceUrl).toBe("https://meet.example.com/abc");
   });
 
+  test("limited content publishes full metadata membership for older gateways", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    insertEvent(testDb, { pk: 1, startDate: TS_2024_03_08, endDate: TS_2024_03_08 + HOUR });
+    insertEvent(testDb, {
+      pk: 2,
+      startDate: TS_2024_03_09 + HOUR,
+      endDate: TS_2024_03_09 + 2 * HOUR,
+    });
+    const limited = new AppleCalendarSource(provider, {
+      sourceId: "apple-calendar:test@example.com",
+      providerId: "apple:test@example.com",
+      dataCutoff: coreDataToISO(TS_2024_03_09),
+    });
+    const result = await limited.sync(null);
+    expect(result.documents.map((d) => d.externalId)).toEqual(["event-uuid-2"]);
+    // Older gateways treat every omitted ID as deletion evidence, without an import-age guard.
+    expect(result.presentExternalIds?.sort()).toEqual(["event-uuid-1", "event-uuid-2"]);
+    expect(result.membershipCoverage).toBe("all-history");
+    const legacy = {
+      ...result.cursor,
+      lastSnapshotSignature: String(result.cursor.lastSnapshotSignature).replace(
+        /:all-history$/,
+        "",
+      ),
+      lastSnapshotListedAt: Date.now(),
+    };
+    const migrated = await limited.syncStructured(legacy);
+    expect(migrated.documents).toEqual([]);
+    expect(migrated.presentExternalIds?.sort()).toEqual(["event-uuid-1", "event-uuid-2"]);
+    expect(writesFor(migrated, "apple_calendar_events")[0]?.presentIds?.sort()).toEqual([
+      "event-uuid-1",
+      "event-uuid-2",
+    ]);
+    testDb.prepare("DELETE FROM CalendarItem WHERE ROWID = 1").run();
+    vi.setSystemTime(Date.now() + 24 * 60 * 60_000 + 1);
+    const later = await limited.syncStructured(migrated.cursor);
+    expect(later.documents).toEqual([]);
+    expect(later.presentExternalIds).toEqual(["event-uuid-2"]);
+    expect(writesFor(later, "apple_calendar_events")[0]?.presentIds).toEqual(["event-uuid-2"]);
+  });
+
   test("dataCutoff excludes past single events but keeps recurring masters", async () => {
     const cutoffSource = new AppleCalendarSource(provider, {
       sourceId: "apple-calendar:test@icloud.com",
@@ -1138,9 +1180,12 @@ describe("AppleCalendarSource", () => {
     const ids = result.documents.map((d) => d.externalId).sort();
     expect(ids).toEqual(["event-uuid-2", "event-uuid-3"]);
     expect(result.progress?.total).toBe(2);
-    // Snapshot must agree with the cutoff filter — otherwise reconciliation
-    // would resurrect or delete the wrong documents.
-    expect(result.presentExternalIds?.sort()).toEqual(["event-uuid-2", "event-uuid-3"]);
+    // Metadata-only presence keeps previously indexed history without importing its content.
+    expect(result.presentExternalIds?.sort()).toEqual([
+      "event-uuid-1",
+      "event-uuid-2",
+      "event-uuid-3",
+    ]);
   });
 
   test("falls back to start date when creation_date is NULL", async () => {

@@ -340,17 +340,15 @@ export class AppleNotesSource {
       // the enumeration is measured against the last snapshot the source
       // vouched for rather than believed on its own.
       const snapshot = new SnapshotEnumeration(["notes"]);
-      const enumParams: number[] = [];
-      let enumCutoffClause = "";
+      const signatureParams: number[] = [];
+      let signatureCutoffClause = "";
       if (cutoffTimestamp !== null) {
-        enumCutoffClause = ` AND c.${cols.creationDate} >= ?`;
-        enumParams.push(cutoffTimestamp);
+        signatureCutoffClause = ` AND c.${cols.creationDate} >= ?`;
+        signatureParams.push(cutoffTimestamp);
       }
-      // Cheap signature scan first — a handful of aggregates over the same
-      // WHERE filter as the enum, in one pass. When the signature matches the
-      // previous cycle the full ID enumeration waits until its daily refresh
-      // (a multi-table join + JS array build over every note). A quiet store
-      // still needs fresh observations to confirm physical deletions.
+      // The cheap content signature remains age-scoped. Raw ID membership
+      // deliberately omits that import limit; its daily refresh notices older
+      // deletions without reading unchanged note bodies.
       //
       // Each term catches a change class the others miss: `cnt` (adds and
       // removes), `maxMod` (ordinary edits), `maxPk` (an equal-count exchange
@@ -370,15 +368,17 @@ export class AppleNotesSource {
            LEFT JOIN ZICCLOUDSYNCINGOBJECT AS c2 ON c2.Z_PK = c.ZFOLDER
            WHERE (c.${cols.markedForDeletion} != 1 OR c.${cols.markedForDeletion} IS NULL)
              AND (c2.ZIDENTIFIER NOT LIKE 'Trash%' OR c2.ZIDENTIFIER IS NULL)
-             AND (c.${cols.isPasswordProtected} != 1 OR c.${cols.isPasswordProtected} IS NULL)${enumCutoffClause}`,
+             AND (c.${cols.isPasswordProtected} != 1 OR c.${cols.isPasswordProtected} IS NULL)${signatureCutoffClause}`,
         )
-        .get(...enumParams) as { cnt: number; maxMod: number; maxPk: number; sumMod: number };
-      const newSignature = `${sig.cnt}:${sig.maxMod}:${sig.maxPk}:${sig.sumMod}`;
+        .get(...signatureParams) as { cnt: number; maxMod: number; maxPk: number; sumMod: number };
+      const newSignature = `${sig.cnt}:${sig.maxMod}:${sig.maxPk}:${sig.sumMod}:all-history`;
       const now = Date.now();
       if (
         newSignature !== state?.lastSnapshotSignature ||
         snapshotRefreshDue(lastSnapshotListedAt, now)
       ) {
+        // Preserve membership of older eligible notes without reading their bodies.
+        // The signature suffix refreshes legacy age-filtered snapshots once.
         const enumRows = db
           .prepare(
             `SELECT c.ZIDENTIFIER as identifier
@@ -387,9 +387,9 @@ export class AppleNotesSource {
              LEFT JOIN ZICCLOUDSYNCINGOBJECT AS c2 ON c2.Z_PK = c.ZFOLDER
              WHERE (c.${cols.markedForDeletion} != 1 OR c.${cols.markedForDeletion} IS NULL)
                AND (c2.ZIDENTIFIER NOT LIKE 'Trash%' OR c2.ZIDENTIFIER IS NULL)
-               AND (c.${cols.isPasswordProtected} != 1 OR c.${cols.isPasswordProtected} IS NULL)${enumCutoffClause}`,
+               AND (c.${cols.isPasswordProtected} != 1 OR c.${cols.isPasswordProtected} IS NULL)`,
           )
-          .all(...enumParams) as { identifier: string }[];
+          .all() as { identifier: string }[];
         snapshot.cover(
           "notes",
           enumRows.map((r) => r.identifier),
@@ -418,6 +418,7 @@ export class AppleNotesSource {
       documents,
       deletedExternalIds,
       presentExternalIds,
+      membershipCoverage: presentExternalIds === undefined ? undefined : "all-history",
       issues,
       cursor: {
         lastModifiedTimestamp: maxModified,

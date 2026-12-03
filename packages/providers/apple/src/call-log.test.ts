@@ -1042,6 +1042,41 @@ describe("AppleCallLogSource", () => {
     expect(result.documents[0].sourceUpdatedAt).toBe("2026-07-04T23:59:59.999Z");
   });
 
+  test("limited content publishes full metadata membership for older gateways", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    insertCall(testDb, { pk: 1, date: TS_2026_07_04_09H });
+    insertCall(testDb, { pk: 2, date: TS_2026_07_05_10H, uniqueId: "call-later" });
+    const limited = new AppleCallLogSource(provider, {
+      sourceId: "apple-call-log:test@example.com",
+      providerId: "apple:test@example.com",
+      dataCutoff: "2026-07-05T00:00:00.000Z",
+    });
+    let result = await limited.sync(null);
+    const docs = [...result.documents];
+    for (let n = 0; result.hasMore && n < 5; n++) {
+      result = await limited.sync(result.cursor);
+      docs.push(...result.documents);
+    }
+    expect(result.hasMore).toBe(false);
+    expect([...new Set(docs.map((d) => d.externalId))]).toEqual(["call-log:2026-07-05"]);
+    expect(result.presentExternalIds?.sort()).toEqual([
+      "call-log:2026-07-04",
+      "call-log:2026-07-05",
+    ]);
+    expect(result.membershipCoverage).toBe("all-history");
+    testDb.prepare("DELETE FROM ZCALLRECORD WHERE Z_PK = 1").run();
+    vi.setSystemTime(Date.now() + 24 * 60 * 60_000 + 1);
+    let later = await limited.sync(result.cursor);
+    const laterDocuments = [...later.documents];
+    for (let n = 0; later.hasMore && n < 5; n++) {
+      later = await limited.sync(later.cursor);
+      laterDocuments.push(...later.documents);
+    }
+    expect(later.hasMore).toBe(false);
+    expect(laterDocuments).toEqual([]);
+    expect(later.presentExternalIds).toEqual(["call-log:2026-07-05"]);
+  });
+
   test("dataCutoff excludes calls before the cutoff", async () => {
     const cutoffSource = new AppleCallLogSource(provider, {
       sourceId: "apple-call-log:test@icloud.com",

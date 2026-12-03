@@ -981,7 +981,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                 </td>
                 <td>
                   Every note as a document. A fresh daily inventory confirms deletions even when the
-                  remaining notes have not changed.
+                  remaining notes have not changed. Identifier inventories include older notes
+                  without reading their bodies, so import-age limits preserve existing history.
                 </td>
               </tr>
               <tr>
@@ -1313,7 +1314,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                 </td>
                 <td>
                   Events as documents, plus a typed events table. Quiet calendars are re-listed
-                  daily so deletions can be confirmed.
+                  daily so deletions can be confirmed. Identifier inventories include every eligible
+                  age while event content keeps its import limit.
                 </td>
               </tr>
               <tr>
@@ -1759,7 +1761,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   graph. It reads the iCloud-synced call history, so iPhone calls land too, and
                   several Macs on one iCloud account host it as one
                   <a href="#several-devices">shared</a> source. Calls stay in the analytics table
-                  after they age out of the device's history.
+                  after they age out of the device's history. Day inventories include every eligible
+                  date, so an import-age limit does not remove previously indexed day documents.
                 </td>
               </tr>
               <tr>
