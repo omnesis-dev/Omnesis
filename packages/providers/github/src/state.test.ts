@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, expect, it } from "vitest";
-import { ProviderId, SourceId } from "@omnesis/types";
+import { ProviderId, SourceId, type DocumentInput } from "@omnesis/types";
 import {
   emptySync,
   isStateEnvelope,
@@ -17,6 +17,7 @@ import { FakeGithub } from "./fake-github.js";
 import { GithubThreadsSource } from "./threads.js";
 import { GithubCommitsSource } from "./commits.js";
 import { githubCommitsStateSpec, githubThreadsStateSpec } from "./state.js";
+import { COMMITS_RENDER_VERSION, THREADS_RENDER_VERSION } from "./normalizer.js";
 
 const NOW_ISO = "2026-05-01T00:00:00Z";
 
@@ -40,7 +41,7 @@ function threadsInstance(fake: FakeGithub): SourceInstance {
   return { sync: (cursor) => source.sync(cursor) };
 }
 
-function commitsInstance(fake: FakeGithub): SourceInstance {
+function commitsInstance(fake: FakeGithub, selfLogin?: string): SourceInstance {
   const client = new GithubClient("github_pat_test", {
     fetchImpl: fake.fetchImpl,
     sleep: async () => {},
@@ -49,6 +50,7 @@ function commitsInstance(fake: FakeGithub): SourceInstance {
   const source = new GithubCommitsSource({
     client,
     providerId: ProviderId("github-commits:tester"),
+    selfLogin,
     sourceId: SourceId("github-commits:tester"),
     now: () => new Date(NOW_ISO).getTime(),
   });
@@ -93,7 +95,7 @@ describe("githubThreadsStateSpec via the host decorator", () => {
     expect(isStateEnvelope(result.cursor)).toBe(true);
   });
 
-  it("an untagged cursor resumes instead of re-walking the account", () => {
+  it("an untagged thread cursor resumes, while commits require the current render tag", () => {
     // A cursor written before the render tag existed makes no claim about how
     // its documents were rendered, so there is nothing to invalidate. Refusing
     // it would re-enumerate every issue, pull request and discussion against a
@@ -101,7 +103,7 @@ describe("githubThreadsStateSpec via the host decorator", () => {
     // tag check ignores `undefined` and refuses only a *different* value.
     const untagged = { repos: {} };
     expect(githubThreadsStateSpec.decode(untagged)).not.toBeNull();
-    expect(githubCommitsStateSpec.decode(untagged)).not.toBeNull();
+    expect(githubCommitsStateSpec.decode(untagged)).toBeNull();
   });
 
   it("a different tag is still refused, so a real render change re-walks", () => {
@@ -111,10 +113,82 @@ describe("githubThreadsStateSpec via the host decorator", () => {
 });
 
 describe("githubCommitsStateSpec via the host decorator", () => {
+  it.each([1, undefined])(
+    "render tag %s re-materializes settled commits with self metadata and the same identities",
+    async (renderVersion) => {
+      const fake = new FakeGithub();
+      const sha = "a".repeat(40);
+      const otherSha = "b".repeat(40);
+      fake.addRepo("acme/widgets", {
+        commits: [
+          { sha, message: "feat: sample", authorLogin: "tester", date: "2026-04-01T00:00:00Z" },
+          {
+            sha: otherSha,
+            message: "docs: sample",
+            authorLogin: "other",
+            date: "2026-04-02T00:00:00Z",
+          },
+        ],
+      });
+      const stored = {
+        e: 1,
+        v: 2,
+        s: "github-commits:tester",
+        state: {
+          renderVersion,
+          repos: {
+            "acme/widgets": {
+              wm: "2026-04-02T00:00:00Z",
+              knownShas: [sha.slice(0, 12), otherSha.slice(0, 12)],
+            },
+          },
+          pending: [],
+          discoveryQueue: [],
+          lastSnapshotAt: NOW_ISO,
+        },
+      };
+      const before = JSON.stringify(stored);
+      const outcomes: StateOutcome[] = [];
+      const wrapped = withVersionedState(commitsInstance(fake, "tester"), githubCommitsStateSpec, {
+        sourceId: "github-commits:tester",
+        onResolve: (outcome) => outcomes.push(outcome),
+      });
+      let cursor: Parameters<SourceInstance["sync"]>[0] = stored;
+      const docs: DocumentInput[] = [];
+      let snapshot: string[] | undefined;
+      for (let page = 0; page < 20; page++) {
+        const result = await wrapped.sync(cursor);
+        expect(result.deletedExternalIds).toEqual([]);
+        docs.push(...result.documents);
+        if (result.hasMore) expect(result.presentExternalIds).toBeUndefined();
+        else snapshot = result.presentExternalIds;
+        cursor = JSON.parse(JSON.stringify(result.cursor));
+        if (!result.hasMore) break;
+      }
+      expect(outcomes[0]?.kind).toBe("rebootstrap");
+      expect(JSON.stringify(stored)).toBe(before);
+      const ids = [sha, otherSha].map((id) => `acme/widgets/commit/${id}`);
+      expect(docs.map((doc) => doc.externalId).sort()).toEqual(ids);
+      expect(snapshot?.sort()).toEqual(ids);
+      expect(docs.find((doc) => doc.externalId.endsWith(sha))?.metadata.extra?.authorIsSelf).toBe(
+        true,
+      );
+      expect(
+        docs.find((doc) => doc.externalId.endsWith(otherSha))?.metadata.extra?.authorIsSelf,
+      ).toBe(false);
+      expect(cursor).toMatchObject({ state: { renderVersion: COMMITS_RENDER_VERSION } });
+      const settled = await wrapped.sync(cursor);
+      expect(settled.documents).toEqual([]);
+      expect(settled.deletedExternalIds).toEqual([]);
+    },
+  );
+
   it.each([githubThreadsStateSpec, githubCommitsStateSpec])(
     "keeps incremental discovery bookmarks through migration",
     async (stateSpec) => {
       const stored = {
+        renderVersion:
+          stateSpec === githubCommitsStateSpec ? COMMITS_RENDER_VERSION : THREADS_RENDER_VERSION,
         repos: { "acme/widgets": { wm: "2026-04-01T00:00:00Z" } },
         pending: [],
         discoveryQueue: ["acme/widgets"],
@@ -161,7 +235,7 @@ describe("githubCommitsStateSpec via the host decorator", () => {
     // had read only the repositories walked after the upgrade — and vouch for
     // exactly those. Ending it costs one cycle.
     const stored = {
-      renderVersion: undefined,
+      renderVersion: COMMITS_RENDER_VERSION,
       repos: { "acme/widgets": { wm: "2026-04-01T00:00:00Z", knownShas: ["a1b2c3d4e5f6"] } },
       pending: [`acme/widgets@${"a".repeat(40)}`],
       discoveryQueue: ["acme/tools"],

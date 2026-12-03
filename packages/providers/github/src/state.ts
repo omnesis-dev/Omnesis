@@ -164,12 +164,11 @@ export const githubCommitsStateSpec: SourceStateSpec<GithubCommitsCursor> = {
 
   decode(value: unknown): GithubCommitsCursor | null {
     if (!isValidCursorShape(value)) return null;
-    // An untagged cursor is accepted for the same reason as the threads lane:
-    // it predates the tag and makes no claim about rendering, so re-walking
-    // the account's commit history to re-answer it costs requests and gains
-    // nothing.
+    // Self metadata must reach settled commits too. A cursor without the
+    // current render tag cannot vouch for those fields: re-read upstream
+    // under the same document identities rather than skipping known SHAs.
     const tag = (value as { renderVersion?: unknown }).renderVersion;
-    if (tag !== undefined && tag !== COMMITS_RENDER_VERSION) return null;
+    if (tag !== COMMITS_RENDER_VERSION) return null;
     return value as GithubCommitsCursor;
   },
 
