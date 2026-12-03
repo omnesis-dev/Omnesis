@@ -6,6 +6,7 @@
 import { randomUUID } from "node:crypto";
 import {
   closeSync,
+  chownSync,
   fsyncSync,
   linkSync,
   lstatSync,
@@ -191,6 +192,7 @@ export function replaceFileSnapshot(
   expected: FileSnapshot,
   replacement: string,
   mode: number,
+  owner?: { uid: number; gid: number },
 ): FileIdentity {
   const marker = randomUUID();
   const previous = `${path}.omnesis-migration-${marker}.previous`;
@@ -199,6 +201,11 @@ export function replaceFileSnapshot(
   let moved = false;
   let linked = false;
   try {
+    if (owner) {
+      const prepared = lstatSync(ready);
+      if (prepared.uid !== owner.uid || prepared.gid !== owner.gid)
+        chownSync(ready, owner.uid, owner.gid);
+    }
     renameSync(path, previous);
     moved = true;
     const stat = lstatSync(previous);
@@ -206,7 +213,9 @@ export function replaceFileSnapshot(
       !stat.isFile() ||
       stat.isSymbolicLink() ||
       !sameIdentity(identity(stat), expected.identity) ||
-      readFileSync(previous, "utf8") !== expected.content
+      readFileSync(previous, "utf8") !== expected.content ||
+      (owner !== undefined &&
+        (stat.uid !== owner.uid || stat.gid !== owner.gid || (stat.mode & 0o777) !== mode))
     ) {
       throw new Error(`${path} changed before its atomic replacement`);
     }
