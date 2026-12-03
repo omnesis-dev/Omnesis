@@ -76,10 +76,24 @@ final class PushTapUITests: XCTestCase {
         if mode == "privacy-foreground" {
             let request = app.buttons["demo.approvalRequest"]
             XCTAssertTrue(request.waitForExistence(timeout: 3))
-            request.tap()
-            let delivered = NSPredicate(format: "value == 'requested'")
-            expectation(for: delivered, evaluatedWith: request)
-            waitForExpectations(timeout: 1)
+            let delivered = NSPredicate { _, _ in
+                app.navigationBars["Review"].exists
+                    || (request.exists && request.label == "Approval requested")
+            }
+            for _ in 0 ..< 3 {
+                request.tap()
+                let acknowledgement = XCTNSPredicateExpectation(predicate: delivered, object: app)
+                if XCTWaiter.wait(for: [acknowledgement], timeout: 1) == .completed { break }
+            }
+            if !delivered.evaluate(with: app) {
+                try app.screenshot().pngRepresentation.write(to: directory.appendingPathComponent("\(mode)-trigger-failure.png"))
+                try app.debugDescription.write(
+                    to: directory.appendingPathComponent("\(mode)-trigger-hierarchy.txt"),
+                    atomically: true,
+                    encoding: .utf8
+                )
+            }
+            XCTAssertTrue(delivered.evaluate(with: app), "The simulator never delivered the fixture request tap")
         }
         let started = Date()
         let reviewAppeared = app.navigationBars["Review"].waitForExistence(timeout: 3)

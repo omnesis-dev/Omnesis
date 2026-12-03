@@ -83,7 +83,7 @@ struct PushTapDemoRoot: View {
             .environment(store.notificationRouter)
             .overlay(alignment: .bottomTrailing) {
                 if mode == "privacy-foreground" {
-                    Button("Simulate approval request") {
+                    Button(approvalRequested ? "Approval requested" : "Simulate approval request") {
                         Task {
                             await approvalSession.makePending()
                             store.bindAppDelegate(delegate)
