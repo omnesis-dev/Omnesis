@@ -46,13 +46,27 @@ class VoiceNoteFilesTest {
     }
 
     @Test
-    fun the_sweep_keeps_referenced_and_recent_files() {
-        val referenced = files.newRecording("wav").apply { writeText("a"); setLastModified(1_000) }
-        val orphan = files.newRecording("wav").apply { writeText("b"); setLastModified(1_000) }
-        val recent = files.newRecording("wav").apply { writeText("c") }
-        files.sweepOrphans(setOf(referenced.absolutePath), writtenBeforeMs = 10_000)
+    fun the_sweep_only_removes_unreferenced_files_present_at_startup() {
+        val referenced = File(dir, "note-referenced.wav").apply { writeText("a"); setLastModified(1_000) }
+        val orphan = File(dir, "recording-abandoned.wav").apply {
+            writeText("b")
+            assertTrue(setLastModified(System.currentTimeMillis() + 86_400_000))
+        }
+        val restarted = VoiceNoteFiles(dir)
+        val current = restarted.newRecording("wav").apply { writeText("c"); setLastModified(1_000) }
+        restarted.sweepOrphans(setOf(referenced.absolutePath))
         assertTrue(referenced.exists())
         assertFalse(orphan.exists())
-        assertTrue(recent.exists())
+        assertEquals("c", current.readText())
+    }
+
+    @Test
+    fun claimed_incoming_audio_stays_with_its_caller_before_adoption() {
+        val original = File(dir, "recording-incoming.wav").apply { writeText("original"); setLastModified(1_000) }
+        val restarted = VoiceNoteFiles(dir)
+        restarted.retainForCapture(VoiceNoteAudio(original, "audio/wav", "owner-a"))
+        restarted.sweepOrphans(emptySet())
+        restarted.sweepOrphans(emptySet())
+        assertEquals("original", original.readText())
     }
 }
