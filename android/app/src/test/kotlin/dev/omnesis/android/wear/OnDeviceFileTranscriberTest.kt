@@ -18,6 +18,7 @@ import java.io.File
 import java.io.OutputStream
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.currentTime
@@ -50,6 +51,9 @@ class OnDeviceFileTranscriberTest {
         sdk = sdk,
         timeout = 90.seconds,
         main = UnconfinedTestDispatcher(testScheduler),
+        // The feed runs on the test's clock too, so it always finishes before any wait on it
+        // is timed: a real thread would let the clock jump past a feed still under way.
+        io = StandardTestDispatcher(testScheduler),
     )
 
     private fun results(text: String) = Bundle().apply {
@@ -75,6 +79,8 @@ class OnDeviceFileTranscriberTest {
         assertEquals(RecognizerIntent.EXTRA_AUDIO_SOURCE, intent.getStringExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION))
         assertTrue(intent.getBooleanExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false))
         assertTrue("the recognizer is released", recognizers.backend.destroyed)
+        // The session ended before the feed was first scheduled; it still ran and closed its pipe.
+        assertTrue("the recording was fed", decoder.written)
         assertTrue("the recording is closed", decoder.closed)
     }
 
@@ -135,6 +141,17 @@ class OnDeviceFileTranscriberTest {
     }
 
     @Test
+    fun a_feed_slower_than_the_clock_still_ends_before_the_abandoned_call_returns() = runTest {
+        // The feed takes real time to write; the call waits only on the test's clock.
+        decoder.writeDelayMillis = 300
+        recognizers.onStart = {}
+        assertNull(transcriber().transcribe(recording, "en-GB"))
+        assertEquals(90_000, currentTime)
+        assertTrue("the feed finished writing", decoder.written)
+        assertTrue("the recording is closed", decoder.closed)
+    }
+
+    @Test
     fun a_phone_that_cannot_transcribe_a_file_says_why_and_starts_nothing() = runTest {
         assertEquals(OnDeviceFileTranscriber.Availability.READY, transcriber().availability())
 
@@ -170,11 +187,17 @@ class OnDeviceFileTranscriberTest {
     private class ScriptedDecoder : AudioDecoder {
         var readable = true
         var closed = false
+        var written = false
+        var writeDelayMillis = 0L
 
         override fun open(file: File): DecodedAudio? = if (!readable) null else object : DecodedAudio {
             override val sampleRateHz = 16_000
             override val channels = 1
-            override fun writeTo(out: OutputStream) = out.write(ByteArray(320))
+            override fun writeTo(out: OutputStream) {
+                Thread.sleep(writeDelayMillis)
+                out.write(ByteArray(320))
+                written = true
+            }
             override fun close() {
                 closed = true
             }
