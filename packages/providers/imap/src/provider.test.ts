@@ -447,7 +447,7 @@ describe("connecting an IMAP mailbox through the typed session", () => {
     });
   });
 
-  it.each([
+  it.each<Record<string, string>>([
     { email: "not-an-email", username: "MailboxLogin42" },
     { email: "account@example.com", username: "Mailbox\r\nLogin" },
     { email: "account@example.com", username: "x".repeat(321) },
