@@ -26,7 +26,17 @@ const resolvedProject = z.object({
         image: z.string().optional(),
         user: z.string().optional(),
         environment: z.record(z.string(), z.unknown()).optional(),
-        volumes: z.array(z.object({ target: z.string() }).passthrough()).optional(),
+        volumes: z
+          .array(
+            z
+              .object({
+                type: z.string().optional(),
+                source: z.string().optional(),
+                target: z.string(),
+              })
+              .passthrough(),
+          )
+          .optional(),
         tmpfs: z.union([z.string(), z.array(z.string())]).optional(),
       })
       .passthrough(),
@@ -34,6 +44,24 @@ const resolvedProject = z.object({
 });
 
 type ResolvedProject = z.infer<typeof resolvedProject>;
+type ResolvedMount = NonNullable<ResolvedProject["services"][string]["volumes"]>[number];
+
+/** An ordinary config bind stays visible below the private home mount. */
+function ordinaryConfigBind(mount: ResolvedMount, configDir: unknown): boolean {
+  if (
+    mount.type !== "bind" ||
+    mount.source !== mount.target ||
+    typeof configDir !== "string" ||
+    !posix.isAbsolute(configDir)
+  )
+    return false;
+  const target = posix.normalize(mount.target).replace(/\/+$/u, "");
+  const config = posix.normalize(configDir);
+  return (
+    target.startsWith(`${IMAGE_HOME}/`) && (config === target || config.startsWith(`${target}/`))
+  );
+}
+
 function overlapsHome(target: string): boolean {
   const path = posix.normalize(target.split(":", 1)[0]!);
   return (
@@ -85,7 +113,14 @@ export function patchDockerDaemonHomes(
     )
       continue;
     if (Object.hasOwn(configuration.environment ?? {}, "HOME")) continue;
-    if (configuration.volumes?.some((mount) => overlapsHome(mount.target))) continue;
+    if (
+      configuration.volumes?.some(
+        (mount) =>
+          overlapsHome(mount.target) &&
+          !ordinaryConfigBind(mount, configuration.environment?.OMNESIS_CONFIG_DIR),
+      )
+    )
+      continue;
     const mounted =
       typeof configuration.tmpfs === "string" ? [configuration.tmpfs] : (configuration.tmpfs ?? []);
     if (mounted.some(overlapsHome)) continue;
