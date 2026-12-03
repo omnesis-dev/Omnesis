@@ -10,7 +10,6 @@ struct DesktopOnboardingView: View {
     @Environment(DesktopStore.self) private var store
     @Environment(\.openSettings) private var openSettings
     @State private var showNewLibrary = false
-    @State private var firstLibraryConfirmed = false
     @State private var accountIntent = DesktopAccountIntent.existing
     @State private var invitation = ""
     @State private var termsAccepted = false
@@ -40,27 +39,34 @@ struct DesktopOnboardingView: View {
                         } else {
                             switch store.state.phase {
                             case .welcome, .chooseHome:
-                                Text(
-                                    "Omnesis brings your information together in a private library. Sign in to find a library you already keep on another computer, or start one here."
-                                )
-                                .foregroundStyle(DesktopTheme.secondary)
-                                Text(
-                                    "When you connect to another computer, macOS may ask for Local Network access so Omnesis can find your library nearby. You can review this access later in Settings."
-                                ).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                                HStack(spacing: DesktopDesignTokens.Space.medium) {
-                                    Button("Find my library") {
-                                        accountIntent = .existing
-                                        store.command("connect", params: accountIntent.parameters(invite: "", termsAccepted: false))
-                                    }.buttonStyle(DesktopButtonStyle(primary: true))
-                                        .accessibilityIdentifier("find-library")
-                                    if store.state.phase == .welcome {
-                                        Button("Create a new library") {
-                                            accountIntent = .create
-                                            showNewLibrary = true
-                                        }.buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("create-library")
+                                // Choosing to create a library moves on to where it lives; Back returns to the choice.
+                                let creating = store.state.phase == .welcome && showNewLibrary
+                                if creating {
+                                    Button("Back") { showNewLibrary = false }.buttonStyle(DesktopButtonStyle())
+                                        .accessibilityIdentifier("onboarding-back")
+                                } else {
+                                    Text(
+                                        "Omnesis brings your information together in a private library. Sign in to find an Omnesis library you already keep on another computer, or start one here."
+                                    )
+                                    .foregroundStyle(DesktopTheme.secondary)
+                                    Text(
+                                        "When you connect to another computer, macOS may ask for Local Network access so Omnesis can find your library nearby. You can review this access later in Settings."
+                                    ).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                                    HStack(spacing: DesktopDesignTokens.Space.medium) {
+                                        Button("Find my library") {
+                                            accountIntent = .existing
+                                            store.command("connect", params: accountIntent.parameters(invite: "", termsAccepted: false))
+                                        }.buttonStyle(DesktopButtonStyle(primary: true))
+                                            .accessibilityIdentifier("find-library")
+                                        if store.state.phase == .welcome {
+                                            Button("Create a new library") {
+                                                accountIntent = .create
+                                                showNewLibrary = true
+                                            }.buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("create-library")
+                                        }
                                     }
                                 }
-                                if store.state.phase == .chooseHome || showNewLibrary {
+                                if store.state.phase == .chooseHome || creating {
                                     GroupBox {
                                         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
                                             Label("Keep your library on this Mac?", systemImage: "desktopcomputer")
@@ -75,14 +81,6 @@ struct DesktopOnboardingView: View {
                                                 Text("\(free) available on this Mac").font(DesktopDesignTokens.Typography.secondary)
                                                     .foregroundStyle(DesktopTheme.secondary)
                                             }
-                                            if showNewLibrary {
-                                                Text(
-                                                    "Already have an Omnesis library? Choose Find my library above to connect to it instead."
-                                                )
-                                                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                                                Toggle("This is my first Omnesis library", isOn: $firstLibraryConfirmed)
-                                                    .accessibilityIdentifier("confirm-first-library")
-                                            }
                                             Button("Use this Mac") {
                                                 store.command(
                                                     "prepare",
@@ -91,8 +89,7 @@ struct DesktopOnboardingView: View {
                                                         "name": .string(Host.current().localizedName ?? "My Mac"),
                                                     ]
                                                 )
-                                            }.buttonStyle(DesktopButtonStyle()).controlSize(.large)
-                                                .disabled(showNewLibrary && !firstLibraryConfirmed)
+                                            }.buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                                                 .accessibilityIdentifier("use-this-mac")
                                             Button("I’ll set up another computer first") { store.command(
                                                 "prepare",
@@ -245,7 +242,7 @@ struct DesktopOnboardingView: View {
                         if store.state.phase != .error, let message = store.state
                             .message { Text(message).foregroundStyle(DesktopTheme.secondary).textSelection(.enabled) }
                         if store.busy, store.state.phase != .preparing {
-                            ProgressView(store.launchingRuntime ? "Preparing the Omnesis app…" : "Working…")
+                            if store.launchingRuntime { StartupProgress(step: store.startupStep) } else { ProgressView("Working…") }
                         }
                     }.frame(maxWidth: DesktopDesignTokens.Layout.formWidth, alignment: .leading)
                         .padding(DesktopDesignTokens.Layout.wideMargin).frame(maxWidth: .infinity)
@@ -253,7 +250,7 @@ struct DesktopOnboardingView: View {
                 }.disabled(store.busy || store.startupCancelled)
             }
             if store.launchingRuntime {
-                Button(store.cancellingStartup ? "Cancelling preparation…" : "Cancel preparation") {
+                Button(store.cancellingStartup ? "Cancelling…" : "Cancel") {
                     Task { await store.cancelStartup() }
                 }.disabled(store.cancellingStartup).padding(.bottom, DesktopDesignTokens.Space.section)
             }
@@ -508,6 +505,21 @@ struct DesktopSetupChecklist: View {
                 Button(action, action: perform).accessibilityIdentifier(title == "Answers in this app" ? "setup-models" : "setup-" + symbol)
             }
             Spacer(minLength: 0)
+        }
+    }
+}
+
+/// Startup's current step in plain words, with a bar while files are being counted.
+struct StartupProgress: View {
+    let step: DesktopStartupStep?
+
+    var body: some View {
+        let label = step?.description ?? "Opening Omnesis…"
+        if case .checkingFiles(let checked, let total)? = step, total > 0 {
+            ProgressView(value: Double(checked), total: Double(total)) { Text(label) }
+                .accessibilityIdentifier("onboarding-startup-progress")
+        } else {
+            ProgressView(label).accessibilityIdentifier("onboarding-startup-progress")
         }
     }
 }

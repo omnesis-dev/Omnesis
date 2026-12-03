@@ -8,9 +8,16 @@ public enum DesktopCodeCopy {
     public static func copyTree(
         source: URL,
         destination: URL,
+        clone: Bool = true,
         checkCancellation: @escaping @Sendable () throws -> Void = { try Task.checkCancellation() }
     ) throws {
         try checkCancellation()
+        // On APFS one call clones the whole tree copy-on-write, in a fraction of the time a byte
+        // copy takes; callers verify the result either way. Other volumes fall back to copying.
+        if clone {
+            if clonefile(source.path, destination.path, UInt32(CLONE_NOFOLLOW)) == 0 { return try checkCancellation() }
+            guard [ENOTSUP, EXDEV].contains(errno) else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        }
         let observer = CopyObserver(check: checkCancellation)
         let manager = FileManager()
         manager.delegate = observer

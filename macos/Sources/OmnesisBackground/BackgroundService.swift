@@ -341,15 +341,30 @@ final class BackgroundService {
         automatic: Bool
     ) async
         -> DesktopBackgroundDaemonProcess.Ready? {
+        let log = DesktopDiagnostics.background
         guard !closing, originHandoff == nil, !adoptingOrigin, let selected = presenter, let record = origin, selected.isVerified,
-              let profile, let runtime else { return nil }
+              let profile, let runtime else {
+            log.error(
+                "Daemon start skipped: closing=\(self.closing) handoff=\(self.originHandoff != nil) adopting=\(self.adoptingOrigin) presenter=\(self.presenter != nil) verified=\(self.presenter?.isVerified == true) origin=\(self.origin != nil) profile=\(self.profile != nil) runtime=\(self.runtime != nil)"
+            )
+            return nil
+        }
         let generation = originGeneration
         do {
             _ = try await selected.verify(record)
-            guard !closing, generation == originGeneration, presenter === selected, selected.isVerified else { return nil }
+            guard !closing, generation == originGeneration, presenter === selected, selected.isVerified else {
+                log.error("Daemon start skipped: the application origin changed during verification")
+                return nil
+            }
             try profile.validateIdentity()
-            guard try profile.configured() else { return nil }
-        } catch { return nil }
+            guard try profile.configured() else {
+                log.error("Daemon start skipped: the library is not configured")
+                return nil
+            }
+        } catch {
+            log.error("Daemon start refused: \(String(describing: error), privacy: .public)")
+            return nil
+        }
         if let starting { return activation == requested ? await starting.value : nil }
         if let ready, child?.running == true { return requested == nil || activation == requested ? ready : nil }
         if !automatic { failures = 0 }
@@ -360,7 +375,10 @@ final class BackgroundService {
             profile: profile,
             epoch: runtime.lastPathComponent,
             activation: requested
-        ) } catch { return nil }
+        ) } catch {
+            log.error("Daemon descriptor refused: \(String(describing: error), privacy: .public)")
+            return nil
+        }
         let task = Task { [weak self] in await self?.launch(runtime: runtime, descriptor: encoded) }
         starting = task
         let result = await task.value
@@ -371,7 +389,9 @@ final class BackgroundService {
     private func launch(runtime: URL, descriptor: String) async -> DesktopBackgroundDaemonProcess.Ready? {
         let process: DesktopBackgroundDaemonProcess
         do { process = try .launch(runtime: runtime, descriptor: descriptor) }
-        catch { scheduleRetry()
+        catch {
+            DesktopDiagnostics.background.error("Daemon launch failed: \(String(describing: error), privacy: .public)")
+            scheduleRetry()
             return nil
         }
         child = process
@@ -388,7 +408,9 @@ final class BackgroundService {
             ready = acknowledged
             return acknowledged
         } catch {
+            DesktopDiagnostics.background.error("Daemon did not become ready: \(String(describing: error), privacy: .public)")
             let result = await process.stopAndJoin()
+            DesktopDiagnostics.background.error("Daemon exited with code \(result.code) (clean: \(result.clean))")
             if child === process { lastDaemonExit = result
                 child = nil
                 ready = nil

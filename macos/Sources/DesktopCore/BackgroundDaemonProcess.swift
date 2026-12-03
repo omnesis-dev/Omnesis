@@ -66,7 +66,9 @@ public final class DesktopBackgroundDaemonProcess: @unchecked Sendable {
         child.executableURL = runtime.appendingPathComponent("runtime-exec")
         child.arguments = [retirement ? "--background-retire" : "--background-daemon", descriptor]
         child.currentDirectoryURL = runtime
-        child.environment = DesktopRuntimeEnvironment.child(parent: ProcessInfo.processInfo.environment, runtime: runtime)
+        var environment = DesktopRuntimeEnvironment.child(parent: ProcessInfo.processInfo.environment, runtime: runtime)
+        if let log = DesktopRuntimeEnvironment.logFile(.background) { environment["OMNESIS_LOG_FILE"] = log.path }
+        child.environment = environment
         return try DesktopBackgroundDaemonProcess(
             process: child,
             descriptor: DesktopBackgroundDaemonAuthority.decode(descriptor, requiresNonce: true),

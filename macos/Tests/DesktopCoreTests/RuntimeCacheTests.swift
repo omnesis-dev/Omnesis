@@ -81,6 +81,21 @@ final class RuntimeCacheTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: runtime.appendingPathComponent("node")), Data("fixture executable".utf8))
     }
 
+    func testStartupReportsInstallingOnceThenCountsEveryFile() throws {
+        let source = try source()
+        let steps = StepRecorder()
+        _ = try DesktopRuntimeCache.prepare(source: source, cacheRoot: cache, progress: { steps.record($0) }, validateSource: {})
+        XCTAssertEqual(steps.values, [
+            .checkingSignature, .installingComponents,
+            .checkingFiles(checked: 0, total: 2), .checkingFiles(checked: 2, total: 2), .checkingSignature,
+        ])
+        let reused = StepRecorder()
+        _ = try DesktopRuntimeCache.prepare(source: source, cacheRoot: cache, progress: { reused.record($0) }, validateSource: {})
+        XCTAssertFalse(reused.values.contains(.installingComponents), "A later launch installs nothing")
+        XCTAssertEqual(reused.values.last, .checkingSignature)
+        XCTAssertTrue(reused.values.contains(.checkingFiles(checked: 2, total: 2)))
+    }
+
     func testCorruptedPublishedPayloadIsRefusedRatherThanRepairedInPlace() throws {
         let source = try source()
         let runtime = try DesktopRuntimeCache.prepare(source: source, cacheRoot: cache, validateSource: {})
@@ -126,5 +141,21 @@ final class RuntimeCacheTests: XCTestCase {
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: false)
         try FileManager.default.createSymbolicLink(at: cache, withDestinationURL: other)
         XCTAssertThrowsError(try DesktopRuntimeCache.prepare(source: source, cacheRoot: cache, validateSource: {}))
+    }
+}
+
+private final class StepRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var steps: [DesktopStartupStep] = []
+    var values: [DesktopStartupStep] {
+        lock.lock()
+        defer { lock.unlock() }
+        return steps
+    }
+
+    func record(_ step: DesktopStartupStep) {
+        lock.lock()
+        steps.append(step)
+        lock.unlock()
     }
 }

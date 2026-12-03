@@ -39,13 +39,13 @@ public enum DesktopApplicationArchive {
               lockInfo.st_mode & 0o077 == 0 else { throw DesktopRuntimeCache.Failure.lockUnavailable }
         try DesktopRuntimePublicationLock.acquire(descriptor)
         defer { flock(descriptor, LOCK_UN) }
-        try validate(application)
+        try DesktopDiagnostics.timed("archive: validate application") { try validate(application) }
         guard try runtimeEpoch(application) == epoch else { throw DesktopRuntimeCache.Failure.invalidPayload }
         let destination = root.appendingPathComponent(epoch, isDirectory: true)
         let app = destination.appendingPathComponent("Omnesis.app", isDirectory: true)
         if FileManager.default.fileExists(atPath: destination.path) {
             try privateDirectory(destination, create: false)
-            try validate(app)
+            try DesktopDiagnostics.timed("archive: validate archived copy") { try validate(app) }
             guard try runtimeEpoch(app) == epoch else { throw DesktopRuntimeCache.Failure.invalidPayload }
             try DesktopApplicationArchiveOwnership.publish(directory: destination, epoch: epoch)
             return app
@@ -58,8 +58,8 @@ public enum DesktopApplicationArchive {
         try privateDirectory(stage, create: true)
         do {
             let copy = stage.appendingPathComponent("Omnesis.app", isDirectory: true)
-            try DesktopCodeCopy.copyTree(source: application, destination: copy)
-            try validate(copy)
+            try DesktopDiagnostics.timed("archive: copy") { try DesktopCodeCopy.copyTree(source: application, destination: copy) }
+            try DesktopDiagnostics.timed("archive: validate copy") { try validate(copy) }
             guard try runtimeEpoch(copy) == epoch,
                   try runtimeEpoch(application) == epoch else { throw DesktopRuntimeCache.Failure.invalidPayload }
             try Task.checkCancellation()

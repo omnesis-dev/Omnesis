@@ -23,6 +23,7 @@ final class RuntimeBridge {
     var onFailure: ((String) -> Void)?
     var onApplicationOwnership: ((DesktopBackgroundApplicationOrigin.Evidence) -> Void)?
     var onStartupBlocked: ((DesktopBackgroundObserver.StartupBlock?) -> Void)?
+    var onStartupStep: ((DesktopStartupStep) -> Void)?
     private(set) var selectedRuntime: URL?
     var runtimeEpoch: String? {
         selectedRuntime?.lastPathComponent
@@ -163,9 +164,17 @@ final class RuntimeBridge {
         let epoch = launchEpoch
         let app = Bundle.main.bundleURL
         let override = preparationOverride
+        // Steps arrive from worker threads; the main queue delivers them in the order they were reported.
+        let deliver: @MainActor @Sendable (DesktopStartupStep) -> Void = { [weak self] step in
+            guard let self, launchEpoch == epoch else { return }
+            onStartupStep?(step)
+        }
+        let report: DesktopStartupStep.Report = { step in
+            DispatchQueue.main.async { MainActor.assumeIsolated { deliver(step) } }
+        }
         let task = Task.detached(priority: .userInitiated) {
             if let override { return try await override(app) }
-            let runtime = try DesktopRuntimeBootstrap.prepare(appBundle: app)
+            let runtime = try DesktopRuntimeBootstrap.prepare(appBundle: app, progress: report)
             try Task.checkCancellation()
             let lease = try DesktopRuntimeUsageLease.acquire(runtime: runtime)
             if let id = ProcessInfo.processInfo.environment[DesktopApplicationLaunchReservation.environmentKey],
@@ -184,6 +193,7 @@ final class RuntimeBridge {
         usageLease = prepared.1
         var nativeBlock: DesktopBackgroundObserver.StartupBlock?
         if preparationOverride == nil {
+            onStartupStep?(.startingBackground)
             do {
                 try await DesktopBackgroundObserver.ensureRunning(appBundle: app, runtime: runtime) { [weak self] evidence in
                     guard self?.launchEpoch == epoch else { return }
@@ -200,6 +210,7 @@ final class RuntimeBridge {
         try Task.checkCancellation()
         guard epoch == launchEpoch else { throw CancellationError() }
         if preparationOverride == nil { onStartupBlocked?(nativeBlock) }
+        onStartupStep?(.connecting)
         let executable = runtime.appendingPathComponent("runtime-exec")
         let script = runtime.appendingPathComponent("packages/cli/dist/index.js")
         guard FileManager.default.isExecutableFile(atPath: executable.path),
@@ -210,7 +221,9 @@ final class RuntimeBridge {
         child.executableURL = executable
         child.arguments = ["--node", script.path, "desktop", "bridge"]
         child.currentDirectoryURL = runtime
-        child.environment = DesktopRuntimeEnvironment.child(parent: ProcessInfo.processInfo.environment, runtime: runtime)
+        var environment = DesktopRuntimeEnvironment.child(parent: ProcessInfo.processInfo.environment, runtime: runtime)
+        if let log = DesktopRuntimeEnvironment.logFile(.bridge) { environment["OMNESIS_LOG_FILE"] = log.path }
+        child.environment = environment
         child.standardInput = outgoing
         child.standardOutput = incoming
         // Runtime logs belong to its private log, never the JSON credential stream.

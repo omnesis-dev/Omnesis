@@ -29,12 +29,22 @@ final class CodeCopyTests: XCTestCase {
     }
 
     func testCopiesCodeTreeAndPreservesExecutablePermission() throws {
+        for clone in [true, false] {
+            let (source, destination) = try fixture()
+            let executable = source.appendingPathComponent("file-0")
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+            try DesktopCodeCopy.copyTree(source: source, destination: destination, clone: clone)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: destination.path).count, 10)
+            XCTAssertTrue(FileManager.default.isExecutableFile(atPath: destination.appendingPathComponent("file-0").path))
+            XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("file-9")), Data("public fixture code".utf8))
+        }
+    }
+
+    func testClonedTreeIsIndependentOfItsSource() throws {
         let (source, destination) = try fixture()
-        let executable = source.appendingPathComponent("file-0")
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
         try DesktopCodeCopy.copyTree(source: source, destination: destination)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: destination.path).count, 10)
-        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: destination.appendingPathComponent("file-0").path))
+        try Data("changed after the copy".utf8).write(to: source.appendingPathComponent("file-1"))
+        XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("file-1")), Data("public fixture code".utf8))
     }
 
     func testCancellationAtFileBoundaryIsNotAcceptedAsSuccessfulPartialCopy() throws {
@@ -43,6 +53,7 @@ final class CodeCopyTests: XCTestCase {
         XCTAssertThrowsError(try DesktopCodeCopy.copyTree(
             source: source,
             destination: destination,
+            clone: false,
             checkCancellation: { try checkpoint.check() }
         )) { error in
             XCTAssertTrue(error is CancellationError)

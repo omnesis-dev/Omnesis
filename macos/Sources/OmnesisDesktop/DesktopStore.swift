@@ -102,6 +102,8 @@ final class DesktopStore {
     var removalPlan: DesktopRemovalPlan?
     var removalOutcome: DesktopRemovalOutcome?
     private(set) var launchingRuntime = false
+    /// What startup is doing now, shown while `launchingRuntime` is true.
+    private(set) var startupStep: DesktopStartupStep?
     private(set) var cancellingStartup = false
     private(set) var shuttingDownRuntime = false
     private(set) var runtimeCleanupFailure: String?
@@ -314,6 +316,10 @@ final class DesktopStore {
             self?.nativeOwnerReady = block == nil
             self?.automaticStartup.refresh()
         }
+        runtime.onStartupStep = { [weak self] step in
+            guard let self, launchingRuntime else { return }
+            startupStep = step
+        }
         runtime.onFailure = { [weak self] message in self?.runtimeControlClosed(message, reportFailure: true) }
         collectionHealth.onUpdate = { [weak self] in self?.applyCollectionHealthEvidence() }
         if monitorPrerequisites ?? startRuntime {
@@ -421,10 +427,12 @@ final class DesktopStore {
         let generation = UUID()
         startupGeneration = generation
         launchingRuntime = true
+        startupStep = nil
         startupCancelled = false
         startupTask = Task {
             defer {
                 if startupGeneration == generation { launchingRuntime = false
+                    startupStep = nil
                     startupTask = nil
                 }
             }
@@ -436,7 +444,7 @@ final class DesktopStore {
                 startStatusUpdates()
             } catch is CancellationError {
                 guard startupGeneration == generation, !cancellingStartup, !shuttingDownRuntime else { return }
-                failure = "App preparation was cancelled. Choose Retry when you’re ready."
+                failure = "Starting Omnesis was cancelled. Choose Retry when you’re ready."
             } catch {
                 guard startupGeneration == generation, !cancellingStartup, !shuttingDownRuntime else { return }
                 automaticStartup.refresh()

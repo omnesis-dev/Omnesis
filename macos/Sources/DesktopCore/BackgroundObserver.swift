@@ -8,11 +8,24 @@ import ServiceManagement
 /// The embedded observer also runs when launch-at-login is disabled. It does not register a login item.
 @MainActor
 public enum DesktopBackgroundObserver {
-    public enum StartupBlock: Error, Equatable, Sendable {
+    public enum StartupBlock: LocalizedError, Equatable, Sendable {
         case approvalRequired
         case helperUnavailable
         case ownerMismatch
         case originRequired
+
+        public var errorDescription: String? {
+            switch self {
+            case .approvalRequired:
+                "Omnesis needs your approval to run in the background. Allow it in System Settings → General → Login Items, then choose Retry."
+            case .helperUnavailable:
+                "Omnesis couldn’t start its background service. Choose Retry. If this keeps happening, reinstall Omnesis."
+            case .ownerMismatch:
+                "Another copy of Omnesis is using this Mac’s background service. Review recovery before continuing."
+            case .originRequired:
+                "Omnesis needs to confirm which copy of the app runs in the background. Review recovery before continuing."
+            }
+        }
     }
 
     public static func openHelper(appBundle: URL, arguments: [String] = []) async throws -> NSRunningApplication {
@@ -29,6 +42,7 @@ public enum DesktopBackgroundObserver {
         do {
             opened = try await NSWorkspace.shared.openApplication(at: helper, configuration: configuration)
         } catch {
+            DesktopDiagnostics.background.error("Opening the background helper failed: \(String(describing: error), privacy: .public)")
             throw startupBlock(approvalRequired: SMAppService.loginItem(identifier: "dev.omnesis.desktop.background")
                 .status == .requiresApproval)
         }
@@ -73,8 +87,13 @@ public enum DesktopBackgroundObserver {
             }
             try requireOwnedOrigin(reply)
         } catch is CancellationError { throw CancellationError() }
-        catch let blocked as StartupBlock { throw blocked }
-        catch { throw StartupBlock.helperUnavailable }
+        catch let blocked as StartupBlock {
+            DesktopDiagnostics.background.error("Background startup blocked: \(String(describing: blocked), privacy: .public)")
+            throw blocked
+        } catch {
+            DesktopDiagnostics.background.error("Background startup failed: \(String(describing: error), privacy: .public)")
+            throw StartupBlock.helperUnavailable
+        }
     }
 
     static func requireOwnedOrigin(_ reply: DesktopBackgroundLaunchProtocol.Reply) throws {
@@ -90,7 +109,9 @@ public enum DesktopBackgroundObserver {
         case .scopeMismatch, .epochMismatch: throw StartupBlock.ownerMismatch
         case .originRequired: throw StartupBlock.originRequired
         case .lifecycleBlocked, .ownerUnavailable, .ownerVerified, .ownerReleased, .originAttached,
-             .nearbySnapshot: throw StartupBlock.helperUnavailable
+             .nearbySnapshot:
+            DesktopDiagnostics.background.error("Background helper replied in state \(String(describing: state), privacy: .public)")
+            throw StartupBlock.helperUnavailable
         }
     }
 

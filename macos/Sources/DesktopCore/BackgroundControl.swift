@@ -16,7 +16,10 @@ public enum DesktopBackgroundControlClient {
         case .ensureDaemon, .releaseOwner, .recoverOrigin: .seconds(85)
         case .verifyDaemon, .verifyRetirement, .nearbySnapshot: .seconds(5)
         case .adoptOrigin: .seconds(30)
-        case .hello: .seconds(30)
+        // A helper this app just opened verifies the whole runtime and app archive before it
+        // listens, which takes most of a minute on a first launch. Waiting on that exact process
+        // ends as soon as it exits, so the long bound only applies while it is still preparing.
+        case .hello: expectedPID == nil ? .seconds(30) : .seconds(600)
         }
         let reply = try exchange(request, expectedPID: expectedPID, timeout: timeout, verify: { descriptor in
             let peer = try DesktopBackgroundPeerTrust.peer(socket: descriptor, kind: .helper, expectedPID: expectedPID)
@@ -60,6 +63,7 @@ public enum DesktopBackgroundControlClient {
         _ = try DesktopBackgroundLaunchProtocol.decodeRequest(bytes)
         while ContinuousClock.now < deadline {
             try Task.checkCancellation()
+            if let expectedPID, kill(expectedPID, 0) != 0, errno == ESRCH { throw DesktopBackgroundSocket.Failure.unavailable }
             var parent = stat()
             if lstat(path.deletingLastPathComponent().path, &parent) != 0, errno == ENOENT {
                 usleep(25000)
@@ -213,12 +217,15 @@ public final class DesktopBackgroundControlServer: @unchecked Sendable {
         Task.detached(priority: .utility) { [weak self, socket] in
             guard let self else { return }
             defer { self.remove(socket) }
+            var stage = "peer"
             do {
                 _ = try self.verify(socket.fd, nil)
+                stage = "receive"
                 let admitted = ContinuousClock.now
                 let deadline = admitted.advanced(by: .seconds(80))
                 let bytes = try DesktopBackgroundSocket.receive(socket, deadline: deadline)
                 let request = try DesktopBackgroundLaunchProtocol.decodeRequest(bytes)
+                stage = "\(request.action)"
                 let peer = try self.verify(socket.fd, request.action)
                 // Nearby reads share a five-second window from receipt admission, including
                 // identity checks. A slow guard cannot initiate discovery after that window.
@@ -235,7 +242,13 @@ public final class DesktopBackgroundControlServer: @unchecked Sendable {
                 }
                 guard self.running else { return }
                 try DesktopBackgroundSocket.send(DesktopBackgroundLaunchProtocol.encode(reply), to: socket, deadline: operationDeadline)
-            } catch { /* No raw exception or caller values cross this metadata channel. */ }
+            } catch {
+                // No raw exception or caller values cross this metadata channel; the reason stays in the local log.
+                DesktopDiagnostics.background
+                    .error(
+                        "Background control request refused at \(stage, privacy: .public): \(String(describing: error), privacy: .public)"
+                    )
+            }
             socket.cancel()
         }
     }

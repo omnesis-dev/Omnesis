@@ -132,36 +132,58 @@ public enum DesktopBackgroundDaemonAuthority {
     /// A separate native process checks the real calling Node process and its real parent.
     /// FD0 must be inherited by the verifier; JSON cannot manufacture that signed parent.
     public static func verifyOwner(_ encoded: String, runtime: URL, environment: [String: String], retirement: Bool = false) throws {
-        guard environment["OMNESIS_DESKTOP_DATA_CONTEXT"] == nil else { throw DesktopDataUsageLease.Failure.missingAuthority }
+        func require(_ condition: Bool, _ check: StaticString, _ failure: DesktopDataUsageLease.Failure = .missingAuthority) throws {
+            guard condition else {
+                DesktopDiagnostics.background.error("Background owner verification failed: \(check, privacy: .public)")
+                throw failure
+            }
+        }
+        try require(environment["OMNESIS_DESKTOP_DATA_CONTEXT"] == nil, "data context present")
         let data = try bytes(encoded)
-        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              Set(object.keys) == ["format", "scope", "epoch", "nonce", "helperPid", "daemonPid", "pipe"],
-              let scope = object["scope"] as? [String: Any], Set(scope.keys) == ["format", "configDir", "instance", "secretService"],
-              let pipe = object["pipe"] as? [String: Any],
-              Set(pipe.keys) == ["device", "inode"] else { throw DesktopDataUsageLease.Failure.invalidScope }
+        let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let scope = object?["scope"] as? [String: Any], pipe = object?["pipe"] as? [String: Any]
+        try require(
+            object.map { Set($0.keys) == ["format", "scope", "epoch", "nonce", "helperPid", "daemonPid", "pipe"] } == true
+                && scope.map { Set($0.keys) == ["format", "configDir", "instance", "secretService"] } == true
+                && pipe.map { Set($0.keys) == ["device", "inode"] } == true,
+            "owner shape",
+            .invalidScope
+        )
         let owner = try JSONDecoder().decode(Owner.self, from: data)
-        guard owner.format == 1, owner.scope.format == 1, owner.epoch == runtime.lastPathComponent,
-              uuid(owner.nonce), owner.daemonPid == getppid(), owner.helperPid > 0,
-              try pipeIdentity() == owner.pipe else { throw DesktopDataUsageLease.Failure.missingAuthority }
+        try require(owner.format == 1 && owner.scope.format == 1 && uuid(owner.nonce) && owner.helperPid > 0, "owner fields")
+        try require(owner.epoch == runtime.lastPathComponent, "runtime epoch")
+        try require(owner.daemonPid == getppid(), "caller is the daemon")
+        try require(pipeIdentity() == owner.pipe, "lifetime pipe")
         let before = try DesktopBackgroundProcessIdentity.information(owner.daemonPid)
         var executable = [CChar](repeating: 0, count: 4096)
-        guard proc_pidpath(owner.daemonPid, &executable, UInt32(executable.count)) > 0,
-              try DesktopCanonicalPath.resolve(String(cString: executable)) == runtime.appendingPathComponent("node").path else {
-            throw DesktopDataUsageLease.Failure.missingAuthority
+        try require(
+            proc_pidpath(owner.daemonPid, &executable, UInt32(executable.count)) > 0
+                && (DesktopCanonicalPath.resolve(String(cString: executable))) == runtime.appendingPathComponent("node").path,
+            "daemon executable"
+        )
+        try require(before.pbi_ppid == UInt32(owner.helperPid), "daemon parent is the helper")
+        do { _ = try DesktopBackgroundPeerTrust.helper(pid: owner.helperPid) } catch {
+            try require(false, "helper signature")
         }
-        guard before.pbi_ppid == UInt32(owner.helperPid) else { throw DesktopDataUsageLease.Failure.missingAuthority }
-        _ = try DesktopBackgroundPeerTrust.helper(pid: owner.helperPid)
         let profile = try DesktopBackgroundManagedProfile.matching(owner.scope.dataScope)
         try profile.validateIdentity()
         let request = DesktopBackgroundLaunchProtocol.Request(
             action: retirement ? .verifyRetirement : .verifyDaemon, binding: profile.binding,
             expectedEpoch: owner.epoch, owner: owner
         )
-        let acknowledgement = try DesktopBackgroundControlClient.exchange(request, expectedPID: owner.helperPid)
-        guard acknowledgement.state == .ownerVerified else { throw DesktopDataUsageLease.Failure.missingAuthority }
+        let acknowledgement: DesktopBackgroundLaunchProtocol.Reply
+        do { acknowledgement = try DesktopBackgroundControlClient.exchange(request, expectedPID: owner.helperPid) } catch {
+            DesktopDiagnostics.background
+                .error("Background owner verification failed: helper exchange \(String(describing: error), privacy: .public)")
+            throw error
+        }
+        try require(acknowledgement.state == .ownerVerified, "helper confirmation")
         let after = try DesktopBackgroundProcessIdentity.information(owner.daemonPid)
-        guard after.pbi_ppid == before.pbi_ppid, after.pbi_start_tvsec == before.pbi_start_tvsec,
-              after.pbi_start_tvusec == before.pbi_start_tvusec else { throw DesktopDataUsageLease.Failure.missingAuthority }
+        try require(
+            after.pbi_ppid == before.pbi_ppid && after.pbi_start_tvsec == before.pbi_start_tvsec
+                && after.pbi_start_tvusec == before.pbi_start_tvusec,
+            "daemon unchanged"
+        )
     }
 
     private static func pipeIdentity() throws -> PipeIdentity {

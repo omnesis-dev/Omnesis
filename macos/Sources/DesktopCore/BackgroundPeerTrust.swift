@@ -77,11 +77,11 @@ public enum DesktopBackgroundPeerTrust {
             let suffix = "/Contents/Library/LoginItems/OmnesisBackground.app/Contents/MacOS/OmnesisBackground"
             guard executable.path.hasSuffix(suffix) else { throw Failure.untrustedPeer }
             let application = URL(fileURLWithPath: String(executable.path.dropLast(suffix.count)), isDirectory: true)
-            try DesktopRuntimeBootstrap.validateApplication(application)
+            try DesktopRuntimeBootstrap.validateRunningApplication(application)
         case .observer:
             guard executable.path.hasSuffix("/Contents/MacOS/Omnesis") else { throw Failure.untrustedPeer }
             try DesktopRuntimeBootstrap
-                .validateApplication(executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent())
+                .validateRunningApplication(executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent())
         case .client:
             guard executable.lastPathComponent == "runtime-exec", executable.deletingLastPathComponent().lastPathComponent.count == 64,
                   executable.deletingLastPathComponent().lastPathComponent.utf8

@@ -55,6 +55,22 @@ final class ConnectionPresentationTests: XCTestCase {
         XCTAssertFalse(DesktopRelayAddress.matchesPhoneAddress("https://library.example.com/mcp", gatewayOrigin: origin))
     }
 
+    func testNativeChildKeepsOnlyThePrivateDesktopLog() {
+        let runtime = URL(fileURLWithPath: "/Applications/Omnesis.app/Contents/Resources/runtime")
+        let logs = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Omnesis Desktop")
+        for name in ["bridge.log", "background.log"] {
+            let path = logs.appendingPathComponent(name).path
+            XCTAssertEqual(DesktopRuntimeEnvironment.child(parent: ["OMNESIS_LOG_FILE": path], runtime: runtime)["OMNESIS_LOG_FILE"], path)
+        }
+        for path in [
+            logs.appendingPathComponent("other.log").path,
+            "/private/headless/gateway.log",
+            logs.appendingPathComponent("nested/bridge.log").path,
+        ] {
+            XCTAssertNil(DesktopRuntimeEnvironment.child(parent: ["OMNESIS_LOG_FILE": path], runtime: runtime)["OMNESIS_LOG_FILE"])
+        }
+    }
+
     func testNativeChildCannotReadHeadlessLoaderOrCredentialEnvironment() {
         let env = DesktopRuntimeEnvironment.child(parent: [
             "HOME": "/Users/fixture", "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8",

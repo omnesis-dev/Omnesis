@@ -26,7 +26,10 @@ final class BackgroundDelegate: NSObject, NSApplicationDelegate {
                 runtime = service.runtime
                 // The daemon remains independently supervised if opening presentation fails.
                 try? await BackgroundMainApplication.openIfNeeded(mainBundle)
-            } catch { NSApp.terminate(nil) }
+            } catch {
+                DesktopDiagnostics.background.error("Background service preparation failed: \(String(describing: error), privacy: .public)")
+                NSApp.terminate(nil)
+            }
         }
     }
 

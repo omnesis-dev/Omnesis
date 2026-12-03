@@ -17,8 +17,38 @@ public enum DesktopRuntimeEnvironment {
             !key.hasPrefix("OMNESIS_") && !key.hasPrefix("DYLD_") && !blocked.contains(key)
                 && !key.hasSuffix("_API_KEY")
         }
+        // The one inherited Omnesis setting is a log file in the app's private log directory.
+        if let log = parent["OMNESIS_LOG_FILE"], isPrivateLog(log) { env["OMNESIS_LOG_FILE"] = log }
         let existing = env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
         env["PATH"] = runtime.appendingPathComponent("bin", isDirectory: true).path + ":" + runtime.path + ":" + existing
         return env
+    }
+
+    public enum Log: String { case bridge, background, gateway, collector }
+
+    static func logDirectory(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        home.appendingPathComponent("Library/Logs/Omnesis Desktop", isDirectory: true)
+    }
+
+    /// Mirrors `isDesktopPrivateLog` in the runtime: a `.log` file directly inside the private directory.
+    static func isPrivateLog(_ path: String, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
+        let file = URL(fileURLWithPath: path)
+        return file.deletingLastPathComponent().path == logDirectory(home: home).path
+            && Log(rawValue: file.deletingPathExtension().lastPathComponent) != nil && file.pathExtension == "log"
+    }
+
+    /// A size-rotated log private to this user. Returns nil when the directory
+    /// cannot be made private, so logging never blocks the process that writes it.
+    public static func logFile(_ log: Log, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL? {
+        let directory = logDirectory(home: home)
+        do {
+            try FileManager.default.createDirectory(
+                at: directory,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        } catch { return nil }
+        return directory.appendingPathComponent("\(log.rawValue).log")
     }
 }

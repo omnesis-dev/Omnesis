@@ -45,11 +45,13 @@ public enum DesktopRuntimeCache {
     public static func prepare(
         source: URL,
         cacheRoot: URL = defaultRoot,
+        progress: @escaping DesktopStartupStep.Report = { _ in },
         validateSource: () throws -> Void
     ) throws
         -> URL {
         try Task.checkCancellation()
-        try validateSource()
+        progress(.checkingSignature)
+        try DesktopDiagnostics.timed("runtime: validate application") { try validateSource() }
         guard try FileManager.default.attributesOfItem(atPath: source.path)[.type] as? FileAttributeType == .typeDirectory,
               source.resolvingSymlinksInPath().path == source.standardizedFileURL.path else {
             throw Failure.invalidPayload
@@ -78,9 +80,15 @@ public enum DesktopRuntimeCache {
         defer { flock(descriptor, LOCK_UN) }
         let target = cacheRoot.appendingPathComponent(identity, isDirectory: true)
         if files.fileExists(atPath: target.path) {
-            try verify(target, manifest: manifest, manifestBytes: bytes)
+            try DesktopDiagnostics.timed("runtime: verify cached runtime") { try verify(
+                target,
+                manifest: manifest,
+                manifestBytes: bytes,
+                progress: progress
+            ) }
+            progress(.checkingSignature)
             guard try manifestBytes(source) == bytes else { throw Failure.invalidPayload }
-            try validateSource()
+            try DesktopDiagnostics.timed("runtime: revalidate application") { try validateSource() }
             return target
         }
         let required = try payloadBytes(manifest)
@@ -91,12 +99,19 @@ public enum DesktopRuntimeCache {
         }
         let staging = cacheRoot.appendingPathComponent(".staging-" + UUID().uuidString, isDirectory: true)
         defer { try? files.removeItem(at: staging) }
-        try DesktopCodeCopy.copyTree(source: source, destination: staging)
+        progress(.installingComponents)
+        try DesktopDiagnostics.timed("runtime: copy") { try DesktopCodeCopy.copyTree(source: source, destination: staging) }
         try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: staging.path)
-        try verify(staging, manifest: manifest, manifestBytes: bytes)
+        try DesktopDiagnostics.timed("runtime: verify copy") { try verify(
+            staging,
+            manifest: manifest,
+            manifestBytes: bytes,
+            progress: progress
+        ) }
+        progress(.checkingSignature)
         // A Finder replacement during staging must not publish mixed revisions.
         guard try manifestBytes(source) == bytes else { throw Failure.invalidPayload }
-        try validateSource()
+        try DesktopDiagnostics.timed("runtime: revalidate application") { try validateSource() }
         try Task.checkCancellation()
         try files.moveItem(at: staging, to: target)
         return target
@@ -164,15 +179,18 @@ public enum DesktopRuntimeCache {
         return data
     }
 
-    private static func verify(_ root: URL, manifest: Manifest, manifestBytes: Data) throws {
+    private static func verify(_ root: URL, manifest: Manifest, manifestBytes: Data, progress: @escaping DesktopStartupStep.Report) throws {
         let files = FileManager.default
         let canonical = root.resolvingSymlinksInPath().standardizedFileURL
         guard canonical.path == root.standardizedFileURL.path,
               try self.manifestBytes(root) == manifestBytes else { throw Failure.invalidPayload }
-        var expected = Set(["desktop-runtime.json"])
-        for entry in manifest.inventory {
-            try Task.checkCancellation()
-            expected.insert(entry.path)
+        let expected = Set(["desktop-runtime.json"] + manifest.inventory.map(\.path))
+        try Task.checkCancellation()
+        // Every file is still read and hashed; spreading the work over the cores is what keeps a
+        // first launch from waiting on tens of thousands of files one after another.
+        let counter = DesktopStartupCounter(total: manifest.inventory.count, report: progress)
+        try concurrently(manifest.inventory) { entry in
+            defer { counter.finished() }
             let path = root.appendingPathComponent(entry.path)
             let attributes = try files.attributesOfItem(atPath: path.path)
             if let target = entry.symlink {
@@ -194,6 +212,7 @@ public enum DesktopRuntimeCache {
                       try fileDigest(path) == entry.sha256 else { throw Failure.invalidPayload }
             }
         }
+        try Task.checkCancellation()
         guard let enumeration = files.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]) else {
             throw Failure.invalidPayload
         }
@@ -232,6 +251,26 @@ public enum DesktopRuntimeCache {
         }
     }
 
+    /// Runs `body` for every item on all cores and rethrows the first failure; later items are skipped once one fails.
+    static func concurrently<Item>(_ items: [Item], _ body: (Item) throws -> Void) throws {
+        let lock = NSLock()
+        var failure: Error?
+        items.withUnsafeBufferPointer { buffer in
+            DispatchQueue.concurrentPerform(iterations: buffer.count) { index in
+                lock.lock()
+                let stopped = failure != nil
+                lock.unlock()
+                guard !stopped else { return }
+                do { try body(buffer[index]) } catch {
+                    lock.lock()
+                    if failure == nil { failure = error }
+                    lock.unlock()
+                }
+            }
+        }
+        if let failure { throw failure }
+    }
+
     private static func fileDigest(_ path: URL) throws -> String {
         let descriptor = Darwin.open(path.path, O_RDONLY | O_NOFOLLOW)
         guard descriptor >= 0 else { throw Failure.invalidPayload }
@@ -241,10 +280,22 @@ public enum DesktopRuntimeCache {
         while let data = try handle.read(upToCount: 1024 * 1024), !data.isEmpty {
             hash.update(data: data)
         }
-        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+        return hexadecimal(hash.finalize())
+    }
+
+    private static let hexDigits = Array("0123456789abcdef".utf8)
+
+    private static func hexadecimal(_ bytes: some Sequence<UInt8>) -> String {
+        var characters = [UInt8]()
+        characters.reserveCapacity(64)
+        for byte in bytes {
+            characters.append(hexDigits[Int(byte >> 4)])
+            characters.append(hexDigits[Int(byte & 0x0F)])
+        }
+        return String(decoding: characters, as: UTF8.self)
     }
 
     private static func digest(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        hexadecimal(SHA256.hash(data: data))
     }
 }
