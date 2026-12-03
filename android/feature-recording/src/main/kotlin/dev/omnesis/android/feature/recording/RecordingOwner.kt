@@ -3,28 +3,27 @@
 
 package dev.omnesis.android.feature.recording
 
-import java.net.URI
 import java.security.MessageDigest
-import java.util.Locale
 import java.util.UUID
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
- * The canonical paired origin and device, never a transient LAN/relay route or
- * a rotating token. A different canonical origin is deliberately a different
+ * The canonical paired base address and device, never a transient LAN/relay route or
+ * a rotating token. A different canonical base address is deliberately a different
  * owner: recordings stay on the phone until their original pairing returns.
  */
 fun recordingOwnerKey(gatewayUrl: String, deviceId: String?): String? {
     val device = deviceId ?: return null
     return runCatching {
         require(UUID.fromString(device).toString().equals(device, ignoreCase = true))
-        val url = URI(gatewayUrl)
-        require(url.scheme.equals("https", ignoreCase = true) && url.host != null)
-        require(url.rawUserInfo == null && url.rawQuery == null && url.rawFragment == null)
-        require(url.rawPath.isNullOrEmpty() || url.rawPath == "/")
-        require(url.port == -1 || url.port in 1..65535)
-        val origin = URI("https", null, url.host.lowercase(Locale.ROOT),
-            if (url.port == 443) -1 else url.port, null, null, null).toASCIIString()
-        val bytes = MessageDigest.getInstance("SHA-256").digest("$origin\u001f${device.lowercase(Locale.ROOT)}".toByteArray(Charsets.UTF_8))
+        val url = requireNotNull(gatewayUrl.toHttpUrlOrNull())
+        require(url.isHttps && url.username.isEmpty() && url.password.isEmpty())
+        require(url.query == null && url.fragment == null)
+        // Use the transport's URL parser: pinned/manual pairings can keep a
+        // reverse proxy path prefix. Preserve path distinctions, including
+        // repeated slashes, while an ordinary final slash is interchangeable.
+        val base = url.toString().removeSuffix("/")
+        val bytes = MessageDigest.getInstance("SHA-256").digest("$base\u001f${device.lowercase(java.util.Locale.ROOT)}".toByteArray(Charsets.UTF_8))
         "recording-owner-v1:" + bytes.joinToString("") { "%02x".format(it) }
     }.getOrNull()
 }
