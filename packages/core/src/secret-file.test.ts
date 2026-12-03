@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ensureInstallRootKey } from "./secret-store.js";
 import {
   clearSecretFileKeyCacheForTests,
@@ -248,9 +248,15 @@ describe("writing secrets while the keyring directory is unreadable", () => {
   // Root ignores the mode bits this fixture relies on.
   const asUnprivilegedUser = (process.getuid?.() ?? 0) !== 0;
 
-  test.skipIf(!asUnprivilegedUser)(
-    "still writes, encrypted, when the root key is in hand",
-    async () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test.skipIf(!asUnprivilegedUser).each(["auto", "file", "passphrase"] as const)(
+    "still writes, encrypted, with a primed key and an automatic backend when the environment selects %s",
+    async (configuredBackend) => {
+      vi.stubEnv("OMNESIS_SECRET_STORE", configuredBackend);
+      vi.stubEnv("OMNESIS_KEYRING_PASSPHRASE", "invented-fixture-passphrase");
       // A daemon that primed its root key at boot — or reads it from an OS
       // keyring outside the config dir — holds a key while the keyring directory
       // itself is out of reach. Its writes are encrypted either way, so refusing
@@ -264,6 +270,7 @@ describe("writing secrets while the keyring directory is unreadable", () => {
       chmodSync(join(configDir, "keyring"), 0o000);
       try {
         const result = await writeSecretTextFile(path, JSON.stringify({ token: "abc" }), {
+          backend: "auto",
           configDir,
         });
         expect(result.encrypted).toBe(true);
