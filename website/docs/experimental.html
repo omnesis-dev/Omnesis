@@ -3313,11 +3313,13 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           agent-wake daily limits.
         </p>
         <p>
-          To be woken, the agent registers a webhook with <code>events/subscribe</code>: an HTTPS
-          URL and a <code>whsec_</code> signing secret. Before sending anything, the gateway POSTs a
-          signed challenge, which the endpoint must echo back; a URL the connection verified in the
-          last day is not challenged again. The subscription lasts a day by default and at most
-          seven days unless the agent renews it, or until the agent unsubscribes when it asks for no
+          To be woken, the agent registers a webhook with <code>events/subscribe</code>, or holds a
+          push stream open with <code>events/stream</code> (see
+          <a href="#watch-claude-code">Watches in Claude Code</a>). A webhook is an HTTPS URL and a
+          <code>whsec_</code> signing secret. Before sending anything, the gateway POSTs a signed
+          challenge, which the endpoint must echo back; a URL the connection verified in the last
+          day is not challenged again. The subscription lasts a day by default and at most seven
+          days unless the agent renews it, or until the agent unsubscribes when it asks for no
           expiry. The gateway never posts to a private or local address and never follows a
           redirect.
         </p>
@@ -3361,24 +3363,63 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           agent's own webhook stays public and HTTPS only. <strong>Send test</strong> posts one
           signed test firing and says whether the host accepted it. A firing goes to the watch's own
           hook when it has one (see <a href="#watch-hooks">Delivering a watch to a URL</a>),
-          otherwise to the keeping agent's own webhooks when it has any, otherwise to the
-          connection's hook, otherwise to you. A hook suspended after a day of failed deliveries
-          resumes when you save it again. While Watches is off in Omnesis Lab, nothing is sent to
-          the hook and it cannot be set or tested; a hook set before still shows under the agent
-          host, so you can remove it.
+          otherwise to the keeping agent's own webhooks when it has any, otherwise to its push
+          stream, otherwise to the connection's hook, otherwise to you. A hook suspended after a day
+          of failed deliveries resumes when you save it again. While Watches is off in Omnesis Lab,
+          nothing is sent to the hook and it cannot be set or tested; a hook set before still shows
+          under the agent host, so you can remove it.
         </p>
         <p>
-          Each watch names its route: its own hook, the webhook its firings go to, the connection's
-          hook, or none. A watch's page shows the route and its latest firings, each one sending,
-          delivered (a webhook accepted it), handled (the agent asked Omnesis about it), not
-          delivered (every try failed) or with nowhere to go. <strong>Send test</strong> on that
-          page, like the agent's own <code>test_watch_route</code>, posts a signed test event marked
+          Each watch names its route: its own hook, the webhook its firings go to, a push stream,
+          the connection's hook, or none. A watch's page shows the route and its latest firings,
+          each one sending, delivered (a webhook accepted it, or a push stream sent it), handled
+          (the agent asked Omnesis about it), not delivered (every try failed) or with nowhere to
+          go. <strong>Send test</strong> on that page, like the agent's own
+          <code>test_watch_route</code>, posts a signed test event marked
           <code>test: true</code>
           through the route and reports what each webhook answered; tests of one watch are at least
           ten seconds apart. Omnesis notifies you once about a watch that starts with nowhere to go,
-          and once about each firing that had no route, could not be delivered, or that no agent
-          asked about within 30 minutes. The notification says only that a watch needs a look, never
-          what it saw.
+          and once about each firing that had no route, could not be delivered, waited 10 minutes
+          for a push stream that stayed closed, or that no agent asked about within 30 minutes. The
+          notification says only that a watch needs a look, never what it saw.
+        </p>
+        <h3 id="watch-claude-code">Watches in Claude Code</h3>
+        <p>
+          The Omnesis plugin for Claude Code wakes a session when one of its watches fires. Install
+          the plugin rather than adding the MCP server by hand: the plugin carries both the
+          connection and the part that listens. Claude Code then gets the watch tools like any agent
+          whose access level lets it keep watches, and a session that creates a watch is told about
+          its firings without polling.
+        </p>
+        <p>
+          When <code>create_watch</code> or <code>get_watch</code> answers Claude Code, Omnesis adds
+          a delivery ticket for that watch to the result, outside what the model reads. A ticket is
+          a receive-only credential: it opens the <code>events/stream</code> push stream for its one
+          watch and nothing else, with no tools, no other watch and no question to Answer. Omnesis
+          keeps only a hash of it. A ticket ends when its watch is deleted, its connection is
+          removed or Watches is turned off in Omnesis Lab, and its stream is refused while the
+          connection or the agent that keeps the watch has its access held. A watch holds at most
+          four tickets; a newer one replaces the oldest.
+        </p>
+        <p>
+          The plugin keeps each session's tickets and its position in each stream, and runs a small
+          helper with Node or Bun, whichever is on the <code>PATH</code>, that holds the streams
+          open at the plugin's MCP URL. The stream sends a heartbeat at least every two minutes; the
+          helper reconnects after a drop or after three silent heartbeats, waiting longer after each
+          failure in a row, and resumes from its last position, so no firing is skipped. A firing
+          the stream sends counts as delivered. When the session is idle, the plugin submits one
+          prompt naming the firing, such as
+          <code
+            >Watch new mail fired (firing …); ask Omnesis about it with ask_omnesis firingId=…</code
+          >, and Claude asks Answer about it as for any firing. A firing the session was already
+          told about is never put to it again.
+        </p>
+        <p>
+          While the session is closed, its firings wait. Resuming the session, even after a restart,
+          reopens its streams where they stopped and puts every firing it missed in one prompt. A
+          firing whose stream stays closed for 10 minutes is brought to you instead, once, through
+          the same notification as a firing with nowhere to go; resuming the session later still
+          delivers it.
         </p>
         <h3 id="watch-hooks">Delivering a watch to a URL</h3>
         <p>

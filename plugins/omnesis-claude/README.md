@@ -3,6 +3,7 @@
 Connects Claude Code to your own Omnesis gateway and teaches Claude how to use it.
 
 - **One MCP server.** The plugin declares an HTTP MCP server named `omnesis`. When you enable the plugin, Claude Code asks for its **MCP URL**: the HTTPS address ending in `/mcp` shown under **Settings → Access → Connect an agent** in your Omnesis portal. Claude Code then signs in with OAuth; the plugin stores no gateway credential.
+- **Watch firings.** A hooks module wakes the session when one of its Omnesis watches fires. See [Watch firings](#watch-firings).
 - **Three skills.** `omnesis` covers privacy-reviewed Answer and Notes capture, `omnesis-direct` covers the raw read-only Direct tools, and `connect-omnesis` walks through setup and repair. Which tools appear depends on the access level you approve for the connection in Omnesis.
 
 ## Install
@@ -18,6 +19,19 @@ Use your gateway's MCP URL in place of the example. Installing from inside Claud
 
 Install the plugin or add the server by hand with `claude mcp add`, not both: the plugin declares the same connection.
 
+## Watch firings
+
+When the connection's access level lets Claude Code keep watches (an Omnesis Lab feature), a watch Claude creates with `create_watch` reaches the session that created it.
+
+- **Tickets.** Omnesis returns a delivery ticket for the watch in the `_meta` of each `create_watch` and `get_watch` result, which the model never reads. A ticket opens the MCP `events/stream` push stream for that one watch and nothing else. The plugin keeps the session's tickets and its position in each stream in its plugin store, keyed by the session id.
+- **Helper.** `helper/omnesis-events.mjs` holds the streams open at the configured MCP URL. It has no dependencies and runs with Node or Bun, whichever is on the `PATH`. It reconnects after a drop, or after three heartbeats of silence, with a growing backoff, and resumes from the last position it read.
+- **Prompts.** When the session is idle, the plugin submits a prompt such as `Watch new mail fired (firing …); ask Omnesis about it with ask_omnesis firingId=…`. Several firings go in one prompt. A firing already put to the session is dropped if a stream brings it again.
+- **Closed sessions.** Resuming a session, after a restart too, reopens its streams where they stopped and puts every firing it missed in one prompt. A firing whose stream stays closed for 10 minutes is brought to the Omnesis owner as a notification instead; resuming still delivers it.
+
+The helper sends a ticket only to the configured MCP URL, which must be HTTPS (plain HTTP only to `localhost`). A ticket ends when its watch is deleted, its connection is removed, or Watches is turned off; the plugin then stops that stream. See [Omnesis Watch](https://omnesis.dev/docs/experimental#watch-claude-code) for the gateway's side.
+
+Develop the hooks module with `claude plugin validate plugins/omnesis-claude` and `claude plugin test plugins/omnesis-claude` (the engine-level tests in `hooks/*.test.ts`); the pure logic and the helper are tested with Vitest (`test/*.test.mjs`).
+
 ## Updates
 
 Claude Code does not update plugins from third-party marketplaces unless you turn on auto-update for the marketplace under `/plugin` → **Marketplaces**. To update by hand:
@@ -31,4 +45,4 @@ The plugin's version follows the Omnesis release. Its skills treat the live tool
 
 ## Where it does not apply
 
-Claude Code in VS Code and in the Claude desktop app cannot prompt for plugin options; set the URL from a terminal as above. Chats on claude.ai, in the Claude desktop app and in Cowork connect through a custom connector instead. See [Agents & MCP](https://omnesis.dev/docs/connect).
+Claude Code in VS Code and in the Claude desktop app cannot prompt for plugin options; set the URL from a terminal as above. The desktop app and VS Code run the same plugin hooks that wake a session on a watch firing, but that has not been checked by hand there. Chats on claude.ai, in the Claude desktop app and in Cowork connect through a custom connector instead. See [Agents & MCP](https://omnesis.dev/docs/connect).
