@@ -31,6 +31,16 @@ const log = createLogger("collector:ws");
 type EventHandler = (type: string, payload: unknown) => void;
 type CommandHandler = (command: WsCommand) => Promise<unknown>;
 
+/** The gateway answered a command with an error response rather than a result. */
+class GatewayErrorResponse extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(`${code}: ${message}`);
+  }
+}
+
 interface PendingOutbound {
   resolve: (r: unknown) => void;
   reject: (e: Error) => void;
@@ -66,6 +76,7 @@ export class GatewayWsClient {
   private heartbeatTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly onSocketError: ((error: unknown) => void) | undefined;
+  private readonly onHelloRejected: ((code: string, message: string) => void) | undefined;
 
   constructor(
     gatewayUrl: string,
@@ -80,11 +91,20 @@ export class GatewayWsClient {
        * the gateway's certificate when a handshake stops verifying.
        */
       onSocketError?: (error: unknown) => void;
+      /**
+       * Told when the gateway answers `hello` with an error (an invalid or
+       * revoked token, a protocol mismatch, a device it no longer knows). The
+       * client keeps reconnecting as it does after any close; a caller that
+       * waits for the handshake uses this to stop waiting on one that the
+       * gateway has refused.
+       */
+      onHelloRejected?: (code: string, message: string) => void;
     },
   ) {
     this.wsUrl = gatewayUrl.replace(/^http/, "ws") + "/device/ws";
     this.apiKey = apiKey;
     this.onSocketError = opts?.onSocketError;
+    this.onHelloRejected = opts?.onHelloRejected;
     this.capabilities = opts?.capabilities ?? {};
     this.initialReconnectDelay = opts?.reconnectDelay ?? 1000;
     this.reconnectDelay = this.initialReconnectDelay;
@@ -263,6 +283,7 @@ export class GatewayWsClient {
   }
 
   private sendHello(): void {
+    const ws = this.ws!;
     const cmd = makeCommand("hello", {
       capabilities: this.capabilities,
       protocolVersion: PROTOCOL_VERSION,
@@ -272,9 +293,10 @@ export class GatewayWsClient {
         const parsed = parseResponsePayload("hello", result);
         if (!parsed.ok) {
           log.error(`WebSocket hello returned an invalid identity: ${parsed.error}`);
-          const ws = this.ws;
+          const current = this.ws;
           this.handleDisconnect("invalid hello response");
-          ws?.close();
+          current?.close();
+          this.onHelloRejected?.("invalid_identity", parsed.error);
           return;
         }
         this.identity = parsed.value;
@@ -283,13 +305,20 @@ export class GatewayWsClient {
       },
       reject: (err) => {
         log.error(`WebSocket hello failed: ${err.message}`);
+        if (err instanceof GatewayErrorResponse) this.onHelloRejected?.(err.code, err.message);
       },
+      // An unanswered hello leaves an open socket that can never authenticate:
+      // a late answer finds no pending entry, and the gateway's heartbeats keep
+      // the socket alive. Start over on a fresh socket instead.
       timer: setTimeout(() => {
         this.pending.delete(cmd.id);
-        log.error("WebSocket hello timed out");
+        log.error(`WebSocket hello timed out after ${this.commandTimeoutMs}ms; reconnecting`);
+        if (this.ws !== ws) return;
+        this.handleDisconnect("hello timed out");
+        ws.close();
       }, this.commandTimeoutMs),
     });
-    this.ws!.send(JSON.stringify(cmd));
+    ws.send(JSON.stringify(cmd));
   }
 
   private handleMessage(raw: string): void {
@@ -312,7 +341,7 @@ export class GatewayWsClient {
       this.pending.delete(parsed.correlationId);
       clearTimeout(pending.timer);
       if (parsed.ok) pending.resolve(parsed.result);
-      else pending.reject(new Error(`${parsed.error.code}: ${parsed.error.message}`));
+      else pending.reject(new GatewayErrorResponse(parsed.error.code, parsed.error.message));
       return;
     }
 
