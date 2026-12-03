@@ -33,7 +33,8 @@ struct PushTapDemoRoot: View {
     @State private var store: AppStore
     private let mode: String
     private let delegate: OmnesisAppDelegate
-    private let approvalSession: ApprovalDemoSession
+    @State private var approvalSession: ApprovalDemoSession
+    @State private var approvalRequested = false
 
     init(mode: String, delegate: OmnesisAppDelegate) {
         self.mode = mode
@@ -42,7 +43,7 @@ struct PushTapDemoRoot: View {
             proactive: ["privacy-proactive", "privacy-foreground", "privacy-launch-invalidation"].contains(mode),
             initiallyPending: mode != "privacy-foreground"
         )
-        self.approvalSession = approvalSession
+        self._approvalSession = State(initialValue: approvalSession)
         let store = AppStore.preview(
             pairedDeviceId: mode.hasPrefix("privacy-") ? "preview-phone" : nil,
             statusSnapshot: mode == "warm" ? PreviewMocks.statusSnapshotExperimental : nil
@@ -85,10 +86,13 @@ struct PushTapDemoRoot: View {
                     Button("Simulate approval request") {
                         Task {
                             await approvalSession.makePending()
+                            store.bindAppDelegate(delegate)
                             delegate.handleForegroundNotification(userInfo: probePayload)
+                            approvalRequested = true
                         }
                     }
                     .accessibilityIdentifier("demo.approvalRequest")
+                    .accessibilityValue(approvalRequested ? "requested" : "idle")
                 } else if mode == "widget-menu" {
                     Button("Simulate widget task tap") {
                         store.notificationRouter.pendingTarget = widgetTarget

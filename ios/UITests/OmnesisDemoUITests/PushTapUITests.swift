@@ -77,9 +77,21 @@ final class PushTapUITests: XCTestCase {
             let request = app.buttons["demo.approvalRequest"]
             XCTAssertTrue(request.waitForExistence(timeout: 3))
             request.tap()
+            let delivered = NSPredicate(format: "value == 'requested'")
+            expectation(for: delivered, evaluatedWith: request)
+            waitForExpectations(timeout: 1)
         }
         let started = Date()
-        XCTAssertTrue(app.navigationBars["Review"].waitForExistence(timeout: 3))
+        let reviewAppeared = app.navigationBars["Review"].waitForExistence(timeout: 3)
+        if !reviewAppeared {
+            try app.screenshot().pngRepresentation.write(to: directory.appendingPathComponent("\(mode)-failure.png"))
+            try app.debugDescription.write(
+                to: directory.appendingPathComponent("\(mode)-failure-hierarchy.txt"),
+                atomically: true,
+                encoding: .utf8
+            )
+        }
+        XCTAssertTrue(reviewAppeared)
         XCTAssertFalse(
             XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists,
             "An unrelated system permission prompt must never cover a privacy review"
