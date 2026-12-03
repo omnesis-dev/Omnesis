@@ -107,8 +107,10 @@ object GatePublishing {
         now: EpochMillis,
         decisionGate: Boolean = false,
         captureSupported: Boolean = false,
+        captureOwnershipSupported: Boolean = false,
+        ownerKey: String? = null,
     ): DictationGate? {
-        if (!paired) return DictationGate(active = false, maxAudioBytes = 0, updatedAt = now)
+        if (!paired) return DictationGate(active = false, maxAudioBytes = 0, updatedAt = now, captureOwnershipSupported = captureOwnershipSupported)
         if (!statusKnown) return null
         return DictationGate(
             active = gatewayMaxAudioBytes != null,
@@ -116,6 +118,8 @@ object GatePublishing {
             updatedAt = now,
             decisionGate = decisionGate,
             captureSupported = captureSupported,
+            captureOwnershipSupported = captureOwnershipSupported,
+            ownerKey = ownerKey,
         )
     }
 

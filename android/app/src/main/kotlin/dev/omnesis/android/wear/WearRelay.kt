@@ -67,13 +67,13 @@ class WearRelay(
      */
     suspend fun onRequest(nodeId: String, path: String, data: ByteArray): ByteArray? {
         watchSeen()
-        val message = WearCodec.decode(data)
+        val message = conservativePayload(path, WearCodec.decode(data))
         val reply: Deferred<WearMessage> = when (path) {
-            WearDataLayer.ASK_PATH -> work {
+            WearDataLayer.ASK_PATH, WearDataLayer.LEGACY_ASK_PATH -> work {
                 val ask = message as? AskRequest
                 ask?.let { attempt { asks.onRequest(nodeId, it) } } ?: AskResult.of(AskOutcome.Failed(), ask?.ref)
             }
-            WearDataLayer.NOTE_PATH -> work {
+            WearDataLayer.NOTE_PATH, WearDataLayer.LEGACY_NOTE_PATH -> work {
                 val note = message as? TextNote ?: return@work NoteAck.of(NoteOutcome.RELAY_FAILED, null)
                 attempt { notes.onRequest(note) } ?: NoteAck.of(NoteOutcome.CAPTURE_FAILED, note.ref)
             }
@@ -87,7 +87,7 @@ class WearRelay(
         watchSeen()
         when (path) {
             // Being woken is the point: whatever the watch put is acted on from its DataItem.
-            WearDataLayer.VOICE_NUDGE_PATH -> work { resumePending() }
+            WearDataLayer.VOICE_NUDGE_PATH, WearDataLayer.LEGACY_VOICE_NUDGE_PATH -> work { resumePending() }
             WearDataLayer.DISPLAYED_PATH ->
                 (WearCodec.decode(data) as? DisplayedReceipt)?.let { work { recordings.onDisplayed(it) } }
         }
@@ -96,9 +96,10 @@ class WearRelay(
     /** A DataItem a watch put or changed. */
     fun onItem(item: WearItem) {
         watchSeen()
+        val accepted = WearItem(item.path, item.sourceNodeId, conservativePayload(item.path, item.payload), item.audio)
         when {
-            WearDataLayer.recordingRef(item.path) != null -> work { recordings.onItem(item) }
-            WearDataLayer.queuedRef(item.path) != null -> work { queued.handle(item) }
+            WearDataLayer.recordingRef(item.path) != null -> work { recordings.onItem(accepted) }
+            WearDataLayer.queuedRef(item.path) != null -> work { queued.handle(accepted) }
         }
     }
 
@@ -127,11 +128,32 @@ class WearRelay(
      */
     suspend fun resumePending() = scan.withLock {
         // One item that cannot be dealt with does not stop the others being reached.
-        attempt { gateway.items(WearDataLayer.RECORDING_PATH_PREFIX) }.orEmpty()
-            .forEach { item -> attempt { recordings.onItem(item) } }
-        attempt { gateway.items(WearDataLayer.QUEUED_PATH_PREFIX) }.orEmpty()
-            .forEach { item -> attempt { queued.handle(item) } }
+        for (prefix in listOf(WearDataLayer.RECORDING_PATH_PREFIX, WearDataLayer.LEGACY_RECORDING_PATH_PREFIX)) {
+            attempt { gateway.items(prefix) }.orEmpty().forEach { item ->
+                attempt { recordings.onItem(WearItem(item.path, item.sourceNodeId, conservativePayload(item.path, item.payload), item.audio)) }
+            }
+        }
+        for (prefix in listOf(WearDataLayer.QUEUED_PATH_PREFIX, WearDataLayer.LEGACY_QUEUED_PATH_PREFIX)) {
+            attempt { gateway.items(prefix) }.orEmpty().forEach { item ->
+                attempt { queued.handle(WearItem(item.path, item.sourceNodeId, conservativePayload(item.path, item.payload), item.audio)) }
+            }
+        }
         recordings.resume(retryKept = false)
+    }
+
+    private fun conservativePayload(path: String, message: WearMessage?): WearMessage? {
+        if (!WearDataLayer.isLegacyCapturePath(path)) return message
+        return when (message) {
+            is AskRequest -> message.copy(ownerKey = null)
+            is TextNote -> message.copy(ownerKey = null)
+            is dev.omnesis.android.wearprotocol.RecordingMetadata -> message.copy(ownerKey = null)
+            is dev.omnesis.android.wearprotocol.QueuedRelay -> message.copy(message = when (val content = message.message) {
+                is AskRequest -> content.copy(ownerKey = null)
+                is TextNote -> content.copy(ownerKey = null)
+                else -> content
+            })
+            else -> message
+        }
     }
 
     /**

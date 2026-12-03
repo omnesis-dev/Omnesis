@@ -1058,10 +1058,13 @@ fun HomeScaffold(
                         vm.refreshConversations()
                         bringAgentForward()
                     },
-                    onAsk = { text ->
-                        vm.askFromCapture(text)
-                        nav.popBackStack()
-                        nav.navigate("agent") { launchSingleTop = true }
+                    onAsk = { question ->
+                        val accepted = vm.askFromCapture(question)
+                        if (accepted) {
+                            nav.popBackStack()
+                            nav.navigate("agent") { launchSingleTop = true }
+                        }
+                        accepted
                     },
                     onOpenSettings = openSettings,
                     onOpenTask = { taskId -> vm.focusTask(taskId); nav.navigate("tasks") { launchSingleTop = true } },

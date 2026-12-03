@@ -35,8 +35,8 @@ beforeEach(() => {
     revisionCoverage: [], conversion: [],
   });
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });

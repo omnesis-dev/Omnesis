@@ -560,7 +560,7 @@ describe("GithubCommitsSource commit selection", () => {
     ]);
   });
 
-  it("a lane begun before listings existed resumes at its page", async () => {
+  it("a legacy render lane re-reads from the first listing without changing identities", async () => {
     const fake = new FakeGithub();
     const many = Array.from({ length: 150 }, (_, i) => ({
       sha: `${i.toString(16).padStart(4, "0")}${"9".repeat(36)}`,
@@ -578,7 +578,10 @@ describe("GithubCommitsSource commit selection", () => {
     const { cursor } = await runToCompletion(build(fake), legacy);
     expect(cursor?.lane).toBeUndefined();
     const listings = fake.requests.filter((r) => r.startsWith(`GET /repos/${REPO}/commits?`));
-    expect(listings).toEqual([`GET /repos/${REPO}/commits?per_page=100&page=2`]);
+    expect(listings).toEqual([
+      `GET /repos/${REPO}/commits?per_page=100&page=1`,
+      `GET /repos/${REPO}/commits?per_page=100&page=2`,
+    ]);
   });
 
   it("narrowing the selection sweeps at once, and widening it finds older history at once", async () => {

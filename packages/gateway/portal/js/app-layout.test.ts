@@ -102,8 +102,8 @@ describe("portal Settings actions", () => {
     await vi.waitFor(() => expect(host.querySelector(".app-layout")).not.toBeNull());
   });
 
-  afterAll(() => {
-    render(null, host);
+  afterAll(async () => {
+    await act(() => render(null, host));
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else globalThis.document = originalDocument;
     if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
@@ -255,8 +255,8 @@ describe("decisions waiting, marked on the nav item where each is decided", () =
     host = parsed.document.querySelector("#app") as unknown as HTMLElement;
   });
 
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else globalThis.document = originalDocument;
     if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;

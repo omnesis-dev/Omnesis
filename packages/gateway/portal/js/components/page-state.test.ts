@@ -14,7 +14,7 @@ beforeEach(() => {
   vi.stubGlobal("window", parsed.window);
   host = document.querySelector("#root") as HTMLElement;
 });
-afterEach(() => { render(null, host); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(() => render(null, host)); vi.unstubAllGlobals(); });
 test("loading is announced without presenting a false empty state", async () => {
   await act(async () => render(h(PageState, { loading: true, message: "Loading people…" }), host));
   expect(host.querySelector('[role="status"]')?.textContent).toContain("Loading people");

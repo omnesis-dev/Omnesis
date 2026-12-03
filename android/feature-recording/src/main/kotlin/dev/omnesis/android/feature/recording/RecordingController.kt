@@ -64,6 +64,8 @@ class RecordingController(
     private val onWorkQueued: () -> Unit,
     /** Whether a closed chunk's audio holds speech; only [SpeechVerdict.NoSpeech] drops the audio. */
     private val speechCheck: suspend (File) -> ChunkSpeech,
+    /** Capture authority is snapshotted once and never rewritten on re-pairing. */
+    private val ownerKey: () -> String?,
     private val clock: () -> Long = System::currentTimeMillis,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
     private val locale: () -> Locale = Locale::getDefault,
@@ -116,6 +118,7 @@ class RecordingController(
         id: String = UUID.randomUUID().toString(),
     ): RecordingState.Active? = serial {
         if (_state.value != RecordingState.Idle) return@serial null
+        val owner = ownerKey() ?: return@serial null
         val now = clock()
         val instant = Instant.ofEpochMilli(now)
         val zoneId = zone()
@@ -133,6 +136,7 @@ class RecordingController(
                 created = false,
                 finished = false,
                 refusal = null,
+                ownerKey = owner,
             ),
         )
         val active = RecordingState.Active(id, title, recordedMs = 0, runningSinceMs = now, chunks = 0)

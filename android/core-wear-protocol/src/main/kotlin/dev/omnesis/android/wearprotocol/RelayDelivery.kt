@@ -113,6 +113,7 @@ object RelayQueue {
  * minutes in which both copies could arrive. Not thread-safe.
  */
 class RecentRefs {
+    fun remove(ref: String) { refs.remove(ref) }
     private val refs = ArrayDeque<String>()
 
     /**

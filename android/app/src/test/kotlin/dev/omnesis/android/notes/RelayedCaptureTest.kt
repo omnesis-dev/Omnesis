@@ -31,6 +31,7 @@ class RelayedCaptureTest {
     private val relayed = RelayedCapture(
         noteId = "5f0c3b1e-8a47-4f6e-9d2b-7c1a2e3f4b5d",
         capturedAt = Instant.parse("2026-03-14T09:30:00Z"),
+        ownerKey = "test-owner",
     )
     private val entry = """
         {"id":"n1","day":"2026-03-14","capturedAt":"2026-03-14T09:30:00.000Z",
@@ -48,7 +49,7 @@ class RelayedCaptureTest {
     private fun repository(paired: Boolean = true) = NotesRepository(
         store = store,
         gateway = {
-            NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")), "dev-1")
+            NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")), "dev-1", ownerKey = "test-owner")
                 .takeIf { paired }
         },
         now = { Instant.parse("2026-03-14T11:00:00Z") },
@@ -71,7 +72,7 @@ class RelayedCaptureTest {
     fun a_relayed_capture_queued_offline_keeps_its_key_and_time_for_the_drain() = runTest {
         val outcome = repository(paired = false).capture("Buy oat milk", "android-watch", relayed = relayed)
 
-        assertEquals(CaptureOutcome.Queued(QueueReason.UNPAIRED), outcome)
+        assertEquals(CaptureOutcome.Queued(QueueReason.PAIRING_CHANGED), outcome)
         val queued = store.readAll().single()
         assertEquals(relayed.noteId, queued.noteId)
         assertEquals("2026-03-14T09:30:00Z", queued.capturedAt)

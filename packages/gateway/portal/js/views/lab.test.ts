@@ -19,7 +19,7 @@ beforeEach(() => {
   host = parsed.document.querySelector("main") as unknown as HTMLElement;
   api.getLab.mockResolvedValue({ features: [feature] });
 });
-afterEach(() => { render(null, host); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(() => render(null, host)); vi.unstubAllGlobals(); });
 test("saves the selected experiment then refreshes app capabilities", async () => {
   const onChange = vi.fn();
   api.setLabFeature.mockResolvedValue({ features: [{ ...feature, enabled: true }] });

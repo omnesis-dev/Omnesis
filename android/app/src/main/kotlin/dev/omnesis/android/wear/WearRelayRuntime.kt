@@ -5,6 +5,7 @@ package dev.omnesis.android.wear
 
 import dagger.Lazy
 import dev.omnesis.android.session.SessionManager
+import dev.omnesis.android.transport.gatewayCaptureOwnerKey
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -14,6 +15,7 @@ import kotlinx.coroutines.launch
 /** What the phone knows that a watch's gate depends on, read from the session as it stands. */
 internal fun gateKnowledge(sessions: SessionManager): GateKnowledge = GateKnowledge(
     paired = sessions.state.value is SessionManager.AppState.Paired,
+    ownerKey = sessions.session?.pairing?.let { gatewayCaptureOwnerKey(it.url, it.deviceId) },
     status = sessions.watchRelayStatus.value?.let { status ->
         RelayGatewayStatus(
             dictationMaxAudioBytes = status.dictation?.takeIf { it.active && it.maxAudioBytes > 0 }?.maxAudioBytes,

@@ -96,8 +96,8 @@ beforeEach(async () => {
   await act(async () => {});
 });
 
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
   else globalThis.document = originalDocument;
   if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
@@ -178,7 +178,7 @@ describe("capture page", () => {
     await submit();
     expect(host.querySelector(".capture-told")).not.toBeNull();
     expect(vi.getTimerCount()).toBeGreaterThan(0);
-    render(null, host);
+    await act(async () => render(null, host));
     expect(vi.getTimerCount()).toBe(0);
   });
 

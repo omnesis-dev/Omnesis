@@ -73,8 +73,8 @@ beforeEach(() => {
   vi.stubGlobal("document", dom.document);
   host = dom.document.querySelector("main") as unknown as HTMLElement;
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   closeConnectWindow();
   vi.useRealTimers();
   vi.unstubAllGlobals();

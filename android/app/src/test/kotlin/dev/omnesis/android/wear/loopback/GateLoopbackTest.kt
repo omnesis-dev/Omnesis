@@ -19,8 +19,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Runs [body] on a fresh [Loopback], and removes what it wrote. */
-internal fun loopback(body: Loopback.(TestScope) -> Unit) = runTest {
-    val loop = Loopback(this)
+internal fun loopback(gatewayKnown: Boolean = true, body: Loopback.(TestScope) -> Unit) = runTest {
+    val loop = Loopback(this, gatewayKnown)
     try {
         loop.body(this)
     } finally {
@@ -79,7 +79,7 @@ class GateLoopbackTest {
     }
 
     @Test
-    fun a_phone_that_has_not_read_its_gateway_yet_publishes_nothing_and_the_watch_cannot_record() = loopback {
+    fun a_phone_that_has_not_read_its_gateway_yet_publishes_nothing_and_the_watch_cannot_record() = loopback(gatewayKnown = false) {
         // Paired, but no status has been read: the phone does not speak from ignorance.
         pass(1.seconds)
         assertNull(layer.gateOnWatch())
@@ -102,7 +102,7 @@ class GateLoopbackTest {
         watch.core.dictateNote()
         settle()
         assertEquals(VoiceNoteState.Idle, watch.core.voiceNote.state.value)
-        assertEquals(WatchEffect.RequestTextInput(TextInputPurpose.NOTE), watch.effects.last())
+        assertEquals(WatchEffect.RequestTextInput(TextInputPurpose.NOTE, "test-owner"), watch.effects.last())
     }
 
     @Test
@@ -121,7 +121,7 @@ class GateLoopbackTest {
     }
 
     @Test
-    fun a_gate_published_out_of_reach_arrives_when_the_watch_connects() = loopback {
+    fun a_gate_published_out_of_reach_arrives_when_the_watch_connects() = loopback(gatewayKnown = false) {
         layer.disconnect()
         publishGate(decisionGate = true)
         assertNull("nothing crosses while out of reach", layer.gateOnWatch())

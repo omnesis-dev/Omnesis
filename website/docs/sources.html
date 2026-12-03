@@ -391,7 +391,13 @@
                   releases. An upgrade can verify the existing history once, yielding between
                   batches, without starting a from-scratch resync. Messages imported from older
                   macOS databases use the same date cutoff as newer messages. Deletion confirmations
-                  continue on later syncs even after the collector has been offline.
+                  continue on later syncs for unlimited imports even after the collector has been
+                  offline. With a
+                  <code>maxAge</code> import limit, deletion detection from missing items is paused:
+                  messages and attachments already indexed remain when they disappear from Messages.
+                  New messages, edits and reactions within the import window continue to sync.
+                  Removing the limit restores deletion detection after complete inventories confirm
+                  an item's absence.
                 </td>
               </tr>
               <tr>

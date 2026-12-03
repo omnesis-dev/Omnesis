@@ -103,9 +103,16 @@ class GmsPhoneLink(context: Context, private val log: WatchLog) : PhoneLink {
         }
     }
 
-    override suspend fun gate(): DictationGate? =
-        items(WearDataLayer.GATE_PATH).firstOrNull { it.path == WearDataLayer.GATE_PATH }
-            ?.payload?.let(WearCodec::decode) as? DictationGate
+    override suspend fun gate(): DictationGate? = attempt("read selected phone gate", null) {
+        val node = nearest(queryPhoneNodes(CapabilityClient.FILTER_REACHABLE)) ?: return@attempt null
+        val uri = Uri.Builder().scheme("wear").authority(node.id).path(WearDataLayer.GATE_PATH).build()
+        val buffer = data.getDataItems(uri, DataClient.FILTER_LITERAL).await()
+        try {
+            buffer.firstOrNull { it.uri.host == node.id && it.uri.path == WearDataLayer.GATE_PATH }
+                ?.let { DataMapItem.fromDataItem(it).dataMap.getByteArray(WearDataLayer.PAYLOAD_KEY) }
+                ?.let(WearCodec::decode) as? DictationGate
+        } finally { buffer.release() }
+    }
 
     private suspend fun phoneNodes(filter: Int): Set<Node> = attempt("capability", emptySet()) { queryPhoneNodes(filter) }
 

@@ -87,8 +87,8 @@ beforeEach(() => {
   api.here.mockImplementation((origin: unknown) => origin === ORIGIN);
   api.supported.mockReturnValue(true);
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
 });
 async function show() {
@@ -349,17 +349,21 @@ test("leaving the page while the prompt is open ends the attempt quietly", async
   api.proof.mockReturnValue(new Promise((resolve) => (answer = resolve)));
   answers("approved");
   await act(async () => button("Continue with passkey")!.click());
-  render(null, host);
-  await act(async () => answer(proof));
-  expect(transport.mock.calls.map(([path]) => path)).toEqual(["/devices/account/passkey/options"]);
+  await act(async () => {
+    render(null, host);
+    await act(async () => answer(proof));
+    expect(transport.mock.calls.map(([path]) => path)).toEqual(["/devices/account/passkey/options"]);
+  });
   // A prompt that fails after the page was left says nothing either.
   await show();
   let fail!: (error: Error) => void;
   api.proof.mockReturnValue(new Promise((_, reject) => (fail = reject)));
   await act(async () => button("Continue with passkey")!.click());
-  render(null, host);
-  await act(async () => fail(new Error("closed")));
-  expect(host.querySelector('[role="alert"]')).toBeNull();
+  await act(async () => {
+    render(null, host);
+    await act(async () => fail(new Error("closed")));
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+  });
 });
 
 test("elsewhere, without passkeys or without an origin of its own, sign-in goes through the account page", async () => {
@@ -377,7 +381,7 @@ test("elsewhere, without passkeys or without an origin of its own, sign-in goes 
     expect(norm(host.textContent)).toContain(
       "You'll approve this browser on your phone.",
     );
-    render(null, host);
+    await act(() => render(null, host));
     api.here.mockImplementation((origin: unknown) => origin === ORIGIN);
     api.supported.mockReturnValue(true);
     api.cloudPairingConfig.mockResolvedValue(config);

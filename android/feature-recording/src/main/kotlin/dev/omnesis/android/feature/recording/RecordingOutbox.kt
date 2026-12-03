@@ -27,6 +27,8 @@ data class OutboxSession(
     val chunksFiled: Int = 0,
     /** ISO-8601 instant the latest filed chunk ends, or null before the first. */
     val filedUntil: String? = null,
+    /** Immutable capture owner; null for old sessions whose destination cannot be established. */
+    val ownerKey: String? = null,
 )
 
 /** One recorded chunk waiting for the gateway's acknowledgement. */

@@ -54,7 +54,7 @@ import org.junit.Assert.assertEquals
  * storage ([restartPhone]), as the system ends and starts the phone app.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-internal class Loopback(private val test: TestScope) {
+internal class Loopback(private val test: TestScope, private val gatewayKnown: Boolean = true) {
     private val directory: File = Files.createTempDirectory("omnesis-loopback").toFile()
     private var skew = 0L
 
@@ -85,7 +85,7 @@ internal class Loopback(private val test: TestScope) {
      * watch's gate follows. Paired, with no status read yet, until a test
      * calls [publishGate].
      */
-    var knowledge = GateKnowledge(paired = true, status = null)
+    var knowledge = GateKnowledge(paired = true, status = if (gatewayKnown) RelayGatewayStatus(null, false) else null, ownerKey = "test-owner")
 
     /** One run of the phone app's process. */
     inner class PhoneProcess : RelayKeepAlive, RetryScheduler {
@@ -103,7 +103,7 @@ internal class Loopback(private val test: TestScope) {
             scope = scope,
             gateway = layer.phoneGateway,
             gate = GatePublisher(layer.phoneGateway, state) { now },
-            asks = TextAskRelay(layer.phoneGateway, asker, handled),
+            asks = TextAskRelay(layer.phoneGateway, asker, handled, notes) { now },
             notes = textNotes,
             queued = QueuedRelayHandler(layer.phoneGateway, asker, textNotes, handled, notifier) { now },
             recordings = RecordingPipeline(
@@ -152,7 +152,7 @@ internal class Loopback(private val test: TestScope) {
         layer.relay = phone.relay
         phone.start()
         watch.core.launched()
-        settle()
+        pass(1.seconds)
     }
 
     /**
@@ -198,16 +198,24 @@ internal class Loopback(private val test: TestScope) {
         decisionGate: Boolean = false,
         dictationMaxAudioBytes: Long? = null,
     ) {
-        knowledge = GateKnowledge(paired, RelayGatewayStatus(dictationMaxAudioBytes, decisionGate).takeIf { paired })
+        knowledge = GateKnowledge(paired, RelayGatewayStatus(dictationMaxAudioBytes, decisionGate).takeIf { paired }, ownerKey = "test-owner")
         test.backgroundScope.launch { phone.relay.refreshGate() }
         pass(1.seconds)
     }
 
     // The person, on the watch.
 
-    fun typeQuestion(question: String) = watch.core.textEntered(TextInputPurpose.QUESTION, question)
+    fun typeQuestion(question: String) {
+        watch.core.enterQuestion()
+        settle()
+        watch.core.textEntered(TextInputPurpose.QUESTION, question)
+    }
 
-    fun typeNote(note: String) = watch.core.textEntered(TextInputPurpose.NOTE, note)
+    fun typeNote(note: String) {
+        watch.core.dictateNote()
+        settle()
+        watch.core.textEntered(TextInputPurpose.NOTE, note)
+    }
 
     /** Open the unified recorder, speak, and press the button for [route]. */
     fun record(route: CaptureRoute, followUp: Boolean = false) {

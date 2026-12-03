@@ -28,8 +28,8 @@ beforeEach(() => {
   host = dom.document.querySelector("main") as unknown as HTMLElement;
   transport.mockReset();
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
 });
 const text = () => (host.textContent ?? "").replace(/\s+/g, " ");

@@ -1666,6 +1666,7 @@ export class AppleIMessageSource {
       coverage === undefined ||
       coverage.context !== context ||
       coverage.unsent === true ||
+      (coverage.cutoff !== null && cutoffNs === null) ||
       rendered > 0 ||
       rebuilt.rendered.length > 0 ||
       vanished.length > 0;
@@ -1684,7 +1685,10 @@ export class AppleIMessageSource {
     const readInventory = () => (inventory ??= this.attachmentInventory(db, cutoffNs));
 
     let presentExternalIds: string[] | undefined;
-    if (relist) {
+    // A content cutoff makes this inventory incomplete for older indexed history.
+    // Older gateways cannot distinguish that omission from deletion, so withhold
+    // absence evidence for limited imports while continuing ordinary live sync.
+    if (relist && cutoffNs === null) {
       // Every day known, pending ones included: they are current documents.
       const days = new Set(index.keys());
       const ids = [...days];

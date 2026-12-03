@@ -66,7 +66,7 @@
     "dompurify": "^3.5.0",
     "esbuild": "^0.28.2",
     "htm": "^3.1.1",
-    "preact": "^10.29.8",
+    "preact": "^11.2.0",
     "qrcode": "^1.5.4",
     "sql-formatter": "^15.10.0",
     "style-mod": "^4.1.5",

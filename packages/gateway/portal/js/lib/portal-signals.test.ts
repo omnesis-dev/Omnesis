@@ -646,8 +646,8 @@ describe("hooks", () => {
     vi.stubGlobal("window", parsed.window);
     host = parsed.document.querySelector("main") as unknown as HTMLElement;
   });
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     vi.unstubAllGlobals();
   });
   const setHidden = (hidden: boolean) => {

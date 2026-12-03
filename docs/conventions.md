@@ -1076,6 +1076,27 @@ and so could never exercise the one under test.
 - Wire: `packages/collector/src/e2e/old-collector-wire.e2e.test.ts`
 - Idempotency: `packages/gateway/src/data/migration-idempotency.test.ts`
 
+### Portal DOM fixtures keep their environment until cleanup finishes
+
+Unmount portal fixtures with `await act(() => render(null, host))` before
+restoring globals, mocks or real timers, or removing the host element. Passive
+effect cleanup runs after unmount; the fixture's browser environment must remain
+available until it finishes. Keep the `act` callback synchronous when it only
+unmounts, so cleanup exceptions propagate. A synchronous rendering helper can
+call synchronous `act` directly; its cleanup finishes before the call returns.
+Tests that reset modules use the renderer and `act` from the same fresh module
+graph.
+
+Production `useLayoutEffect` belongs to synchronous authority cancellation, focus
+ownership and route snapshots. Ordinary passive subscriptions retain `useEffect`;
+their fixtures keep the environment alive through disposal. Immediate-unmount
+assertions remain inside the synchronous part of an `act` callback, before any
+await or passive flush. A genuine asynchronous race keeps its unmount and delayed
+settlement assertions in one `act` scope.
+
+- Canonical: `packages/gateway/portal/js/components/telemetry.test.ts`, including
+  the cleanup-order and cleanup-error regressions.
+
 ### File-backed SQLite logic-test fixtures
 
 When a gateway query or writer test needs a raw SQLite file, create a unique
@@ -1572,6 +1593,7 @@ When you set out to write code that matches one of the patterns above, open the 
 | Pattern                            | Canonical example                                                                                                     |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Developer check admission          | `scripts/run-check.mjs` + `scripts/lib/check-process.mjs`                                                             |
+| Portal DOM fixture teardown        | `packages/gateway/portal/js/components/telemetry.test.ts`                                                             |
 | File-backed SQLite logic fixtures  | `packages/gateway/src/near-dupes/meta.test.ts`                                                                        |
 | `defineSource()` over class        | `packages/providers/things/src/index.ts`                                                                              |
 | Façade (data layer)                | `packages/gateway/src/analytics-db.ts`                                                                                |

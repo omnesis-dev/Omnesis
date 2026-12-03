@@ -36,7 +36,7 @@ class GatePublisherTest {
         assertTrue(publisher.update(unpaired))
 
         val gate = published().single()
-        assertEquals(DictationGate(active = false, maxAudioBytes = 0, updatedAt = now), gate)
+        assertEquals(DictationGate(active = false, maxAudioBytes = 0, updatedAt = now, captureOwnershipSupported = true), gate)
         assertEquals(CaptureButtons.UNSUPPORTED, captureButtons(gate, now, followUp = false))
         assertEquals(gate, store.gate)
     }
@@ -59,6 +59,7 @@ class GatePublisherTest {
                 updatedAt = now,
                 decisionGate = true,
                 captureSupported = true,
+                captureOwnershipSupported = true,
             ),
             published().single(),
         )
