@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { seedAuxiliaryState, verifyAuxiliaryState } from "./auxiliary-state.mjs";
 import {
   assertPreservedRows,
   databaseRows,
@@ -110,6 +111,7 @@ function accessShape(info) {
 async function seed(checkout, output, { encrypted = false } = {}) {
   const m = await modules(checkout);
   const encryptionKey = encrypted ? randomBytes(32) : undefined;
+  const auxiliary = await seedAuxiliaryState(checkout, output, encryptionKey?.toString("hex"));
   const db = m.createDatabase(join(output, "gateway.db"), { encryptionKey });
   try {
     const at = Date.UTC(2030, 0, 2, 9);
@@ -214,6 +216,7 @@ async function seed(checkout, output, { encrypted = false } = {}) {
     );
     integrity(db);
     return {
+      auxiliary,
       schema: db.pragma("user_version", { simple: true }),
       columns: databaseColumns(db),
       before,
@@ -236,6 +239,12 @@ async function seed(checkout, output, { encrypted = false } = {}) {
 }
 
 async function upgrade(checkout, output, state) {
+  const auxiliaryChecks = await verifyAuxiliaryState(
+    checkout,
+    output,
+    state.auxiliary,
+    state.private.databaseKey,
+  );
   const m = await modules(checkout);
   const { schemaObjects } = await import(
     pathToFileURL(join(checkout, "packages/gateway/src/testing/schema-shape.ts")).href
@@ -376,6 +385,7 @@ async function upgrade(checkout, output, state) {
       schema,
       keys,
       checks: [
+        ...auxiliaryChecks,
         "historical-row-preservation",
         "collector-credential",
         "oauth-existing-authority",

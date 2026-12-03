@@ -138,6 +138,52 @@ async function sync(checkout, input) {
     }
     const state = await gateway.getSyncState(sourceId);
     assert.equal(state?.cursor?.bookmark, input.bookmark, "Gateway must persist the source cursor");
+    if (input.lifecyclePath) {
+      const signal = async (phase) =>
+        writeFile(`${input.lifecyclePath}.${phase}`, "ready", { mode: 0o600 });
+      const signalled = async (phase) => {
+        try {
+          await readFile(`${input.lifecyclePath}.${phase}`);
+          return true;
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
+          return false;
+        }
+      };
+      await signal("ready");
+      await until(
+        () => signalled("gateway-stopped"),
+        "Gateway replacement was not started",
+        180_000,
+      );
+      await until(
+        () => !ws.isAuthenticated(),
+        "Running old collector did not observe gateway shutdown",
+        180_000,
+      );
+      await signal("disconnected");
+      await until(
+        () => ws.isAuthenticated(),
+        "Running old collector did not reconnect to upgraded gateway",
+        120_000,
+      );
+      const who = await requestJson(input.gatewayUrl, input.token, "/whoami");
+      assert.ok(
+        JSON.stringify(who).includes(input.deviceId),
+        "Reconnected collector lost its original identity",
+      );
+      await signal("reconnected");
+      await until(
+        () => signalled("finish"),
+        "Persistent collector lifecycle was not completed",
+        180_000,
+      );
+      assert.equal(
+        ws.isAuthenticated(),
+        true,
+        "Historical collector must remain connected beside upgraded peers",
+      );
+    }
     return {
       sourceId,
       bookmark: input.bookmark,
@@ -145,8 +191,11 @@ async function sync(checkout, input) {
       wsAuthenticated: true,
     };
   } finally {
-    await engine.stopSyncLoopAndDrain(5_000);
-    ws.disconnect();
+    try {
+      await engine.stopSyncLoopAndDrain(5_000);
+    } finally {
+      ws.disconnect();
+    }
   }
 }
 

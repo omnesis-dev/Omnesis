@@ -186,7 +186,8 @@ export async function startGateway(checkout, directory, port) {
       OMNESIS_LOG_LEVEL: "warn",
     },
   );
-  const base = `https://127.0.0.1:${port}`;
+  // Browser pairing requires a hostname even on this isolated loopback server.
+  const base = `https://localhost:${port}`;
   const deadline = Date.now() + 180_000;
   try {
     while (Date.now() < deadline) {

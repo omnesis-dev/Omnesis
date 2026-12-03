@@ -676,6 +676,10 @@ files and no others: `main`'s other release scripts and their tests describe
 git checkout origin/main -- .github/workflows/release.yml \
   .github/workflows/upgrade-compatibility.yml .prettierignore \
   scripts/upgrade-compat/ scripts/lib/is-entry-script.mjs \
+  scripts/ci/npm-ci.mjs scripts/ci/production-network.sh \
+  scripts/lib/bootstrap-platform.mjs scripts/lib/check-process.mjs \
+  scripts/lib/check-process-runtime.mjs packages/core/src/parent-shutdown.ts \
+  packages/core/src/node-command.ts packages/platform/src/owned-process-cleanup.ts \
   scripts/release/upgrade-compat-gate.mjs 'scripts/release/upgrade-*.test.mjs' \
   packages/gateway/src/testing/schema-shape.ts \
   scripts/install-e2e/release-skew.mjs scripts/install-e2e/release-skew.test.mjs \
@@ -694,6 +698,8 @@ git checkout origin/main -- .github/workflows/release.yml \
 
 Then check that `npm run release -- plan --base release/0.8` runs and that the
 copied tests pass on the branch before cutting the release.
+Register `scripts/upgrade-compat/*.mjs` as entry points in that branch's
+`knip.json`, since the checkout-loaded actor is launched by file path.
 
 **One branch per minor line.** Once a line has a release cut from a branch,
 only that branch releases in it: `plan` and `tag` refuse a version whose

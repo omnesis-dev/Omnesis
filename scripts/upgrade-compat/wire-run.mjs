@@ -107,6 +107,73 @@ async function collector(gateway) {
   return { id: paired.device.id, token: paired.token };
 }
 
+async function persistentCollector(checkout, gateway, version, directory) {
+  await mkdir(directory, { recursive: true });
+  const peer = await collector(gateway);
+  const lifecyclePath = join(directory, "lifecycle");
+  const inputPath = join(directory, "input.json");
+  await writeFile(
+    inputPath,
+    JSON.stringify({
+      mode: "sync",
+      gatewayUrl: gateway.base,
+      token: peer.token,
+      deviceId: peer.id,
+      clientVersion: version,
+      accountId: "persistent",
+      externalIds: ["persistent-peer"],
+      bookmark: 1,
+      lifecyclePath,
+    }),
+    { mode: 0o600 },
+  );
+  const actor = await launchProcess(
+    checkout,
+    join(import.meta.dirname, "wire-actor.mjs"),
+    [checkout, inputPath, join(directory, "result.json")],
+    directory,
+  );
+  return {
+    stop: () => actor.stop(),
+    gatewayStopped: () => writeFile(`${lifecyclePath}.gateway-stopped`, "stopped", { mode: 0o600 }),
+    async wait(phase) {
+      const deadline = Date.now() + 120_000;
+      while (Date.now() < deadline) {
+        try {
+          await readFile(`${lifecyclePath}.${phase}`);
+          return;
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
+        }
+        if (actor.ended())
+          throw new Error(
+            `Persistent historical collector exited before ${phase}; inspect its private log`,
+          );
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw new Error(`Persistent historical collector exceeded ${phase} budget`);
+    },
+    async finish() {
+      await writeFile(`${lifecyclePath}.finish`, "finish", { mode: 0o600 });
+      let timeout;
+      try {
+        const result = await Promise.race([
+          actor.closed,
+          new Promise((_, reject) => {
+            timeout = setTimeout(
+              () => reject(new Error("Persistent collector did not finish")),
+              20_000,
+            );
+          }),
+        ]);
+        assert.equal(result.code, 0, "Persistent historical collector failed its lifecycle");
+      } finally {
+        clearTimeout(timeout);
+      }
+    },
+  };
+}
+
 async function document(gateway, externalId, sourceId) {
   const found = await requestJson(
     gateway.base,
@@ -121,6 +188,18 @@ async function document(gateway, externalId, sourceId) {
   );
   assert.ok(row?.id, "Document ingested through the historical/current source must be readable");
   return row;
+}
+
+async function stopChildren(report, children) {
+  const cleanup = await Promise.allSettled(children.map((child) => child?.stop()));
+  const failures = cleanup.filter((result) => result.status === "rejected");
+  if (failures.length) {
+    report.status = "failed";
+    throw new AggregateError(
+      failures.map((result) => result.reason),
+      "Upgrade child cleanup failed",
+    );
+  }
 }
 
 export async function runWireCompatibility(options) {
@@ -139,6 +218,7 @@ export async function runWireCompatibility(options) {
   const report = { schemaVersion: 1, baseline, candidate, checks: [], status: "running" };
   await mkdir(output, { recursive: true });
   let gateway;
+  let persistent;
   let currentStep = "boot-historical-gateway";
   const check = (name) => {
     report.checks.push(name);
@@ -178,6 +258,19 @@ export async function runWireCompatibility(options) {
       "wire-before-upgrade",
     ]);
     check("historical-collector-source-cursor-resume");
+    persistent = await persistentCollector(
+      baselineCheckout,
+      gateway,
+      baseline.version,
+      join(scratch, "persistent-collector"),
+    );
+    await persistent.wait("ready");
+    const persistentDocument = await document(
+      gateway,
+      "persistent-peer",
+      "upgrade-wire:persistent",
+    );
+    check("second-historical-collector-online-beside-current-peer");
     await sync(baselineCheckout, "denied-source", 1, undefined, ["wire-private"], {
       accountId: "denied",
       content: "Secret fixture excluded from direct grant",
@@ -209,7 +302,15 @@ export async function runWireCompatibility(options) {
     check("historical-gateway-browser-client-probes");
     await gateway.stop();
     gateway = null;
+    await persistent.gatewayStopped();
+    await persistent.wait("disconnected");
     gateway = await startGateway(candidateCheckout, state, port);
+    await persistent.wait("reconnected");
+    assert.equal(
+      (await document(gateway, "persistent-peer", "upgrade-wire:persistent")).id,
+      persistentDocument.id,
+    );
+    check("running-historical-collector-reconnects-after-gateway-upgrade");
     assert.equal(
       gateway.health.version,
       candidate.version,
@@ -263,6 +364,7 @@ export async function runWireCompatibility(options) {
       phase: "after-gateway-upgrade",
     });
     check("upgraded-gateway-browser-client-probes");
+    await persistent.finish();
     report.status = "passed";
     return report;
   } catch (error) {
@@ -272,7 +374,7 @@ export async function runWireCompatibility(options) {
     throw error;
   } finally {
     try {
-      await gateway?.stop();
+      await stopChildren(report, [persistent, gateway]);
     } finally {
       await writeFile(join(output, "wire-results.json"), `${JSON.stringify(report, null, 2)}\n`);
       if (report.status === "passed") await rm(scratch, { recursive: true, force: true });
