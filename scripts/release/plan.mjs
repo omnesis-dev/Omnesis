@@ -23,15 +23,21 @@ const BUMPS = ["patch", "minor", "major"];
  */
 export function parseChangeset(text) {
   const frontmatter = text.match(/^---\r?\n([\s\S]*?)\r?\n---/u)?.[1] ?? "";
-  const bumps = [
-    ...frontmatter.matchAll(/:\s*["']?(patch|minor|major|none)["']?\s*(?:#.*)?$/gmu),
-  ].map((m) => m[1]);
+  const releases = [
+    ...frontmatter.matchAll(
+      /^[ \t]*([^#\s].*?):[ \t]*(["']?)(patch|minor|major|none)\2[ \t]*(?:#.*)?$/gmu,
+    ),
+  ];
+  const packages = [...frontmatter.matchAll(/^[ \t]*([^#\s].*?):[^\r\n]*$/gmu)].map((match) =>
+    match[1].trim().replace(/^(["'])(.*)\1$/u, "$2"),
+  );
+  const bumps = releases.map((match) => match[3]);
   const summary = text
     .replace(/^---\r?\n[\s\S]*?\r?\n---/u, "")
     .trim()
     .split(/\r?\n/u)[0]
     .trim();
-  return { bumps, summary };
+  return { packages, bumps, summary };
 }
 
 /** The strongest bump across a set — how changesets resolves a lockstep group. */

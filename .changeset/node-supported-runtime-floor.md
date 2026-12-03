@@ -1,5 +1,5 @@
 ---
-"@omnesis/cli": patch
+"omnesis": patch
 "@omnesis/core": patch
 "@omnesis/gateway": patch
 "@omnesis/agent-integration": patch
