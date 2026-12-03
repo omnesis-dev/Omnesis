@@ -12,6 +12,7 @@ import {
 import { SourceId, ProviderId, parseSourceId } from "@omnesis/types";
 import { APPLE_CALENDAR_EVENTS_TABLE, appleCalendarEventsSchema } from "./calendar-schema.js";
 import { validateAppleCalendarSyncCursor } from "./types.js";
+import { snapshotRefreshDue } from "./snapshot-refresh.js";
 import { coreDataToISO, isoToCoreData } from "./epoch.js";
 import {
   CALENDAR_EVENTS_FROM,
@@ -166,6 +167,7 @@ interface AppleCalendarPage {
   records: Record<string, unknown>[];
   deletedExternalIds: string[];
   presentExternalIds: string[] | undefined;
+  membershipCoverage?: "all-history";
   cursor: SyncCursor;
   hasMore: boolean;
   progress?: SyncProgress;
@@ -220,6 +222,7 @@ export class AppleCalendarSource {
       documents: p.documents,
       deletedExternalIds: p.deletedExternalIds,
       presentExternalIds: p.presentExternalIds,
+      membershipCoverage: p.membershipCoverage,
       cursor: p.cursor,
       hasMore: p.hasMore,
       progress: p.progress,
@@ -240,6 +243,7 @@ export class AppleCalendarSource {
       documents: p.documents,
       deletedExternalIds: p.deletedExternalIds,
       presentExternalIds: p.presentExternalIds,
+      membershipCoverage: p.membershipCoverage,
       cursor: p.cursor,
       hasMore: p.hasMore,
       progress: p.progress,
@@ -337,8 +341,8 @@ export class AppleCalendarSource {
     // the creation-date filter Notes uses): recurring masters are always
     // kept — without expanding the rule we can't prove their last occurrence
     // predates the cutoff — and single events are kept when they end at or
-    // after it. Applied to every query below so the count, page, signature,
-    // and snapshot can never disagree about which rows exist.
+    // after it. This limits content, progress and the content signature;
+    // metadata-only membership below deliberately covers every eligible age.
     const cutoffTimestamp = this.dataCutoff ? isoToCoreData(this.dataCutoff) : null;
     const cutoffClause =
       cutoffTimestamp !== null
@@ -494,7 +498,7 @@ export class AppleCalendarSource {
     // Snapshot: emit `presentExternalIds` only on the FINAL page of a sync
     // run (`!hasMore`) — mid-bootstrap emission would tell the gateway to
     // delete every event not yet paged in. Cheap aggregate signature first;
-    // the full ID enumeration only runs when it changed.
+    // the full ID enumeration runs when it changed or its daily refresh is due.
     //
     // The signature's components each catch a change class the others miss:
     // `cnt` (adds/removes), `maxMod` (ordinary edits), `maxRowId`
@@ -506,6 +510,7 @@ export class AppleCalendarSource {
     // gateway dedupes unchanged re-emissions on contentHash.
     let presentExternalIds: string[] | undefined;
     let snapshotSignature = state?.lastSnapshotSignature;
+    let lastSnapshotListedAt = state?.lastSnapshotListedAt;
     let scheduleRescan = false;
     if (!hasMore) {
       const sig = db
@@ -517,22 +522,28 @@ export class AppleCalendarSource {
            WHERE ${CALENDAR_EVENTS_FILTER}${cutoffClause}`,
         )
         .get(...cutoffParams) as { cnt: number; maxMod: number; maxRowId: number; sumMod: number };
-      const newSignature = `${sig.cnt}:${sig.maxMod}:${sig.maxRowId}:${sig.sumMod}`;
-      if (newSignature !== state?.lastSnapshotSignature) {
+      const newSignature = `${sig.cnt}:${sig.maxMod}:${sig.maxRowId}:${sig.sumMod}:all-history`;
+      const now = Date.now();
+      if (
+        newSignature !== state?.lastSnapshotSignature ||
+        snapshotRefreshDue(lastSnapshotListedAt, now)
+      ) {
+        // Membership describes every eligible item, independently of content age.
+        // Older gateways cannot distinguish an age-filtered omission from deletion.
         const enumRows = db
           .prepare(
             `SELECT ci.UUID as uuid
              ${CALENDAR_EVENTS_FROM}
-             WHERE ${CALENDAR_EVENTS_FILTER}${cutoffClause}`,
+             WHERE ${CALENDAR_EVENTS_FILTER}`,
           )
-          .all(...cutoffParams) as { uuid: string }[];
+          .all() as { uuid: string }[];
         presentExternalIds = enumRows.map((r) => r.uuid);
 
         if (!rescan && snapshotSignature !== undefined) {
           const oldParts = snapshotSignature.split(":");
           const newParts = newSignature.split(":");
           scheduleRescan =
-            oldParts.length === 4 &&
+            (oldParts.length === 4 || (oldParts.length === 5 && oldParts[4] === "all-history")) &&
             newParts[0] === oldParts[0] &&
             newParts[1] === oldParts[1] &&
             newParts[2] === oldParts[2] &&
@@ -542,6 +553,7 @@ export class AppleCalendarSource {
           }
         }
         snapshotSignature = newSignature;
+        lastSnapshotListedAt = now;
       }
     }
 
@@ -565,6 +577,7 @@ export class AppleCalendarSource {
         cycleQueueTotal: totalEvents,
         cycleProcessed: processed,
         lastSnapshotSignature: snapshotSignature,
+        lastSnapshotListedAt,
       } satisfies AppleCalendarSyncCursor;
     } else {
       // Cycle complete: promote the watermarks and clear the page state.
@@ -584,6 +597,7 @@ export class AppleCalendarSource {
         insertRowIdHighWater: Math.max(insertHighWater, ceiling),
         rescanPending: scheduleRescan ? true : undefined,
         lastSnapshotSignature: snapshotSignature,
+        lastSnapshotListedAt,
       } satisfies AppleCalendarSyncCursor;
     }
 
@@ -592,6 +606,7 @@ export class AppleCalendarSource {
       records,
       deletedExternalIds: [],
       presentExternalIds,
+      membershipCoverage: presentExternalIds === undefined ? undefined : "all-history",
       cursor: nextCursor,
       // `scheduleRescan` reports hasMore so the engine re-invokes promptly
       // and the rescan cycle starts without waiting for the next interval.

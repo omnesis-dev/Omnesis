@@ -327,6 +327,9 @@ export class NotionDatabasesSource {
         cursor: finished.cursor,
         hasMore: false,
         presentExternalIds: finished.presentExternalIds,
+        ...(finished.presentExternalIds !== undefined
+          ? { membershipCoverage: "all-history" as const }
+          : {}),
         presentClaims: finished.presentClaims,
         analytics: finished.analytics,
         issues: finished.issues,
@@ -724,6 +727,9 @@ export class NotionDatabasesSource {
       cursor: finished.cursor,
       hasMore,
       presentExternalIds: finished.presentExternalIds,
+      ...(finished.presentExternalIds !== undefined
+        ? { membershipCoverage: "all-history" as const }
+        : {}),
       presentClaims: finished.presentClaims,
       issues: finished.issues,
     };
@@ -791,7 +797,10 @@ export class NotionDatabasesSource {
       };
     }
 
-    const claims = snapshot.claims();
+    const claims = snapshot.claims().map((claim) => ({
+      ...claim,
+      membershipCoverage: "all-history" as const,
+    }));
     const issue = snapshot.withheldIssue();
     const issues = issue ? [issue] : [];
     log.warn(snapshot.withheldReason() ?? "Snapshot withheld.");
@@ -833,6 +842,9 @@ export class NotionDatabasesSource {
       cursor: finished.cursor,
       hasMore: false,
       presentExternalIds: finished.presentExternalIds,
+      ...(finished.presentExternalIds !== undefined
+        ? { membershipCoverage: "all-history" as const }
+        : {}),
       presentClaims: finished.presentClaims,
       analytics: finished.analytics,
       issues: finished.issues,

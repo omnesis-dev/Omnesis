@@ -1367,6 +1367,7 @@ describe("history coverage — the browser prunes its own store", () => {
       accountId: "chrome",
       sourceId: SourceId("browser-history:chrome"),
       providerId: ProviderId("browser-history"),
+      dataCutoff: "2027-01-01T00:00:00Z",
       sourceConfig: { enabled: true, params: {} },
     });
     const cursor: BrowserHistoryCursor = {
@@ -1381,11 +1382,23 @@ describe("history coverage — the browser prunes its own store", () => {
       const withheld = await instance.syncStructured!(cursor);
       expect(withheld.hasMore).toBe(false);
       expect(withheld.presentExternalIds).toBeUndefined();
+      expect(withheld.membershipCoverage).toBeUndefined();
       expect(withheld.issues).toEqual([expect.objectContaining({ code: "snapshot-withheld" })]);
       readDates.mockRestore();
       const recovered = await instance.syncStructured!({ ...cursor, phase: "documents" });
       expect(recovered.presentExternalIds).toEqual(["chrome:2026-04-16"]);
       expect(recovered.issues).toEqual([]);
+      expect(recovered.membershipCoverage).toBe("all-history");
+      const emptyDates = vi
+        .spyOn(ChromiumHistoryReader.prototype, "readDistinctVisitDates")
+        .mockReturnValueOnce({ dates: [], partialFailure: false });
+      try {
+        const emptied = await instance.syncStructured!({ ...cursor, phase: "documents" });
+        expect(emptied.presentExternalIds).toEqual([]);
+        expect(emptied.membershipCoverage).toBe("all-history");
+      } finally {
+        emptyDates.mockRestore();
+      }
     } finally {
       readDates.mockRestore();
     }

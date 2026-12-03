@@ -25,6 +25,7 @@ import { createServer } from "../../server.js";
 import { createToken } from "../../data/repositories/TokenRepository.js";
 import { createDevice } from "../../data/repositories/DeviceRepository.js";
 import { AudioDecodeError, TranscribeService } from "../../transcribe/index.js";
+import { LOCAL_WHISPER_UNAVAILABLE } from "../../transcribe/whisper-transcriber.js";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
@@ -208,6 +209,36 @@ describe("POST /inference/transcribe", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { available: boolean };
     expect(body.available).toBe(false);
+  });
+
+  test("an installed model with no local runtime returns its actionable unavailable reason", async () => {
+    resolved = {
+      role: "transcriber",
+      kind: "local",
+      catalogId: "whisper-small",
+      modelPath: "/models/ggml-small.bin",
+      available: true,
+    };
+    const service = new TranscribeService({
+      resolveAssignment: () => resolved,
+      deps: {
+        loadModule: async () => {
+          throw new Error("Cannot find module 'smart-whisper'");
+        },
+      },
+    });
+    app = createServer(db, dbPath, { transcribeService: service });
+    try {
+      const response = await post(enc("synthetic audio"));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        available: false,
+        reason: LOCAL_WHISPER_UNAVAILABLE,
+      });
+      expect(service.readiness()).toEqual({ runnable: false, reason: LOCAL_WHISPER_UNAVAILABLE });
+    } finally {
+      await service.dispose();
+    }
   });
 
   test("skips the transcription when the client has stopped waiting", async () => {

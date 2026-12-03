@@ -92,6 +92,8 @@ class AnalyticsClientTest {
         assertEquals("health-connect:local", body["sourceId"]!!.jsonPrimitive.content)
         // `deletedIds` is absent (explicitNulls=false), matching the optional zod field.
         assertNull(body["deletedIds"])
+        assertNull(body["presentKeys"])
+        assertNull(body["observationId"])
 
         val records = body["records"]!!.jsonArray
         assertEquals(2, records.size)
@@ -106,6 +108,22 @@ class AnalyticsClientTest {
         assertEquals("id", schemaJson["primaryKey"]!!.jsonArray[0].jsonPrimitive.content)
         val valueCol = schemaJson["columns"]!!.jsonArray[1].jsonObject
         assertEquals(true, valueCol["nullable"]!!.jsonPrimitive.boolean)
+    }
+
+    @Test
+    fun ingest_sends_complete_membership_including_an_empty_inventory() = runTest {
+        for (keys in listOf(emptyList(), listOf(buildJsonObject { put("record_id", "record-current") }.toMap()))) {
+            server.enqueue(MockResponse().setBody("""{"ingested":0,"deleted":0}"""))
+            client().ingest(AnalyticsIngestBody(
+                tableName = "measurements", records = emptyList(),
+                presentKeys = keys, observationId = "observation-once",
+            ))
+            val body = OmnesisJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+            assertEquals(keys.size, body["presentKeys"]!!.jsonArray.size)
+            assertEquals("observation-once", body["observationId"]!!.jsonPrimitive.content)
+            if (keys.isNotEmpty()) assertEquals("record-current",
+                body["presentKeys"]!!.jsonArray.single().jsonObject["record_id"]!!.jsonPrimitive.content)
+        }
     }
 
     @Test

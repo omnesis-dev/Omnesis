@@ -521,6 +521,7 @@ export interface GatewayClient {
     providerId: ProviderId,
     sourceId: SourceId,
     presentExternalIds: string[],
+    membershipCoverage?: "all-history",
   ): Promise<number>;
 
   /**
@@ -531,6 +532,7 @@ export interface GatewayClient {
     providerId: ProviderId,
     sourceId: SourceId,
     presentExternalIds: string[],
+    membershipCoverage?: "all-history",
   ): Promise<SnapshotAbsenceOutcome | undefined>;
 
   /** Get the document count for a specific source */
@@ -763,6 +765,8 @@ export interface GatewayClient {
     documentTemporalProjections?: DocumentTemporalProjectionSpec[];
     deletedExternalIds?: string[];
     presentExternalIds?: string[];
+    /** Complete membership inventory; requires this page's stable observationId on HTTP. */
+    membershipCoverage?: "all-history";
     /** See `SyncResult.presentClaims`. Mutually exclusive with the above. */
     presentClaims?: SnapshotClaim[];
     /** Stable identity of this completed attempt for replay-safe snapshot evidence. */

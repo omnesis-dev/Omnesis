@@ -59,6 +59,28 @@ export async function resolveFfmpegPath(): Promise<string | null> {
   }
 }
 
+/** Missing, unusable, or blocked decoders cannot serve any transcription backend. */
+export const AUDIO_DECODER_UNAVAILABLE =
+  "The audio decoder is missing or could not start on this gateway. Repair the gateway installation's ffmpeg-static executable before retrying transcription.";
+
+/** Verify startup without decoding a recording; the launcher owns cancellation and cleanup. */
+export async function audioDecoderAvailable(
+  opts: { ffmpegPath?: string; timeoutMs?: number; signal?: AbortSignal } = {},
+): Promise<boolean> {
+  const path = opts.ffmpegPath ?? (await resolveFfmpegPath());
+  if (!path || opts.signal?.aborted) return false;
+  const result = await processLauncher().run(path, ["-version"], {
+    timeoutMs: opts.timeoutMs ?? 5_000,
+    signal: opts.signal,
+  });
+  assertProcessCleanupConfirmed(result);
+  return (
+    !result.failure &&
+    result.exitCode === 0 &&
+    /^ffmpeg version /mu.test(new TextDecoder().decode(result.stdout))
+  );
+}
+
 export class AudioDecodeError extends Error {
   /**
    * Whether the bytes themselves are not decodable audio, so decoding them

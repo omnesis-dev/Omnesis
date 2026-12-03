@@ -405,6 +405,35 @@ This section owns the deletion contract; § 13 and § 15 refer back to it.
   than reported absent. The gateway treats an omission as a claim to be
   corroborated over time, but a snapshot built from a partial read still
   starts a deletion clock on items that exist.
+- Snapshot omissions need **fresh repeated confirmations**, including when
+  the upstream is unchanged or the collector resumes after a long offline
+  gap. A change-only snapshot or a confirmation window that expires while
+  offline can strand deleted data forever. Prove periodic complete reads
+  continue without re-emitting unchanged documents. A complete delta chain
+  may maintain an inventory, but an expired token or a legacy cursor without
+  a certified inventory must complete a fresh enumeration first. Never replay
+  cached IDs without a successful read that establishes their freshness.
+  An expired change token needs the same recovery proof: adopting a new token
+  and upserting history cannot discover missed deletions. Health or other
+  permission-limited stores must cover every record type in a shared table
+  and all accessible history before asserting whole-table absence.
+- **Membership coverage is independent of content age.** A completed raw
+  document inventory that includes IDs across all ages must explicitly set
+  `membershipCoverage: "all-history"`; otherwise old omissions remain
+  conservative under an import-only age limit. Do not certify date-filtered,
+  partial, unreadable or merely cached inventories. Prove an older item that
+  genuinely disappears can still be deleted after token expiry, using both
+  current and legacy saved cursors, without importing old content or bypassing
+  the normal corroboration, spacing and age thresholds.
+- Certify partition claims individually: one certified partition must never
+  grant whole-source authority. Test mixed certified/filtered claims, legacy
+  pending-page replay, older collectors interleaved with current ones, gateway
+  restart and supported older-writer access. Filtered omissions cannot add to
+  or clear certified evidence; actual positive presence still revokes it.
+  Persisted certification must not survive an older writer changing its
+  underlying evidence, and a repeated observation ID cannot change coverage.
+  Replay receipts follow source/member cleanup and must not be copied into
+  seeded-state clones; preserve any schema a clone needs to resume syncing.
 - A source with several backing stores may narrow the assertion instead of
   withholding it: `presentClaims` (from `SnapshotEnumeration.claims()`) names
   each store read in full and what it holds, and every document carries the
@@ -444,6 +473,10 @@ This section owns the deletion contract; § 13 and § 15 refer back to it.
 - Attachments go through `resolveAttachmentConfig(sourceConfig, {
 includeAudioTypes })` and the injected `extractAttachment`; no bespoke
   allow-list.
+- Attachment download limits count actual bytes, including base64 decoding,
+  chunked responses and files that grow after a stat. Metadata size checks
+  alone are insufficient. Use the SDK's bounded stream/response readers and
+  base64 decoder; test an understated size and an exact-limit payload.
 - **Preview images.** A source that makes them declares `documentPreviews`
   and offers each through `host.previews`; it never uploads one itself. It
   does not await an offer inside `sync()` (the offer waits for that sync's
@@ -742,6 +775,11 @@ code as `*.test.ts`:
   each pending phase, sync several unchanged or impaired cycles, and assert
   preserved IDs, no duplicate rows and no false deletion evidence. Exercise
   real create/update/delete/move paths and a permanently unreadable sibling.
+- **Deletion convergence while quiet** — delete an item, carry the returned
+  cursor through several unchanged syncs across the absence age floor, and
+  assert fresh complete claims continue. Repeat after a collector restart or
+  offline gap longer than any initial confirmation window, and prove an
+  unavailable store or interrupted enumeration never advances the claim.
 - **Cross-boundary failures** — auth through subprocess/client parsing; hybrid
   documents plus multiple table writes with failures between planes; unchanged
   checkpoint until every required write succeeds, including replay.

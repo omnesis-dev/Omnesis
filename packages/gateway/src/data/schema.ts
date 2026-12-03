@@ -675,7 +675,9 @@ function runSchemaSetupInTxn(db: Db): void {
       first_absent_at INTEGER NOT NULL,
       last_absent_at INTEGER NOT NULL,
       observations INTEGER NOT NULL,
-      observed_by TEXT NOT NULL DEFAULT ''
+      observed_by TEXT NOT NULL DEFAULT '',
+      membership_coverage TEXT CHECK (membership_coverage IS NULL OR membership_coverage = 'all-history'),
+      membership_coverage_nonce TEXT
     )
   `);
   // Reconcile and cleanup seek one scope generation at a time. The due sweep

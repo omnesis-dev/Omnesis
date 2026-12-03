@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { analyticsIngestBody } from "./analytics.js";
-import { upsertWithCursorBody } from "./documents.js";
+import { refineSnapshotClaims, upsertWithCursorBody } from "./documents.js";
 
 const tableWrite = analyticsIngestBody
   .omit({ sourceId: true, writeEpoch: true, observationId: true })
@@ -20,11 +20,14 @@ const result = z
     edges: fields.edges,
     deletedExternalIds: fields.deletedExternalIds,
     presentExternalIds: fields.presentExternalIds,
+    membershipCoverage: fields.membershipCoverage,
     presentClaims: fields.presentClaims,
     consentExpiresAt: fields.consentExpiresAt,
     watermark: fields.watermark,
   })
-  .passthrough();
+  .passthrough()
+  // The enclosing durable page UUID is its stable observation identity.
+  .superRefine((body, ctx) => refineSnapshotClaims(body, ctx, false));
 
 export const prepareStructuredPageBody = z.object({
   id: z.string().uuid(),

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { assertImportWindowAuthority } from "../../absence/import-window.js";
 import {
   recordSourceInventoryPage,
   recordSourceInventoryDocument,
@@ -31,7 +32,9 @@ import {
   recordDeletionClaims,
   recordPresenceClaims,
   recordRestorerOmissions,
+  readRestorerSnapshotScope,
   type RestorerSnapshot,
+  type RestorerSnapshotScope,
 } from "./ReplicaDeletionClaimRepository.js";
 import {
   setSyncState,
@@ -650,6 +653,7 @@ export function upsertDocuments(
           options.replicaClaimant.deviceId,
           group.externalIds,
           at,
+          { deferScopeRevision: true },
         );
       }
     }
@@ -1941,6 +1945,33 @@ export function checkExistingExternalIds(
 // belt-and-braces guard for that path).
 // ─────────────────────────────────────────────────────────────────────────
 
+function sameSnapshotScope(
+  a: RestorerSnapshotScope | undefined,
+  b: RestorerSnapshotScope | undefined,
+): boolean {
+  return (
+    a !== undefined &&
+    b !== undefined &&
+    a.providerId === b.providerId &&
+    a.sourceId === b.sourceId &&
+    a.streamId === b.streamId &&
+    a.generation === b.generation &&
+    a.revision === b.revision
+  );
+}
+
+function rebaseRestorerSnapshot(
+  snapshot: RestorerSnapshot | undefined,
+  expected: RestorerSnapshotScope | undefined,
+  actual: RestorerSnapshotScope | undefined,
+  invalidated: boolean | undefined,
+): RestorerSnapshot | undefined {
+  if (!snapshot?.scope) return snapshot;
+  return invalidated || actual === undefined || !sameSnapshotScope(snapshot.scope, expected)
+    ? undefined
+    : { ...snapshot, scope: actual };
+}
+
 /** One replicated member's page, as far as the deletion ledger is concerned. */
 export interface ReplicaVerdictArgs {
   providerId: string;
@@ -1999,6 +2030,9 @@ export function applyReplicaVerdicts(db: Db, a: ReplicaVerdictArgs): ReplicaVerd
           a.now,
         )
       : [];
+  // Even an omission that has not matured mutates deletion evidence. Revoke
+  // that evidence with the page cursor if its import authority changed.
+  assertImportWindowAuthority(a.restorerSnapshot?.importWindow);
   const tombstones = [...a.tombstones, ...matured];
   if (tombstones.length === 0) return { deletedDocumentIds: [], disputed: [], newlyDisputed: 0 };
   const verdict = judgeTombstones(db, a.providerId, a.sourceId, a.deviceId, tombstones, a.now);
@@ -2033,6 +2067,7 @@ export function applyReplicaVerdicts(db: Db, a: ReplicaVerdictArgs): ReplicaVerd
     a.streamId,
   );
   pruneUncontestedClaims(db, a.sourceId, a.now);
+  assertImportWindowAuthority(a.restorerSnapshot?.importWindow);
   return {
     deletedDocumentIds: [...freshDeletedIds, ...settledDeletedIds],
     disputed: verdict.disputed,
@@ -2333,6 +2368,8 @@ export function upsertWithCursor(
       }
     }
     let plan = a.hasMore ? undefined : a.absencePlan;
+    let restorerSnapshot = a.hasMore ? undefined : a.restorerSnapshot;
+    const expectedScope = restorerSnapshot?.scope ?? plan;
     if (a.documents && a.documents.length > 0) {
       const upserted = upsertDocuments(
         db,
@@ -2355,16 +2392,7 @@ export function upsertWithCursor(
                   sourceId: a.sourceId,
                   specs: a.documentTemporalProjections,
                 },
-          absencePlanScope:
-            plan === undefined
-              ? undefined
-              : {
-                  providerId: plan.providerId,
-                  sourceId: plan.sourceId,
-                  streamId: plan.streamId,
-                  generation: plan.generation,
-                  revision: plan.revision,
-                },
+          absencePlanScope: expectedScope,
         },
         canonicalizers,
       );
@@ -2377,9 +2405,17 @@ export function upsertWithCursor(
       }
       ignoredReplicaDocuments.push(...upserted.ignoredReplicaDocuments);
       acceptedDocumentCount += upserted.acceptedDocumentCount;
+      restorerSnapshot = rebaseRestorerSnapshot(
+        restorerSnapshot,
+        expectedScope,
+        upserted.absencePlanScope,
+        upserted.absencePlanInvalidated,
+      );
       if (plan !== undefined) {
         plan =
-          upserted.absencePlanInvalidated || upserted.absencePlanScope === undefined
+          !sameSnapshotScope(plan, expectedScope) ||
+          upserted.absencePlanInvalidated ||
+          upserted.absencePlanScope === undefined
             ? undefined
             : { ...plan, revision: upserted.absencePlanScope.revision };
       }
@@ -2419,13 +2455,18 @@ export function upsertWithCursor(
         }
       }
     } else {
+      // The page's own role transitions are ordered after its omission verdict.
+      // Rebase only a plan that was current before those in-transaction writes.
+      const planWasCurrent =
+        plan !== undefined &&
+        sameSnapshotScope(plan, readRestorerSnapshotScope(db, a.providerId, a.sourceId, streamId));
       const outcome = applyReplicaVerdicts(db, {
         providerId: a.providerId,
         sourceId: a.sourceId,
         deviceId: a.replicaClaimDeviceId,
         tombstones: a.deletedExternalIds ?? [],
         deletionAuthority: a.deletionAuthority,
-        restorerSnapshot: a.hasMore ? undefined : a.restorerSnapshot,
+        restorerSnapshot,
         absencePolicy: a.absencePolicy,
         wipeEpoch: a.wipeEpoch,
         cursorRow,
@@ -2433,6 +2474,10 @@ export function upsertWithCursor(
         resetSiblingCursorRows: a.resetSiblingCursorRows,
         now: Date.now(),
       });
+      if (planWasCurrent && plan !== undefined) {
+        const scope = readRestorerSnapshotScope(db, a.providerId, a.sourceId, streamId);
+        plan = { ...plan, generation: scope.generation, revision: scope.revision };
+      }
       tombstoneDeletedIds = outcome.deletedDocumentIds;
       if (outcome.disputed.length > 0) {
         disputedDeletions = outcome.disputed;
@@ -2627,6 +2672,7 @@ export function upsertWithCursorYieldable(
   // transaction boundaries: it commits each sub-chunk independently and
   // collapses to one doc per transaction when any doc is >=1MB, so a
   // single fat row never parks the writer next to a full peer chunk.
+  const expectedScope = args.restorerSnapshot?.scope ?? args.absencePlan;
   const finalChunkStart = Math.max(0, docs.length - chunkSize);
   const preFinal = docs.slice(0, finalChunkStart);
   const {
@@ -2661,16 +2707,7 @@ export function upsertWithCursorYieldable(
               sourceId: args.sourceId,
               specs: args.documentTemporalProjections,
             },
-      absencePlanScope:
-        args.absencePlan === undefined
-          ? undefined
-          : {
-              providerId: args.absencePlan.providerId,
-              sourceId: args.absencePlan.sourceId,
-              streamId: args.absencePlan.streamId,
-              generation: args.absencePlan.generation,
-              revision: args.absencePlan.revision,
-            },
+      absencePlanScope: expectedScope,
     },
     canonicalizers,
   );
@@ -2691,7 +2728,10 @@ export function upsertWithCursorYieldable(
     };
   }
   const rebasedPlan =
-    args.absencePlan === undefined || absencePlanInvalidated || absencePlanScope === undefined
+    args.absencePlan === undefined ||
+    !sameSnapshotScope(args.absencePlan, expectedScope) ||
+    absencePlanInvalidated ||
+    absencePlanScope === undefined
       ? undefined
       : { ...args.absencePlan, revision: absencePlanScope.revision };
   if (remaining.length > 0) {
@@ -2711,6 +2751,12 @@ export function upsertWithCursorYieldable(
         ...args,
         documents: [...remaining, ...docs.slice(finalChunkStart)],
         absencePlan: rebasedPlan,
+        restorerSnapshot: rebaseRestorerSnapshot(
+          args.restorerSnapshot,
+          expectedScope,
+          absencePlanScope,
+          absencePlanInvalidated,
+        ),
         ignoredReplicaDocuments: [
           ...(args.ignoredReplicaDocuments ?? []),
           ...ignoredReplicaDocuments,
@@ -2733,6 +2779,12 @@ export function upsertWithCursorYieldable(
     ...args,
     documents: docs.slice(finalChunkStart),
     absencePlan: rebasedPlan,
+    restorerSnapshot: rebaseRestorerSnapshot(
+      args.restorerSnapshot,
+      expectedScope,
+      absencePlanScope,
+      absencePlanInvalidated,
+    ),
     ignoredReplicaDocuments: [...(args.ignoredReplicaDocuments ?? []), ...ignoredReplicaDocuments],
     acceptedDocumentsBeforeResume:
       (args.acceptedDocumentsBeforeResume ?? 0) + acceptedDocumentCount,

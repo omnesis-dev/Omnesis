@@ -27,6 +27,7 @@ import kotlinx.serialization.json.encodeToJsonElement
 data class HealthCursor(
     val tokens: Map<String, String> = emptyMap(),
     val lastFullSyncAt: String? = null,
+    val presence: Map<String, HealthPresenceState> = emptyMap(),
 ) {
     fun tokenFor(name: String): String? = tokens[name]
 
@@ -49,3 +50,11 @@ data class HealthCursor(
         }
     }
 }
+
+/** Only acknowledged complete inventories advance the confirmation cadence. */
+@Serializable
+data class HealthPresenceState(
+    val confirmations: Int = 0,
+    val completedAt: String? = null,
+    val attemptedAt: String? = null,
+)

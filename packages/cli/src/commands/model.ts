@@ -17,6 +17,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { defineCommand } from "citty";
+import { z } from "zod";
 import {
   CATALOG,
   CATALOG_ROLE_CAPABILITY,
@@ -754,6 +755,15 @@ const modelStatusCommand = defineCommand({
   meta: { name: "status", description: "One-line summary: active model per role + readiness" },
   async run() {
     const [overview, sys] = await Promise.all([getOverview(), getSystemInfo()]);
+    // Older gateways report installed Whisper weights as ready even when its
+    // native runtime is absent. Their dictation gate already checks that runtime.
+    const transcriber = overview.inference.assignments.transcriber;
+    const transcriberStatus =
+      transcriber?.kind === "local" && transcriber.available
+        ? await gatewayJson<unknown>("/status", { signal: AbortSignal.timeout(3_000) })
+            .then(transcriberRuntimeStatus)
+            .catch(() => undefined)
+        : undefined;
     console.log();
     console.log(`${c.bold}Active${c.reset}`);
     // Exactly the capabilities this gateway serves, grouped as the portal
@@ -769,7 +779,13 @@ const modelStatusCommand = defineCommand({
       for (const cap of roles) {
         const resolved = overview.inference.assignments[cap.role];
         if (!resolved) continue;
-        printRoleLine(cap.role, resolved, overview.catalog, overview.installed);
+        printRoleLine(
+          cap.role,
+          resolved,
+          overview.catalog,
+          overview.installed,
+          cap.role === "transcriber" ? transcriberStatus : undefined,
+        );
       }
     }
 
@@ -793,6 +809,22 @@ const modelStatusCommand = defineCommand({
   },
 });
 
+const transcriberStatusSchema = z.object({
+  dictation: z
+    .object({ visible: z.boolean(), modelAssigned: z.boolean(), reason: z.string().optional() })
+    .optional(),
+});
+
+function transcriberRuntimeStatus(
+  status: unknown,
+): { available: false; reason?: string } | undefined {
+  const parsed = transcriberStatusSchema.safeParse(status);
+  const dictation = parsed.success ? parsed.data.dictation : undefined;
+  return dictation?.visible && !dictation.modelAssigned
+    ? { available: false, reason: dictation.reason }
+    : undefined;
+}
+
 /** An assignment of a kind added after this CLI shipped, as the gateway reported it. */
 function unknownAssignmentLabel(resolved: { kind: string; model?: unknown }): string {
   return typeof resolved.model === "string" ? `${resolved.kind}: ${resolved.model}` : resolved.kind;
@@ -803,6 +835,7 @@ function printRoleLine(
   resolved: ResolvedAssignment,
   catalog: CatalogEntry[],
   installed: ManifestEntry[],
+  runtimeStatus?: { available: false; reason?: string },
 ): void {
   const activeId = resolvedActiveId(resolved);
   const displayName = activeId
@@ -825,16 +858,17 @@ function printRoleLine(
                     ? "(none)"
                     : unknownAssignmentLabel(resolved);
   const available =
-    resolved.kind === "replay" ||
-    (resolved.kind !== "disabled" && resolved.kind !== "unresolved" && resolved.available);
+    runtimeStatus?.available ??
+    (resolved.kind === "replay" ||
+      (resolved.kind !== "disabled" && resolved.kind !== "unresolved" && resolved.available));
   const status =
     available && (resolved.kind === "codex" || resolved.kind === "claude-code")
       ? `${c.green}configured${c.reset}`
       : available
         ? `${c.green}ready${c.reset}`
         : `${c.yellow}unavailable${c.reset}`;
-  const reason =
-    "reason" in resolved && resolved.reason ? `  ${c.dim}— ${resolved.reason}${c.reset}` : "";
+  const explanation = runtimeStatus?.reason ?? ("reason" in resolved ? resolved.reason : undefined);
+  const reason = explanation ? `  ${c.dim}— ${explanation}${c.reset}` : "";
   // Show file size for local GGUF models
   const sizeHint =
     resolved.kind === "local" && activeId

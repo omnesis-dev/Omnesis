@@ -308,7 +308,15 @@ export class GithubThreadsSource {
         log.info(
           `Claiming ${claims.length} repositories read in full — deletions are detected inside them and deferred for the rest.`,
         );
-        return syncPage(docs, cur, { hasMore: false, edges, presentClaims: claims, issues });
+        return syncPage(docs, cur, {
+          hasMore: false,
+          edges,
+          presentClaims: claims.map((claim) => ({
+            ...claim,
+            membershipCoverage: "all-history" as const,
+          })),
+          issues,
+        });
       }
       const present = enumeration.result();
       // A snapshot that enumerated nothing where threads previously existed is
@@ -323,6 +331,7 @@ export class GithubThreadsSource {
         hasMore: false,
         issues,
         presentExternalIds: present ?? [],
+        membershipCoverage: "all-history",
         edges,
         watermark: { guarantee: "snapshot", observedAt: cur.lastSnapshotAt },
       });

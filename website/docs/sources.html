@@ -377,10 +377,13 @@
                   without a transcript says why in its placeholder and is retried on a schedule; the
                   source's notice on the Sources page counts the clips still waiting. Transcription
                   failures are retried without reporting a missing model; an unavailable transcriber
-                  notice can also mean the assigned backend is unreachable. A clip whose audio
-                  cannot be decoded, or that is larger than the 25 MB the transcriber accepts, is
-                  counted apart and not retried until its file changes or the source is resynced. A
-                  clip whose file is empty because Messages has not downloaded it to this Mac reads
+                  notice can also mean the assigned backend is unreachable or the local
+                  transcription runtime cannot load. Check <code>omnesis model status</code> for the
+                  runtime's reason; installed model weights alone are not sufficient. A clip whose
+                  audio cannot be decoded, or that is larger than the 25 MB the transcriber accepts,
+                  is counted apart and not retried until its file changes or the source is resynced.
+                  A clip whose file is empty because Messages has not downloaded it to this Mac
+                  reads
                   <code>audio not downloaded on this device</code>
                   and is transcribed once its audio arrives. New messages and reactions, edits,
                   unsends, deleted messages and conversations, and renamed group chats are picked up
@@ -388,7 +391,13 @@
                   history a share at a time, about 5,000 messages per sync, so on a long history a
                   change to an older conversation that adds or removes no message, such as a file
                   downloaded from iCloud or an old message marked read, can take some hours to
-                  appear. A history within one share is checked in full at every sync. With a
+                  appear. A history within one share is checked in full at every sync. Updating a
+                  collector continues from its saved position, including positions written by older
+                  releases. An upgrade can verify the existing history once, yielding between
+                  batches, without starting a from-scratch resync. Messages imported from older
+                  macOS databases use the same date cutoff as newer messages. Deletion confirmations
+                  continue on later syncs for unlimited imports even after the collector has been
+                  offline. With a
                   <code>maxAge</code> import limit, deletion detection from missing items is paused:
                   messages and attachments already indexed remain when they disappear from Messages.
                   New messages, edits and reactions within the import window continue to sync.
@@ -992,7 +1001,11 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   Apple Notes<br /><span class="pill">macOS collector</span>
                   <span class="pill">Full Disk Access</span>
                 </td>
-                <td>Every note as a document.</td>
+                <td>
+                  Every note as a document. A fresh daily inventory confirms deletions even when the
+                  remaining notes have not changed. Identifier inventories include older notes
+                  without reading their bodies, so import-age limits preserve existing history.
+                </td>
               </tr>
               <tr>
                 <td>
@@ -1321,7 +1334,11 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   Apple Calendar<br /><span class="pill">macOS collector</span>
                   <span class="pill">Full Disk Access</span>
                 </td>
-                <td>Events as documents, plus a typed events table.</td>
+                <td>
+                  Events as documents, plus a typed events table. Quiet calendars are re-listed
+                  daily so deletions can be confirmed. Identifier inventories include every eligible
+                  age while event content keeps its import limit.
+                </td>
               </tr>
               <tr>
                 <td>
@@ -1347,7 +1364,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   Apple Contacts<br /><span class="pill">macOS collector</span>
                   <span class="pill">Full Disk Access</span>
                 </td>
-                <td>Contacts as documents; each contact seeds an identity in the people graph.</td>
+                <td>
+                  Contacts as documents; each contact seeds an identity in the people graph. A fresh
+                  daily inventory confirms removals from otherwise quiet address books.
+                </td>
               </tr>
             </tbody>
           </table>
@@ -1384,6 +1404,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   formats and images OCR'd
                   <a href="operating#models">when an OCR model is assigned</a>. Files other people
                   have shared with you are not included, nor are SharePoint or Teams libraries.
+                  Completed delta reads confirm the drive's inventory daily so deletions missed
+                  during an expired token can settle without downloading unchanged files again.
+                  Import-age limits skip older content downloads while retaining existing documents;
+                  widening the history range triggers a bounded metadata walk.
                 </td>
               </tr>
               <tr>
@@ -1698,7 +1722,12 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                 <td>
                   Typed analytics tables for activity, exercise, sleep, vitals, body, nutrition,
                   cycles, and mindfulness. <a href="#several-devices">Per device</a>: each Android
-                  phone adds its own data.
+                  phone adds its own data. Missed deletions after an expired changes token can be
+                  reconciled with full history access and permission for every record type in the
+                  affected table. Fresh inventories run on three daily passes, then weekly.
+                  Incomplete or partially authorized inventories are withheld, as are inventories
+                  exceeding 100,000 record IDs or 8 MiB of encoded keys per table; ordinary changes
+                  and explicit deletions continue syncing.
                 </td>
               </tr>
               <tr>
@@ -1756,7 +1785,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   graph. It reads the iCloud-synced call history, so iPhone calls land too, and
                   several Macs on one iCloud account host it as one
                   <a href="#several-devices">shared</a> source. Calls stay in the analytics table
-                  after they age out of the device's history.
+                  after they age out of the device's history. Day inventories include every eligible
+                  date, so an import-age limit does not remove previously indexed day documents.
                 </td>
               </tr>
               <tr>
@@ -2359,6 +2389,12 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           <a href="operating#storage">Storage protection</a> for capacity limits and what happens
           when space runs low.
         </p>
+        <p>
+          A genuine upstream deletion can still remove an older indexed item when the source
+          confirms complete membership across all ages. This check needs IDs rather than older
+          content. A source whose reads cover only the import window cannot treat an unseen older
+          item as deleted.
+        </p>
 
         <h3 id="day-to-day">Day-to-day tasks</h3>
         <p>
@@ -2709,6 +2745,15 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           visits, screen-time sessions. These are queryable with plain SQL — see
           <a href="search">Search</a>. Many sources contribute both, binding a readable summary
           document to the underlying rows.
+        </p>
+        <p>
+          <strong>Attachment text.</strong> Sources that use the shared attachment extractor can
+          continue syncing when one file is unreadable. Complex non-PDF file parsing has a 30-second
+          deadline and runs separately from message sync; PDFs use their own parser budget. DOCX,
+          XLSX and PPTX archives are limited to 32 MiB per decompressed part and 128 MiB in total; a
+          file that exceeds these limits is left unextracted. These limits apply to the expanded
+          archive, even when its download is small. Attachment download limits count the bytes
+          actually read, rather than relying on a file's advertised size.
         </p>
         <p>
           <strong>People-graph identities.</strong> Contacts, email correspondents, message

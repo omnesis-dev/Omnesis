@@ -23,8 +23,9 @@ import {
   formatAttachmentMarkers,
   deriveAttachmentStableId,
   isInlineDecorationImage,
+  DEFAULT_MAX_SIZE_BYTES,
 } from "@omnesis/core";
-import { makeCursorValidator, applyDataCutoff } from "@omnesis/source-sdk";
+import { makeCursorValidator, applyDataCutoff, decodeBoundedBase64 } from "@omnesis/source-sdk";
 import {
   SourceId,
   ProviderId,
@@ -50,6 +51,7 @@ import {
   type GmailRequest,
 } from "./constants.js";
 import { googleApiStatus, mapGoogleApiError } from "./api-error.js";
+import { readGoogleDownload } from "./download-response.js";
 import { QuotaPacer } from "./quota-pacer.js";
 import {
   addsToMessage,
@@ -1510,6 +1512,10 @@ export class GmailSource {
       let info: AttachmentInfo;
       try {
         const data = await this.downloadAttachment(messageId, part.attachmentId);
+        if (data === null) {
+          if (!decoration) infos.push({ ...base, extracted: false, reason: "too-large" });
+          continue;
+        }
         const typed = part.charset ? `${mimeType}; charset=${part.charset}` : mimeType;
         const result = await this.extractAttachment(data, typed, {
           maxTextLength: this.attachmentConfig.maxTextLength,
@@ -1531,6 +1537,14 @@ export class GmailSource {
         // failure that advances the cursor past the message forever.
         // Optional OCR failures are normalized to null before this boundary.
         if (isTransientSyncError(err) || isRateLimit(err)) throw err;
+        const mapped = mapGoogleApiError(err);
+        if (
+          mapped.kind === "network" ||
+          mapped.kind === "transient" ||
+          mapped.kind === "auth" ||
+          mapped.kind === "rate-limit"
+        )
+          throw mapped;
         log.warn(
           `Failed to download attachment ${part.filename} from ${messageId}: ${err instanceof Error ? err.message : String(err)}`,
         );
@@ -1607,10 +1621,8 @@ export class GmailSource {
     const isText = part.mimeType === "text/plain" || part.mimeType === "text/html";
     if (isText && !part.filename && part.body?.attachmentId && !part.body.data) {
       const attachmentId = part.body.attachmentId;
-      const res = await this.request("attachmentsGet", () =>
-        this.gmail.users.messages.attachments.get({ userId: "me", messageId, id: attachmentId }),
-      );
-      if (res.data.data) part.body.data = res.data.data;
+      const data = await this.fetchAttachmentData(messageId, attachmentId, DEFAULT_MAX_SIZE_BYTES);
+      if (data?.encoded) part.body.data = data.encoded;
     }
     for (const child of part.parts ?? []) await this.fetchDeferredBodyText(messageId, child);
   }
@@ -1618,13 +1630,54 @@ export class GmailSource {
   /**
    * Download an attachment via the Gmail API.
    */
-  private async downloadAttachment(messageId: string, attachmentId: string): Promise<Uint8Array> {
-    const res = await this.request("attachmentsGet", () =>
-      this.gmail.users.messages.attachments.get({ userId: "me", messageId, id: attachmentId }),
-    );
-    const data = res.data.data;
-    if (!data) throw new Error("Attachment data is empty");
-    return new Uint8Array(Buffer.from(data, "base64url"));
+  private async downloadAttachment(
+    messageId: string,
+    attachmentId: string,
+  ): Promise<Uint8Array | null> {
+    const data = await this.fetchAttachmentData(messageId, attachmentId);
+    if (data === null) return null;
+    if (!data.encoded) throw new Error("Attachment data is empty");
+    return data.bytes;
+  }
+
+  /** Stream the JSON envelope before decoding its independently bounded base64 payload. */
+  private async fetchAttachmentData(
+    messageId: string,
+    attachmentId: string,
+    maxBytes = this.attachmentConfig.maxSizeBytes,
+  ): Promise<{ encoded: string; bytes: Uint8Array } | null> {
+    const maxResponseBytes = Math.ceil(maxBytes / 3) * 4 + 64 * 1024;
+    return this.request("attachmentsGet", async () => {
+      const res = await this.gmail.users.messages.attachments.get(
+        { userId: "me", messageId, id: attachmentId },
+        { responseType: "stream" },
+      );
+      const response: unknown = res.data;
+      let payload: unknown;
+      if (
+        response &&
+        typeof response === "object" &&
+        !(Symbol.asyncIterator in response) &&
+        "data" in response
+      ) {
+        // An SDK adapter can supply the parsed response directly. Its base64
+        // bytes still pass the same ceiling before any decoded allocation.
+        payload = response;
+      } else {
+        const bytes = await readGoogleDownload(response, maxResponseBytes);
+        if (bytes === null) return null;
+        payload = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+      }
+      const encoded =
+        payload &&
+        typeof payload === "object" &&
+        "data" in payload &&
+        typeof payload.data === "string"
+          ? payload.data
+          : "";
+      const bytes = decodeBoundedBase64(encoded, maxBytes);
+      return bytes === null ? null : { encoded, bytes };
+    });
   }
 
   private computeRelevanceScore(

@@ -180,6 +180,7 @@ describe("AppleNotesSource", () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     testDb.close();
     await provider.disconnect();
     rmSync(tmpDir, { recursive: true, force: true });
@@ -1022,6 +1023,51 @@ describe("AppleNotesSource", () => {
     ]);
   });
 
+  test("limited content publishes full metadata membership for older gateways", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    insertNote(testDb, {
+      pk: 1,
+      title: "Earlier note",
+      body: "Earlier text",
+      identifier: "note-earlier",
+      creationDate: TS_2024_03_08,
+      modificationDate: TS_2024_03_08,
+    });
+    insertNote(testDb, {
+      pk: 2,
+      title: "Later note",
+      body: "Later text",
+      identifier: "note-later",
+      creationDate: TS_2024_03_09,
+      modificationDate: TS_2024_03_09,
+    });
+    const limited = new AppleNotesSource(provider, {
+      sourceId: "apple-notes:test@example.com",
+      providerId: "apple:test@example.com",
+      dataCutoff: "2024-03-09T00:00:00Z",
+    });
+    const result = await limited.sync(null);
+    expect(result.documents.map((d) => d.externalId)).toEqual(["note-later"]);
+    expect(result.presentExternalIds?.sort()).toEqual(["note-earlier", "note-later"]);
+    expect(result.membershipCoverage).toBe("all-history");
+    const legacy = {
+      ...result.cursor,
+      lastSnapshotSignature: String(result.cursor.lastSnapshotSignature).replace(
+        /:all-history$/,
+        "",
+      ),
+      lastSnapshotListedAt: Date.now(),
+    };
+    const migrated = await limited.sync(legacy);
+    expect(migrated.documents).toEqual([]);
+    expect(migrated.presentExternalIds?.sort()).toEqual(["note-earlier", "note-later"]);
+    testDb.prepare("DELETE FROM ZICCLOUDSYNCINGOBJECT WHERE Z_PK = 1").run();
+    vi.setSystemTime(Date.now() + 24 * 60 * 60_000 + 1);
+    const later = await limited.sync(migrated.cursor);
+    expect(later.documents).toEqual([]);
+    expect(later.presentExternalIds).toEqual(["note-later"]);
+  });
+
   describe("dataCutoff", () => {
     test("excludes notes created before the cutoff", async () => {
       // Note created on 2024-03-08 (before cutoff)
@@ -1182,6 +1228,58 @@ describe("AppleNotesSource", () => {
       // Incremental: no docs change, but snapshot still surfaces the
       // missing ID for gateway-side reconciliation.
       expect(second.presentExternalIds).toEqual(["uuid-1"]);
+    });
+
+    test("a quiet note store freshly confirms hard deletions on later days", async () => {
+      const clock = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 0, 1));
+      const day = 24 * 60 * 60_000;
+      try {
+        for (let pk = 1; pk <= 2; pk++) {
+          insertNote(testDb, {
+            pk,
+            title: "Invented note",
+            body: "Synthetic note body",
+            identifier: `quiet-note-${pk}`,
+            creationDate: TS_2024_03_08,
+            modificationDate: TS_2024_03_08,
+          });
+        }
+        let result = await source.sync(null);
+        testDb.prepare("DELETE FROM ZICCLOUDSYNCINGOBJECT WHERE Z_PK = 1").run();
+        testDb.prepare("DELETE FROM ZICNOTEDATA WHERE Z_PK = 1").run();
+        result = await source.sync(result.cursor);
+        expect(result.presentExternalIds).toEqual(["quiet-note-2"]);
+        const quiet = await source.sync(result.cursor);
+        expect(quiet.presentExternalIds).toBeUndefined();
+        const legacy = { ...result.cursor };
+        delete legacy.lastSnapshotListedAt;
+        const watermark = legacy.lastModifiedTimestamp;
+        result = await source.sync(legacy);
+        expect(result.documents).toEqual([]);
+        expect(result.presentExternalIds).toEqual(["quiet-note-2"]);
+        expect(result.cursor.lastModifiedTimestamp).toBe(watermark);
+        for (let elapsed = 1; elapsed <= 2; elapsed++) {
+          clock.mockReturnValue(Date.UTC(2026, 0, 1) + elapsed * day);
+          result = await source.sync(result.cursor);
+          expect(result.documents).toEqual([]);
+          expect(result.presentExternalIds).toEqual(["quiet-note-2"]);
+        }
+        testDb
+          .prepare("UPDATE ZICCLOUDSYNCINGOBJECT SET ZIDENTIFIER = 'fresh-note' WHERE Z_PK = 2")
+          .run();
+        clock.mockReturnValue(Date.UTC(2026, 0, 1) + 3 * day);
+        result = await source.sync(result.cursor);
+        expect(result.presentExternalIds).toEqual(["fresh-note"]);
+        testDb.prepare("DELETE FROM ZICCLOUDSYNCINGOBJECT WHERE ZNOTEDATA IS NOT NULL").run();
+        testDb.prepare("DELETE FROM ZICNOTEDATA").run();
+        result = await source.sync(result.cursor);
+        expect(result.presentExternalIds).toEqual([]);
+        clock.mockReturnValue(Date.UTC(2026, 0, 1) + 4 * day);
+        result = await source.sync(result.cursor);
+        expect(result.presentExternalIds).toEqual([]);
+      } finally {
+        clock.mockRestore();
+      }
     });
 
     test("an equal-count exchange of notes still re-enumerates the snapshot", async () => {

@@ -427,6 +427,8 @@ export function mountDocumentCoreRoutes(app: RouteApp, deps: DocumentRoutesDeps)
         cursorRow !== "" && sourceService.isReplicated(sourceId) ? cursorRow : undefined,
         snapshot.claimedPartitions,
         sourceService.sourceWireAuthority([sourceId], auth),
+        snapshot.membershipCoverage,
+        snapshot.allHistoryPartitions,
       );
       return c.json(result);
     },

@@ -191,6 +191,7 @@ describe("NotionPagesSource — snapshot reconciliation", () => {
     const r1 = await source.sync(null);
     expect(r1.hasMore).toBe(true);
     expect(r1.presentExternalIds).toBeUndefined();
+    expect(r1.membershipCoverage).toBeUndefined();
     expect((r1.cursor as NotionPagesCursor).snapshotMode).toBe(true);
     expect((r1.cursor as NotionPagesCursor).snapshotIds?.sort()).toEqual(["page-a", "page-b"]);
 
@@ -198,6 +199,7 @@ describe("NotionPagesSource — snapshot reconciliation", () => {
     const r2 = await source.sync(r1.cursor as NotionPagesCursor);
     expect(r2.hasMore).toBe(false);
     expect(r2.presentExternalIds?.sort()).toEqual(["page-a", "page-b", "page-c", "page-d"]);
+    expect(r2.membershipCoverage).toBe("all-history");
     expect((r2.cursor as NotionPagesCursor).snapshotMode).toBe(false);
     expect((r2.cursor as NotionPagesCursor).snapshotIds).toBeUndefined();
 
@@ -219,6 +221,7 @@ describe("NotionPagesSource — snapshot reconciliation", () => {
     const result = await source.sync(cursor);
 
     expect(result.presentExternalIds).toBeUndefined();
+    expect(result.membershipCoverage).toBeUndefined();
     expect((result.cursor as NotionPagesCursor).snapshotMode).toBe(false);
     expect((result.cursor as NotionPagesCursor).lastSnapshotAt).toBe(recentSnapshot);
   });
@@ -319,6 +322,7 @@ describe("NotionPagesSource — snapshot reconciliation", () => {
     const result = await source.sync(null);
 
     expect(result.presentExternalIds).toEqual([]);
+    expect(result.membershipCoverage).toBe("all-history");
     expect(result.documents).toEqual([]);
   });
 });
@@ -390,6 +394,17 @@ describe("NotionPagesSource — data-retention cutoff", () => {
     const r2 = await source.sync(r1.cursor as NotionPagesCursor);
     expect(r2.documents.map((d) => d.externalId)).toEqual(["page-keep"]);
     expect(calls.contentFetches).toContain("keep");
+
+    // A full rewalk still names the old page before content filtering, so its
+    // membership can settle deletions outside the current import window.
+    const full = buildClient([page1, page2]);
+    const rewalk = new NotionPagesSource(full.client, sourceId, providerId, dataCutoff);
+    const partial = await rewalk.sync(null);
+    expect(partial.membershipCoverage).toBeUndefined();
+    const complete = await rewalk.sync(partial.cursor as NotionPagesCursor);
+    expect(complete.presentExternalIds?.sort()).toEqual(["page-keep", "page-oldcreated"]);
+    expect(complete.membershipCoverage).toBe("all-history");
+    expect(complete.documents.map((doc) => doc.externalId)).toEqual(["page-keep"]);
   });
 });
 
@@ -550,6 +565,7 @@ describe("NotionPagesSource — a rewalk that could not read everything", () => 
     // But "c" exists and was not enumerated, so the walk cannot claim to know
     // what the workspace holds. Emitting ["page-a","page-b"] would delete it.
     expect(result.presentExternalIds).toBeUndefined();
+    expect(result.membershipCoverage).toBeUndefined();
     const cursor = result.cursor as NotionPagesCursor;
     expect(cursor.snapshotMode).toBe(false);
     expect(cursor.snapshotDirty).toBeUndefined();
@@ -590,6 +606,7 @@ describe("NotionPagesSource — a rewalk that could not read everything", () => 
     } as NotionPagesCursor);
 
     expect(result.presentExternalIds).toBeUndefined();
+    expect(result.membershipCoverage).toBeUndefined();
     // Stamping it would gate the next rewalk behind the full cadence interval,
     // so a single partial result would switch deletion detection off for a day
     // on the strength of a rewalk that produced nothing.

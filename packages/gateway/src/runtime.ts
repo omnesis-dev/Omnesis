@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 // Load $OMNESIS_CONFIG_DIR/.env into process.env before any env reads.
+import { captureAbsenceImportPolicy } from "./absence/import-window.js";
 import { X509Certificate } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -147,7 +148,11 @@ import { ModelsDevCatalog } from "./models/models-dev-catalog.js";
 import { EntailmentVerifierService } from "./inference/entailment-service.js";
 import { withSpendRecording } from "./inference/spend-recording-completer.js";
 import { loadCompletionFromResolved } from "./inference/completion-loader.js";
-import { TranscribeService, verifyTranscriberAssignment } from "./transcribe/index.js";
+import {
+  TranscribeService,
+  verifyTranscriberAssignment,
+  withTranscriberReadiness,
+} from "./transcribe/index.js";
 import { TranscriptionVocabularyService } from "./transcribe/vocabulary/service.js";
 import { resolveVocabularySettings } from "./transcribe/vocabulary/config.js";
 import {
@@ -1460,11 +1465,6 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     getSubagentDepthCap: () =>
       configStore.get().agent?.subagentDepthCap ?? CONFIG_DEFAULTS.agent.subagentDepthCap,
   });
-  const inferenceOverviewWithRuntimes = () => ({
-    ...inferenceRegistry.getOverview(),
-    codex: codexRuntimeService.snapshot(),
-    claudeCode: claudeCodeService.snapshot(),
-  });
   {
     void codexRuntimeService.refresh().catch((err) => {
       log.warn(
@@ -2278,6 +2278,21 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // Start the local Whisper runtime probe now, off the boot path, so the first
   // `/status` poll already knows whether dictation can run.
   transcribeService.readiness();
+  const inferenceOverviewWithRuntimes = () => {
+    const overview = inferenceRegistry.getOverview();
+    return {
+      ...overview,
+      assignments: {
+        ...overview.assignments,
+        transcriber: withTranscriberReadiness(
+          overview.assignments.transcriber,
+          transcribeService.readiness(),
+        ),
+      },
+      codex: codexRuntimeService.snapshot(),
+      claudeCode: claudeCodeService.snapshot(),
+    };
+  };
 
   // OCR service. Like the transcriber it resolves through the InferenceRegistry
   // and self-heals on assignment change. HTTP vision backends get their bearer
@@ -4109,6 +4124,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // control instead of parking the writer on a catch-up burst.
   const absenceSweepBundle = createAbsenceSweepTask(
     {
+      getImportPolicy: () =>
+        captureAbsenceImportPolicy(configStore.get(), configStore.captureRevisionFence()),
       writeGate,
       ioGate,
       indexWriteGate: workerCoordinatedIndexWriteGate(

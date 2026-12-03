@@ -22,7 +22,7 @@ export const COMPONENT_ARGV: Record<ServiceComponent, readonly string[]> = {
 };
 
 /** A launchd job's `ProcessType`: the resource class macOS runs it in. */
-type LaunchdProcessType = "Background" | "Standard" | "Adaptive" | "Interactive";
+export type LaunchdProcessType = "Background" | "Standard" | "Adaptive" | "Interactive";
 
 /**
  * The class each component's LaunchAgent runs in.
@@ -75,6 +75,8 @@ export interface ServiceSpec {
    * an env file instead.
    */
   credentials?: SystemdCredential[];
+  /** An installed LaunchAgent's resource class; omitted for component defaults. */
+  launchdProcessType?: LaunchdProcessType;
 }
 
 export type ServiceState =

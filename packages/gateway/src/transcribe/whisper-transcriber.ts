@@ -34,6 +34,7 @@
  * without either a real child process or the native deps.
  */
 
+import { createRequire } from "node:module";
 import { createLogger, ownedProcessCleanupReceipt } from "@omnesis/core";
 import { PCM_SAMPLE_RATE, decodeToPcm16kMono, type AudioDecoder } from "./audio-decode.js";
 import {
@@ -66,9 +67,15 @@ import {
 
 export type WhisperModuleLoader = () => Promise<{ Whisper: unknown }>;
 
-/** Default loader: import the optional `smart-whisper` native module. */
-export const defaultWhisperLoader: WhisperModuleLoader = () =>
-  import(SMART_WHISPER_SPECIFIER) as Promise<{ Whisper: unknown }>;
+const requireWhisper = createRequire(import.meta.url);
+
+/**
+ * The CommonJS runtime can become usable after its native addon or home is
+ * repaired. Node removes failed CommonJS loads from its cache, allowing the
+ * next runtime probe to retry initialization in the same gateway process.
+ */
+export const defaultWhisperLoader: WhisperModuleLoader = async () =>
+  requireWhisper(SMART_WHISPER_SPECIFIER) as { Whisper: unknown };
 
 /** A failed import can mean a missing build, permissions, or a native loader error. */
 export const LOCAL_WHISPER_UNAVAILABLE =

@@ -22,14 +22,15 @@ beforeEach(() => {
 afterEach(() => db.close());
 
 describe("watch instructions", () => {
-  it("is the last keyed migration, and never invalidates source cursors", () => {
-    expect(KEYED_MIGRATIONS.at(-1)).toEqual(
+  it("is registered once without invalidating source cursors", () => {
+    expect(
+      KEYED_MIGRATIONS.filter((migration) => migration.key === "2026-12-03-watch-instructions"),
+    ).toEqual([
       expect.objectContaining({
-        key: "2026-12-03-watch-instructions",
         invalidatesSourceCursors: false,
         up: createWatchInstructionsTable,
       }),
-    );
+    ]);
   });
 
   it("is skipped until the access tables exist, then made once", () => {
