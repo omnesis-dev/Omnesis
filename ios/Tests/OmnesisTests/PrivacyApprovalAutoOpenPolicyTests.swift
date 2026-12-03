@@ -97,9 +97,15 @@ final class PrivacyApprovalAutoOpenPolicyTests: XCTestCase {
 
     private func summary(_ id: String, status: PrivacyApprovalStatus = .pending) -> PrivacyApprovalSummary {
         PrivacyApprovalSummary(
-            id: id, taskId: "task-example", workflowId: "workflow-example",
-            conversationId: "conversation-example", workflowName: "Example review",
-            status: status, createdAt: 100, expiresAt: 200, resolvedAt: nil
+            id: id,
+            taskId: "task-example",
+            workflowId: "workflow-example",
+            conversationId: "conversation-example",
+            workflowName: "Example review",
+            status: status,
+            createdAt: 100,
+            expiresAt: 200,
+            resolvedAt: nil
         )
     }
 
@@ -173,5 +179,12 @@ final class PrivacyApprovalAutoOpenPolicyTests: XCTestCase {
         XCTAssertNil(discovery.finish(old))
         XCTAssertTrue(discovery.inFlight)
         XCTAssertFalse(try XCTUnwrap(discovery.finish(replacement)))
+    }
+
+    func testMalformedUTF8DropsItsSignalFrameAndRecoversForTheNextOne() {
+        var parser = PrivacyApprovalSignalParser()
+        let invalid = Array("event: ready\ndata: ".utf8) + [UInt8(255)] + Array("\n\n".utf8)
+        XCTAssertFalse(invalid.contains { parser.consume(byte: $0) })
+        XCTAssertTrue(Array("event: ready\ndata: {}\n\n".utf8).contains { parser.consume(byte: $0) })
     }
 }

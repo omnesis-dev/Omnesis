@@ -25,7 +25,7 @@ private struct AccessAuthorizationPresentation: Identifiable {
 
 /// One waiting privacy decision, opened by the app rather than by the owner.
 @available(iOS 17.0, *)
-private struct PrivacyApprovalPresentation: Identifiable {
+struct PrivacyApprovalPresentation: Identifiable {
     let id: String
 }
 
@@ -85,6 +85,14 @@ extension HomeView {
         )
     }
 
+    var privacyApprovalHasBlockingPresentation: Bool {
+        privacyApprovalPresentation != nil || accessAuthorizationPresentation != nil || store.phoneSetup.isGateActive
+    }
+
+    var privacyApprovalCapturePending: Bool {
+        showCapture || unifiedCapture || captureRouter.isFresh()
+    }
+
     /// Whether anything home presents is on screen.
     private var isScreenFree: Bool {
         if case .privacyApproval? = router.pendingTarget {
@@ -99,7 +107,7 @@ extension HomeView {
         privacyApprovalPresentation = nil
     }
 
-    private func requestDeferred(_ presenter: DeferredPresenter) {
+    func requestDeferred(_ presenter: DeferredPresenter) {
         let gateOpen = !store.phoneSetup.isGateActive
         guard DeferredPresentationQueue.admits(presenter, gateOpen: gateOpen, screenIsFree: isScreenFree) else { return }
         if presenter == .pushTarget {
@@ -131,7 +139,7 @@ extension HomeView {
     }
 
     /// Checks, once a sheet has had time to appear, that it did.
-    private func scheduleStalledPresentationCheck() {
+    func scheduleStalledPresentationCheck() {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(Int(DeferredPresentationQueue.appearanceTimeout * 1000) + 100))
             expireStalledPresentation()
@@ -290,15 +298,15 @@ extension HomeView {
 /// navigation chrome.
 @available(iOS 17.0, *)
 struct HomeView: View {
-    @Environment(NotificationRouter.self) private var router
-    @Environment(AppStore.self) private var store
-    @Environment(\.scenePhase) private var scenePhase
+    @Environment(NotificationRouter.self) var router
+    @Environment(AppStore.self) var store
+    @Environment(\.scenePhase) var scenePhase
     @State private var selection: HomeTab = .demoInitialOrAgent
     @State private var menuOpen: Bool = false
     /// Settings is one sheet with an optional initial push destination. The
     /// drawer gear opens its root; setup shortcuts can land one level deeper
     /// while preserving a visible back control to Settings.
-    @State private var settingsDestination: SettingsDestination?
+    @State var settingsDestination: SettingsDestination?
     /// Quick-capture presentation shared by the drawer row and the Lock
     /// Screen / Control Center control.
     @State private var showCapture: Bool = false
@@ -308,13 +316,13 @@ struct HomeView: View {
     @State private var accessAuthorizationPresentation: AccessAuthorizationPresentation?
     /// A privacy decision that was already waiting when the app became active.
     /// `PrivacyApprovalAutoOpenPolicy` decides whether it may be offered.
-    @State private var privacyApprovalPresentation: PrivacyApprovalPresentation?
-    @State private var pendingAutomaticApproval: PrivacyApprovalHandoff?
-    @State private var awaitingApprovalSheetDismissal = false
+    @State var privacyApprovalPresentation: PrivacyApprovalPresentation?
+    @State var pendingAutomaticApproval: PrivacyApprovalHandoff?
+    @State var awaitingApprovalSheetDismissal = false
     /// One ledger read at a time. Dismissed reviews stay quiet until the next foreground.
-    @State private var privacyApprovalDiscovery = PrivacyApprovalDiscovery()
-    @State private var privacyApprovalLookupTask: Task<Void, Never>?
-    @State private var privacyApprovalOffers = PrivacyApprovalOffers()
+    @State var privacyApprovalDiscovery = PrivacyApprovalDiscovery()
+    @State var privacyApprovalLookupTask: Task<Void, Never>?
+    @State var privacyApprovalOffers = PrivacyApprovalOffers()
     /// Set while the scene is in the background, so the return to `.active`
     /// that follows can be told from the inactive-to-active flicker of a
     /// system alert, Control Center or an incoming-call banner.
@@ -701,102 +709,6 @@ struct HomeView: View {
         guard captureRouter.requestCount > consumedCaptureRequests else { return }
         consumedCaptureRequests = captureRouter.requestCount
         handleCaptureRequest(isFresh: captureRouter.isFresh(), surface: NoteSurface(rawValue: captureRouter.lastSurfaceSlug) ?? .app)
-    }
-
-    /// Offer a waiting privacy decision on foreground entry or an approval invalidation.
-    /// `PrivacyApprovalAutoOpenPolicy` carries the rule. The gate is re-checked
-    /// after the ledger read because a notification tap can land while that
-    /// request is in flight — and can be consumed by its destination before
-    /// the read returns, which is why the router's consumption trace is read
-    /// against the moment the lookup began rather than only what is pending.
-    private func consumePendingPrivacyApproval() {
-        if privacyApprovalDiscovery.inFlight {
-            _ = privacyApprovalDiscovery.request()
-            return
-        }
-        if settingsDestination != nil {
-            _ = startPrivacyApprovalLookup()
-        } else {
-            requestDeferred(.privacyApproval)
-        }
-    }
-
-    /// Starts looking up a waiting decision to offer. Returns whether the
-    /// lookup started; it presents the decision when one is confirmed open.
-    private func startPrivacyApprovalLookup() -> Bool {
-        if let pendingAutomaticApproval {
-            self.pendingAutomaticApproval = nil
-            guard pendingAutomaticApproval.isCurrent(
-                pairing: store.pairing, navigationRevision: router.navigationRevision,
-                capturePending: showCapture || unifiedCapture || captureRouter.isFresh()
-            ), !store.phoneSetup.isGateActive else { return false }
-            privacyApprovalOffers.offered.insert(pendingAutomaticApproval.approvalId)
-            privacyApprovalPresentation = PrivacyApprovalPresentation(id: pendingAutomaticApproval.approvalId)
-            return true
-        }
-        #if DEBUG
-        // Store-artwork and landing-page automation intentionally chooses what
-        // is on screen. A decision that opens itself must not race that.
-        if ProcessInfo.processInfo.environment["DEMO_INITIAL_TAB"] != nil {
-            return false
-        }
-        #endif
-        // How many are waiting is not known until the ledger is read, so the
-        // pre-check asks the rest of the question — is this app in a state
-        // where a waiting decision could be offered at all — and stands in a
-        // count of one until the real number arrives.
-        let lookupStartedAt = Date()
-        guard scenePhase == .active, !privacyApprovalDiscovery.inFlight,
-              autoOpenPrivacyApprovalAllowed(pendingCount: 1, since: lookupStartedAt),
-              let client = store.privacy else { return false }
-        guard let generation = privacyApprovalDiscovery.request() else { return false }
-        privacyApprovalLookupTask = Task { @MainActor in
-            defer {
-                if privacyApprovalDiscovery.finish(generation) == true { consumePendingPrivacyApproval() }
-            }
-            // A read that failed says nothing about the backlog, so the next
-            // foreground tries again.
-            guard let page = try? await client.listApprovals(status: "pending", limit: 50),
-                  let waiting = privacyApprovalOffers.next(in: page.approvals)
-            else { return }
-            guard !Task.isCancelled, scenePhase == .active,
-                  privacyApprovalDiscovery.owns(generation), store.privacy === client,
-                  autoOpenPrivacyApprovalAllowed(pendingCount: page.totalCount, since: lookupStartedAt)
-            else { return }
-            let presentation = PrivacyApprovalPresentation(id: waiting.id)
-            if settingsDestination != nil, let pairing = store.pairing {
-                pendingAutomaticApproval = PrivacyApprovalHandoff(
-                    approvalId: waiting.id, pairing: pairing, navigationRevision: router.navigationRevision
-                )
-                store.phoneSetup.requestDeferredPresentation(.privacyApproval)
-                awaitingApprovalSheetDismissal = true
-                settingsDestination = nil
-                return
-            }
-            privacyApprovalOffers.offered.insert(waiting.id)
-            privacyApprovalPresentation = presentation
-            store.phoneSetup.markDeferredPresenting(.privacyApproval)
-            scheduleStalledPresentationCheck()
-        }
-        return true
-    }
-
-    /// `since` is when the current lookup began: a push target consumed after
-    /// that moment counts as an explicit destination even though nothing is
-    /// pending any more.
-    private func autoOpenPrivacyApprovalAllowed(pendingCount: Int, since lookupStartedAt: Date) -> Bool {
-        PrivacyApprovalAutoOpenPolicy.shouldPresent(
-            pendingCount: pendingCount,
-            paired: store.pairing != nil,
-            occupancy: PrivacyApprovalAutoOpenPolicy.Occupancy(
-                alreadyPresenting: privacyApprovalPresentation != nil
-                    || accessAuthorizationPresentation != nil
-                    || store.phoneSetup.isGateActive,
-                pushPending: router.pendingTarget != nil,
-                pushRoutedMeanwhile: router.consumedSince(lookupStartedAt),
-                capturePending: showCapture || unifiedCapture || captureRouter.isFresh()
-            )
-        )
     }
 
     /// Reveal capture for its control URL; ignore unrelated deep links.

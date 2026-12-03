@@ -50,7 +50,8 @@ struct PushTapDemoRoot: View {
         )
         if mode.hasPrefix("privacy-") {
             store.installPrivacyPreviewClient(PrivacyClient(
-                baseURL: URL(string: "https://gateway.example.com")!, token: "omn_preview",
+                baseURL: URL(string: "https://gateway.example.com")!,
+                token: "omn_preview",
                 session: approvalSession
             ))
         }

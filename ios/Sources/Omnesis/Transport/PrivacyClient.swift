@@ -446,8 +446,13 @@ struct PrivacyApprovalSignalParser {
             lineBytes.append(byte)
             return false
         }
-        let line = String(decoding: lineBytes, as: UTF8.self)
+        let line = String(bytes: lineBytes, encoding: .utf8)
         lineBytes.removeAll(keepingCapacity: true)
+        guard let line else {
+            event = ""
+            data = ""
+            return false
+        }
         return consume(line: line.hasSuffix("\r") ? String(line.dropLast()) : line)
     }
 
