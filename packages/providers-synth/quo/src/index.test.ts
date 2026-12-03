@@ -137,3 +137,48 @@ test("runs the real source over the simulated API: names, self side, groups and 
   await instance.dispose?.();
   expect((await load()).controller(SOURCE_ID)).toBeUndefined();
 });
+
+test("serves the universe's calls to the real quo-calls source: summary, transcript and voicemail", async () => {
+  vi.stubEnv("OMNESIS_SYNTH_UNIVERSE", "default");
+  const { definition } = await load();
+  const ctx = await definition.createContext!({ accountId: ORG } as never);
+  const entry = definition.sources.find((s) => s.id === "quo-calls")!;
+  expect(entry.contract).toBeUndefined();
+  const instance = await entry.create!(
+    {
+      sourceId: `quo-calls:${ORG}`,
+      providerId: `quo:${ORG}`,
+      accountId: ORG,
+      config: { historyDays: 180, lookbackHours: 24 },
+      host: fakeSourceHost({ now: new Date("2031-06-01T00:00:00Z") }),
+    } as never,
+    ctx,
+  );
+  const page = await instance.sync!(null);
+  expect(page.hasMore).toBe(false);
+  const byId = new Map(page.documents.map((d) => [d.externalId, d]));
+  expect([...byId.keys()].sort()).toEqual([
+    "ACexamplecall01",
+    "ACexamplecall02",
+    "ACexamplecall03",
+  ]);
+  const answered = byId.get("ACexamplecall01")!;
+  expect(answered.title).toBe("Call from +15550100431 (Maya Reeves)");
+  expect(answered.content).toContain("## Summary");
+  expect(answered.content).toContain("**+15550100431 (Maya Reeves)** [0:00]:");
+  expect(answered.content).toContain("**Main line (+15550100410)** [0:10]:");
+  expect(byId.get("ACexamplecall03")!.title).toBe("Voicemail from +15550100433 (David Lin)");
+  await instance.dispose?.();
+});
+
+test("every universe seeding Quo calls names the same organization as its texts", () => {
+  for (const name of ["default", "e2e-minimal"]) {
+    const seeded = loadUniverse(name).manifest.sources.filter(
+      (s) => s.descriptorId === "quo-calls",
+    );
+    expect(
+      seeded.flatMap((s) => [...s.accountIds]),
+      name,
+    ).toEqual([ORG]);
+  }
+});

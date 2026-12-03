@@ -6,12 +6,13 @@ import { SyncError } from "@omnesis/types";
 import { QUO_PAGE_LIMIT } from "./client.js";
 import { QuoContactNames } from "./contact-names.js";
 import { canonicalPhone, normalizeMessage } from "./normalizer.js";
+import { advance, extend, iso, within } from "./walk.js";
 import type { SourceHost, SyncOptions, SyncResult } from "@omnesis/source-sdk";
 import type { DocumentInput, ProviderId, SourceId } from "@omnesis/types";
 import type { QuoClient } from "./client.js";
 import type { QuoLine } from "./normalizer.js";
 import type { QuoMessage } from "./schemas.js";
-import type { Boundary, QuoCursor, Recent } from "./state.js";
+import type { QuoCursor, Recent } from "./state.js";
 
 const DAY_MS = 86_400_000;
 /** Documents one sync call aims to return before handing the page to the gateway. */
@@ -202,13 +203,13 @@ export class QuoMessagesSource {
           v: 2,
           watermark,
           ...(cursor?.recent ? { recent: cursor.recent } : {}),
-          walk: { ...walk, top, below, recent: within(recent, top) },
+          walk: { ...walk, top, below, recent: within(recent, top, OVERLAP_MS) },
         },
         { hasMore: true },
       );
     }
     const next = advance(watermark, top) ?? (walk.floor ? { at: walk.floor, ids: [] } : undefined);
-    const kept = within([...(cursor?.recent ?? []), ...recent], next);
+    const kept = within([...(cursor?.recent ?? []), ...recent], next, OVERLAP_MS);
     if (documents.length > 0) {
       log.info(`Quo sync caught up: ${documents.length} new message(s); watermark ${next?.at}`);
     }
@@ -238,46 +239,4 @@ export class QuoMessagesSource {
     this.lines = { at: now, byId };
     return byId;
   }
-}
-
-function iso(ms: number): string {
-  return new Date(ms).toISOString();
-}
-
-/** The entries within the overlap below `top`, once each, in their first order. */
-function within(recent: Recent, top: Boundary | undefined): Recent {
-  if (!top) return [];
-  const from = Date.parse(top.at) - OVERLAP_MS;
-  const seen = new Set<string>();
-  return recent.filter((r) => {
-    if (Date.parse(r.at) < from || seen.has(r.id)) return false;
-    seen.add(r.id);
-    return true;
-  });
-}
-
-/** Move a boundary to `ms` if it is further in `beyond`'s direction, or add the id at a tie. */
-function extend(
-  boundary: Boundary | undefined,
-  ms: number,
-  id: string,
-  beyond: (a: number, b: number) => boolean,
-): Boundary {
-  if (!boundary) return { at: iso(ms), ids: [id] };
-  const at = Date.parse(boundary.at);
-  if (beyond(ms, at)) return { at: iso(ms), ids: [id] };
-  if (ms === at && !boundary.ids.includes(id))
-    return { at: boundary.at, ids: [...boundary.ids, id] };
-  return boundary;
-}
-
-/** The newer of the watermark and a completed walk's top, merging ids at a shared instant. */
-function advance(watermark: Boundary | undefined, top: Boundary | undefined): Boundary | undefined {
-  if (!top) return watermark;
-  if (!watermark) return top;
-  const a = Date.parse(watermark.at);
-  const b = Date.parse(top.at);
-  if (b > a) return top;
-  if (b < a) return watermark;
-  return { at: watermark.at, ids: [...new Set([...watermark.ids, ...top.ids])] };
 }
