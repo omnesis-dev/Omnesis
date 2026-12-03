@@ -156,6 +156,13 @@ fun HomeScaffold(
     val setupPresenting by vm.setupPresenting.collectAsStateWithLifecycle()
     val backStackEntry = nav.currentBackStackEntryAsState().value
     val currentRoute = backStackEntry?.destination?.route
+    // Reading the policy named by a review is part of deciding that review.
+    val approvalContextEntry = when {
+        currentRoute == "privacy/approvals/{approvalId}" -> backStackEntry
+        currentRoute == POLICY_ROUTE_PATTERN &&
+            nav.previousBackStackEntry?.destination?.route == "privacy/approvals/{approvalId}" -> nav.previousBackStackEntry
+        else -> null
+    }
     LaunchedEffect(currentRoute, tasksAvailable, lab.watches) {
         if ((currentRoute == "tasks" && !tasksAvailable) ||
             (currentRoute?.startsWith("watches") == true && !lab.watches)) {
@@ -321,7 +328,7 @@ fun HomeScaffold(
             pairingRequestsRequest != null || tailscaleJoinRequest != null,
     )
     val latestAgentRouteActive by rememberUpdatedState(currentRoute == "agent")
-    val latestApprovalRouteActive by rememberUpdatedState(currentRoute == "privacy/approvals/{approvalId}")
+    val latestApprovalRouteActive by rememberUpdatedState(approvalContextEntry != null)
     val latestRestoreForeground by rememberUpdatedState(
         newValue = {
             val destination = vm.foregroundDestination()
@@ -403,11 +410,8 @@ fun HomeScaffold(
         }
     }
 
-    LaunchedEffect(currentRoute, nav.currentBackStackEntry?.arguments?.getString("approvalId")) {
-        vm.setReviewingApproval(
-            nav.currentBackStackEntry?.arguments?.getString("approvalId")
-                .takeIf { currentRoute == "privacy/approvals/{approvalId}" },
-        )
+    LaunchedEffect(approvalContextEntry) {
+        vm.setReviewingApproval(approvalContextEntry?.arguments?.getString("approvalId"))
     }
 
     // A tapped privacy notification always lands on the decision it names. Not gated on

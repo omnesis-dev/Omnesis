@@ -340,6 +340,43 @@ class HomeScaffoldLaunchNavigationTest {
         } finally { finish.countDown() }
     }
 
+    @Test
+    fun inspectingTheActiveReviewsPolicySurvivesResumeAndANewerRequest() {
+        harness.gateway.statusJson = """{"documents":{"total":0,"bySource":{}},"experimental":true,"lab":{"watches":true}}"""
+        harness.gateway.heldApprovalId = "approval-first"
+        harness.composeShell()
+        harness.waitUntil { harness.currentApprovalId == "approval-first" && harness.viewModel.lab.value.watches }
+        val confirmed = java.util.concurrent.atomic.AtomicBoolean(false)
+        harness.gateway.extraRoutes = { request ->
+            when {
+                request.path == "/admin/privacy/policies/policy-example" ->
+                    okhttp3.mockwebserver.MockResponse().setBody("""{"policy":"Ask before sharing exact schedules.","revision":"example"}""")
+                request.path == "/admin/privacy/approvals/approval-first" -> {
+                    confirmed.set(true)
+                    okhttp3.mockwebserver.MockResponse().setBody(
+                        """{"approval":{"id":"approval-first","status":"pending","candidateAnswer":"An invented answer."}}""",
+                    )
+                }
+                request.path?.startsWith("/admin/privacy/subscription-approvals") == true ->
+                    okhttp3.mockwebserver.MockResponse().setBody(
+                        """{"approvals":[],"totalCount":${if (confirmed.get()) 3 else 0}}""",
+                    )
+                else -> null
+            }
+        }
+        compose.runOnIdle { harness.nav.navigate(policyRoute("policy-example", "Everyday policy")) }
+        harness.waitUntil { harness.currentRoute == POLICY_ROUTE_PATTERN }
+        harness.background()
+        harness.foreground()
+        assertEquals(POLICY_ROUTE_PATTERN, harness.currentRoute)
+        harness.gateway.heldApprovalId = "approval-next"
+        compose.runOnIdle { harness.viewModel.refreshPrivacyPending(offerPendingApproval = true) }
+        harness.waitUntil { confirmed.get() && harness.viewModel.privacyPendingCount.value == 4 }
+        assertEquals(POLICY_ROUTE_PATTERN, harness.currentRoute)
+        assertEquals("approval-first", harness.nav.previousBackStackEntry?.arguments?.getString("approvalId"))
+        assertEquals(listOf("approval-first"), harness.approvalsOpened)
+    }
+
     private companion object {
         /** Longer than the socket's largest early reconnect backoff, so a surviving loop would show. */
         const val QUIET_WINDOW_MILLIS = 3_000L
