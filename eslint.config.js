@@ -67,6 +67,13 @@ export default tseslint.config(
 
       // Claude Code runtime: agent worktrees, transcripts, etc.
       ".claude/**",
+
+      // A Claude Code plugin's hooks module and its engine tests are typed
+      // against the declarations Claude Code writes beside an installed mod,
+      // which the repository does not hold; `claude plugin validate` and
+      // `claude plugin test` check them. Their pure logic is linted.
+      "plugins/*/hooks/register.ts",
+      "plugins/*/hooks/*.test.ts",
     ],
   },
 
