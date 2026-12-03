@@ -676,6 +676,7 @@ files and no others: `main`'s other release scripts and their tests describe
 git checkout origin/main -- .github/workflows/release.yml \
   .github/workflows/upgrade-compatibility.yml .prettierignore \
   scripts/upgrade-compat/ scripts/lib/is-entry-script.mjs \
+  scripts/lib/boot-budget.mjs scripts/lib/gateway-boot-budget.json \
   scripts/ci/npm-ci.mjs scripts/ci/production-network.sh \
   scripts/lib/bootstrap-platform.mjs scripts/lib/check-process.mjs \
   scripts/lib/check-process-runtime.mjs packages/core/src/parent-shutdown.ts \

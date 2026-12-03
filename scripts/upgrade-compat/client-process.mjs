@@ -6,6 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { isEntryScript } from "../lib/is-entry-script.mjs";
 import { loopbackUrl, requestJson } from "./wire-process.mjs";
 
 /** Never let a tested client send even synthetic credentials off the isolated gateway. */
@@ -173,7 +174,7 @@ export async function runBrowserActor(request) {
   };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isEntryScript(import.meta.url)) {
   const request = JSON.parse(await readFile(process.argv[2], "utf8"));
   const result = await runBrowserActor(request);
   await writeFile(request.resultFile, JSON.stringify(result), { mode: 0o600 });

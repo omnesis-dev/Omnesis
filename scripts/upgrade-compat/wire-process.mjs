@@ -7,6 +7,7 @@ import { open, mkdir, readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { gatewayBootBudgetMs } from "../lib/boot-budget.mjs";
 
 const activeChildren = new Set();
 
@@ -188,7 +189,7 @@ export async function startGateway(checkout, directory, port) {
   );
   // Browser pairing requires a hostname even on this isolated loopback server.
   const base = `https://localhost:${port}`;
-  const deadline = Date.now() + 180_000;
+  const deadline = Date.now() + gatewayBootBudgetMs();
   try {
     while (Date.now() < deadline) {
       if (processHandle.ended())
