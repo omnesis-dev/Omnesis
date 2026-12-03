@@ -1,26 +1,68 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Copyright (c) 2026 Adrien Conrath */
 
-/* A single quiet surface, restrained separators and a shared blue action accent. */
+/* Dark semantic roles mirror the portal's css/tokens.css. The extension keeps
+   its compact layouts; shared action, control and feedback meanings stay aligned. */
 :root {
-  --bg: #17191d;
-  --bg-card: #17191d;
-  --bg-inset: #17191d;
-  --bg-hover: #24272d;
-  --border: #3c414b;
-  --border-light: #2d3139;
-  --text: #edf0f5;
-  --text-secondary: #b1b7c2;
-  --text-muted: #8f98a7;
-  --accent: #8ab4ff;
-  --accent-hover: #a7c6ff;
-  --on-accent: #14213a;
-  --success: #8dcea4;
-  --danger: #ff9b95;
-  --warning: #eac77b;
+  color-scheme: dark;
+  --surface-canvas: #0d1117;
+  --surface: #161b22;
+  --surface-inset: #1c232d;
+  --surface-input: #10161f;
+  --surface-popup: #161b22;
+  --surface-hover: #27323f;
+  --surface-selected: #1c3553;
+  --border: #30363d;
+  --border-light: #21262d;
+  --border-control: #697a8f;
+  --text-primary: #e6edf3;
+  --text-secondary: #aab6c5;
+  --text-muted: #96a0ab;
+  --text-link: #58a6ff;
+  --accent: #75b5ff;
+  --accent-hover: #a1ceff;
+  --focus-ring: #75b5ff;
+  --action-primary: #2369c4;
+  --action-primary-hover: #2b75d0;
+  --on-action: #ffffff;
+  --success: #65d98b;
+  --success-soft: #142c21;
+  --success-border: #346f4a;
+  --danger: #ff8b86;
+  --danger-soft: #341e23;
+  --danger-border: #94515b;
+  --warning: #e7b75e;
+  --warning-soft: #302716;
+  --warning-border: #796237;
+  --accent-soft: #162d47;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-title: 24px;
+  --control-height: 36px;
+  --control-height-compact: 28px;
+  --motion-fast: 120ms;
   --radius: 6px;
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Compatibility names used by the shared agent presentation. */
+  --bg: var(--surface-canvas);
+  --bg-primary: var(--surface-canvas);
+  --bg-secondary: var(--surface);
+  --bg-card: var(--surface);
+  --bg-inset: var(--surface-inset);
+  --bg-tertiary: var(--surface-inset);
+  --bg-hover: var(--surface-hover);
+  --text: var(--text-primary);
+  --font: var(--font-sans);
 }
 
 * {
@@ -30,12 +72,30 @@
 body {
   font-family: var(--font);
   color: var(--text);
-  background: var(--bg);
+  background: var(--surface-canvas);
   margin: 0;
   padding: 20px;
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: var(--text-sm);
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Browser-native affordances use the same roles as the portal. */
+::selection {
+  background: var(--surface-selected);
+  color: var(--text-primary);
+}
+a {
+  color: var(--text-link);
+  text-underline-offset: 3px;
+}
+input,
+textarea {
+  caret-color: var(--accent);
+}
+* {
+  scrollbar-color: var(--border-control) transparent;
+  scrollbar-width: thin;
 }
 
 .account-gateway-list {
@@ -50,7 +110,7 @@ body {
 
 .account-verification-code {
   color: var(--text);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: 28px;
   font-weight: 600;
   letter-spacing: 0.12em;
@@ -83,13 +143,14 @@ button.icon-action {
   justify-content: center;
   width: 32px;
   height: 32px;
+  min-height: 32px;
   margin: 0;
   padding: 7px;
   background: transparent;
   color: var(--text-muted);
 }
 
-button.icon-action:hover {
+button.icon-action:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text);
 }
@@ -106,7 +167,7 @@ button.icon-action svg {
 }
 
 .brand-sub {
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   color: var(--text-secondary);
 }
 
@@ -118,16 +179,16 @@ h1 {
 
 .muted {
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   background: var(--bg-inset);
   border: 1px solid var(--border-light);
   border-radius: 5px;
   padding: 1px 5px;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   color: var(--text);
 }
 
@@ -149,7 +210,13 @@ html:has(> .popup) {
   width: 320px;
   max-height: 600px;
   overflow-y: auto;
-  padding: 20px;
+  padding: var(--space-4);
+  background: var(--surface-popup);
+}
+
+.popup #open-options {
+  display: block;
+  margin: 0 0 var(--space-4);
 }
 
 .popup .brand {
@@ -185,8 +252,8 @@ body[data-paired="true"] .status-dot {
   font-size: 12px;
   line-height: 1.4;
   color: var(--danger);
-  background: rgba(248, 81, 73, 0.1);
-  border: 1px solid var(--danger);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
   border-radius: var(--radius);
 }
 
@@ -196,8 +263,8 @@ body[data-warn="true"] .warn-banner {
 
 body[data-notice="true"] .warn-banner {
   color: var(--warning);
-  background: rgba(210, 153, 34, 0.1);
-  border-color: var(--warning);
+  background: var(--warning-soft);
+  border-color: var(--warning-border);
 }
 
 .kv {
@@ -222,7 +289,7 @@ body[data-notice="true"] .warn-banner {
 
 /* When paused, tint the status dot amber so the status reads "paused" at a glance. */
 body[data-paused="true"] .status-dot {
-  background: var(--warning, #d29922);
+  background: var(--warning);
 }
 
 /* A warning (bad token/scope, removed/paused source, offline) turns the dot red
@@ -230,7 +297,7 @@ body[data-paused="true"] .status-dot {
    banner. Declared last so it wins over the paired-green and paused-amber
    rules above. */
 body[data-warn="true"] .status-dot {
-  background: var(--danger, #f85149);
+  background: var(--danger);
 }
 
 /* ── Capture controls (pause) ─────────────────────────────── */
@@ -239,13 +306,13 @@ body[data-warn="true"] .status-dot {
 }
 
 .controls-label {
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   margin-bottom: 6px;
 }
 
 .pause-line {
   font-weight: 600;
-  color: var(--warning, #d29922);
+  color: var(--warning);
   margin-bottom: 8px;
 }
 
@@ -256,6 +323,7 @@ body[data-warn="true"] .status-dot {
 
 /* A compact, equal-width button used in the pause row. */
 button.chip {
+  min-height: var(--control-height-compact);
   margin-top: 0;
   flex: 1;
   padding: 7px 6px;
@@ -308,7 +376,8 @@ button.chip {
 
 /* ── Settings page ────────────────────────────────────────── */
 .options-page {
-  padding: 40px 24px 64px;
+  padding: 40px var(--space-5) 64px;
+  font-size: var(--text-md);
 }
 
 .card {
@@ -333,20 +402,20 @@ button.chip {
 }
 
 .page-title {
-  font-size: 25px;
+  font-size: var(--text-title);
   letter-spacing: -0.025em;
   line-height: 1.25;
-  margin: 0 0 10px;
+  margin: 0 0 var(--space-2);
 }
 
 .page-description {
   color: var(--text-secondary);
   margin: 0 0 28px;
-  max-width: 38rem;
+  max-width: 75ch;
 }
 
 h2 {
-  font-size: 15px;
+  font-size: var(--text-lg);
   line-height: 1.4;
   font-weight: 600;
   margin: 0 0 12px;
@@ -396,42 +465,49 @@ summary:hover {
   .options-page {
     padding: 28px 20px 48px;
   }
-  .page-title {
-    font-size: 23px;
-  }
 }
 
 label {
   display: block;
   font-weight: 600;
   margin: 16px 0 6px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 input:not([type="checkbox"]) {
   width: 100%;
   padding: 9px 11px;
-  background: var(--bg-inset);
-  color: var(--text);
-  border: 1px solid var(--border);
+  min-height: var(--control-height);
+  background: var(--surface-input);
+  color: var(--text-primary);
+  border: 1px solid var(--border-control);
   border-radius: var(--radius);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-family: inherit;
 }
 
-input::placeholder {
-  color: var(--text-muted);
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
 }
 
-input:focus {
+input:not([type="checkbox"]):focus,
+textarea:focus,
+.notes-panel textarea:focus {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.25);
+  border-color: color-mix(in srgb, var(--border-control) 65%, var(--accent));
+  box-shadow: none;
+}
+
+input[aria-invalid="true"],
+textarea[aria-invalid="true"] {
+  border-color: var(--danger);
 }
 
 .capture-disclosure {
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 1.65;
 }
 
@@ -444,7 +520,7 @@ input:focus {
 }
 
 .capture-disclosure a {
-  color: var(--accent);
+  color: var(--text-link);
 }
 
 .capture-details {
@@ -473,11 +549,11 @@ input[type="checkbox"] {
   width: 14px;
   height: 14px;
   margin: 2px 0 0;
-  accent-color: var(--accent);
+  accent-color: var(--action-primary);
 }
 
 .hint {
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
   margin: 6px 0 0;
 }
@@ -486,8 +562,9 @@ input[type="checkbox"] {
 button {
   margin-top: 18px;
   width: auto;
-  background: var(--accent);
-  color: var(--on-accent);
+  min-height: var(--control-height);
+  background: var(--action-primary);
+  color: var(--on-action);
   border: 1px solid transparent;
   border-radius: var(--radius);
   padding: 8px 14px;
@@ -495,31 +572,40 @@ button {
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
-  transition: background 0.12s ease;
+  transition:
+    background var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out;
 }
 
-button:hover {
-  background: var(--accent-hover);
+button:where(:hover:not(:disabled)) {
+  background: var(--action-primary-hover);
+}
+button:where(:active:not(:disabled)) {
+  background: var(--action-primary);
 }
 button:disabled {
   opacity: 0.5;
-  cursor: default;
+  cursor: not-allowed;
 }
 button:focus-visible,
 summary:focus-visible,
-a:focus-visible {
-  outline: 2px solid var(--accent);
+a:focus-visible,
+input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--focus-ring);
   outline-offset: 3px;
 }
 
 button.secondary {
-  background: transparent;
-  color: var(--text);
-  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-control);
 }
 
-button.secondary:hover {
-  background: var(--bg-hover);
+button.secondary:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+button.secondary:active:not(:disabled) {
+  background: var(--surface-selected);
 }
 
 /* ── Paired block ─────────────────────────────────────────── */
@@ -562,7 +648,7 @@ button.secondary:hover {
   padding: 9px 0;
   border-top: 1px solid var(--border-light);
   font-size: 13px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
 }
 
 .exclusion-item button.chip {
@@ -576,16 +662,25 @@ button.secondary:hover {
 /* ── Form-feedback status line ────────────────────────────── */
 .status {
   margin-top: 14px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   min-height: 1.25rem;
 }
 
+.status-ok,
+.status-error {
+  padding: var(--space-3);
+  border: 1px solid;
+  border-radius: var(--radius);
+}
 .status-ok {
   color: var(--success);
+  background: var(--success-soft);
+  border-color: var(--success-border);
 }
-
 .status-error {
   color: var(--danger);
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
 }
 
 .status-info {
@@ -611,7 +706,7 @@ button.secondary:hover {
   overflow-wrap: anywhere;
 }
 .note-context a {
-  color: var(--accent);
+  color: var(--text-link);
   font-size: 12px;
 }
 .notes-panel textarea {
@@ -622,8 +717,8 @@ button.secondary:hover {
   resize: vertical;
   font: inherit;
   color: inherit;
-  background: var(--bg);
-  border: 1px solid var(--border);
+  background: var(--surface-input);
+  border: 1px solid var(--border-control);
   border-radius: var(--radius);
 }
 .notes-panel blockquote {
@@ -647,18 +742,28 @@ button.secondary:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: var(--radius);
   padding: 3px 10px;
-  background: var(--bg-card);
+  background: var(--surface-input);
 }
 .find-search-box:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.12);
+  border-color: color-mix(in srgb, var(--border-control) 65%, var(--accent));
 }
+.find-search-box input:focus {
+  border: 0;
+  box-shadow: none;
+}
+.find-search-box button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.find-search-box svg {
+  display: block;
+}
+
 .find-search-box > span {
-  font-size: 26px;
-  color: var(--accent);
+  display: inline-flex;
+  color: var(--text-secondary);
 }
 .find-search-box input {
   flex: 1;
@@ -707,8 +812,8 @@ button.secondary:hover {
   border-radius: 12px;
 }
 .find-result.selected {
-  background: var(--bg-hover);
-  border-color: rgba(88, 166, 255, 0.22);
+  background: var(--surface-selected);
+  border-color: var(--border-control);
 }
 .find-result-open {
   text-decoration: none;
@@ -725,15 +830,15 @@ button.secondary:hover {
   background: transparent;
   box-shadow: none;
 }
-.find-result:hover {
-  background: rgba(88, 166, 255, 0.04);
+.find-result:hover:not(.selected) {
+  background: var(--surface-hover);
 }
 .find-result-open:focus {
   outline: none;
 }
 .find-result:focus-within {
-  background: var(--bg-hover);
-  border-color: rgba(88, 166, 255, 0.22);
+  background: var(--surface-selected);
+  border-color: var(--border-control);
 }
 .find-icon {
   position: relative;
@@ -743,7 +848,7 @@ button.secondary:hover {
   display: grid;
   place-items: center;
   margin-top: 1px;
-  background: rgba(88, 166, 255, 0.1);
+  background: var(--accent-soft);
   color: var(--accent);
   border-radius: 8px;
   font-size: 12px;
@@ -780,7 +885,7 @@ button.secondary:hover {
 }
 .find-open-badge {
   border-radius: 4px;
-  background: rgba(63, 185, 80, 0.1);
+  background: var(--success-soft);
   color: var(--success);
   padding: 1px 5px;
   font-size: 10px;
@@ -797,7 +902,7 @@ button.secondary:hover {
   overflow-wrap: anywhere;
 }
 .find-result mark {
-  background: rgba(88, 166, 255, 0.22);
+  background: var(--surface-selected);
   color: inherit;
   border-radius: 2px;
   font-weight: 600;
@@ -882,7 +987,7 @@ button.secondary:hover {
 
 #saved-note-url {
   display: block;
-  color: var(--accent);
+  color: var(--text-link);
   font-size: 12px;
   overflow-wrap: anywhere;
   margin: 6px 0;
@@ -892,7 +997,7 @@ button.secondary:hover {
 }
 .saved-note-item[aria-current="true"] {
   border-color: var(--accent);
-  background: var(--bg-hover);
+  background: var(--surface-selected);
 }
 
 .find-brand-mark,
@@ -929,9 +1034,6 @@ button.secondary:hover {
 }
 
 /* Keep setup actions distinct from the compact capture controls. */
-#account-pairing {
-  margin-top: 6px;
-}
 #account-pairing > .hint {
   margin-top: 8px;
 }
@@ -940,8 +1042,11 @@ button.secondary:hover {
   display: none;
 }
 #account-verification {
-  padding-left: 16px;
-  border-left: 2px solid var(--accent);
+  padding: var(--space-4);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--text-primary);
 }
 #account-gateways {
   margin-top: 22px;
@@ -993,8 +1098,8 @@ button.secondary:hover {
   display: none;
 }
 .popup[data-paired="false"] #open-options {
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--action-primary);
+  color: var(--on-action);
   border-color: transparent;
 }
 .popup[data-paired="false"] .status-pill {
@@ -1058,10 +1163,12 @@ button.secondary:hover {
 }
 
 .connection-guidance {
-  border-left: 2px solid var(--border);
-  padding-left: 14px;
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius);
+  background: var(--warning-soft);
+  padding: var(--space-4);
   margin: 20px 0 28px;
-  color: var(--text-secondary);
+  color: var(--warning);
 }
 .connection-guidance h2 {
   font-size: 13px;
@@ -1071,7 +1178,7 @@ button.secondary:hover {
   margin: 8px 0;
 }
 .connection-guidance a {
-  color: var(--accent);
+  color: var(--text-link);
 }
 
 .paired strong,
@@ -1096,7 +1203,17 @@ button.secondary:hover {
   display: none;
 }
 .popup[data-paired="true"][data-warn="true"] #open-options {
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--action-primary);
+  color: var(--on-action);
   border-color: transparent;
+}
+
+.popup[data-paired="false"] #open-options:hover:not(:disabled),
+.popup[data-paired="true"][data-warn="true"] #open-options:hover:not(:disabled) {
+  background: var(--action-primary-hover);
+}
+@media (prefers-reduced-motion: reduce) {
+  button {
+    transition: none;
+  }
 }
