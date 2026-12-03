@@ -30,7 +30,7 @@ export const THREADS_RENDER_VERSION = 5;
  * Commit documents version independently — a thread-render change must not
  * reset the commits cursor (whose re-walk re-fetches one detail per commit).
  */
-export const COMMITS_RENDER_VERSION = 1;
+export const COMMITS_RENDER_VERSION = 2;
 
 /** Files listed in a commit/PR body before eliding. */
 const MAX_FILES_LISTED = 50;
