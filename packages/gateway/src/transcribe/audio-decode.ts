@@ -84,10 +84,9 @@ export async function audioDecoderAvailable(
 
 export class AudioDecodeError extends Error {
   /**
-   * Whether the bytes themselves are not decodable audio, so decoding them
-   * again gives the same answer. False for a failure of the decoder rather
-   * than of its input: ffmpeg missing, failing to start, timing out or being
-   * killed, or exiting with an error that does not name the input as invalid.
+   * Whether the input cannot be decoded by this runtime, so retrying the same
+   * recording cannot help. False for retryable failures, including a decode
+   * budget being exhausted, cancellation, or a failure of the decoder itself.
    */
   readonly unreadable: boolean;
   /** False when the recording failed without evidence that the decoder is unavailable. */
