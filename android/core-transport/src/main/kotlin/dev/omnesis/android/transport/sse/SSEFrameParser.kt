@@ -11,7 +11,7 @@ import java.io.ByteArrayOutputStream
  * `id:` line changes it, so [id] reflects the most recent id field (null until
  * the stream emits one). Mirrors the iOS `SSEFrame`.
  */
-data class SSEFrame(val data: String, val id: String?)
+data class SSEFrame(val data: String, val id: String?, val event: String? = null)
 
 /**
  * Byte-level Server-Sent-Events frame parser. Faithful port of the iOS
@@ -34,6 +34,7 @@ class SSEFrameParser {
      * frame (e.g. `agent.resync`) keeps the prior id.
      */
     private var lastEventId: String? = null
+    private var event: String? = null
 
     /**
      * Pushes one byte (0–255). Returns the completed frame (payload + effective id)
@@ -50,10 +51,15 @@ class SSEFrameParser {
 
         val isBlank = line.isEmpty() || line == "\r"
         if (isBlank) {
-            if (dataBuf.isEmpty()) return null
+            if (dataBuf.isEmpty()) {
+                event = null
+                return null
+            }
             val payload = if (dataBuf.endsWith("\n")) dataBuf.substring(0, dataBuf.length - 1) else dataBuf.toString()
             dataBuf.setLength(0)
-            return SSEFrame(payload, lastEventId)
+            val frame = SSEFrame(payload, lastEventId, event)
+            event = null
+            return frame
         }
 
         val trimmed = if (line.endsWith("\r")) line.substring(0, line.length - 1) else line
@@ -62,10 +68,12 @@ class SSEFrameParser {
             val value = trimmed.substring("data:".length).dropWhile { it == ' ' }
             dataBuf.append(value)
             dataBuf.append('\n')
+        } else if (trimmed.startsWith("event:")) {
+            event = trimmed.substring("event:".length).trimStart()
         } else if (trimmed.startsWith("id:")) {
             lastEventId = trimmed.substring("id:".length).dropWhile { it == ' ' }
         }
-        // Other SSE fields (event, retry) are unused by the gateway.
+        // Retry fields are handled by the stream owner.
         return null
     }
 

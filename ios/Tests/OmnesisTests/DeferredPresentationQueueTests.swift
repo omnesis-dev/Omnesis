@@ -229,4 +229,17 @@ final class DeferredPresentationQueueTests: XCTestCase {
         XCTAssertTrue(DeferredPresentationQueue.presentsWhenScreenChanges(from: DeferredPresentationScreen(privacyLookup: true), to: free))
         XCTAssertFalse(DeferredPresentationQueue.presentsWhenScreenChanges(from: free, to: captureUp))
     }
+
+    func testPrivacyNotificationSheetKeepsThePushTurnUntilDismissed() {
+        var queue = DeferredPresentationQueue()
+        let screen = DeferredPresentationScreen(privacyApproval: true)
+        queue.request(.pushTarget)
+        XCTAssertEqual(queue.next(gateOpen: true, screenIsFree: true), .pushTarget)
+        XCTAssertTrue(screen.hasSheet(for: .pushTarget))
+        queue.didAppear(.pushTarget)
+        queue.settle(on: screen)
+        XCTAssertEqual(queue.current, .pushTarget)
+        queue.settle(on: DeferredPresentationScreen())
+        XCTAssertNil(queue.current)
+    }
 }

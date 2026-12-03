@@ -252,6 +252,7 @@ class SessionManager @Inject constructor(
         val gateway: GatewayClient,
         val search: SearchClient,
         val admin: AdminClient,
+        val privacySignals: dev.omnesis.android.transport.client.PrivacySignalEventSource,
         val agent: AgentClient,
         val notes: NotesClient,
         val recordings: RecordingsClient,
@@ -313,6 +314,9 @@ class SessionManager @Inject constructor(
 
     private val _state = MutableStateFlow<AppState>(AppState.Unpaired)
     val state: StateFlow<AppState> = _state.asStateFlow()
+    /** A route change reopens foreground approval signals rather than waiting on a dead socket. */
+    private val _privacyRouteRevision = MutableStateFlow(0L)
+    val privacyRouteRevision: StateFlow<Long> = _privacyRouteRevision.asStateFlow()
 
     /**
      * Whether the connected gateway runs in experimental mode
@@ -635,6 +639,7 @@ class SessionManager @Inject constructor(
             capabilities = deviceCapabilities.withTlsMode(pairing.tlsMode.persistedValue),
             pathObserver = SystemNetworkPathObserver(applicationContext),
             onRouteEvent = { event ->
+                _privacyRouteRevision.value += 1
                 // What was learned on the old network no longer holds: the next connection tries
                 // the home network first again.
                 if (event != DeviceSocket.RouteEvent.PATH_CHANGED) routes.hintsMayBeReachable()
@@ -675,6 +680,7 @@ class SessionManager @Inject constructor(
             gateway = GatewayClient(http),
             search = SearchClient(http),
             admin = admin,
+            privacySignals = dev.omnesis.android.transport.client.PrivacySignalEventSource(streaming, pairing.url, pairing.token),
             agent = agent,
             notes = NotesClient(http),
             recordings = RecordingsClient(http),

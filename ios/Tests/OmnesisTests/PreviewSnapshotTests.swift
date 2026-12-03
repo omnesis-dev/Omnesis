@@ -8585,11 +8585,15 @@ final class PreviewSnapshotTests: XCTestCase {
     func testPrivacyApprovalSheet() {
         let view = PrivacyApprovalSheet(previewDetail: PreviewMocks.privacyApprovalDetail)
             .environment(AppStore.preview())
-        snapshot(
-            view,
-            name: "111sg-privacy-approval-sheet",
-            size: CGSize(width: 393, height: 1000)
-        )
+        renderInWindow(view, name: "111sg-privacy-approval-sheet")
+        renderInWindow(view, name: "111sg-privacy-approval-sheet-light", scheme: .light)
+    }
+
+    func testPrivacyApprovalLongAnswerOpensAtControls() {
+        let view = PrivacyApprovalSheet(previewDetail: PreviewMocks.privacyLongApprovalDetail)
+            .environment(AppStore.preview())
+        renderInWindow(view, name: "111sg-long-approval-controls")
+        renderInWindow(view, name: "111sg-long-approval-controls-light", scheme: .light)
     }
 
     func testPrivacyApprovalSheetLoading() {

@@ -188,7 +188,7 @@ public struct DeferredPresentationScreen: Equatable, Sendable {
     /// Whether `presenter` has a sheet of home's up.
     public func hasSheet(for presenter: DeferredPresenter) -> Bool {
         switch presenter {
-        case .pushTarget: settings || accessAuthorization
+        case .pushTarget: settings || accessAuthorization || privacyApproval
         case .accessAuthorization: accessAuthorization
         case .privacyApproval: privacyApproval
         case .capture, .relayConsent, .composerFocus: false
@@ -203,7 +203,7 @@ public struct DeferredPresentationScreen: Equatable, Sendable {
     /// Whether `presenter`'s presentation is what is on screen.
     public func shows(_ presenter: DeferredPresenter) -> Bool {
         switch presenter {
-        case .pushTarget: settings || accessAuthorization
+        case .pushTarget: settings || accessAuthorization || privacyApproval
         case .accessAuthorization: accessAuthorization
         case .capture: capture
         case .relayConsent: relayConsent

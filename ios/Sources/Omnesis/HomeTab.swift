@@ -152,11 +152,8 @@ enum ForegroundNavigationArbiter {
 ///   - An explicit destination wins. A notification tap or a queued capture
 ///     already named where the app should be, and this must never displace it
 ///     — including a tap that was routed while the ledger was being read.
-///   - Nothing already on screen is displaced.
-///   - One offer per session. Dismissing without deciding is an answer of a
-///     kind — "not now" — and re-presenting on every return from the
-///     background would make the app unusable. The next cold launch asks
-///     again, because the decision is still waiting and still expiring.
+///   - An active review, access decision, capture or setup stays in place; ordinary Settings yields.
+///   - Dismissed reviews stay quiet until the next foreground; new reviews can open.
 ///   - An unpaired app has no gateway to have a decision on.
 enum PrivacyApprovalAutoOpenPolicy {
     /// What the app has already claimed. Any one of these means the screen is
@@ -180,11 +177,10 @@ enum PrivacyApprovalAutoOpenPolicy {
     static func shouldPresent(
         pendingCount: Int,
         paired: Bool,
-        presentedThisSession: Bool,
         occupancy: Occupancy
     )
         -> Bool {
-        guard pendingCount > 0, paired, !presentedThisSession else { return false }
+        guard pendingCount > 0, paired else { return false }
         return !occupancy.isOccupied
     }
 }
@@ -249,5 +245,64 @@ extension HomeTab {
         #else
         return .agent
         #endif
+    }
+}
+
+/// Dismissing a review silences only that review until the next foreground.
+struct PrivacyApprovalOffers {
+    var offered: Set<String> = []
+
+    mutating func beginForeground(visibleApprovalId: String? = nil) {
+        offered.removeAll()
+        if let visibleApprovalId { offered.insert(visibleApprovalId) }
+    }
+
+    func next(in approvals: [PrivacyApprovalSummary]) -> PrivacyApprovalSummary? {
+        approvals.first { $0.status == .pending && !offered.contains($0.id) }
+    }
+}
+
+/// A confirmed waiting review handed across Settings' asynchronous sheet dismissal.
+struct PrivacyApprovalHandoff {
+    let approvalId: String
+    let pairing: Pairing
+    let navigationRevision: UInt64
+
+    func isCurrent(pairing: Pairing?, navigationRevision: UInt64, capturePending: Bool) -> Bool {
+        self.pairing == pairing && self.navigationRevision == navigationRevision && !capturePending
+    }
+}
+
+/// Coalesces invalidations received during a ledger read without losing the last change.
+struct PrivacyApprovalDiscovery {
+    private(set) var inFlight = false
+    private var generation = 0
+    private var followup = false
+
+    mutating func request() -> Int? {
+        guard !inFlight else {
+            followup = true
+            return nil
+        }
+        generation += 1
+        inFlight = true
+        return generation
+    }
+
+    mutating func finish(_ request: Int) -> Bool? {
+        guard owns(request) else { return nil }
+        inFlight = false
+        defer { followup = false }
+        return followup
+    }
+
+    mutating func cancel() {
+        generation += 1
+        inFlight = false
+        followup = false
+    }
+
+    func owns(_ request: Int) -> Bool {
+        generation == request
     }
 }
