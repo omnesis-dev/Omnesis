@@ -148,11 +148,21 @@ interface TaskPost {
   text: string;
 }
 
+/**
+ * One scripted reply. With `when`, it answers only a request that matches, so
+ * a firing on other mail sent at the same moment cannot take it.
+ */
+interface ScriptedReply {
+  status: number;
+  headers?: Record<string, string>;
+  when?: (text: string) => Promise<boolean>;
+}
+
 /** A stand-in for Anthropic's trigger endpoint: answers from a script, then 200. */
 async function startTriggerStandIn() {
   const state = {
     posts: [] as TaskPost[],
-    script: [] as Array<{ status: number; headers?: Record<string, string> }>,
+    script: [] as ScriptedReply[],
   };
   const server = createServer((req, res) => {
     void (async () => {
@@ -169,7 +179,13 @@ async function startTriggerStandIn() {
         contentType: String(req.headers["content-type"] ?? ""),
         text,
       });
-      const next = state.script.shift() ?? { status: 200 };
+      let next: ScriptedReply = { status: 200 };
+      for (const [index, reply] of state.script.entries()) {
+        if (reply.when && !(await reply.when(text))) continue;
+        state.script.splice(index, 1);
+        next = reply;
+        break;
+      }
       res.writeHead(next.status, { "Content-Type": "application/json", ...(next.headers ?? {}) });
       res.end(next.status === 200 ? JSON.stringify({ type: "routine_fire", id: "fire_1" }) : "{}");
     })();
@@ -207,6 +223,7 @@ interface HookView {
 
 interface FiringDelivery {
   firingId: string;
+  firedAt: number;
   state: string;
   ownerToldAt: number | null;
 }
@@ -301,6 +318,15 @@ describe("a watch's own hook: a signed webhook, and a Claude scheduled task", ()
     return watch.delivery?.firings ?? [];
   }
 
+  /**
+   * The firing the test's own mail made. The watch also fires on mail the corpus
+   * already holds, and those firings carry that mail's old dates; the detail
+   * lists the latest-dated first, so the test's mail, dated now, leads it.
+   */
+  async function firingSince(watchId: string, since: number) {
+    return (await firings(watchId)).find((firing) => firing.firedAt >= since);
+  }
+
   async function hookOf(watchId: string): Promise<HookView | null> {
     const { hook } = await portalJson<{ hook: HookView | null }>(
       harness.gatewayUrl,
@@ -359,6 +385,18 @@ describe("a watch's own hook: a signed webhook, and a Claude scheduled task", ()
       universe: "default",
       agentBackend: "replay",
       apnsBackend: "fake",
+      // The watches also fire on mail the corpus already holds, in one burst.
+      // Under the default daily allowances that burst can spend a watch's day
+      // before the test's own mail arrives, and that firing is then suppressed
+      // rather than sent to its hook.
+      extraGatewayConfig: {
+        gateway: {
+          watch: {
+            wake: { dailyCap: 10_000, perWatchDailyCap: 10_000 },
+            delivery: { dailyCap: 10_000, perWatchDailyCap: 10_000 },
+          },
+        },
+      },
       extraInference: {
         backends: {
           "watch-compiler": { type: "http", url: compiler.url },
@@ -612,22 +650,40 @@ describe("a watch's own hook: a signed webhook, and a Claude scheduled task", ()
   }, 120_000);
 
   test("a 429 is retried after Retry-After, and the allowed connection's question handles the firing", async () => {
-    trigger.state.script.push({ status: 429, headers: { "Retry-After": "1" } });
-    const before = trigger.state.posts.length;
+    const pushedAt = Date.now();
+    trigger.state.script.push({
+      status: 429,
+      headers: { "Retry-After": "1" },
+      when: async (text) => {
+        const id = /firingId "([^"]+)"/u.exec(text)?.[1];
+        return id !== undefined && (await firingSince(taskId, pushedAt))?.firingId === id;
+      },
+    });
     await pushMail("Your invoice is ready");
+    const firingId = await waitFor(
+      "the firing for the pushed mail",
+      async () => (await firingSince(taskId, pushedAt))?.firingId,
+      120_000,
+    );
     const posts = await waitFor(
       "the firing sent again after the 429",
       () => {
-        const got = trigger.state.posts
-          .slice(before)
-          .filter((post) => post.text.includes("firingId"));
+        const got = trigger.state.posts.filter((post) =>
+          post.text.includes(`firingId "${firingId}"`),
+        );
         return got.length >= 2 ? got : undefined;
       },
       120_000,
-    );
+    ).catch(async (error: unknown) => {
+      const sent = trigger.state.posts.map(
+        (post) => /firingId "([^"]+)"/u.exec(post.text)?.[1] ?? "(other)",
+      );
+      throw new Error(
+        `${String(error)}; firing ${firingId}; script left ${trigger.state.script.length}; ` +
+          `sent ${JSON.stringify(sent)}; ${JSON.stringify(await firings(taskId))}`,
+      );
+    });
     expect(posts[0]!.text).toBe(posts[1]!.text);
-    const firingId = /firingId "([^"]+)"/u.exec(posts[0]!.text)?.[1];
-    expect(firingId).toBeTruthy();
     expect(posts[0]!.text).toContain(taskId);
     // Ids only: nothing the watch saw.
     expect(posts[0]!.text).not.toContain("Your invoice is ready");
@@ -660,12 +716,22 @@ describe("a watch's own hook: a signed webhook, and a Claude scheduled task", ()
   }, 300_000);
 
   test("a 500 is not sent again, and the owner is told the firing was not delivered", async () => {
-    trigger.state.script.push({ status: 500 });
     const before = trigger.state.posts.length;
+    const pushedAt = Date.now();
+    trigger.state.script.push({
+      status: 500,
+      when: async (text) => {
+        const id = /firingId "([^"]+)"/u.exec(text)?.[1];
+        return id !== undefined && (await firingSince(taskId, pushedAt))?.firingId === id;
+      },
+    });
     await pushMail("Your subscription renews soon");
     const gaveUp = await waitFor(
       "the firing given up on",
-      async () => (await firings(taskId)).find((firing) => firing.state === "gave_up"),
+      async () => {
+        const firing = await firingSince(taskId, pushedAt);
+        return firing?.state === "gave_up" ? firing : undefined;
+      },
       180_000,
     );
     const told = await notification(
