@@ -186,6 +186,7 @@ interface FiringDelivery {
 }
 
 interface WatchDetail {
+  status?: string;
   delivery: { route: { kind: string; host?: string }; firings: FiringDelivery[] } | null;
 }
 
@@ -677,7 +678,13 @@ describe("a connection's watches under the privacy policy, and their firings", (
         return firings.find((firing) => !seen.has(firing.firingId) && firing.state === "no_route");
       },
       180_000,
-    );
+    ).catch(async (error: unknown) => {
+      const detail = await watchDetail(allowedId);
+      throw new Error(
+        `${String(error)}; watch ${detail.status}, seen ${seen.size}, posts ${receiver.posts.length}; ` +
+          JSON.stringify(detail.delivery),
+      );
+    });
     const told = await notification(
       "the follow-up for the unrouted firing",
       (n) => n.kind === "watch" && n.title === "A watch fired with nowhere to go",
