@@ -616,11 +616,20 @@ describe("audio decoder startup readiness", () => {
     expect(await audioDecoderAvailable({ ffmpegPath: good })).toBe(true);
     expect(await audioDecoderAvailable({ ffmpegPath: bad })).toBe(false);
   });
-  test("a stuck probe is killed and joined within its deadline", async () => {
-    const path = makeStub("probe-hung", "setInterval(() => {}, 1000);");
-    const begin = Date.now();
-    expect(await audioDecoderAvailable({ ffmpegPath: path, timeoutMs: 100 })).toBe(false);
-    expect(Date.now() - begin).toBeLessThan(10_000);
+  test("a stuck probe times out and joins its owned process", async () => {
+    const pidFile = join(dir, "probe-hung.pid");
+    const path = makeStub(
+      "probe-hung",
+      `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`,
+    );
+    // The production deadline includes Windows process-controller startup.
+    // A recorded target PID distinguishes a hung probe from a startup failure.
+    const begin = performance.now();
+    expect(await audioDecoderAvailable({ ffmpegPath: path })).toBe(false);
+    expect(performance.now() - begin).toBeLessThan(10_000);
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    expect(Number.isSafeInteger(pid) && pid > 0).toBe(true);
+    expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
   });
   test("cancelling a probe joins its owned process", async () => {
     const controller = new AbortController();
