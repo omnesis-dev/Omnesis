@@ -861,7 +861,8 @@ omnesis storage cancel JOB_ID --yes</pre>
           on the portal and mobile apps. A successful request clears the warning automatically;
           choosing another model or changing the backend configuration clears the old model's
           failure state. Warnings survive a gateway restart and remain visible until there is
-          evidence of recovery or the configuration changes.
+          evidence of recovery or the configuration changes. Requests interrupted by gateway
+          shutdown do not count as model failures.
         </p>
         <h3 id="model-capabilities">Capabilities and their uses</h3>
         <p>

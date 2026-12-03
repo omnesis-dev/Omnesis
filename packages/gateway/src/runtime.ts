@@ -513,6 +513,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   anthropicCatalogService.start();
   const inferenceRegistry = new InferenceRegistry({
     modelHealthPath: join(configDir, "model-health.json"),
+    lifetimeSignal: boot.signal,
     getExternalCredential: (backend) =>
       backend === "typesafe" ? resolveTypeSafeApiKey(configDir) : resolveAnthropicApiKey(configDir),
     modelsDir: MODELS_DIR,
