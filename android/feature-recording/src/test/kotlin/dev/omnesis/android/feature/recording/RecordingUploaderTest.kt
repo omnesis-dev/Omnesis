@@ -22,6 +22,10 @@ class RecordingUploaderTest {
 
     /** Records every call; fails the call named in [failOn] once with [failure]. */
     private class FakeGateway : RecordingsGateway {
+        override var ownerKey = "test-owner"
+        var current = true
+        var afterCall: (String) -> Unit = {}
+        override fun isCurrent() = current
         val calls = mutableListOf<String>()
         val chunks = mutableListOf<OutboxChunk>()
         var accepts = true
@@ -34,6 +38,7 @@ class RecordingUploaderTest {
                 throw failure
             }
             calls += name
+            afterCall(name)
         }
 
         override suspend fun accepting() = accepts
@@ -60,7 +65,7 @@ class RecordingUploaderTest {
     private fun session(id: String, startedAt: String = "2026-03-02T09:00:00Z") = OutboxSession(
         id = id, title = null, startedAt = startedAt, startedTimeZoneId = "Europe/Rome",
         startedUtcOffsetSeconds = 3600, language = "en-GB", chunkCount = null, endedAt = null,
-        created = false, finished = false, refusal = null,
+        created = false, finished = false, refusal = null, ownerKey = "test-owner",
     )
 
     private fun chunk(id: String, seq: Int, silent: Boolean = false) = OutboxChunk(
@@ -69,6 +74,92 @@ class RecordingUploaderTest {
         file = if (silent) null else File(dir, "$id-$seq.m4a").apply { writeBytes(byteArrayOf(1, 2, 3)) },
         mimeType = if (silent) null else "audio/mp4",
     )
+
+    @Test fun changingGatewayNeverUploadsAnotherOwnersAudio() = runTest {
+        outbox.addSession(session("a").copy(ownerKey = "gateway-a"))
+        val privateAudio = chunk("a", 0)
+        outbox.addChunk(privateAudio)
+        outbox.addSession(session("b").copy(ownerKey = "gateway-b"))
+        outbox.addChunk(chunk("b", 0))
+        gateway.ownerKey = "gateway-b"
+
+        assertTrue(uploader.drain() is RecordingUploader.Result.Retry)
+        assertEquals(listOf("start:b", "chunk:b:0"), gateway.calls)
+        assertFalse(outbox.sessionsById["a"]!!.created)
+        assertEquals(listOf(privateAudio), outbox.pendingChunks("a"))
+        assertTrue(privateAudio.file!!.exists())
+
+        gateway.calls.clear()
+        gateway.ownerKey = "gateway-a"
+        uploader.drain()
+        assertEquals(listOf("start:a", "chunk:a:0"), gateway.calls)
+    }
+
+    @Test fun legacyUnownedAudioIsRetainedWithoutAutomaticAdoption() = runTest {
+        outbox.addSession(session("legacy").copy(ownerKey = null))
+        val privateAudio = chunk("legacy", 0)
+        outbox.addChunk(privateAudio)
+        assertTrue(uploader.drain() is RecordingUploader.Result.Retry)
+        assertTrue(gateway.calls.isEmpty())
+        assertEquals(listOf(privateAudio), outbox.pendingChunks("legacy"))
+        assertTrue(privateAudio.file!!.exists())
+        assertTrue(outbox.sessionsById["legacy"]!!.heldForOwner(gateway.ownerKey)!!.contains("delete this local copy"))
+    }
+
+    @Test fun aSessionSwitchDuringUploadKeepsUnacknowledgedAudioAndStopsFurtherRequests() = runTest {
+        outbox.addSession(session("a"))
+        val first = chunk("a", 0)
+        outbox.addChunk(first)
+        outbox.addChunk(chunk("a", 1))
+        outbox.markStopped("a", 2, "2026-03-02T09:02:00Z")
+        gateway.afterCall = { if (it == "chunk:a:0") gateway.current = false }
+
+        assertTrue(uploader.drain() is RecordingUploader.Result.Retry)
+        assertEquals(listOf("start:a", "chunk:a:0"), gateway.calls)
+        assertEquals(listOf(0, 1), outbox.pendingChunks("a").map { it.seq })
+        assertTrue(first.file!!.exists())
+        assertFalse(outbox.sessionsById["a"]!!.finished)
+
+        val replacement = FakeGateway().apply { ownerKey = "gateway-b" }
+        assertTrue(RecordingUploader(outbox, replacement).drain() is RecordingUploader.Result.Retry)
+        assertTrue(replacement.calls.isEmpty())
+        val originalOwnerAgain = FakeGateway()
+        assertEquals(RecordingUploader.Result.Done(3), RecordingUploader(outbox, originalOwnerAgain).drain())
+        assertEquals(listOf("chunk:a:0", "chunk:a:1", "finish:a:2"), originalOwnerAgain.calls)
+    }
+
+    @Test fun switchingDuringStartDoesNotMarkTheNewOwnerAsCreated() = runTest {
+        outbox.addSession(session("a"))
+        val audio = chunk("a", 0)
+        outbox.addChunk(audio)
+        gateway.afterCall = { if (it == "start:a") gateway.current = false }
+        assertTrue(uploader.drain() is RecordingUploader.Result.Retry)
+        assertEquals(listOf("start:a"), gateway.calls)
+        assertFalse(outbox.sessionsById["a"]!!.created)
+        assertTrue(audio.file!!.exists())
+        val renewedOriginalPairing = FakeGateway()
+        assertEquals(RecordingUploader.Result.Done(2), RecordingUploader(outbox, renewedOriginalPairing).drain())
+    }
+
+    @Test fun switchingDuringFinishLeavesItRetryableOnTheOriginalGateway() = runTest {
+        outbox.addSession(session("a").copy(created = true))
+        outbox.markStopped("a", 0, "2026-03-02T09:00:00Z")
+        gateway.afterCall = { if (it == "finish:a:0") gateway.current = false }
+        assertTrue(uploader.drain() is RecordingUploader.Result.Retry)
+        assertFalse(outbox.sessionsById["a"]!!.finished)
+        val renewedOriginalPairing = FakeGateway()
+        assertEquals(RecordingUploader.Result.Done(1), RecordingUploader(outbox, renewedOriginalPairing).drain())
+        assertTrue(outbox.sessionsById["a"]!!.finished)
+    }
+
+    @Test fun aRetiredSessionSendsNoRequest() = runTest {
+        outbox.addSession(session("a"))
+        outbox.addChunk(chunk("a", 0))
+        gateway.current = false
+        assertTrue(uploader.drain() is RecordingUploader.Result.Retry)
+        assertTrue(gateway.calls.isEmpty())
+        assertEquals(1, outbox.pendingChunks("a").size)
+    }
 
     @Test fun sendsStartThenChunksInOrderThenFinish() = runTest {
         outbox.addSession(session("a"))

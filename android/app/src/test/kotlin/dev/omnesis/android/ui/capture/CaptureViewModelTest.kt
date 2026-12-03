@@ -141,14 +141,21 @@ class CaptureViewModelTest {
     private lateinit var store: PendingNotesStore
     private var beginCount = 0
 
-    private fun recordingSession(name: String = "recording-test.wav", captured: Boolean = true): FakeVoiceNoteSession {
+    private fun recordingSession(name: String = "recording-test.wav", captured: Boolean = true, ownerKey: String? = null): FakeVoiceNoteSession {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dir = File(context.noBackupFilesDir, "voice-notes").apply { mkdirs() }
-        return FakeVoiceNoteSession(File(dir, name), writtenAtMs = NOW.toEpochMilli(), captured = captured)
+        return FakeVoiceNoteSession(File(dir, name), writtenAtMs = NOW.toEpochMilli(), captured = captured, ownerKey = ownerKey)
     }
 
-    private fun awaitQueued(): PendingNote {
-        assertEquals(SaveState.Done(queued = QueueReason.UNPAIRED), awaitSaveSettled(vm))
+    /** The paired route fixture must never send a note or touch a real endpoint. */
+    private fun pairedRouteGateway() = NotesGateway(
+        NotesClient(GatewayHttp(OkHttpClient.Builder().addInterceptor { error("Unexpected note request") }.build(),
+            "https://127.0.0.1:19601", "route-fixture-token")),
+        "route-fixture-device", ownerKey = "test-owner",
+    )
+
+    private fun awaitQueued(reason: QueueReason = QueueReason.UNPAIRED): PendingNote {
+        assertEquals(SaveState.Done(queued = reason), awaitSaveSettled(vm))
         return runBlocking { store.readAll().single() }
     }
 
@@ -242,20 +249,50 @@ class CaptureViewModelTest {
         assertEquals(1, beginCount)
         transcriber.listener!!.onPartial("What is on the schedule tomorrow?")
         vm.ask()
-        assertEquals("What is on the schedule tomorrow?", vm.state.value.questionToAsk)
+        assertEquals("What is on the schedule tomorrow?", vm.state.value.questionToAsk?.text)
         assertEquals(SpeechState.IDLE, vm.state.value.speech)
         assertTrue(runBlocking { store.readAll() }.isEmpty())
     }
 
     @Test fun automaticAskUsesClassifierAndDoesNotSaveNote() {
         var classified: String? = null
-        vm = makeVm(gateway = { null }, savedStateHandle = SavedStateHandle(mapOf("surface" to CaptureSurface.VOICE_SHORTCUT)),
+        vm = makeVm(gateway = { pairedRouteGateway() }, savedStateHandle = SavedStateHandle(mapOf("surface" to CaptureSurface.VOICE_SHORTCUT)),
             routing = CaptureRouting(active = { true }, route = { classified = it; "ask" }))
         vm.onTextEdited("Where is the example document?")
         vm.sendRouted()
         assertEquals("Where is the example document?", classified)
-        assertEquals(classified, vm.state.value.questionToAsk)
+        assertEquals(classified, vm.state.value.questionToAsk?.text)
         assertTrue(runBlocking { store.readAll() }.isEmpty())
+    }
+
+    @Test fun pairingChangeWhileClassifyingNeverHandsOldWordsToANewGateway() {
+        var owner = "test-owner"
+        val verdict = CompletableDeferred<String>()
+        vm = makeVm(gateway = { pairedRouteGateway().copy(ownerKey = owner) },
+            savedStateHandle = SavedStateHandle(mapOf("surface" to CaptureSurface.TILE)),
+            routing = CaptureRouting(active = { true }, route = { verdict.await() }))
+        vm.onTextEdited("An invented question for the original gateway")
+        vm.sendRouted()
+        owner = "replacement-owner"
+        verdict.complete("ask")
+        assertNull(vm.state.value.questionToAsk?.text)
+        assertTrue(vm.state.value.save is SaveState.Failed)
+        assertTrue(runBlocking { store.readAll() }.isEmpty())
+    }
+
+    @Test fun pairingChangeWhileClassifyingKeepsANoteWithItsCapturedOwner() {
+        var owner = "test-owner"
+        val verdict = CompletableDeferred<String>()
+        vm = makeVm(gateway = { pairedRouteGateway().copy(ownerKey = owner) },
+            savedStateHandle = SavedStateHandle(mapOf("surface" to CaptureSurface.TILE)),
+            routing = CaptureRouting(active = { true }, route = { verdict.await() }))
+        vm.onTextEdited("An invented note for the original gateway")
+        vm.sendRouted()
+        owner = "replacement-owner"
+        verdict.complete("note")
+        val queued = awaitQueued(QueueReason.PAIRING_CHANGED)
+        assertEquals("test-owner", queued.ownerKey)
+        assertEquals("An invented note for the original gateway", queued.text)
     }
 
     @Test fun automaticNoteUsesDurableOfflineQueue() {
@@ -265,7 +302,7 @@ class CaptureViewModelTest {
         vm.sendRouted()
         val note = awaitQueued()
         assertEquals("Remember to water the plants", note.text)
-        assertNull(vm.state.value.questionToAsk)
+        assertNull(vm.state.value.questionToAsk?.text)
     }
 
     @Test fun classifierFailureKeepsWordsAndOffersManualChoiceWithoutSaving() {
@@ -278,18 +315,19 @@ class CaptureViewModelTest {
         assertTrue(vm.state.value.save is SaveState.Failed)
         assertTrue(runBlocking { store.readAll() }.isEmpty())
         vm.ask()
-        assertEquals("Keep these dictated words", vm.state.value.questionToAsk)
+        assertEquals("Keep these dictated words", vm.state.value.questionToAsk?.text)
     }
 
     @Test fun recordedAskTranscribesBeforeOpeningChatAndDeletesFinishedAudio() {
-        val recording = recordingSession("external-ask.wav")
-        vm = makeVm({ null }, recording, savedStateHandle = SavedStateHandle(mapOf("surface" to CaptureSurface.TILE)),
+        val recording = recordingSession("external-ask.wav", ownerKey = "test-owner")
+        vm = makeVm({ pairedRouteGateway() }, recording, savedStateHandle = SavedStateHandle(mapOf("surface" to CaptureSurface.TILE)),
             routing = CaptureRouting(active = { false }, route = { error("manual Ask must not classify") },
                 transcribe = { "Where is the example document?" }))
         vm.onMicPermission(true)
         assertEquals(SpeechState.RECORDING, vm.state.value.speech)
         vm.ask()
-        assertEquals("Where is the example document?", vm.state.value.questionToAsk)
+        assertEquals("Where is the example document?", vm.state.value.questionToAsk?.text)
+        vm.completeAskHandoff(vm.state.value.questionToAsk!!, accepted = true)
         assertNull(vm.state.value.voiceNote)
         assertTrue(runBlocking { store.readAll() }.isEmpty())
     }
@@ -297,8 +335,8 @@ class CaptureViewModelTest {
     @Test fun automaticRecordedCaptureTranscribesBeforeClassifyingAndSubmitsOnce() {
         val events = mutableListOf<String>()
         val verdict = kotlinx.coroutines.CompletableDeferred<String>()
-        val recording = recordingSession("external-classify.wav")
-        vm = makeVm({ null }, recording, savedStateHandle = SavedStateHandle(mapOf("surface" to CaptureSurface.TILE)),
+        val recording = recordingSession("external-classify.wav", ownerKey = "test-owner")
+        vm = makeVm({ pairedRouteGateway() }, recording, savedStateHandle = SavedStateHandle(mapOf("surface" to CaptureSurface.TILE)),
             routing = CaptureRouting(active = { true }, route = { text ->
                 events += "route:$text"
                 verdict.await()
@@ -309,19 +347,20 @@ class CaptureViewModelTest {
         assertEquals(listOf("transcribe", "route:Where is the example document?"), events)
         assertEquals(SaveState.Saving, vm.state.value.save)
         verdict.complete("ask")
-        assertEquals("Where is the example document?", vm.state.value.questionToAsk)
+        assertEquals("Where is the example document?", vm.state.value.questionToAsk?.text)
         assertTrue(runBlocking { store.readAll() }.isEmpty())
     }
 
     @Test fun automaticRecordedNoteSavesTheAuthoritativeTranscriptWithoutRetranscribingAudio() {
-        val recording = recordingSession("external-note.wav")
+        val recording = recordingSession("external-note.wav", ownerKey = "test-owner")
+        var gateway: NotesGateway? = pairedRouteGateway()
         var transcriptionCount = 0
-        vm = makeVm({ null }, recording, savedStateHandle = SavedStateHandle(mapOf("surface" to CaptureSurface.TILE)),
-            routing = CaptureRouting(active = { true }, route = { "note" },
+        vm = makeVm({ gateway }, recording, savedStateHandle = SavedStateHandle(mapOf("surface" to CaptureSurface.TILE)),
+            routing = CaptureRouting(active = { true }, route = { gateway = null; "note" },
                 transcribe = { transcriptionCount++; "Remember to water the plants" }))
         vm.onMicPermission(true)
         vm.sendRouted()
-        val note = awaitQueued()
+        val note = awaitQueued(QueueReason.PAIRING_CHANGED)
         assertEquals("Remember to water the plants", note.text)
         assertNull(note.audio)
         assertEquals(1, transcriptionCount)
@@ -339,13 +378,13 @@ class CaptureViewModelTest {
         assertTrue(vm.state.value.save is SaveState.Failed)
         assertFalse(vm.state.value.voiceNote!!.recording)
         vm.save()
-        val queued = awaitQueued()
+        val queued = awaitQueued(QueueReason.UNPAIRED)
         assertTrue(queued.audio!!.file.exists())
     }
 
     @Test fun manualAskCanUsePhoneTranscriptAfterGatewayTranscriptionFailure() {
-        val recording = recordingSession("external-fallback.wav")
-        vm = makeVm({ null }, recording, savedStateHandle = SavedStateHandle(mapOf("surface" to CaptureSurface.TILE)),
+        val recording = recordingSession("external-fallback.wav", ownerKey = "test-owner")
+        vm = makeVm({ pairedRouteGateway() }, recording, savedStateHandle = SavedStateHandle(mapOf("surface" to CaptureSurface.TILE)),
             routing = CaptureRouting(active = { true }, route = { error("must not classify") },
                 transcribe = { error("transcriber unavailable") }))
         vm.onMicPermission(true)
@@ -353,7 +392,7 @@ class CaptureViewModelTest {
         vm.sendRouted()
         assertTrue(vm.state.value.save is SaveState.Failed)
         vm.ask()
-        assertEquals("Where is the example document?", vm.state.value.questionToAsk)
+        assertEquals("Where is the example document?", vm.state.value.questionToAsk?.text)
         assertTrue(runBlocking { store.readAll() }.isEmpty())
     }
 
@@ -417,7 +456,7 @@ class CaptureViewModelTest {
 
         vm.save()
 
-        val queued = awaitQueued()
+        val queued = awaitQueued(QueueReason.UNPAIRED)
         assertEquals("pick up the parcel before noon", queued.text)
         assertTrue(queued.audio!!.file.exists())
         assertTrue(session.finished)
@@ -473,7 +512,7 @@ class CaptureViewModelTest {
         assertEquals(1, transcriber.audioStarts)
 
         vm.save()
-        val queued = awaitQueued()
+        val queued = awaitQueued(QueueReason.UNPAIRED)
         assertEquals("", queued.text)
         assertTrue(queued.audio!!.file.exists())
     }
@@ -498,7 +537,7 @@ class CaptureViewModelTest {
     }
 
     @Test
-    fun saving_audio_at_repository_start_preserves_it_and_removes_older_orphans() {
+    fun holding_audio_preserves_it_without_draining_unrelated_files() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val session = recordingSession()
         val orphan = File(context.noBackupFilesDir, "voice-notes/orphan.wav").apply {
@@ -510,10 +549,10 @@ class CaptureViewModelTest {
 
         vm.save()
 
-        val queued = awaitQueued()
+        val queued = awaitQueued(QueueReason.UNPAIRED)
         assertEquals(NOW.toString(), queued.capturedAt)
         assertEquals("RIFF-invented", queued.audio!!.file.readText())
-        assertFalse(orphan.exists())
+        assertTrue(orphan.exists())
     }
 
     @Test
@@ -709,7 +748,7 @@ class CaptureViewModelTest {
             server.enqueue(MockResponse().setResponseCode(404).setBody("Not found"))
             val vm = makeVm(
                 gateway = {
-                    NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")), "dev-1")
+                    NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")), "dev-1", ownerKey = "test-owner")
                 },
             )
 
@@ -729,7 +768,7 @@ class CaptureViewModelTest {
             server.enqueue(MockResponse().setResponseCode(401).setBody("Unauthorized"))
             val vm = makeVm(
                 gateway = {
-                    NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")), "dev-1")
+                    NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")), "dev-1", ownerKey = "test-owner")
                 },
             )
 
@@ -749,7 +788,7 @@ class CaptureViewModelTest {
             server.enqueue(MockResponse().setResponseCode(400).setBody("bad request"))
             val vm = makeVm(
                 gateway = {
-                    NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")), "dev-1")
+                    NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")), "dev-1", ownerKey = "test-owner")
                 },
             )
 
@@ -760,6 +799,86 @@ class CaptureViewModelTest {
         } finally {
             server.shutdown()
         }
+    }
+
+    @Test
+    fun deferred_task_completion_rejects_a_new_pairing_and_preserves_its_words() = runBlocking {
+        var owner = "test-owner"
+        vm = makeVm(gateway = { pairedRouteGateway().copy(ownerKey = owner) })
+        vm.beginTaskCompletion()
+        vm.onTextEdited("An invented task completion note")
+        vm.save()
+        val completion = vm.state.value.completionNote!!
+        owner = "replacement-owner"
+        var requests = 0
+        val refusal = vm.saveCompletion(completion, TaskCompletionCapture("Invented task", { requests++; null }))
+        assertTrue(refusal!!.contains("Pairing changed"))
+        vm.completionFinished(refusal)
+        assertEquals(0, requests)
+        assertEquals("An invented task completion note", vm.state.value.text)
+        assertTrue(vm.state.value.save is SaveState.Failed)
+    }
+
+    @Test
+    fun deferred_ask_rejection_retains_original_audio_and_draft_for_tell() {
+        var owner = "test-owner"
+        val recording = recordingSession("deferred-ask.wav", ownerKey = owner)
+        vm = makeVm({ pairedRouteGateway().copy(ownerKey = owner) }, recording,
+            routing = CaptureRouting(active = { false }, route = { "ask" }, transcribe = { "An invented captured question" }))
+        vm.startListening()
+        vm.ask()
+        val handoff = vm.state.value.questionToAsk!!
+        assertEquals("test-owner", handoff.ownerKey)
+        owner = "replacement-owner"
+        vm.completeAskHandoff(handoff, accepted = false)
+        assertNull(vm.state.value.questionToAsk)
+        assertEquals("An invented captured question", vm.state.value.text)
+        assertTrue(vm.state.value.save is SaveState.Failed)
+        vm.dismissError()
+        vm.save()
+        val queued = awaitQueued(QueueReason.PAIRING_CHANGED)
+        assertEquals("test-owner", queued.ownerKey)
+        assertEquals("RIFF-invented", queued.audio!!.file.readText())
+    }
+
+    @Test
+    fun phone_only_dictation_keeps_its_owner_when_pairing_changes_before_save() {
+        var owner = "test-owner"
+        vm = makeVm(gateway = { pairedRouteGateway().copy(ownerKey = owner) })
+        vm.startListening()
+        transcriber.listener!!.onFinal("Remember the fictional project notes")
+        owner = "replacement-owner"
+        vm.save()
+        assertEquals(SaveState.Done(queued = QueueReason.PAIRING_CHANGED), awaitSaveSettled(vm))
+        val note = runBlocking { store.readAll().single() }
+        assertEquals("test-owner", note.ownerKey)
+        assertEquals("Remember the fictional project notes", note.text)
+    }
+
+    @Test
+    fun permission_prompt_cannot_rebind_a_capture_to_another_pairing() {
+        var owner = "test-owner"
+        vm = makeVm(gateway = { pairedRouteGateway().copy(ownerKey = owner) })
+        vm.prepareMicrophoneCapture()
+        owner = "replacement-owner"
+        vm.onMicPermission(true)
+        assertEquals(0, transcriber.startCount)
+        assertTrue(vm.state.value.save is SaveState.Failed)
+        assertTrue(runBlocking { store.readAll() }.isEmpty())
+    }
+
+    @Test
+    fun speech_warmup_cannot_rebind_a_capture_to_another_pairing() {
+        val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var owner = "test-owner"
+        vm = makeVm(gateway = { pairedRouteGateway().copy(ownerKey = owner) },
+            speechReadiness = SpeechReadiness { ready.await() })
+        vm.startListening()
+        assertEquals(SpeechState.PREPARING, vm.state.value.speech)
+        owner = "replacement-owner"
+        ready.complete(Unit)
+        assertEquals(0, transcriber.startCount)
+        assertTrue(vm.state.value.save is SaveState.Failed)
     }
 
     private companion object {

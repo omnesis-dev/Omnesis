@@ -26,11 +26,23 @@ class VoiceNoteFilesTest {
     fun adopting_a_recording_renames_it_after_its_note() {
         val recording = files.newRecording("wav").apply { writeText("audio") }
         val adopted = files.adopt(VoiceNoteAudio(recording, "audio/wav"), "note-id-1")
-        assertEquals("note-note-id-1.wav", adopted.file.name)
+        assertTrue(adopted.file.name.startsWith("note-note-id-1-"))
+        assertEquals("wav", adopted.file.extension)
         assertEquals("audio/wav", adopted.mimeType)
         assertEquals("audio", adopted.file.readText())
         assertFalse(recording.exists())
         assertEquals(adopted, files.adopt(adopted, "note-id-1"))
+    }
+
+    @Test
+    fun repeatedNoteIdNeverOverwritesAnotherPairingsQueuedAudio() {
+        val first = files.adopt(VoiceNoteAudio(files.newRecording("wav").apply { writeText("audio-a") }, "audio/wav", "owner-a"), "same-note-id")
+        val second = files.adopt(VoiceNoteAudio(files.newRecording("wav").apply { writeText("audio-b") }, "audio/wav", "owner-b"), "same-note-id")
+        assertTrue(first.file != second.file)
+        assertEquals("audio-a", first.file.readText())
+        assertEquals("audio-b", second.file.readText())
+        assertEquals("owner-a", first.ownerKey)
+        assertEquals("owner-b", second.ownerKey)
     }
 
     @Test

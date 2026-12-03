@@ -71,7 +71,7 @@ class WearRelayTest {
     fun an_ask_request_is_answered_with_the_encoded_result_and_holds_the_process_meanwhile() = runTest {
         val relay = relay()
         asker.gate = CompletableDeferred()
-        val reply = async { relay.onRequest(WATCH, WearDataLayer.ASK_PATH, WearCodec.encode(AskRequest("Question", "ref-1"))) }
+        val reply = async { relay.onRequest(WATCH, WearDataLayer.ASK_PATH, WearCodec.encode(AskRequest("Question", "ref-1", ownerKey = "test-owner"))) }
         runCurrent()
 
         assertEquals(1, scheduler.holds)
@@ -97,7 +97,7 @@ class WearRelayTest {
         // The DataItem lands a moment later and its work begins.
         advanceTimeBy(WearRelay.IDLE_LINGER.inWholeMilliseconds - 1)
         asker.gate = CompletableDeferred()
-        val reply = async { relay.onRequest(WATCH, WearDataLayer.ASK_PATH, WearCodec.encode(AskRequest("Question", "ref-1"))) }
+        val reply = async { relay.onRequest(WATCH, WearDataLayer.ASK_PATH, WearCodec.encode(AskRequest("Question", "ref-1", ownerKey = "test-owner"))) }
         advanceTimeBy(WearRelay.IDLE_LINGER.inWholeMilliseconds * 2)
         assertFalse("held for as long as the work runs", quiet.isCompleted)
 
@@ -115,7 +115,7 @@ class WearRelayTest {
     fun an_ask_keeps_running_and_sends_its_result_when_the_caller_stops_waiting() = runTest {
         val relay = relay()
         asker.gate = CompletableDeferred()
-        val reply = async { relay.onRequest(WATCH, WearDataLayer.ASK_PATH, WearCodec.encode(AskRequest("Question", "ref-1"))) }
+        val reply = async { relay.onRequest(WATCH, WearDataLayer.ASK_PATH, WearCodec.encode(AskRequest("Question", "ref-1", ownerKey = "test-owner"))) }
         runCurrent()
 
         // The listener service was destroyed mid-turn.
@@ -132,7 +132,7 @@ class WearRelayTest {
         val relay = relay()
         val note = TextNote.of("Buy oat milk", CAPTURE_TIME, "ref-1")
         val reply = relay.onRequest(WATCH, WearDataLayer.NOTE_PATH, WearCodec.encode(note))
-        assertEquals(NoteAck("saved", "ref-1"), WearCodec.decode(reply!!))
+        assertEquals(NoteAck("saved", "ref-1", captureOwnershipVersion = 1), WearCodec.decode(reply!!))
         assertEquals("Buy oat milk", notes.saved.single().text)
     }
 
@@ -141,7 +141,7 @@ class WearRelayTest {
         val relay = relay()
         val garbage = "not json".encodeToByteArray()
         assertEquals(AskResult("failed"), WearCodec.decode(relay.onRequest(WATCH, WearDataLayer.ASK_PATH, garbage)!!))
-        assertEquals(NoteAck("relayFailed"), WearCodec.decode(relay.onRequest(WATCH, WearDataLayer.NOTE_PATH, garbage)!!))
+        assertEquals(NoteAck("relayFailed", captureOwnershipVersion = 1), WearCodec.decode(relay.onRequest(WATCH, WearDataLayer.NOTE_PATH, garbage)!!))
         // A note sent on the ask path is not a question.
         val note = WearCodec.encode(TextNote.of("Buy oat milk", CAPTURE_TIME, "ref-1"))
         assertEquals(AskResult("failed"), WearCodec.decode(relay.onRequest(WATCH, WearDataLayer.ASK_PATH, note)!!))
@@ -152,6 +152,26 @@ class WearRelayTest {
     fun a_path_the_relay_does_not_serve_gets_no_reply() = runTest {
         assertNull(relay().onRequest(WATCH, "/omnesis/unknown", ByteArray(0)))
         assertEquals(0, scheduler.holds)
+    }
+
+    @Test
+    fun owner_bearing_legacy_data_items_are_quarantined_without_gateway_calls() = runTest {
+        val relay = relay()
+        val legacyRecording = WearItem(
+            WearDataLayer.LEGACY_RECORDING_PATH_PREFIX + ref, WATCH,
+            VoiceRecording(ref, CAPTURE_TIME, "en-GB", CaptureRoute.ASK, ownerKey = "test-owner").toMetadata(),
+        ) { file -> file.writeBytes(byteArrayOf(4, 5, 6)); true }
+        relay.onItem(WearItem(legacyRecording.path, WATCH, legacyRecording.payload) { false })
+        relay.awaitIdle()
+        assertTrue("a failed local audio copy cannot delete or acknowledge the legacy original", gateway.sent.isEmpty())
+        relay.onItem(legacyRecording)
+        relay.onItem(WearItem(WearDataLayer.LEGACY_QUEUED_PATH_PREFIX + "legacy-ask", WATCH,
+            QueuedRelay(AskRequest("Original question", "legacy-ask", ownerKey = "test-owner"), CAPTURED_AT)))
+        relay.awaitIdle()
+        assertTrue(asker.asked.isEmpty())
+        assertEquals(0, backend.statusCalls)
+        assertEquals(listOf<String?>(null, null), notes.ownerKeys)
+        assertEquals(listOf(true, true), notes.recoveryOnly)
     }
 
     @Test
@@ -181,7 +201,7 @@ class WearRelayTest {
         gateway.stored += WearItem(
             WearDataLayer.queuedPath("ref-2"),
             WATCH,
-            QueuedRelay(AskRequest("When is the budget review?", "ref-2"), queuedAt = CAPTURED_AT),
+            QueuedRelay(AskRequest("When is the budget review?", "ref-2", ownerKey = "test-owner"), queuedAt = CAPTURED_AT),
         )
 
         relay.onMessage(WearDataLayer.VOICE_NUDGE_PATH, WearCodec.encode(VoiceNudge))
@@ -200,7 +220,7 @@ class WearRelayTest {
             WearItem(
                 WearDataLayer.recordingPath(ref),
                 WATCH,
-                VoiceRecording(ref, CAPTURE_TIME, "en_GB", CaptureRoute.ASK).toMetadata(),
+                VoiceRecording(ref, CAPTURE_TIME, "en_GB", CaptureRoute.ASK, ownerKey = "test-owner").toMetadata(),
             ) { file -> file.writeBytes(byteArrayOf(1)); true },
         )
         advanceUntilIdle()

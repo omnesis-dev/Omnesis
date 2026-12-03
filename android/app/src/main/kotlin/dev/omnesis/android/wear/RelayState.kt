@@ -69,15 +69,33 @@ class HandledRefs(private val store: RelayStateStore) {
         if (ref.isNotEmpty() && ref !in order) remember(ref)
     }
 
+    @Synchronized
+    fun isHandled(ref: String): Boolean = ref in order
+
+    /** A failed nondurable save must remain eligible for redelivery. */
+    @Synchronized
+    fun release(ref: String) { if (ref !in order) recent.remove(ref) }
+
+    // Released bare refs include failed notes as well as taken questions.
+    // Only this namespace can prove a capture reached durable custody.
+    fun claimCapture(ref: String): Boolean = claim(captureRef(ref), durable = false)
+    fun settleCapture(ref: String) = settle(captureRef(ref))
+    fun releaseCapture(ref: String) = release(captureRef(ref))
+    fun isCaptureKept(ref: String): Boolean = isHandled(captureRef(ref))
+
+    private fun captureRef(ref: String): String = "capture-v1:$ref"
+
     /**
      * Decides what to do with a queued relay, recording its ref when it is
      * acted on: a question's durably, a note's until [settle].
      */
     @Synchronized
     fun route(queued: QueuedRelay, now: Long): RelayInbox.Action {
-        val action = RelayInbox.route(queued, now, recent)
+        val note = queued.message as? dev.omnesis.android.wearprotocol.TextNote
+        val routing = if (note != null) queued.copy(message = note.copy(ref = captureRef(note.ref))) else queued
+        val action = RelayInbox.route(routing, now, recent)
         if (action is RelayInbox.Action.Ask) remember(action.ref)
-        return action
+        return if (action is RelayInbox.Action.SaveNote && note != null) action.copy(ref = note.ref) else action
     }
 
     private fun remember(ref: String) {

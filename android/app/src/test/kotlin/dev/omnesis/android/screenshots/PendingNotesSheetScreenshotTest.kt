@@ -11,6 +11,10 @@ import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.notes.PendingNote
+import dev.omnesis.android.notes.NotesRepository
+import dev.omnesis.android.notes.VoiceNoteAudio
+import androidx.test.core.app.ApplicationProvider
+import java.io.File
 import dev.omnesis.android.ui.notes.PendingNotesSheet
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -81,6 +85,22 @@ class PendingNotesSheetScreenshotTest {
     private fun OverflowingSheet() {
         PendingNotesSheet(overflowingNotes, now, onDismiss = {}, onRetry = {}, onDiscard = {})
     }
+
+    private fun recoveryAudio(dark: Boolean) {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val audio = File.createTempFile("recovery-preview", ".wav", context.cacheDir).apply { writeBytes(byteArrayOf(1, 2)) }
+        try {
+            val recovered = notes.first().copy(text = "An invented retained voice capture.",
+                lastFailure = NotesRepository.RECOVERY_NOTE, retryCount = 0,
+                lastAttemptAt = null, audio = VoiceNoteAudio(audio, "audio/wav"), recoveryOnly = true)
+            capture(if (dark) "pending_notes_recovery_audio_dark" else "pending_notes_recovery_audio_light", dark) {
+                PendingNotesSheet(listOf(recovered), now, onDismiss = {}, onRetry = {}, onDiscard = {})
+            }
+        } finally { audio.delete() }
+    }
+
+    @Test fun pending_notes_recovery_audio_light() = recoveryAudio(false)
+    @Test fun pending_notes_recovery_audio_dark() = recoveryAudio(true)
 
     @Test
     fun pending_notes_sheet_light() = capture("pending_notes_sheet_light", false) { Sheet() }

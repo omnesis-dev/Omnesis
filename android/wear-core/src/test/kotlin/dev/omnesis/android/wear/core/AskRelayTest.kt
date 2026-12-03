@@ -47,7 +47,8 @@ class AskRelayTest {
 
             override fun newRef() = "unused"
         }
-        val relay = AskRelay(link, environment, log)
+        val retained = mutableListOf<AskRequest>()
+        val relay = AskRelay(link, environment, log, captureGate = { dev.omnesis.android.wearprotocol.DictationGate(false, 0, environment.now(), captureOwnershipSupported = true) }, holdAsk = { retained += it })
 
         fun start(request: AskRequest): Deferred<AskSettlement> =
             test.backgroundScope.async { relay.relay(request) { waking += 1 } }.also { test.runCurrent() }
@@ -103,15 +104,15 @@ class AskRelayTest {
     @Test
     fun a_reply_that_cannot_be_read_is_a_relay_failure() = relay {
         link.respond = { _, _ -> LinkReply.Reply("nonsense".encodeToByteArray()) }
-        assertEquals(AskOutcome.RelayFailed, start(request).await().outcome)
+        assertEquals(AskOutcome.Failed(AskRelay.RECOVERY_REASON), start(request).await().outcome)
     }
 
     @Test
     fun a_reply_of_another_kind_or_for_another_question_is_a_relay_failure() = relay {
         link.respond = { _, _ -> link.reply(NoteAck.of(NoteOutcome.SAVED, "q1")) }
-        assertEquals(AskOutcome.RelayFailed, start(request).await().outcome)
+        assertEquals(AskOutcome.Failed(AskRelay.RECOVERY_REASON), start(request).await().outcome)
         link.respond = { _, _ -> link.reply(AskResult.of(AskOutcome.Answered("Wrong one"), "q0")) }
-        assertEquals(AskOutcome.RelayFailed, start(request).await().outcome)
+        assertEquals(AskOutcome.Failed(AskRelay.RECOVERY_REASON), start(request).await().outcome)
     }
 
     @Test
@@ -121,18 +122,19 @@ class AskRelayTest {
         pass(RelayPatience.SEND_TIMEOUT - 1.seconds)
         assertFalse(waiting.isCompleted)
         pass(1.seconds)
-        assertEquals(AskOutcome.AnswerOnPhone, waiting.await().outcome)
+        assertEquals(AskOutcome.Failed(AskRelay.RECOVERY_REASON), waiting.await().outcome)
+        assertTrue(retained.single().recoveryOnly)
         assertTrue("a question the phone took is not queued as well", link.items.isEmpty())
     }
 
     @Test
     fun each_link_failure_maps_to_its_outcome() = relay {
         link.respond = { _, _ -> LinkReply.TimedOut(15) }
-        assertEquals(AskOutcome.StillWorking, start(request).await().outcome)
+        assertEquals(AskOutcome.Failed(AskRelay.RECOVERY_REASON), start(request).await().outcome)
         link.respond = { _, _ -> LinkReply.LinkDown(17) }
-        assertEquals(AskOutcome.WatchLinkInactive, start(request).await().outcome)
+        assertEquals(AskOutcome.Failed(AskRelay.RECOVERY_REASON), start(request).await().outcome)
         link.respond = { _, _ -> LinkReply.Failed(13) }
-        assertEquals(AskOutcome.RelayFailed, start(request).await().outcome)
+        assertEquals(AskOutcome.Failed(AskRelay.RECOVERY_REASON), start(request).await().outcome)
     }
 
     @Test
@@ -182,18 +184,20 @@ class AskRelayTest {
         link.installed = false
         val waiting = start(request)
         pass(4.seconds)
-        assertEquals(AskOutcome.PhoneUnreachable, waiting.await().outcome)
+        assertEquals(AskOutcome.Failed(AskRelay.RECOVERY_REASON), waiting.await().outcome)
+        assertTrue(retained.single().recoveryOnly)
         assertEquals(1, link.requests.size)
         assertTrue(link.items.isEmpty())
     }
 
     @Test
-    fun a_question_that_cannot_be_queued_ends_unreachable() = relay {
+    fun a_question_that_cannot_be_queued_is_retained_without_automatic_replay() = relay {
         link.reachable = false
         link.putsSucceed = false
         val waiting = start(request)
         pass(RelayPatience.DELIVERY_WINDOW + 15.seconds)
-        assertEquals(AskOutcome.PhoneUnreachable, waiting.await().outcome)
+        assertEquals(AskOutcome.Failed(AskRelay.RECOVERY_REASON), waiting.await().outcome)
+        assertTrue(retained.single().recoveryOnly)
     }
 
     @Test

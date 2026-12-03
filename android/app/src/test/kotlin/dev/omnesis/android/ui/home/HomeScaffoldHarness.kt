@@ -152,7 +152,7 @@ interface HomeScaffoldHarnessEntryPoint {
  * and the held answer it reports is the test's to set. HTTP/1.1 only, so a held reply occupies
  * the one connection carrying that request and no other request queues behind it.
  */
-class MockGateway : AutoCloseable {
+class MockGateway(private val pairedDeviceId: String = "device-test") : AutoCloseable {
     private val leaf = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
     private val server = MockWebServer()
     private val approvalsHold = AtomicReference<ApprovalsHold?>(null)
@@ -215,7 +215,7 @@ class MockGateway : AutoCloseable {
                 extraRoutes?.invoke(request)?.let { return it }
                 return when {
                     request.method == "POST" && route == "/devices/pair" -> json(
-                        """{"device":{"id":"device-test","name":"Test phone","kind":"android"},""" +
+                        """{"device":{"id":"$pairedDeviceId","name":"Test phone","kind":"android"},""" +
                             """"tokenId":"token-row-test","token":"token-test","scopes":$pairingScopesJson}""",
                     )
                     route == "/devices/direct-candidates" -> json(directCandidatesJson)

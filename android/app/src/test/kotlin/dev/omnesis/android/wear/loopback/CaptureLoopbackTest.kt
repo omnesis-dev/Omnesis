@@ -400,7 +400,8 @@ class CaptureLoopbackTest {
 
         // Whether the question arrived is unknown, so it is reported, not replayed.
         assertEquals(1, asker.asked.size)
-        assertEquals(listOf(RelayNotice.askInterrupted), notifier.posted)
+        assertEquals(listOf(RelayNotice.captureHeld), notifier.posted)
+        assertTrue(notes.recoveryOnly.single())
         assertEquals(0, phone.relay.waitingRecordings())
 
         // The watch, which will hear nothing more, stops waiting on its own.
@@ -434,7 +435,7 @@ class CaptureLoopbackTest {
     }
 
     @Test
-    fun a_recording_the_phone_could_not_process_for_a_week_is_removed_and_reported() = loopback {
+    fun a_recording_the_phone_could_not_process_for_a_week_is_kept_for_recovery() = loopback {
         publishGate()
         transcriber.transcript = null
         record(CaptureRoute.NOTE)
@@ -445,13 +446,14 @@ class CaptureLoopbackTest {
         phone.runRetry()
         pass()
 
-        assertEquals(listOf(RelayNotice.captureDelayed, RelayNotice.captureExpired), notifier.posted)
-        assertTrue("too old to file under the moment it was said", notes.saved.isEmpty())
+        assertEquals(listOf(RelayNotice.captureDelayed, RelayNotice.captureHeld), notifier.posted)
+        assertTrue(notes.recoveryOnly.single())
+        assertArrayEquals(byteArrayOf(1, 2, 3), notes.saved.single().audio)
         assertNothingLeft()
     }
 
     @Test
-    fun a_recording_no_phone_took_for_a_week_is_dropped_on_the_watch_and_the_person_is_told_there() = loopback {
+    fun a_recording_no_phone_took_for_a_week_is_retained_for_local_recovery() = loopback {
         publishGate()
         layer.disconnect()
         pass(1.seconds)
@@ -464,10 +466,12 @@ class CaptureLoopbackTest {
         pass()
         watch.core.screenAppeared()
 
-        assertEquals(dev.omnesis.android.wear.core.VoiceNoteState.Dropped(1), watch.core.voiceNote.state.value)
+        assertEquals(listOf(ref(1)), outbox())
+        assertTrue(watch.core.store.audioFile(ref(1)).exists())
         layer.connect()
         pass()
-        assertTrue(notes.saved.isEmpty())
+        assertTrue(notes.recoveryOnly.single())
+        assertArrayEquals(byteArrayOf(1, 2, 3), notes.saved.single().audio)
         assertNothingLeft()
     }
 }
