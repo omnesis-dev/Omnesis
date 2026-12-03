@@ -636,7 +636,9 @@ export function Delivery({ delivery, suppressed = false, auditHref = null }) {
             ? auditHref
               ? html`<a class="watch-delivery-audit" href=${auditHref}>Woke an agent</a>`
               : "Woke an agent"
-            : "Notified your devices"
+            : delivery.kind === "mcp-event"
+              ? "Told a connected app"
+              : "Notified your devices"
           : html`<span class="watch-delivery-failed">Not delivered</span>`],
         ["Channel", html`<code>${delivery.kind}</code>`],
         [

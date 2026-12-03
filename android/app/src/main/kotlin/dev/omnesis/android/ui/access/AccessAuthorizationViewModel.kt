@@ -62,6 +62,12 @@ interface AccessAuthorizationGateway {
      * catalog is usable.
      */
     suspend fun ensureSourceCatalog(expectedPairing: AccessAuthorizationPairingIdentity? = null): Boolean = true
+
+    /**
+     * Whether the paired gateway has Omnesis Lab's Watches on, so Answer offers to let its
+     * connections keep watches.
+     */
+    fun offersWatches(): Boolean = false
 }
 
 class SessionAccessAuthorizationGateway @Inject constructor(
@@ -93,6 +99,8 @@ class SessionAccessAuthorizationGateway @Inject constructor(
 
     override suspend fun ensureSourceCatalog(expectedPairing: AccessAuthorizationPairingIdentity?) =
         sourceCatalog.ensureLoaded(currentAdmin(expectedPairing))
+
+    override fun offersWatches(): Boolean = session.lab.value.watches
 
     private fun currentAdmin(expectedPairing: AccessAuthorizationPairingIdentity?) =
         session.requireSession().let { current ->
@@ -274,6 +282,7 @@ class AccessAuthorizationViewModel @Inject constructor(
                     envelope.connection,
                     envelope.reconnect,
                     System.currentTimeMillis(),
+                    offerWatches = gateway.offersWatches(),
                 )
                 _state.update {
                     it.copy(
@@ -502,6 +511,7 @@ class AccessAuthorizationViewModel @Inject constructor(
             envelope.connection,
             envelope.reconnect,
             System.currentTimeMillis(),
+            offerWatches = gateway.offersWatches(),
         )
         val typed = state.value.form?.connection
         val choice = refreshed.connection

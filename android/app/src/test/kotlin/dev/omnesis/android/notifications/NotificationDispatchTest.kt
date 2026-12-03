@@ -152,6 +152,20 @@ class NotificationDispatchTest {
     }
 
     @Test
+    fun a_watch_route_without_a_firing_opens_the_watch() {
+        val notification = notification("watch", "watch_fallback").copy(
+            route = Json.parseToJsonElement(
+                """{"kind":"watch","watchId":"watch_example"}""",
+            ).jsonObject,
+        )
+
+        assertEquals(
+            ClaimedPushAction("watch", NotificationTarget.WatchFiring("watch_example", null)),
+            notificationAction(notification),
+        )
+    }
+
+    @Test
     fun lease_retry_keeps_one_stable_local_notification_identity() {
         val firstLease = notification("conversation", "conv_example")
         val retryLease = firstLease.copy(id = "00000000-0000-4000-8000-000000000099")

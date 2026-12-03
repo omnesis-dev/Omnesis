@@ -17,6 +17,7 @@
     "packages/**/*.ts",
     "packages/**/*.tsx",
     "skills/**/*.ts",
+    "plugins/**/*.ts",
     "scripts/**/*.ts",
     "scripts/**/*.mts",
     "bench/**/*.ts",

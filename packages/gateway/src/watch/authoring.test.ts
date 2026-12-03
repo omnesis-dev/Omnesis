@@ -251,6 +251,36 @@ describe("a watch that wakes says so in its own definition", () => {
     });
   });
 
+  it("carries a connected app's event block, and arms it for that connection", async () => {
+    const askers: unknown[] = [];
+    const d = deps({
+      setWakeAnchor: (_watchId, asker) => {
+        askers.push(asker);
+        return Promise.resolve("sub_minted");
+      },
+    });
+
+    const result = await authorWatch(d.deps, {
+      request: "tell me when a parcel ships",
+      delivery: {
+        kind: "mcp-event",
+        wake: { kind: "connection", grantId: "grant-example" },
+        label: "Parcels",
+      },
+      authoredBy: "integration",
+    });
+
+    expect(result.status).toBe("installed");
+    expect(deliveryOf(d.stored[0]!)).toEqual({
+      kind: "mcp-event",
+      connection: "grant-example",
+      label: "Parcels",
+    });
+    expect(askers).toEqual([
+      { target: { kind: "connection", grantId: "grant-example" }, authoredBy: "integration" },
+    ]);
+  });
+
   it("records the harness, not the device that happens to hold it today", async () => {
     // A device id changes when a harness re-pairs. A definition written against
     // one would stop waking anybody the day that happened, while still firing

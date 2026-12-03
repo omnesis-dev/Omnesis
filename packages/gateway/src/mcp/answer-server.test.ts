@@ -12,7 +12,9 @@ import {
   answerOutputSchema,
   answerStatusInputSchema,
   answerToolResult,
+  askOmnesisFiringInputSchema,
   askOmnesisInputSchema,
+  FIRING_ERROR_MESSAGES,
   safeAnswerErrorMessage,
 } from "./answer-server.js";
 
@@ -149,6 +151,22 @@ describe("Answer MCP privacy projection", () => {
     expect(message).not.toContain("experimental");
   });
 
+  it("says why a question about a firing was refused, and nothing more", () => {
+    expect(safeAnswerErrorMessage(new AnswerMcpGatewayError(404, "FIRING_NOT_FOUND"))).toBe(
+      FIRING_ERROR_MESSAGES.FIRING_NOT_FOUND,
+    );
+    expect(safeAnswerErrorMessage(new AnswerMcpGatewayError(404, "FIRING_TEST"))).toContain(
+      "delivery test",
+    );
+    expect(safeAnswerErrorMessage(new AnswerMcpGatewayError(503, "FIRING_UNAVAILABLE"))).toBe(
+      FIRING_ERROR_MESSAGES.FIRING_UNAVAILABLE,
+    );
+    // A code from anywhere else keeps the status's own sentence.
+    expect(safeAnswerErrorMessage(new AnswerMcpGatewayError(404, "toString"))).toContain(
+      "task is unavailable",
+    );
+  });
+
   it("accepts an opt-in profiling flag on ask_omnesis input", () => {
     const base = { question: "What is fictional?", requestId: "req_fictional" };
     expect(askOmnesisInputSchema.safeParse(base).success).toBe(true);
@@ -158,6 +176,18 @@ describe("Answer MCP privacy projection", () => {
     const profiled = askOmnesisInputSchema.safeParse({ ...base, profiling: true });
     expect(profiled.success).toBe(true);
     expect(askOmnesisInputSchema.safeParse({ ...base, profiling: "yes" }).success).toBe(false);
+  });
+
+  it("takes a firingId only in the input of a connection that may ask about firings", () => {
+    const asked = {
+      question: "What landed?",
+      requestId: "req_fictional",
+      firingId: "sf-fictional",
+    };
+    expect(askOmnesisInputSchema.safeParse(asked).success).toBe(false);
+    expect(askOmnesisFiringInputSchema.safeParse(asked).data).toMatchObject({
+      firingId: "sf-fictional",
+    });
   });
 
   it("carries the timing profile in _meta only when one was collected", () => {

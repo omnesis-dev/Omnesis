@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { parseStoredSubscriptionJson, subscriptionReactionCodec } from "./store-codecs.js";
 import { audit, matchesPrivacyPolicyRevision } from "./store-mutation-helpers.js";
+import { recordFiringDelivered, recordFiringGaveUp } from "./store-firing-delivery.js";
 import type { Db } from "../data/types.js";
 import type {
   AuthorizeSubscriptionDeliveryCommitMutation,
@@ -90,6 +91,7 @@ function failDelivery(
     firingStatus,
     row.firing_id,
   );
+  if (firingStatus === "failed") recordFiringGaveUp(db, row.firing_id, failedAt);
   db.prepare(
     `UPDATE subscription_firing_answer_authorities
         SET revoked_at = COALESCE(revoked_at, ?)
@@ -655,6 +657,7 @@ export function settleSubscriptionDelivery(
       db.prepare("UPDATE subscription_firings SET status = 'delivered' WHERE id = ?").run(
         row.firing_id,
       );
+      recordFiringDelivered(db, row.firing_id, input.settledAt);
     } else if (
       outcome.kind === "retry" ||
       outcome.kind === "retry_commit" ||

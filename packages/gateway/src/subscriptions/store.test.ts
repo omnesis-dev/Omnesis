@@ -37,8 +37,9 @@ import {
 } from "./store-mutations.js";
 import {
   getSubscriptionById,
-  getSubscriptionForDevice,
+  getSubscriptionForOwner,
   getSubscriptionApproval,
+  listPendingOperatorWatchApprovalIds,
   listSubscriptionApprovals,
   validateSubscriptionFiringAnswerAuthority,
 } from "./store-queries.js";
@@ -142,6 +143,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: [],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }).outcome,
     ).toBe("fired");
     expect(
@@ -162,7 +164,7 @@ describe("subscription store", () => {
       id: "sub_northstar",
       approvalId: "sapp_northstar",
       workflowId: "wf_northstar",
-      integrationDeviceId: deviceId,
+      owner: { kind: "device" as const, deviceId },
       ownerId: `device:${deviceId}`,
       clientRequestId: "request-northstar",
       requestFingerprint: "fingerprint-northstar",
@@ -236,6 +238,45 @@ describe("subscription store", () => {
     });
   }
 
+  it("heals only the pending watch anchors the operator wrote, including ones from before authors were recorded", () => {
+    const anchor = (name: string, authoredBy: "operator" | "integration") =>
+      createSubscription(
+        db,
+        createInput({
+          id: `sub_${name}`,
+          approvalId: `sapp_${name}`,
+          workflowId: `wf_${name}`,
+          clientRequestId: `request-${name}`,
+          compiledPlan: {
+            version: 5,
+            predicate: {
+              kind: "watch-v2",
+              watchId: `wat_${name}`,
+              watchName: `fictional-${name}`,
+              evidence: "documents",
+              authoredBy,
+            },
+          },
+        }),
+      ).outcome;
+    expect(anchor("operator", "operator")).toBe("created");
+    expect(anchor("legacy", "operator")).toBe("created");
+    expect(anchor("integration", "integration")).toBe("created");
+    // A record written before the plan named its author.
+    db.prepare(
+      `UPDATE subscription_revisions
+          SET compiled_plan_json = json_remove(compiled_plan_json, '$.predicate.authoredBy')
+        WHERE subscription_id = 'sub_legacy'`,
+    ).run();
+
+    // The device-owned anchor an integration asked for waits for a privacy
+    // decision; nobody has agreed to it yet.
+    expect(listPendingOperatorWatchApprovalIds(db, 150)).toEqual([
+      { id: "sapp_legacy", subscriptionId: "sub_legacy" },
+      { id: "sapp_operator", subscriptionId: "sub_operator" },
+    ]);
+  });
+
   function reviseInput(
     overrides: Partial<ReviseSubscriptionMutation> = {},
   ): ReviseSubscriptionMutation {
@@ -292,7 +333,7 @@ describe("subscription store", () => {
     expect(
       setSubscriptionStatus(db, {
         subscriptionId: "sub_northstar",
-        integrationDeviceId: deviceId,
+        owner: { kind: "device" as const, deviceId },
         expectedRevision: 1,
         status: "paused",
         policyRevision: "policy-a",
@@ -302,7 +343,7 @@ describe("subscription store", () => {
     expect(
       setSubscriptionStatus(db, {
         subscriptionId: "sub_northstar",
-        integrationDeviceId: deviceId,
+        owner: { kind: "device" as const, deviceId },
         expectedRevision: 1,
         status: "active",
         policyRevision: "policy-a",
@@ -312,7 +353,7 @@ describe("subscription store", () => {
     expect(
       revokeSubscription(db, {
         subscriptionId: "sub_northstar",
-        integrationDeviceId: deviceId,
+        owner: { kind: "device" as const, deviceId },
         revokedAt: 500,
       }).outcome,
     ).toBe("revoked");
@@ -391,6 +432,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: [documentId],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }).outcome,
     ).toBe("fired");
     const [delivery] = claimSubscriptionDeliveries(db, {
@@ -631,7 +673,7 @@ describe("subscription store", () => {
     expect(
       setSubscriptionStatus(db, {
         subscriptionId: "sub_northstar",
-        integrationDeviceId: deviceId,
+        owner: { kind: "device" as const, deviceId },
         expectedRevision: 1,
         status: "paused",
         policyRevision: "policy-a",
@@ -719,6 +761,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: [],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }),
     ).toMatchObject({ outcome: "fired" });
     const [delivery] = claimSubscriptionDeliveries(db, {
@@ -792,6 +835,7 @@ describe("subscription store", () => {
         observation: { crates: 42, depot: "Northgate" },
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }),
     ).toMatchObject({ outcome: "fired" });
     const [delivery] = claimSubscriptionDeliveries(db, {
@@ -851,6 +895,7 @@ describe("subscription store", () => {
         observation: { crates: 42 },
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }),
     ).toMatchObject({ outcome: "fired" });
     const stored = db
@@ -885,9 +930,9 @@ describe("subscription store", () => {
     db.prepare(
       "UPDATE subscription_revisions SET condition_json = ? WHERE subscription_id = ?",
     ).run('{"kind":"natural-language","description":""}', "sub_northstar");
-    expect(() => getSubscriptionForDevice(db, "sub_northstar", deviceId)).toThrow(
-      SubscriptionStorageCorruptionError,
-    );
+    expect(() =>
+      getSubscriptionForOwner(db, "sub_northstar", { kind: "device", deviceId }),
+    ).toThrow(SubscriptionStorageCorruptionError);
 
     // A plan the codec cannot read is corruption too, and it must fail closed
     // where the plan is consulted: `fireSubscription` reads it to decide what
@@ -905,6 +950,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_corrupt_plan"],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }),
     ).toThrow(SubscriptionStorageCorruptionError);
   });
@@ -914,7 +960,7 @@ describe("subscription store", () => {
     expect(
       revokeSubscription(db, {
         subscriptionId: "sub_northstar",
-        integrationDeviceId: deviceId,
+        owner: { kind: "device" as const, deviceId },
         revokedAt: 150,
       }).outcome,
     ).toBe("revoked");
@@ -930,7 +976,9 @@ describe("subscription store", () => {
         resolvedAt: 200,
       }).outcome,
     ).toBe("already_resolved");
-    expect(getSubscriptionForDevice(db, "sub_northstar", deviceId)).toMatchObject({
+    expect(
+      getSubscriptionForOwner(db, "sub_northstar", { kind: "device", deviceId }),
+    ).toMatchObject({
       status: "revoked",
       approval: { status: "expired" },
     });
@@ -947,7 +995,7 @@ describe("subscription store", () => {
     createAndApprove();
     const pause = {
       subscriptionId: "sub_northstar",
-      integrationDeviceId: deviceId,
+      owner: { kind: "device" as const, deviceId },
       expectedRevision: 1,
       status: "paused" as const,
       policyRevision: "policy-a",
@@ -1002,6 +1050,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_exact_reaction"],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }).outcome,
     ).toBe("fired");
 
@@ -1072,12 +1121,16 @@ describe("subscription store", () => {
 
     expect(reconcileSubscriptionsPolicy(db, "policy-b", 400)).toBe(1);
 
-    expect(getSubscriptionForDevice(db, "sub_operator", deviceId, 400)).toMatchObject({
+    expect(
+      getSubscriptionForOwner(db, "sub_operator", { kind: "device", deviceId }, 400),
+    ).toMatchObject({
       status: "active",
       revision: 1,
       policyRevision: "policy-a",
     });
-    expect(getSubscriptionForDevice(db, "sub_northstar", deviceId, 400)).toMatchObject({
+    expect(
+      getSubscriptionForOwner(db, "sub_northstar", { kind: "device", deviceId }, 400),
+    ).toMatchObject({
       status: "pending_approval",
       revision: 2,
     });
@@ -1097,6 +1150,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_operator_policy"],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }).outcome,
     ).toBe("fired");
 
@@ -1128,6 +1182,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_operator_settle"],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }).outcome,
     ).toBe("fired");
     const [delivery] = claimSubscriptionDeliveries(db, {
@@ -1186,12 +1241,18 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_policy"],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }).outcome,
     ).toBe("fired");
 
     expect(reconcileSubscriptionsPolicy(db, "policy-b", 400)).toBe(1);
     expect(reconcileSubscriptionsPolicy(db, "policy-b", 401)).toBe(0);
-    const subscription = getSubscriptionForDevice(db, "sub_northstar", deviceId, 400);
+    const subscription = getSubscriptionForOwner(
+      db,
+      "sub_northstar",
+      { kind: "device", deviceId },
+      400,
+    );
     expect(subscription).toMatchObject({
       status: "pending_approval",
       revision: 2,
@@ -1221,6 +1282,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_policy"],
         policyRevision: "policy-a",
         firedAt: 410,
+        recordedAt: 410,
       }).outcome,
     ).toBe("stale_revision");
     expect(
@@ -1239,7 +1301,7 @@ describe("subscription store", () => {
     expect(
       setSubscriptionStatus(db, {
         subscriptionId: "sub_northstar",
-        integrationDeviceId: deviceId,
+        owner: { kind: "device" as const, deviceId },
         expectedRevision: 1,
         status: "paused",
         policyRevision: "policy-a",
@@ -1248,7 +1310,9 @@ describe("subscription store", () => {
     ).toBe("updated");
 
     expect(reconcileSubscriptionsPolicy(db, "policy-b", 400)).toBe(1);
-    expect(getSubscriptionForDevice(db, "sub_northstar", deviceId, 400)).toMatchObject({
+    expect(
+      getSubscriptionForOwner(db, "sub_northstar", { kind: "device", deviceId }, 400),
+    ).toMatchObject({
       status: "paused",
       revision: 2,
       approval: { status: "pending" },
@@ -1269,12 +1333,14 @@ describe("subscription store", () => {
         resolvedAt: 450,
       }).outcome,
     ).toBe("resolved");
-    expect(getSubscriptionForDevice(db, "sub_northstar", deviceId, 450)?.status).toBe("paused");
+    expect(
+      getSubscriptionForOwner(db, "sub_northstar", { kind: "device", deviceId }, 450)?.status,
+    ).toBe("paused");
 
     expect(
       setSubscriptionStatus(db, {
         subscriptionId: "sub_northstar",
-        integrationDeviceId: deviceId,
+        owner: { kind: "device" as const, deviceId },
         expectedRevision: 2,
         status: "active",
         policyRevision: "policy-b",
@@ -1366,7 +1432,7 @@ describe("subscription store", () => {
     expect(
       revokeSubscription(db, {
         subscriptionId: "sub_northstar",
-        integrationDeviceId: deviceId,
+        owner: { kind: "device" as const, deviceId },
         revokedAt: 620,
       }).outcome,
     ).toBe("revoked");
@@ -1405,6 +1471,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_private_fictional"],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       }).outcome,
     ).toBe("fired");
     const [first] = claimSubscriptionDeliveries(db, {
@@ -1534,6 +1601,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_cell_a"],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       });
       const second = fireSubscription(db, {
         firingId: "sfiring_cell_b",
@@ -1543,6 +1611,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_cell_b"],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       });
 
       expect(first.outcome).toBe("fired");
@@ -1574,6 +1643,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_repeat"],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       });
       // The runtime re-reporting a firing it already reported — a retry after
       // a crash, not a second cell. This must not wake anyone twice.
@@ -1585,6 +1655,7 @@ describe("subscription store", () => {
         evidenceDocumentIds: ["doc_repeat"],
         policyRevision: "policy-a",
         firedAt: 300,
+        recordedAt: 300,
       });
 
       expect(first.outcome).toBe("fired");
@@ -1616,7 +1687,7 @@ describe("subscription store", () => {
       expect(
         revokeSubscription(db, {
           subscriptionId: "sub_northstar",
-          integrationDeviceId: deviceId,
+          owner: { kind: "device" as const, deviceId },
           revokedAt: 600,
         }).outcome,
       ).toBe("revoked");
@@ -1688,7 +1759,7 @@ describe("subscription store", () => {
             expect(
               setSubscriptionStatus(db, {
                 subscriptionId: "sub_northstar",
-                integrationDeviceId: deviceId,
+                owner: { kind: "device" as const, deviceId },
                 expectedRevision: 1,
                 status: "paused",
                 policyRevision: "policy-a",
@@ -1729,7 +1800,7 @@ describe("subscription store", () => {
       expect(
         revokeSubscription(db, {
           subscriptionId: "sub_northstar",
-          integrationDeviceId: deviceId,
+          owner: { kind: "device" as const, deviceId },
           revokedAt: 600,
         }).outcome,
       ).toBe("revoked");
@@ -1743,7 +1814,7 @@ describe("subscription store", () => {
       expect(
         revokeSubscription(db, {
           subscriptionId: "sub_sibling",
-          integrationDeviceId: deviceId,
+          owner: { kind: "device" as const, deviceId },
           revokedAt: 700,
         }).outcome,
       ).toBe("revoked");
@@ -1771,7 +1842,7 @@ describe("subscription store", () => {
       expect(
         revokeSubscription(db, {
           subscriptionId: "sub_northstar",
-          integrationDeviceId: deviceId,
+          owner: { kind: "device" as const, deviceId },
           revokedAt: 600,
         }).outcome,
       ).toBe("revoked");

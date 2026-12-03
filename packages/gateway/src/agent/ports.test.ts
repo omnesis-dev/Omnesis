@@ -43,6 +43,7 @@ function restrictedAuthorization(mode: "allowlist" | "denylist", sourceIds: stri
         releaseMode: null,
         policyFamilyId: null,
         policyRevision: null,
+        watches: "off",
         privacyPolicy: null,
       },
     ],

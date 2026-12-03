@@ -3267,6 +3267,322 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           device token.
         </p>
 
+        <h3 id="watch-mcp">Watches for MCP agents</h3>
+        <p>
+          An agent connected over MCP can keep its own watches and be woken when they fire. Omnesis
+          pushes each firing to the agent, so this works only with agents that support the MCP
+          Events extension. In ChatGPT, that means Work chats (on the web, and in the desktop app
+          with Cloud selected) and agents that run on their own; ordinary ChatGPT chats do not
+          support it. An agent that cannot be pushed to is not offered watches at all.
+        </p>
+        <p>
+          Watches need the Watches Lab feature on and
+          <strong>Let agents keep watches</strong> turned on in the Answer section of the agent's
+          access level; it is off by default. It requires Answer over every source, because the
+          agent learns what a watch saw only by asking Answer about the firing. An agent that
+          declares Events support in its requests, or that Omnesis recognises as delivering Events
+          without declaring them (ChatGPT does this), then gets six tools:
+          <code>create_watch</code> (one sentence describing what to watch for, and optionally the
+          purpose it is for and what to do when it fires), <code>list_watches</code>,
+          <code>get_watch</code>, <code>update_watch</code> (pause or resume, or change what to do
+          when it fires), <code>delete_watch</code> and <code>test_watch_route</code>. It sees and
+          changes only the watches its own connection created.
+        </p>
+        <p>
+          Turning a sentence into a watch runs the model assigned to the background agent, so assign
+          one under <strong>Settings → Models</strong> first; until then the Watches page says so
+          and the agent is told it cannot create watches. Compiling can take a minute or more. When
+          it takes longer than about 20 seconds, <code>create_watch</code> answers that the watch is
+          still compiling, and calling it again with the same request id returns the watch once it
+          is ready, without starting a second compile.
+        </p>
+        <p>
+          A request appears on the Watches page as soon as an agent makes it: while it compiles,
+          then as an approval or a watch. A request the compiler could not turn into a watch stays
+          listed for a day with the reason, and opening it shows the compiler's transcript. Every
+          watch's page links to how it was compiled; none of this needs the Brain.
+        </p>
+        <p>
+          When you turn on <strong>Let agents keep watches</strong>, you choose who decides each
+          watch. With <strong>Follow the privacy policy</strong>, the default, your privacy policy's
+          reviewer checks each new watch the way it checks an answer: it allows the watch, which
+          then starts at once, refuses it, or asks you. With
+          <strong>Ask me for every watch</strong>, every new watch waits for your approval on the
+          Watches page. Either way, <strong>Audit → Watches</strong> lists each request with the
+          agent's stated purpose, the reviewer's findings and who decided. Watches share the
+          agent-wake daily limits.
+        </p>
+        <p>
+          With <code>create_watch</code>, an agent can also save <code>instructions</code>, at most
+          2,000 characters saying what it will do when the watch fires, and <code>prefer</code>:
+          <code>same_conversation</code> to continue the conversation that made the watch, or
+          <code>fresh_run</code> to start a new one. They are the agent's own words. The reviewer
+          reads them with the condition and the purpose, and the watch's approval, in the portal and
+          on a phone, quotes them. <code>get_watch</code> and <code>list_watches</code> return them.
+        </p>
+        <p>
+          When the agent changes them with <code>update_watch</code>, the change waits for you: you
+          get a notification, and the watch's page shows the current version and the change, with
+          <strong>Approve change</strong> and <strong>Keep current</strong>. Until you approve, the
+          watch keeps firing with the version you approved, and <code>get_watch</code> shows the
+          change as waiting. Approving replaces the current version; keeping it drops the change.
+          The change is decided on the watch's page in the portal.
+        </p>
+        <p>
+          To be woken, the agent registers a webhook with <code>events/subscribe</code>, or holds a
+          push stream open with <code>events/stream</code> (see
+          <a href="#watch-claude-code">Watches in Claude Code</a>). A webhook is an HTTPS URL and a
+          <code>whsec_</code> signing secret. Before sending anything, the gateway POSTs a signed
+          challenge, which the endpoint must echo back; a URL the connection verified in the last
+          day is not challenged again. The subscription lasts a day by default and at most seven
+          days unless the agent renews it, or until the agent unsubscribes when it asks for no
+          expiry. The gateway never posts to a private or local address and never follows a
+          redirect.
+        </p>
+        <p>
+          When a watch fires, the gateway POSTs an <code>omnesis.watch.fired</code> event to each of
+          the connection's webhooks, signed with the Standard Webhooks scheme and retried for up to
+          15 minutes. A webhook that keeps failing for a day is suspended until the agent subscribes
+          again. The event carries the watch's id, the firing's id, when it fired, the condition the
+          agent wrote, how many items matched and the approved <code>prefer</code>, when there is
+          one; it never carries anything from your data, nor the instructions. To learn what
+          happened, the agent calls <code>ask_omnesis</code> with the <code>firingId</code>. That
+          answer is reviewed under the agent's own Answer rule and recorded like any other, and
+          comes with the watch's purpose and its approved instructions and <code>prefer</code>. Only
+          a caller allowed to ask about the firing gets them: to another connection, or to another
+          agent of the same host, the firing does not exist.
+        </p>
+        <p>
+          A connection bound to an agent host carries many agents, and its watches follow each
+          agent's own access level, cut by the connection's, as every call it makes is. An agent
+          whose level has watches off gets no watch tools. Each watch is the agent's that asked for
+          it: it records the host, the person the agent acts for and the agent, and only that agent
+          can see, pause, delete or ask about it or its firings; to any other agent they do not
+          exist. A tool call that does not say which agent is calling is refused. An agent can pass
+          <code>target.thread</code> with <code>create_watch</code>, the host's own name for the
+          conversation the watch belongs to, at most 200 characters, and every firing of that watch
+          carries the <code>person</code>, the <code>agent</code> and the <code>thread</code>, so
+          the host can bring it back to the right agent and conversation. A webhook an agent
+          registers receives only that agent's firings.
+        </p>
+        <p>
+          Denying an agent, or giving it a level with watches off, holds only that agent's watches:
+          they stop firing at once and are kept, and the other agents' watches carry on. Once the
+          agent's access allows watches again, its held watches resume within a minute. A watch the
+          agent paused itself stays paused.
+        </p>
+        <p>
+          A host that cannot register a webhook for each agent can receive the firings at one
+          address instead. In <strong>Settings → Access</strong>, under the agent host, set the
+          connection's <strong>Watch hook</strong>: the URL where the host receives firings. Omnesis
+          makes a signing secret for it and shows it once, when the hook is set; give it to the
+          host, which checks each firing's Standard Webhooks signature with it.
+          <strong>New secret</strong> replaces it, and the previous secret keeps signing beside the
+          new one for a day so the host can switch over. Because you typed the address, it may be a
+          private or Tailscale one, and plain HTTP is accepted when the address is not public; an
+          agent's own webhook stays public and HTTPS only. <strong>Send test</strong> posts one
+          signed test firing and says whether the host accepted it. A firing goes to the watch's own
+          hook when it has one (see <a href="#watch-hooks">Delivering a watch to a URL</a>),
+          otherwise to the keeping agent's own webhooks when it has any, otherwise to a push stream
+          it holds open with its own sign-in, otherwise to the connection's hook, otherwise to the
+          push stream of a delivery ticket (see
+          <a href="#watch-claude-code">Watches in Claude Code</a>), otherwise to you. A hook
+          suspended after a day of failed deliveries resumes when you save it again. While Watches
+          is off in Omnesis Lab, nothing is sent to the hook and it cannot be set or tested; a hook
+          set before still shows under the agent host, so you can remove it.
+        </p>
+        <p>
+          Each watch names its route: its own hook, the webhook its firings go to, a push stream,
+          the connection's hook, or none. A watch's page shows the route and its latest firings,
+          each one sending, delivered (a webhook accepted it, or a push stream sent it), handled
+          (the agent asked Omnesis about it), not delivered (every try failed) or with nowhere to
+          go. <strong>Send test</strong> on that page, like the agent's own
+          <code>test_watch_route</code>, posts a signed test event marked
+          <code>test: true</code>
+          through the route and reports what each webhook answered; tests of one watch are at least
+          ten seconds apart. Omnesis notifies you once about a watch that starts with nowhere to go,
+          and once about each firing that had no route, could not be delivered, waited 10 minutes
+          for a push stream that stayed closed, or that no agent asked about within 30 minutes. The
+          notification says only that a watch needs a look, never what it saw.
+        </p>
+        <h3 id="watch-claude-code">Watches in Claude Code</h3>
+        <p>
+          The experimental <code>omnesis-watches</code> plugin for Claude Code wakes a session when
+          one of its watches fires. It is a separate plugin from the
+          <a href="connect#claude-code">Omnesis plugin</a> and needs it: install and sign in to that
+          plugin first, then add the watches plugin with the same MCP URL. A marketplace added with
+          <code>--sparse</code> holds only the folders it names, so name both plugins' folders; if
+          you added it with <code>plugins/omnesis-claude</code> alone, remove it with
+          <code>claude plugin marketplace remove omnesis</code> first.
+        </p>
+        <div class="term">
+          <div class="term-bar"><span></span><span></span><span></span></div>
+          <div class="term-body">
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd"
+                >claude plugin marketplace add omnesis-dev/Omnesis --sparse .claude-plugin
+                plugins/omnesis-claude plugins/omnesis-watches</span
+              >
+            </p>
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd"
+                >claude plugin install omnesis-watches@omnesis --config
+                omnesis_mcp_url=https://gateway.example.org/mcp</span
+              >
+            </p>
+          </div>
+        </div>
+        <p>
+          Inside Claude Code, <code>/plugin install omnesis-watches@omnesis</code> does the same
+          from a marketplace added without <code>--sparse</code>. The watches plugin declares no MCP
+          server of its own: it calls the Omnesis plugin's server, which holds the session's
+          sign-in, so add the server through the Omnesis plugin rather than by hand. Claude Code
+          then gets the watch tools like any agent whose access level lets it keep watches, and a
+          session that creates a watch is told about its firings without polling.
+        </p>
+        <p>
+          Right after Claude creates a watch, the plugin asks the same Omnesis connection for the
+          watch's delivery ticket with the <code>get_watch_ticket</code> tool. Omnesis offers that
+          tool only to Claude Code, and the plugin hides it from the model, so the ticket never
+          appears in the conversation. Omnesis issues a ticket only to the connection, or the agent,
+          that keeps the watch, and only while the watch has not ended. The plugin asks only after
+          the Omnesis plugin's server's <code>create_watch</code>, so a watch's firings come back to
+          the session that created it. A ticket is a receive-only credential: it opens the
+          <code>events/stream</code> push stream for its one watch and nothing else, with no tools,
+          no other watch and no question to Answer. Omnesis keeps only a hash of it.
+        </p>
+        <p>
+          A ticket ends when Claude deletes its watch, when Watches is turned off in Omnesis Lab, or
+          when the connection is removed. It also ends when the watch ends any other way: you delete
+          it in Omnesis or its record expires. The stream is then told the watch is gone, within a
+          few seconds while it is open or the next time it reconnects, and the plugin stops it.
+          While the connection or the agent that keeps the watch has its access held, the ticket
+          stands but its stream is refused; the plugin tries again every five minutes. A watch holds
+          at most four tickets, and a newer one replaces the oldest.
+        </p>
+        <p>
+          The ticket's stream is the watch's route only when nothing you chose comes first. A
+          connection hook you set takes the firing instead (the plugin still tells the session about
+          it). Without a hook, a firing waits for the stream. A watch Claude Code creates without
+          the plugin gets no ticket; if it still has no route two minutes after it starts, you are
+          told so, as for any watch that runs with none.
+        </p>
+        <p>
+          The plugin keeps each session's tickets and its position in each stream, and runs a small
+          helper with Node or Bun, whichever is on the <code>PATH</code>, that holds the streams
+          open at the plugin's MCP URL. The stream sends a heartbeat at least every two minutes; the
+          helper reconnects after a drop or after three silent heartbeats, waiting longer after each
+          failure in a row, and resumes from its last position, so no firing is skipped. A firing
+          the stream sends counts as delivered. When the session is idle, the plugin submits one
+          prompt naming the firing, such as
+          <code
+            >Watch new mail fired (firing …); ask Omnesis about it with ask_omnesis firingId=…</code
+          >, and Claude asks Answer about it as for any firing. A firing the session was already
+          told about is never put to it again. The plugin always brings a firing back to the session
+          that created the watch: it does not start a new session for a watch whose
+          <code>prefer</code> is <code>fresh_run</code>.
+        </p>
+        <p>
+          A watch's firings come back to the session that created it, and to no other session. While
+          that session is closed, its firings wait. Resuming the session, even after a restart,
+          reopens its streams where they stopped and puts every firing it missed in one prompt. A
+          firing whose stream stays closed for 10 minutes is brought to you instead, once, through
+          the same notification as a firing with nowhere to go; resuming the session later still
+          delivers it. The plugin forgets a session nobody used for 30 days; its watches' firings
+          then come to you this way.
+        </p>
+        <h3 id="watch-hooks">Delivering a watch to a URL</h3>
+        <p>
+          A watch an agent keeps over MCP can also have a hook of its own, which takes its firings
+          before any other route. On the watch's page, under <strong>Delivery</strong>, choose
+          <strong>Deliver to a URL</strong> and one of two formats: a signed webhook, or a Claude
+          scheduled task. A watch has at most one hook; <strong>Remove</strong> returns its firings
+          to the routes above, and removing the watch removes its hook within a minute.
+        </p>
+        <p>
+          A <strong>signed webhook</strong> is an address you type. Each firing is a POST of the
+          same <code>omnesis.watch.fired</code> event an agent's webhook receives, signed with the
+          Standard Webhooks scheme. Because you typed the address, it may be a private or Tailscale
+          one, and plain HTTP is accepted when the address is not public. Omnesis makes the signing
+          secret, a <code>whsec_</code> value, and shows it once, when the hook is saved;
+          <strong>New secret</strong> replaces it, and the previous secret keeps signing beside the
+          new one for a day.
+        </p>
+        <p>
+          To check a delivery, the receiver takes the base64 after <code>whsec_</code> as the key,
+          computes HMAC-SHA256 over <code>webhook-id</code>, a full stop,
+          <code>webhook-timestamp</code>, a full stop and the raw request body, and compares the
+          base64 result with each <code>v1,</code> value in the space-separated
+          <code>webhook-signature</code> header. It should also refuse a timestamp more than a few
+          minutes old. The Standard Webhooks libraries do all of this.
+        </p>
+        <p>
+          A <strong>Claude scheduled task</strong> is fired through its API trigger. In Claude, add
+          an API trigger to the task and copy its address, which has the form
+          <code>https://api.anthropic.com/v1/claude_code/routines/trig_…/fire</code>, and its token.
+          Paste both on the watch's page; only that exact form of address is accepted, and the token
+          is never shown again once saved. Give the task the Omnesis connector, and choose the
+          <strong>connection that may ask Omnesis about each firing</strong>: by default the watch's
+          own, or another connection you have, such as the one the task uses. Each firing sends the
+          task a message that names the watch, its label and purpose, and the firing's id, and asks
+          it to call <code>ask_omnesis</code> with that <code>firingId</code>. Nothing the watch saw
+          is in the message; the answer is reviewed and recorded like any other answer about a
+          firing, and only that connection may ask about the watch's firings beside the watch's own.
+          The answer follows the watch's access level, not the asking connection's.
+        </p>
+        <p>
+          An agent may name a Claude task itself, with <code>deliverTo</code> in
+          <code>create_watch</code>. Such a watch always waits for your approval, whatever the
+          access level's watch setting: the approval names the task by its trigger id, never its
+          token, and <strong>Approve watch and task</strong> confirms the task with the connection
+          that may ask about its firings: the one you choose in the portal, or on a phone the
+          watch's own connection. An app that does not show the task approves the watch alone and
+          leaves the task waiting until you confirm it on the watch's page; until then the task
+          receives nothing.
+        </p>
+        <p>
+          <strong>Send test</strong> under the hook sends one test at once and says whether it was
+          accepted, even to a suspended hook. A signed hook receives an event marked
+          <code>test: true</code>; a task receives a message that says it is a test and names no
+          firing. Tests of one watch are at least ten seconds apart.
+        </p>
+        <p>
+          A signed hook is tried up to eight times over about a day, waiting longer after each
+          failure and honouring a <code>Retry-After</code> within bounds, and a firing it accepts
+          with a 2xx status counts as handled. A task is tried again only when Anthropic answers
+          <code>429</code> or when the request never left the gateway, because any other failure may
+          already have started it; otherwise Omnesis gives up on that firing and tells you. A task's
+          firing counts as handled once the allowed connection asks about it. An answer of
+          <code>410</code> or <code>413</code> ends a delivery at once. A hook that has failed for a
+          whole day is suspended and Omnesis notifies you once. While it is suspended, what it still
+          held is given up on and new firings take the watch's next route; saving it again resumes
+          it. While Watches is off in Omnesis Lab, nothing is sent to a watch's hook and it cannot
+          be set, confirmed or tested.
+        </p>
+        <p>
+          The gateway speaks both the published extension
+          (<code>io.modelcontextprotocol/events</code>) and the earlier form ChatGPT implements, and
+          picks the one each request declares. The agent needs to reach the gateway's MCP address
+          from the internet, so connect it through your Omnesis account's public address. The
+          webhooks go outward from the gateway and need no extra setup.
+        </p>
+        <p>
+          <strong>Audit → Watches</strong> shows the webhooks each agent registered and a timeline
+          of its watch calls and of each event the gateway sent, with whether the agent's endpoint
+          accepted it, which firings an agent handled, and which ones you were told about. A
+          question an agent asks about a firing appears under <strong>Audit → Answer</strong>, named
+          after that agent.
+        </p>
+        <p>
+          Turning watches off on the connection's level, or removing its Answer access, holds its
+          watches: they stop firing and are kept. Once the level allows watches again, they resume
+          within a minute. Revoking the connection removes its watches within a minute, and each of
+          its webhooks receives a signed <code>terminated</code> message where the dialect supports
+          one.
+        </p>
+
         <h3 id="watch-observing">Observing and debugging</h3>
         <div class="table-wrap">
           <table>

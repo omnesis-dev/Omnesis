@@ -676,6 +676,7 @@ private fun SubscriptionApprovalRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            PrivacyChip(privacyWatchDecisionDisplay(privacyWatchDecision(approval)))
         }
         Icon(
             Icons.AutoMirrored.Outlined.KeyboardArrowRight,

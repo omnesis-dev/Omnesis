@@ -120,6 +120,12 @@ public struct PrivacySubscriptionApprovalSummary: Decodable, Equatable, Identifi
     public let createdAt: Int64
     public let expiresAt: Int64
     public let resolvedAt: Int64?
+    /// Who decided the request; nil while it waits, from a gateway that
+    /// predates it, and for a decider this build does not know.
+    public let resolvedBy: PrivacySubscriptionResolver?
+    /// Whether the privacy policy reviewed the request. False from a gateway
+    /// that predates it.
+    public let reviewed: Bool
 
     public init(
         id: String,
@@ -132,7 +138,9 @@ public struct PrivacySubscriptionApprovalSummary: Decodable, Equatable, Identifi
         revision: Int,
         createdAt: Int64,
         expiresAt: Int64,
-        resolvedAt: Int64?
+        resolvedAt: Int64?,
+        resolvedBy: PrivacySubscriptionResolver? = nil,
+        reviewed: Bool = false
     ) {
         self.id = id
         self.subscriptionId = subscriptionId
@@ -145,6 +153,30 @@ public struct PrivacySubscriptionApprovalSummary: Decodable, Equatable, Identifi
         self.createdAt = createdAt
         self.expiresAt = expiresAt
         self.resolvedAt = resolvedAt
+        self.resolvedBy = resolvedBy
+        self.reviewed = reviewed
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, subscriptionId, workflowHandle, integration, status, interpretedCondition
+        case revisionId, revision, createdAt, expiresAt, resolvedAt, resolvedBy, reviewed
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        subscriptionId = try values.decode(String.self, forKey: .subscriptionId)
+        workflowHandle = try values.decode(String.self, forKey: .workflowHandle)
+        integration = try values.decode(PrivacyExternalAgent.self, forKey: .integration)
+        status = try values.decode(String.self, forKey: .status)
+        interpretedCondition = try values.decode(PrivacyInterpretedCondition.self, forKey: .interpretedCondition)
+        revisionId = try values.decode(String.self, forKey: .revisionId)
+        revision = try values.decode(Int.self, forKey: .revision)
+        createdAt = try values.decode(Int64.self, forKey: .createdAt)
+        expiresAt = try values.decode(Int64.self, forKey: .expiresAt)
+        resolvedAt = try values.decodeIfPresent(Int64.self, forKey: .resolvedAt)
+        resolvedBy = try values.decodeIfPresent(PrivacySubscriptionResolver.self, forKey: .resolvedBy)
+        reviewed = try (values.decodeIfPresent(Bool.self, forKey: .reviewed)) ?? false
     }
 }
 
@@ -157,8 +189,11 @@ public struct PrivacySubscriptionApprovalDetail: Decodable, Equatable, Identifia
     public let interpretedCondition: PrivacyInterpretedCondition
     public let interpretation: PrivacyInterpretedCondition
     public let workflowId: String
-    public let integrationDeviceId: String
-    public let integrationDevice: PrivacySubscriptionIntegrationDevice
+    /// The paired agent device that owns the watch; nil when a connected app owns it.
+    public let integrationDeviceId: String?
+    public let integrationDevice: PrivacySubscriptionIntegrationDevice?
+    /// The connected app (an MCP access grant) that owns the watch; nil for a device.
+    public let connection: PrivacySubscriptionConnection?
     public let workflow: PrivacySubscriptionWorkflow
     public let revisionId: String
     public let revision: Int
@@ -169,6 +204,20 @@ public struct PrivacySubscriptionApprovalDetail: Decodable, Equatable, Identifia
     public let reaction: PrivacySubscriptionReaction
     public let categories: [String]
     public let policyRevision: String
+    /// The privacy policy's review of this watch, the same record an Answer
+    /// exchange carries. Nil when no review ran, and from a gateway that
+    /// predates it.
+    public let privacyReview: PrivacyReviewRecord?
+    /// Who decided the request. Nil while it waits, once it expired
+    /// undecided, from a gateway that predates it, and for a decider this
+    /// build does not know.
+    public let resolvedBy: PrivacySubscriptionResolver?
+    /// The Claude task the agent named as the watch's destination. Nil when
+    /// it named none, and from a gateway that predates it.
+    public let deliverTo: PrivacyWatchTaskDestination?
+    /// What a connected app's watch says to do when it fires. Nil when its
+    /// agent saved none, and from a gateway that predates them.
+    public let instructions: PrivacyWatchInstructions?
 
     public init(
         id: String,
@@ -179,8 +228,9 @@ public struct PrivacySubscriptionApprovalDetail: Decodable, Equatable, Identifia
         interpretedCondition: PrivacyInterpretedCondition,
         interpretation: PrivacyInterpretedCondition,
         workflowId: String,
-        integrationDeviceId: String,
-        integrationDevice: PrivacySubscriptionIntegrationDevice,
+        integrationDeviceId: String?,
+        integrationDevice: PrivacySubscriptionIntegrationDevice?,
+        connection: PrivacySubscriptionConnection? = nil,
         workflow: PrivacySubscriptionWorkflow,
         revisionId: String,
         revision: Int,
@@ -190,7 +240,11 @@ public struct PrivacySubscriptionApprovalDetail: Decodable, Equatable, Identifia
         condition: PrivacySubscriptionCondition,
         reaction: PrivacySubscriptionReaction,
         categories: [String],
-        policyRevision: String
+        policyRevision: String,
+        privacyReview: PrivacyReviewRecord? = nil,
+        resolvedBy: PrivacySubscriptionResolver? = nil,
+        deliverTo: PrivacyWatchTaskDestination? = nil,
+        instructions: PrivacyWatchInstructions? = nil
     ) {
         self.id = id
         self.subscriptionId = subscriptionId
@@ -202,6 +256,7 @@ public struct PrivacySubscriptionApprovalDetail: Decodable, Equatable, Identifia
         self.workflowId = workflowId
         self.integrationDeviceId = integrationDeviceId
         self.integrationDevice = integrationDevice
+        self.connection = connection
         self.workflow = workflow
         self.revisionId = revisionId
         self.revision = revision
@@ -212,6 +267,31 @@ public struct PrivacySubscriptionApprovalDetail: Decodable, Equatable, Identifia
         self.reaction = reaction
         self.categories = categories
         self.policyRevision = policyRevision
+        self.privacyReview = privacyReview
+        self.resolvedBy = resolvedBy
+        self.deliverTo = deliverTo
+        self.instructions = instructions
+    }
+}
+
+/// Who decided a watch request: the privacy `policy`, the `owner` from a
+/// paired device or the portal, or the `operator` for a watch the owner wrote.
+public enum PrivacySubscriptionResolver: String, Decodable, Equatable, Sendable {
+    case policy
+    case owner
+    case `operator`
+}
+
+extension KeyedDecodingContainer {
+    /// A decider this build does not know reads as undecided rather than
+    /// failing the whole request: the approval detail decodes `resolvedBy`
+    /// through this overload, which is more specific than the generic one.
+    func decodeIfPresent(
+        _: PrivacySubscriptionResolver.Type,
+        forKey key: Key
+    ) throws
+        -> PrivacySubscriptionResolver? {
+        try decodeIfPresent(String.self, forKey: key).flatMap(PrivacySubscriptionResolver.init(rawValue:))
     }
 }
 
@@ -224,6 +304,16 @@ public struct PrivacySubscriptionIntegrationDevice: Decodable, Equatable, Sendab
         self.id = id
         self.name = name
         self.kind = kind
+    }
+}
+
+public struct PrivacySubscriptionConnection: Decodable, Equatable, Sendable {
+    public let grantId: String
+    public let name: String
+
+    public init(grantId: String, name: String) {
+        self.grantId = grantId
+        self.name = name
     }
 }
 
@@ -388,6 +478,100 @@ func canRevokePrivacySubscription(_ status: String) -> Bool {
 }
 
 // MARK: - How a record reads
+
+/// What became of a watch request, as its detail screen and list row state it.
+enum PrivacyWatchDecision: Equatable, Sendable {
+    case policyAllowed
+    case policyAsked
+    case policyRefused
+    case ownerApproved
+    case ownerDeclined
+    /// Approved or denied with no recorded decider: the outcome is known, who
+    /// made it is not, so neither the owner nor the policy is named.
+    case approved
+    case notAllowed
+    case waiting
+    case expired
+    /// A status this app does not know how to read.
+    case unknown
+}
+
+/// Who decided a watch request, and which way. A pending request the privacy
+/// policy reviewed is one it brought to the owner; one with no review waits
+/// on the owner alone. The owner and the operator are the same person to the
+/// app, so either reads as "you".
+func privacyWatchDecision(
+    status: String,
+    resolvedBy: PrivacySubscriptionResolver?,
+    reviewed: Bool
+)
+    -> PrivacyWatchDecision {
+    switch status {
+    case "pending":
+        reviewed ? .policyAsked : .waiting
+    case "approved":
+        switch resolvedBy {
+        case .policy: .policyAllowed
+        case .owner, .operator: .ownerApproved
+        case nil: .approved
+        }
+    case "denied":
+        switch resolvedBy {
+        case .policy: .policyRefused
+        case .owner, .operator: .ownerDeclined
+        case nil: .notAllowed
+        }
+    case "expired":
+        .expired
+    default:
+        .unknown
+    }
+}
+
+func privacyWatchDecision(_ detail: PrivacySubscriptionApprovalDetail) -> PrivacyWatchDecision {
+    privacyWatchDecision(
+        status: detail.status,
+        resolvedBy: detail.resolvedBy,
+        reviewed: detail.privacyReview != nil
+    )
+}
+
+/// The same reading from a list row, which says whether a review is stored
+/// without carrying it.
+func privacyWatchDecision(_ summary: PrivacySubscriptionApprovalSummary) -> PrivacyWatchDecision {
+    privacyWatchDecision(status: summary.status, resolvedBy: summary.resolvedBy, reviewed: summary.reviewed)
+}
+
+/// The outcome line's words and tone. Green when the watch may run, amber
+/// when it waits on the owner or was refused, grey once it lapsed or when the
+/// status cannot be read.
+func privacyWatchDecisionDisplay(_ decision: PrivacyWatchDecision) -> PrivacyOutcomeDisplay {
+    switch decision {
+    case .policyAllowed: PrivacyOutcomeDisplay(tone: .released, label: "Allowed by your privacy policy")
+    case .policyAsked: PrivacyOutcomeDisplay(tone: .review, label: "Your privacy policy asks you")
+    case .policyRefused: PrivacyOutcomeDisplay(tone: .kept, label: "Refused by your privacy policy")
+    case .ownerApproved: PrivacyOutcomeDisplay(tone: .released, label: "You approved")
+    case .ownerDeclined: PrivacyOutcomeDisplay(tone: .kept, label: "You declined")
+    case .approved: PrivacyOutcomeDisplay(tone: .released, label: "Approved")
+    case .notAllowed: PrivacyOutcomeDisplay(tone: .kept, label: "Not allowed")
+    case .waiting: PrivacyOutcomeDisplay(tone: .review, label: "Waiting for you")
+    case .expired: PrivacyOutcomeDisplay(tone: .waiting, label: "Expired without a decision")
+    case .unknown: PrivacyOutcomeDisplay(tone: .waiting, label: "Status not recognised")
+    }
+}
+
+/// The sentence beneath the outcome when the outcome alone does not explain
+/// itself: a status this app cannot read.
+func privacyWatchDecisionNote(_ decision: PrivacyWatchDecision) -> String? {
+    decision == .unknown ? "This gateway reported a status this app can't read." : nil
+}
+
+/// The request's headline. A revision past the first is the agent asking to
+/// change a watch it already has, not asking for a new one.
+func privacyWatchRequestTitle(integration: PrivacyExternalAgent, revision: Int) -> String {
+    let name = externalAgentNarrativeName(integration)
+    return revision > 1 ? "\(name) asked to change a watch" : "\(name) asked for a watch"
+}
 
 /// Where a subscription record stands, as a person reads it.
 func subscriptionStatusLabel(_ status: String) -> String {

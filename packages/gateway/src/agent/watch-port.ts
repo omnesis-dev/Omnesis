@@ -236,6 +236,9 @@ export function createGatewayWatchPort(opts: CreateGatewayWatchPortOpts): WatchP
     if (delivery?.kind === "agent-wake") {
       return `${watch.name} wakes ${delivery.integration} when it fires; rewriting it here would repoint a delivery that integration asked for`;
     }
+    if (delivery?.kind === "mcp-event") {
+      return `${watch.name} tells a connected app when it fires; rewriting it here would repoint a delivery that app asked for`;
+    }
     return `${watch.name} records its firings without notifying anyone; rewriting it here would attach a notification nobody asked for`;
   }
 

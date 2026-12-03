@@ -103,6 +103,18 @@ describe("notification messages", () => {
     });
   });
 
+  test("a notification about a watch itself names no firing", () => {
+    const parsed = notificationMessageSchema.parse({
+      kind: "watch",
+      title: "A new watch has nowhere to go",
+      body: "Open it to see its route.",
+      data: { watchId: "watch_orders" },
+      collapseId: "watch-route:watch_orders",
+    });
+    expect(notificationTargetId(parsed)).toBe("watch_orders");
+    expect(notificationRoute(parsed)).toEqual({ kind: "watch", watchId: "watch_orders" });
+  });
+
   test("claim context is optional for older rows and bounded when present", () => {
     const base = {
       id: "11111111-1111-4111-8111-111111111111",

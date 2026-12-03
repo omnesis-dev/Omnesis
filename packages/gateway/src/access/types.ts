@@ -4,6 +4,14 @@
 export const MCP_ACCESS_SCOPE = "omnesis:access";
 
 export type AccessCapability = "direct" | "answer" | "notes";
+/**
+ * Whether an Answer rule lets its connections keep watches, and who approves
+ * each watch: `off` keeps none, `ask` waits for the owner, `policy` is
+ * approved by the privacy policy. Non-Answer rules are always `off`.
+ */
+export type WatchApprovalMode = "off" | "policy" | "ask";
+/** The capability an MCP tool invocation is audited under: an access capability, or a watch tool. */
+export type McpAuditCapability = AccessCapability | "watches";
 export type AccessSourceMode = "all" | "allowlist" | "denylist";
 export type AnswerReleaseMode = "reviewed" | "unreviewed";
 export type McpInvocationAuditOutcome = "ok" | "refused" | "cancelled" | "timed_out" | "failed";
@@ -18,6 +26,8 @@ export interface AccessGrantCapability {
   releaseMode: AnswerReleaseMode | null;
   policyFamilyId: string | null;
   policyRevision: string | null;
+  /** Watches on an Answer rule; always `off` for Direct and Notes. */
+  watches: WatchApprovalMode;
   /** Legacy display alias; new writes use the tagged release fields above. */
   privacyPolicy: string | null;
 }
@@ -31,6 +41,8 @@ export type AccessGrantRuleInput =
       capability: "answer";
       sources: { mode: AccessSourceMode; sourceIds: string[] };
       release: { mode: "reviewed"; policyFamilyId: string } | { mode: "unreviewed" };
+      /** Absent means `off`. */
+      watches?: WatchApprovalMode;
     };
 
 export interface AccessPrincipal {
@@ -95,6 +107,24 @@ export interface AccessAuditListInput {
 }
 
 /** Non-corpus metadata recorded for one authenticated MCP tool invocation. */
+/**
+ * What a watch call was about, for the owner's Audit page: ids and flags the
+ * call itself named or produced, never its arguments or results.
+ */
+export interface McpToolInvocationSubject {
+  watchId?: string;
+  /** The webhook an `events/*` call registered or removed. */
+  webhookId?: string;
+  /** A webhook registered for every watch of the connection rather than one. */
+  allWatches?: boolean;
+  /** What `update_watch` asked for. */
+  paused?: boolean;
+  /** `update_watch` asked the user to change the watch's instructions. */
+  instructionsChange?: boolean;
+  /** `create_watch` answered while the compile was still running. */
+  compiling?: boolean;
+}
+
 export interface McpToolInvocationAuditInput {
   accessTokenId: string;
   principalId: string;
@@ -102,13 +132,14 @@ export interface McpToolInvocationAuditInput {
   grantRevision: number;
   credentialId: string;
   oauthClientId: string;
-  capability: AccessCapability;
+  capability: McpAuditCapability;
   tool: string;
   outcome: McpInvocationAuditOutcome;
   requestId: string;
   sourceMode: AccessSourceMode;
   /** Successful corpus results must still be authorized at their egress boundary. */
   requireActiveAuthority: boolean;
+  subject?: McpToolInvocationSubject;
   /**
    * The agent host caller a bound connection's call was authorized for. Its
    * grants are fenced at egress beside the connection's own: a grant revoked,

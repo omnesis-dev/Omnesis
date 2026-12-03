@@ -5,6 +5,8 @@ Connects Claude Code to your own Omnesis gateway and teaches Claude how to use i
 - **One MCP server.** The plugin declares an HTTP MCP server named `omnesis`. When you enable the plugin, Claude Code asks for its **MCP URL**: the HTTPS address ending in `/mcp` shown under **Settings → Access → Connect an agent** in your Omnesis portal. Claude Code then signs in with OAuth; the plugin stores no gateway credential.
 - **Three skills.** `omnesis` covers privacy-reviewed Answer and Notes capture, `omnesis-direct` covers the raw read-only Direct tools, and `connect-omnesis` walks through setup and repair. Which tools appear depends on the access level you approve for the connection in Omnesis.
 
+Waking a session when one of its Omnesis watches fires is a separate, experimental plugin, [`omnesis-watches`](../omnesis-watches/README.md), for gateways with Omnesis Lab Watches turned on.
+
 ## Install
 
 ```text

@@ -12,7 +12,8 @@ internal sealed interface NotificationTarget {
     data class AgentConversation(val conversationId: String) : NotificationTarget
     data class PrivacyApproval(val approvalId: String) : NotificationTarget
     data object AccessAuthorization : NotificationTarget
-    data class WatchFiring(val watchId: String, val firingKey: String) : NotificationTarget
+    /** A watch, opened at one firing when [firingKey] names it, else as a whole. */
+    data class WatchFiring(val watchId: String, val firingKey: String?) : NotificationTarget
     data class SourcePermission(val sourceId: String) : NotificationTarget
     data class RemoteSourcePermission(
         val sourceId: String,
@@ -105,9 +106,11 @@ internal fun notificationAction(
                     notification.kind,
                     NotificationTarget.AgentConversation(conversationId),
                 )
-            } else if (watchId != null && firingKey != null && validNotificationId(watchId) &&
-                validOpaqueTarget(firingKey)
+            } else if (watchId != null && validNotificationId(watchId) &&
+                (firingKey == null || validOpaqueTarget(firingKey))
             ) {
+                // A notification about the watch itself, such as one that has
+                // nowhere to deliver its firings, names no firing.
                 ClaimedPushAction(
                     notification.kind,
                     NotificationTarget.WatchFiring(watchId, firingKey),
