@@ -101,6 +101,25 @@ class VoiceNoteDeliveryTest {
         assertTrue(folder.listFiles().orEmpty().isEmpty())
     }
 
+    /**
+     * The capture drains the backlog, and so sweeps the folder, before it adopts its
+     * recording. A recording this process made must survive that sweep even when its
+     * timestamp reads earlier than the repository: filesystem clocks are coarser than the
+     * wall clock, and the wall clock can step back.
+     */
+    @Test
+    fun a_recording_stamped_before_the_repository_survives_the_captures_own_sweep() = runTest {
+        val repo = repo()
+        val audio = recording().apply { assertTrue(file.setLastModified(NOW.toEpochMilli() - 1)) }
+        server.enqueue(accepted())
+
+        assertEquals(CaptureOutcome.Posted, repo.capture("", "android-app", audio))
+
+        val request = server.takeRequest()
+        assertEquals("/notes/voice", request.path)
+        assertTrue(request.body.readUtf8().contains(AUDIO))
+    }
+
     @Test
     fun a_gateway_that_will_not_transcribe_gets_the_phones_transcript_as_a_plain_note() = runTest {
         server.enqueue(refusal(409, "DICTATION_DISABLED"))
