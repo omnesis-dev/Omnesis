@@ -3283,10 +3283,10 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           declares Events support in its requests, or that Omnesis recognises as delivering Events
           without declaring them (ChatGPT does this), then gets six tools:
           <code>create_watch</code> (one sentence describing what to watch for, and optionally the
-          purpose it is for), <code>list_watches</code>, <code>get_watch</code>,
-          <code>update_watch</code> (pause or resume), <code>delete_watch</code> and
-          <code>test_watch_route</code>. It sees and changes only the watches its own connection
-          created.
+          purpose it is for and what to do when it fires), <code>list_watches</code>,
+          <code>get_watch</code>, <code>update_watch</code> (pause or resume, or change what to do
+          when it fires), <code>delete_watch</code> and <code>test_watch_route</code>. It sees and
+          changes only the watches its own connection created.
         </p>
         <p>
           Turning a sentence into a watch runs the model assigned to the background agent, so assign
@@ -3313,6 +3313,22 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           agent-wake daily limits.
         </p>
         <p>
+          With <code>create_watch</code>, an agent can also save <code>instructions</code>, at most
+          2,000 characters saying what it will do when the watch fires, and <code>prefer</code>:
+          <code>same_conversation</code> to continue the conversation that made the watch, or
+          <code>fresh_run</code> to start a new one. They are the agent's own words. The reviewer
+          reads them with the condition and the purpose, and the watch's approval, in the portal and
+          on a phone, quotes them. <code>get_watch</code> and <code>list_watches</code> return them.
+        </p>
+        <p>
+          When the agent changes them with <code>update_watch</code>, the change waits for you: you
+          get a notification, and the watch's page shows the current version and the change, with
+          <strong>Approve change</strong> and <strong>Keep current</strong>. Until you approve, the
+          watch keeps firing with the version you approved, and <code>get_watch</code> shows the
+          change as waiting. Approving replaces the current version; keeping it drops the change.
+          The change is decided on the watch's page in the portal.
+        </p>
+        <p>
           To be woken, the agent registers a webhook with <code>events/subscribe</code>, or holds a
           push stream open with <code>events/stream</code> (see
           <a href="#watch-claude-code">Watches in Claude Code</a>). A webhook is an HTTPS URL and a
@@ -3328,9 +3344,13 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           the connection's webhooks, signed with the Standard Webhooks scheme and retried for up to
           15 minutes. A webhook that keeps failing for a day is suspended until the agent subscribes
           again. The event carries the watch's id, the firing's id, when it fired, the condition the
-          agent wrote and how many items matched; it never carries anything from your data. To learn
-          what happened, the agent calls <code>ask_omnesis</code> with the <code>firingId</code>.
-          That answer is reviewed under the agent's own Answer rule and recorded like any other.
+          agent wrote, how many items matched and the approved <code>prefer</code>, when there is
+          one; it never carries anything from your data, nor the instructions. To learn what
+          happened, the agent calls <code>ask_omnesis</code> with the <code>firingId</code>. That
+          answer is reviewed under the agent's own Answer rule and recorded like any other, and
+          comes with the watch's purpose and its approved instructions and <code>prefer</code>. Only
+          a caller allowed to ask about the firing gets them: to another connection, or to another
+          agent of the same host, the firing does not exist.
         </p>
         <p>
           A connection bound to an agent host carries many agents, and its watches follow each
@@ -3431,7 +3451,9 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           <code
             >Watch new mail fired (firing …); ask Omnesis about it with ask_omnesis firingId=…</code
           >, and Claude asks Answer about it as for any firing. A firing the session was already
-          told about is never put to it again.
+          told about is never put to it again. The plugin always brings a firing back to the session
+          that created the watch: it does not start a new session for a watch whose
+          <code>prefer</code> is <code>fresh_run</code>.
         </p>
         <p>
           A watch's firings come back to the session that created it, and to no other session. While
