@@ -34,6 +34,7 @@ import {
   subscriptionIntegrationName,
   subscriptionSummary,
 } from "./vocabulary.js";
+import { ApprovalInstructions } from "./watch-instructions.js";
 
 /**
  * Resolves a watch request, and treats a failed POST as undecided unless one
@@ -163,6 +164,7 @@ export function SubscriptionApprovalDetail({
       onAskGrantId=${pending ? onAskGrantId : null}
       busy=${!!busy}
     />
+    <${ApprovalInstructions} instructions=${approval.instructions} />
     <${WatchReviewSpine} approval=${approval} actions=${actions} error=${error} />
     <dl class="privacy-meta-grid watch-review-facts">
       <div><dt>Workflow handle</dt><dd><code>${shortId(approval.workflowHandle)}</code></dd></div>

@@ -1242,6 +1242,25 @@ export const removeWatchHook = (watchId) => request("DELETE", watchHookPath(watc
 /** Send one test through a watch's hook and say whether it was accepted. */
 export const testWatchHook = (watchId) => request("POST", watchHookPath(watchId, "/test"));
 
+const watchInstructionsPath = (watchId, suffix = "") =>
+  `/admin/watch/watches/${encodeURIComponent(watchId)}/instructions${suffix}`;
+
+/**
+ * What a connection's watch says to do when it fires:
+ * `{ instructions, prefer, change }`, `change` the version its agent asked
+ * for since, waiting for the owner, or null. 404 for a watch no connection keeps.
+ */
+export const getWatchInstructions = (watchId) =>
+  request("GET", watchInstructionsPath(watchId), { cache: "no-store" });
+
+/**
+ * Decide the change that waits: `approve` makes it the watch's instructions,
+ * `keep` leaves the current ones. Names the change read, so a newer one is
+ * never decided unseen.
+ */
+export const decideWatchInstructions = (watchId, changeId, decision) =>
+  request("POST", watchInstructionsPath(watchId, "/decide"), { body: { changeId, decision } });
+
 /** Clear a person's default, so a host agent no grant names gets nothing again. */
 export const clearHostAgentDefault = (connectionId, person) =>
   request("DELETE", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-agent-default`, {

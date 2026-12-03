@@ -20988,6 +20988,45 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
 .watch-hook-secret { display: grid; gap: 8px; justify-items: start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-secondary); }
 .watch-hook-secret p { margin: 0; }
 .watch-hook-secret .copy-block { justify-self: stretch; }
+/* What a connection's watch says to do when it fires, and a change that waits. */
+.watch-instructions {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--border-light);
+  font-size: 13px;
+}
+.watch-instructions-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.watch-instructions-head h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.watch-instructions-version { display: grid; gap: 6px; }
+.watch-instructions-text {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--border);
+  background: var(--bg-secondary);
+  border-radius: 0 6px 6px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.watch-instructions-facts { margin: 0; color: var(--text-secondary); font-size: 12.5px; }
+.watch-instructions-change {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.watch-instructions--approval {
+  max-width: 640px;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-secondary);
+}
+.watch-instructions--approval h2 { margin: 0; font-size: 14px; }
+.watch-instructions--approval .watch-instructions-text { background: var(--bg-primary); }
 .watch-approval-destination {
   display: grid;
   gap: 8px;

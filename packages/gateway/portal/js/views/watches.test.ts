@@ -509,6 +509,24 @@ describe("subscription privacy surfaces", () => {
     expect(nodes.some((node) => node.tag === "button" && node.text === "Approve watch and task")).toBe(true);
   });
 
+  test("quotes the instructions the agent saved and the start it asks for, and nothing without them", () => {
+    const render = (instructions?: unknown) =>
+      expandToHostNodes(SubscriptionApprovalDetail({
+        approval: { ...SUBSCRIPTION_APPROVAL, ...(instructions ? { instructions } : {}) },
+        busy: null,
+        error: null,
+        onApprove: vi.fn(),
+        onDeny: vi.fn(),
+      }));
+    const nodes = render({ instructions: "File the fictional invoice under Bills.", prefer: "fresh_run" });
+    const quote = nodes.find((node) => node.tag === "blockquote");
+    expect(quote?.text).toBe("File the fictional invoice under Bills.");
+    const text = nodes.map((node) => node.text).join(" ").replace(/\s+/g, " ");
+    expect(text).toContain("What the agent will do when it fires");
+    expect(text).toContain("start a fresh run");
+    expect(render().some((node) => node.class.includes("watch-instructions"))).toBe(false);
+  });
+
   test("renders the live measurement under the interpreted condition", () => {
     const DAY_MS = 24 * 60 * 60 * 1000;
     const nodes = expandToHostNodes(SubscriptionApprovalDetail({

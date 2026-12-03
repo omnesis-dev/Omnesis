@@ -17,6 +17,7 @@ import { navigate } from "../../lib/router.js";
 import { subscriptionFiringHref } from "./vocabulary.js";
 import { formatPrivacyDate } from "../shared/privacy-vocabulary.js";
 import { WatchHookPanel } from "./watch-hook.js";
+import { WatchInstructionsPanel } from "./watch-instructions.js";
 
 /** One sentence naming where a watch's firings go. */
 export function watchRouteText(route) {
@@ -145,6 +146,7 @@ export function WatchDeliverySection({
         </div>`
       : null}
     ${watchId ? html`<${WatchHookPanel} watchId=${watchId} onChanged=${onHookChanged} />` : null}
+    ${watchId ? html`<${WatchInstructionsPanel} watchId=${watchId} />` : null}
     ${firings.length > 0
       ? html`<ul class="watch-delivery-firings">
           ${firings.map((firing) => {
