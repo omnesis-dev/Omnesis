@@ -66,12 +66,13 @@ try {
   await articleOne.goto("https://reader.example.com/article-one");
 
   await options.bringToFront();
-  await options.fill("#profile-label", "Personal");
   await options.fill("#gateway-url", "https://gateway.example.com");
   await options.fill("#pairing-code", "fictional-pairing-code");
+  await options.click("#pair-submit");
+  await options.fill("#profile-label", "Personal");
   await options.check("#capture-consent");
   console.log("Approve Chrome's HTTPS page-access dialog to continue the smoke test.");
-  await options.click("#pair-submit");
+  await options.click("#capture-start");
   await waitForPermission(options, true);
   await options.waitForFunction(() => document.querySelector("#paired")?.style.display === "block");
 
@@ -113,11 +114,12 @@ try {
     throw new Error("Unpair did not clear the credential and staged captures");
   }
 
-  await options.fill("#profile-label", "Personal");
   await options.fill("#gateway-url", "https://gateway.example.com");
   await options.fill("#pairing-code", "expired-code");
-  await options.check("#capture-consent");
   await options.click("#pair-submit");
+  await options.fill("#profile-label", "Personal");
+  await options.check("#capture-consent");
+  await options.click("#capture-start");
   await waitForPermission(options, true);
   await options.waitForFunction(() =>
     document.querySelector("#status")?.textContent?.includes("invalid or expired pairing code"),

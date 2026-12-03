@@ -38,9 +38,13 @@ describe("Codex runtime compatibility", () => {
     expect(isTestedCodexCliVersion("0.169.2")).toBe(false);
     expect(isSupportedCodexCliVersion("0.171.0")).toBe(true);
     expect(isSupportedCodexCliVersion("0.171.2")).toBe(true);
-    expect(isTestedCodexCliVersion("0.171.0")).toBe(true);
+    expect(isTestedCodexCliVersion("0.171.0")).toBe(false);
     expect(isTestedCodexCliVersion("0.171.2")).toBe(false);
-    expect(isSupportedCodexCliVersion("0.172.0")).toBe(false);
+    expect(isSupportedCodexCliVersion("0.172.0")).toBe(true);
+    expect(isSupportedCodexCliVersion("0.172.3")).toBe(true);
+    expect(isTestedCodexCliVersion("0.172.0")).toBe(true);
+    expect(isTestedCodexCliVersion("0.172.3")).toBe(false);
+    expect(isSupportedCodexCliVersion("0.173.0")).toBe(false);
     expect(isSupportedCodexCliVersion("0.170.0")).toBe(false);
     expect(isTestedCodexCliVersion("0.166.1")).toBe(false);
   });

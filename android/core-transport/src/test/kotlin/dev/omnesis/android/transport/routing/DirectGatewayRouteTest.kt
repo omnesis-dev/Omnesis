@@ -69,7 +69,7 @@ class DirectGatewayRouteTest {
         route.connected(InetSocketAddress("127.0.0.1", 1))
         assertEquals(GatewayConnectionPath.RECONNECTING, route.connectionPath.value)
         assertThrows(IllegalStateException::class.java) { route.updateCandidates(facts) }
-        assertThrows(IllegalStateException::class.java) { route.track(Socket()) }
+        assertThrows(SocketException::class.java) { route.track(Socket()) }
         route.release(socket)
         route.retire()
         for (bad in listOf("https://localhost", "https://127.0.0.1", "https://[fd00::1]", "https://-bad.example.test", "https://bad_.example.test", "https://" + "x".repeat(64) + ".example.test")) {

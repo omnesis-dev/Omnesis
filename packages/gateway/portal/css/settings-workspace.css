@@ -1,0 +1,13 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later
+ * Copyright (c) 2026 Adrien Conrath */
+/* Shared appearance and control roles preserve the established tabs and cards. */
+.settings-theme-control { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 12px; }
+.settings-theme-control select { background: var(--surface-input); color: var(--text-primary); border: 1px solid var(--border-control); border-radius: var(--radius-md); padding: 8px; font: inherit; }
+.settings-view > .config-tabs .config-tab { text-decoration: none; }
+.settings-view > .config-tabs .config-tab:hover { background: var(--surface-hover); }
+.settings-view > .config-tabs .config-tab.active { color: var(--text-primary); }
+.settings-view .config-search-label { width: min(420px, 100%); min-width: 0; }
+.settings-view .config-search-input { width: 100%; min-width: 0; border-color: var(--border-control); }
+@media (max-width: 700px) {
+  .settings-actions { flex-wrap: wrap; }
+}

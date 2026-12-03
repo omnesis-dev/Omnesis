@@ -2,35 +2,31 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * Schema migration runner anchored on `PRAGMA user_version`.
+ * Schema migration runner for `omnesis.db`.
  *
  * `runSchemaSetup` defines the live shape of the schema (idempotent
  * CREATE TABLE IF NOT EXISTS calls). Anything that needs to *transform*
  * existing rows or restructure existing tables — column renames,
- * back-fills, CHECK widenings, FK repairs — lives here as a numbered
- * migration step.
+ * back-fills, CHECK widenings, FK repairs — is a migration.
  *
- * Each step bumps `PRAGMA user_version` from N to N+1 inside one
- * transaction. The runner reads the live `user_version`, runs every
- * migration with `version > current` in order, and records each in
- * `schema_migrations` for descriptive history. Safe to call on every
- * boot — the runner is a no-op once the live version matches the head
- * of the list.
+ * Migrations come in two kinds, run in two phases:
  *
- * Retention policy (per docs/conventions.md): the list is **append-only,
- * contiguous, and kept permanently**. With multiple live users on differing
- * schema versions, an install several versions behind must upgrade cleanly
- * by replaying the full sequence, so a migration's slot is never removed.
- * When a step's data transform later becomes obsolete (superseded by an
- * admin recompute endpoint, or a source stops emitting the data it fixed),
- * it is reduced to a **tombstone** — a no-op `up` with a description that
- * records why — rather than deleted. That keeps the `user_version` chain
- * gap-free (a property the contiguity test enforces) and the policy literal.
+ * - **Numbered** ({@link MIGRATIONS}), closed at `LEGACY_SCHEMA_HEAD`. Each
+ *   step bumps `PRAGMA user_version` from N to N+1 inside one transaction and
+ *   is logged in `schema_migrations`. An install several versions behind
+ *   replays the rest of the chain in order, exactly as every earlier build
+ *   did. The list stays **append-closed, contiguous, and kept permanently**:
+ *   an obsolete step becomes a **tombstone** — a no-op `up` with a
+ *   description that records why — so the chain stays gap-free (a property
+ *   the contiguity test enforces).
+ * - **Keyed** (`KEYED_MIGRATIONS` in `keyed-migrations.ts`), every migration
+ *   after the chain. Once a database has run the whole chain its
+ *   `user_version` becomes `KEYED_SCHEMA_VERSION` for good, and each keyed
+ *   migration it has not recorded in `applied_migrations` runs in list order.
+ *   New migrations are keyed; see that module for the rules.
  *
- * The current head is `LATEST_SCHEMA_VERSION`. New migrations append an
- * entry with `version: LATEST_SCHEMA_VERSION + 1` and bump that constant.
- * A bump also obligates advancing the pinned migration-idempotency seed
- * (`migration-idempotency-seed.ts`) — see docs/conventions.md.
+ * Safe to call on every boot — the runner is a no-op once every migration is
+ * applied.
  */
 
 import { createHash, randomUUID } from "node:crypto";
@@ -170,13 +166,33 @@ import { indexDocumentsByIdAndType } from "./migration-216-documents-id-type-ind
 import { addStickyDeviceRevocation } from "./migration-217-sticky-revocation.js";
 import { indexPersonNameAliases } from "./migration-218-person-name-alias-index.js";
 import { addDeviceRetirement } from "./migration-222-device-retirement.js";
-import { LATEST_SCHEMA_VERSION } from "./schema-version.js";
+import {
+  createAppliedMigrationsTable,
+  cursorChangingKeys,
+  hasColumn,
+  KEYED_MIGRATIONS,
+  stampKeys,
+  tableExists,
+  type KeyedMigration,
+} from "./keyed-migrations.js";
+import { KEYED_SCHEMA_VERSION, LEGACY_SCHEMA_HEAD } from "./schema-version.js";
 import type { Db } from "./types.js";
 
-export { LATEST_SCHEMA_VERSION } from "./schema-version.js";
+export {
+  KEYED_SCHEMA_VERSION,
+  LATEST_SCHEMA_VERSION,
+  LEGACY_SCHEMA_HEAD,
+} from "./schema-version.js";
+export {
+  CURSOR_COMPAT_KEYS,
+  KEYED_MIGRATIONS,
+  MIGRATION_KEY_PATTERN,
+  type KeyedMigration,
+} from "./keyed-migrations.js";
 
 const log = createLogger("gateway:migrations");
 
+/** A step of the closed numbered chain. New migrations are {@link KeyedMigration}s. */
 export interface Migration {
   /** 1-indexed strictly-increasing version number. */
   readonly version: number;
@@ -5062,19 +5078,37 @@ export const MIGRATIONS: readonly Migration[] = [
 
 /**
  * The oldest schema version whose gateway can interpret a sync cursor written
- * by this build: the highest migration flagged
- * {@link Migration.invalidatesSourceCursors}. Every cursor write stamps it on
+ * by a build with these migrations. Every cursor write stamps it on
  * `sync_state.minimum_gateway_version`, and {@link runDowngradeCompatCheck}
- * in any older build resets only the sources stamped above its own head.
+ * in any build with numbered migrations only resets the sources stamped above
+ * its own numbered head.
  *
- * Deliberately not {@link LATEST_SCHEMA_VERSION}: most migrations leave
- * cursors alone, and stamping the head would make a downgrade across any of
- * them discard every source's sync position and resync each source from the
- * start.
+ * While no keyed migration changes cursors, it is the highest numbered
+ * migration flagged {@link Migration.invalidatesSourceCursors} — deliberately
+ * not the numbered head: most migrations leave cursors alone, and stamping the
+ * head would make a downgrade across any of them discard every source's sync
+ * position and resync each source from the start. Once a keyed migration
+ * changes cursors ({@link CURSOR_COMPAT_KEYS} is set), it is
+ * `KEYED_SCHEMA_VERSION`, so every build that predates keyed migrations
+ * resets those sources; keyed builds judge the same rows by
+ * `cursor_compat_keys` instead.
  */
-export const CURSOR_COMPAT_SCHEMA_VERSION: number = Math.max(
-  0,
-  ...MIGRATIONS.filter((m) => m.invalidatesSourceCursors === true).map((m) => m.version),
+export function cursorCompatSchemaVersion(
+  numbered: readonly Migration[],
+  keyed: readonly KeyedMigration[],
+): number {
+  return cursorChangingKeys(keyed) === ""
+    ? Math.max(
+        0,
+        ...numbered.filter((m) => m.invalidatesSourceCursors === true).map((m) => m.version),
+      )
+    : KEYED_SCHEMA_VERSION;
+}
+
+/** {@link cursorCompatSchemaVersion} of this build's migrations. */
+export const CURSOR_COMPAT_SCHEMA_VERSION: number = cursorCompatSchemaVersion(
+  MIGRATIONS,
+  KEYED_MIGRATIONS,
 );
 
 /**
@@ -5242,55 +5276,108 @@ function rebuildForSourceMembership(db: Db): void {
   }
 }
 
+/** The database's `PRAGMA user_version`. */
+function userVersion(db: Db): number {
+  return (
+    db.prepare<unknown[], { user_version: number }>("PRAGMA user_version").get()?.user_version ?? 0
+  );
+}
+
+/** The keys `applied_migrations` records, or none before the table exists. */
+export function appliedMigrationKeys(db: Db): Set<string> {
+  if (!tableExists(db, "applied_migrations")) return new Set();
+  return new Set(
+    db
+      .prepare<[], { key: string }>("SELECT key FROM applied_migrations")
+      .all()
+      .map((row) => row.key),
+  );
+}
+
+/**
+ * Clear each source's cursors and advance its wipe epochs, so the source
+ * resyncs and any in-flight sync from the previous binary loses its write
+ * authority whichever row it claimed. Documents already stored are not
+ * deleted; the resync tombstones what no longer exists.
+ */
+function resetSourceCursors(db: Db, sourceIds: readonly string[]): void {
+  const clearsKey = hasColumn(db, "sync_state", "cursor_compat_keys");
+  const clearCursor = db.prepare<[string]>(
+    `UPDATE sync_state SET cursor = '{}', minimum_gateway_version = 0${
+      clearsKey ? ", cursor_compat_keys = ''" : ""
+    } WHERE source_id = ?`,
+  );
+  const seedEpoch = db.prepare<[string]>(
+    "INSERT OR IGNORE INTO source_wipe_epoch (source_id, device_id, epoch) VALUES (?, '', 0)",
+  );
+  const bumpEpoch = db.prepare<[string]>(
+    "UPDATE source_wipe_epoch SET epoch = epoch + 1 WHERE source_id = ?",
+  );
+  db.transaction(() => {
+    for (const sourceId of sourceIds) {
+      clearCursor.run(sourceId);
+      seedEpoch.run(sourceId);
+      bumpEpoch.run(sourceId);
+    }
+  })();
+}
+
 /**
  * Detect and repair sources that are incompatible with a downgraded gateway
  * binary. Called by `createDatabase` between `runSchemaSetup` and
  * `runMigrations` — before any migrations run — so it sees the raw DB state
- * left by the previously-running (newer) binary.
+ * left by the previously-running binary.
  *
- * When `PRAGMA user_version` (the DB's schema version) is greater than
- * `LATEST_SCHEMA_VERSION` (this binary's highest known migration), the binary
- * is older than the DB. Each cursor row carries
- * `minimum_gateway_version`, the oldest schema version that can interpret its
- * cursor ({@link CURSOR_COMPAT_SCHEMA_VERSION} of the build that wrote it).
- * A source with any row stamped above this binary's head is incompatible: its
- * cursors are cleared and its wipe epochs bumped so in-flight syncs from the
- * previous binary are rejected. Documents already in the index are NOT
- * bulk-deleted; they are tombstoned as the fresh resync comes in.
+ * A database in keyed mode (`user_version` = {@link KEYED_SCHEMA_VERSION})
+ * was last opened by a build that knew some set of keyed migrations. Keys this
+ * build does not know mean that build was newer, or a fork; they are logged.
+ * Each cursor row carries `cursor_compat_keys`, every cursor-changing keyed
+ * migration known to the build that wrote it ({@link CURSOR_COMPAT_KEYS}). A
+ * source is reset when any of its rows names a key this build does not know;
+ * when a row carries a numbered stamp past the numbered head (a fork or an
+ * older release branch wrote it); or when a row names keys but its numbered
+ * stamp is not `KEYED_SCHEMA_VERSION`, which every build that knows a
+ * cursor-changing keyed migration writes: a build before keyed migrations
+ * rewrote that cursor and left the keys in place.
  *
- * Sources whose rows are stamped at or below `LATEST_SCHEMA_VERSION` are
- * untouched — the running binary can still resume from their cursors. Because
- * the stamp moves only when a migration changes how cursors are interpreted,
- * a downgrade across migrations that do not keeps every source's position.
+ * A numbered database past {@link LEGACY_SCHEMA_HEAD} was written by a build
+ * with numbered migrations this one does not have: a fork, or a release
+ * branch cut before keyed migrations. Each cursor row carries
+ * `minimum_gateway_version`, the oldest numbered schema that can interpret
+ * its cursor ({@link CURSOR_COMPAT_SCHEMA_VERSION} of the build that wrote
+ * it); a source with a row stamped above the numbered head is reset.
  *
- * Protection scope: activates for binaries at schema v29+ (the release
- * that added both this check and the `minimum_gateway_version` column). A
- * downgrade to a pre-v29 binary has no detection code on the old side and is
- * unprotected.
+ * A reset clears the source's cursors and bumps its wipe epochs; documents
+ * already in the store are not bulk-deleted. Every other source keeps its
+ * position, because both stamps move only when a migration changes how
+ * cursors are interpreted.
  *
+ * Builds before keyed migrations run their own numbered form of this check.
+ * They see a keyed database's `user_version` as newer than their head and
+ * reset exactly the rows stamped above it, which is every row a build that
+ * knows a cursor-changing keyed migration wrote (see
+ * {@link CURSOR_COMPAT_SCHEMA_VERSION}).
  */
-export function runDowngradeCompatCheck(db: Db, opts?: { log?: Logger }): void {
+export function runDowngradeCompatCheck(
+  db: Db,
+  opts?: { log?: Logger; keyed?: readonly KeyedMigration[]; legacyHead?: number },
+): void {
   const logger = opts?.log ?? log;
+  const legacyHead = opts?.legacyHead ?? LEGACY_SCHEMA_HEAD;
+  const dbVersion = userVersion(db);
 
-  const row = db.prepare<unknown[], { user_version: number }>("PRAGMA user_version").get();
-  const dbVersion = row?.user_version ?? 0;
+  if (dbVersion === KEYED_SCHEMA_VERSION) {
+    runKeyedDowngradeCheck(db, opts?.keyed ?? KEYED_MIGRATIONS, legacyHead, logger);
+    return;
+  }
+  // Newer than keyed mode: `runMigrations` refuses it, and nothing is touched.
+  if (dbVersion > KEYED_SCHEMA_VERSION || dbVersion <= legacyHead) return;
 
-  if (dbVersion <= LATEST_SCHEMA_VERSION) return;
-
-  // Binary is older than the DB — downgrade detected.
-  // Check whether the minimum_gateway_version column exists. It was added in
-  // migration 29 (the same release that introduced this check), so any
-  // binary carrying this code also carries the column migration. If somehow
-  // we're downgrading past a DB that pre-dates migration 29 (impossible in
-  // practice since this code only ships at v29+), log a warning and skip.
-  const cols = db
-    .prepare<[], { name: string }>("SELECT name FROM pragma_table_info('sync_state')")
-    .all()
-    .map((r) => r.name);
-  if (!cols.includes("minimum_gateway_version")) {
+  // A numbered database past this build's numbered head.
+  if (!hasColumn(db, "sync_state", "minimum_gateway_version")) {
     logger.warn(
-      `downgrade detected (DB schema v${dbVersion}, binary v${LATEST_SCHEMA_VERSION}) but ` +
-        `sync_state.minimum_gateway_version column is absent — per-source compatibility check ` +
+      `numbered schema v${dbVersion} is past this build's v${legacyHead}, but ` +
+        `sync_state.minimum_gateway_version is absent — per-source compatibility check ` +
         `skipped; consider resyncing sources manually if you encounter issues`,
     );
     return;
@@ -5301,161 +5388,146 @@ export function runDowngradeCompatCheck(db: Db, opts?: { log?: Logger }): void {
       `SELECT source_id, MAX(minimum_gateway_version) AS minimum_gateway_version
        FROM sync_state WHERE minimum_gateway_version > ? GROUP BY source_id`,
     )
-    .all(LATEST_SCHEMA_VERSION);
+    .all(legacyHead);
 
   if (incompatible.length === 0) {
     logger.info(
-      `downgrade detected (DB schema v${dbVersion}, binary v${LATEST_SCHEMA_VERSION}); ` +
+      `numbered schema v${dbVersion} is past this build's v${legacyHead}; ` +
         `all sources are compatible with this binary — no resets needed`,
     );
     return;
   }
 
-  const clearCursor = db.prepare<[string]>(
-    "UPDATE sync_state SET cursor = '{}', minimum_gateway_version = 0 WHERE source_id = ?",
+  resetSourceCursors(
+    db,
+    incompatible.map((row) => row.source_id),
   );
-  // Every cursor row's epoch advances, so any in-flight sync of the source
-  // loses its write authority whichever row it claimed.
-  const seedEpoch = db.prepare<[string]>(
-    "INSERT OR IGNORE INTO source_wipe_epoch (source_id, device_id, epoch) VALUES (?, '', 0)",
-  );
-  const bumpEpoch = db.prepare<[string]>(
-    "UPDATE source_wipe_epoch SET epoch = epoch + 1 WHERE source_id = ?",
-  );
-
-  db.transaction(() => {
-    for (const { source_id, minimum_gateway_version } of incompatible) {
-      clearCursor.run(source_id);
-      seedEpoch.run(source_id);
-      bumpEpoch.run(source_id);
-      logger.warn(
-        `downgrade: reset source ${source_id} (its cursor needs schema v${minimum_gateway_version}, ` +
-          `binary supports up to v${LATEST_SCHEMA_VERSION}) — it will resync automatically`,
-      );
-    }
-  })();
-
+  for (const { source_id, minimum_gateway_version } of incompatible) {
+    logger.warn(
+      `downgrade: reset source ${source_id} (its cursor needs schema v${minimum_gateway_version}, ` +
+        `binary supports up to v${legacyHead}) — it will resync automatically`,
+    );
+  }
   logger.warn(
-    `downgrade (DB schema v${dbVersion} → binary v${LATEST_SCHEMA_VERSION}): ` +
+    `downgrade (DB schema v${dbVersion} → binary v${legacyHead}): ` +
       `reset ${incompatible.length} source(s); they will resync automatically`,
   );
 }
 
-/** Content-free progress for startup observers. Committed means the version stamp is durable. */
+function runKeyedDowngradeCheck(
+  db: Db,
+  keyed: readonly KeyedMigration[],
+  legacyHead: number,
+  logger: Logger,
+): void {
+  const known = new Set(keyed.map((m) => m.key));
+  const unknown = [...appliedMigrationKeys(db)].filter((key) => !known.has(key)).sort();
+  if (unknown.length > 0) {
+    logger.warn(
+      `the database has ${unknown.length} migration(s) this build does not know ` +
+        `(${unknown.join(", ")}): it was last opened by a newer build or a fork`,
+    );
+  }
+  if (!hasColumn(db, "sync_state", "cursor_compat_keys")) return;
+
+  const stamped = db
+    .prepare<
+      [number, number],
+      { source_id: string; minimum_gateway_version: number; cursor_compat_keys: string }
+    >(
+      `SELECT source_id, minimum_gateway_version, cursor_compat_keys FROM sync_state
+        WHERE cursor_compat_keys != ''
+           OR (minimum_gateway_version > ? AND minimum_gateway_version != ?)
+        ORDER BY source_id, device_id`,
+    )
+    .all(legacyHead, KEYED_SCHEMA_VERSION);
+  const reasons = new Map<string, string>();
+  for (const row of stamped) {
+    if (reasons.has(row.source_id)) continue;
+    const missing = stampKeys(row.cursor_compat_keys).filter((key) => !known.has(key));
+    if (missing.length > 0) {
+      reasons.set(row.source_id, `its cursor needs migration ${missing.join(", ")}`);
+    } else if (
+      row.minimum_gateway_version > legacyHead &&
+      row.minimum_gateway_version !== KEYED_SCHEMA_VERSION
+    ) {
+      reasons.set(
+        row.source_id,
+        `its cursor needs numbered schema v${row.minimum_gateway_version}`,
+      );
+    } else if (
+      row.cursor_compat_keys !== "" &&
+      row.minimum_gateway_version !== KEYED_SCHEMA_VERSION
+    ) {
+      reasons.set(row.source_id, "a build before keyed migrations rewrote its cursor");
+    }
+  }
+  if (reasons.size === 0) return;
+
+  resetSourceCursors(db, [...reasons.keys()]);
+  for (const [sourceId, reason] of reasons) {
+    logger.warn(
+      `downgrade: reset source ${sourceId} (${reason}, which this build cannot read) — ` +
+        `it will resync automatically`,
+    );
+  }
+  logger.warn(
+    `downgrade: reset ${reasons.size} source(s) whose cursors this build cannot read; ` +
+      `they will resync automatically`,
+  );
+}
+
+/** Content-free progress for startup observers. Committed means the step is durably recorded. */
 export interface MigrationProgress {
   phase: "planned" | "started" | "committed" | "failed";
   current: number;
   total: number;
   completed: number;
+  /** The numbered migration this event is about. */
   version?: number;
+  /** The keyed migration this event is about. */
+  key?: string;
+}
+
+interface MigrationStep {
+  /** How logs and errors name the step: its version or its key. */
+  readonly label: string;
+  readonly description: string;
+  readonly ownTransaction?: boolean;
+  up(db: Db): void;
+  /** Durably records the step as applied. Runs inside a transaction. */
+  record(durationMs: number): void;
 }
 
 /**
- * Run any unapplied migrations. Idempotent: repeated calls after the
- * head version is reached are no-ops.
- *
- * Caller is `db.ts`'s `createDatabase`, after `runSchemaSetup` has
- * created the live shape. The order matters: `schema_migrations`
- * itself lives in the schema, so `runSchemaSetup` must run first.
+ * Run one migration and record it in the same transaction, or, for an
+ * `ownTransaction` migration, in a small transaction of its own after the
+ * body returns — so a crash between the two re-runs the (idempotent) body
+ * rather than skipping it.
  */
-export function runMigrations(
-  db: Db,
-  opts?: {
-    log?: Logger;
-    migrations?: readonly Migration[];
-    onProgress?: (progress: MigrationProgress) => void;
-  },
-): void {
-  const logger = opts?.log ?? log;
-  const list = opts?.migrations ?? MIGRATIONS;
-
-  const row = db.prepare<unknown[], { user_version: number }>("PRAGMA user_version").get();
-  const current = row?.user_version ?? 0;
-
-  // Sort by version so an out-of-order MIGRATIONS list still applies
-  // sensibly (defensive: the constant is supposed to be ordered).
-  const eligible = list.filter((m) => m.version > current).sort((a, b) => a.version - b.version);
-
-  let completed = 0;
-  const notify = (phase: MigrationProgress["phase"], version?: number): void => {
+function applyMigrationStep(db: Db, step: MigrationStep, logger: Logger): void {
+  logger.info(`running migration ${step.label}: ${step.description}`);
+  const startMs = Date.now();
+  if (step.ownTransaction) {
     try {
-      opts?.onProgress?.({
-        phase,
-        current:
-          phase === "planned"
-            ? 0
-            : Math.min(completed + (phase === "committed" ? 0 : 1), eligible.length),
-        total: eligible.length,
-        completed,
-        ...(version === undefined ? {} : { version }),
-      });
-    } catch {
-      // An observer cannot turn an applied migration into a reported rollback.
-      logger.warn("Migration progress observer failed");
-    }
-  };
-  notify("planned");
-
-  if (eligible.length === 0) {
-    if (current < LATEST_SCHEMA_VERSION) {
-      // No migration definitions but the head says we should be at a
-      // higher version. Set the version forward — typical when the
-      // framework lands on a DB that was created by a previous schema
-      // generation but whose shape now matches the head schema after
-      // `runSchemaSetup`'s idempotent CREATEs ran.
-      db.exec(`PRAGMA user_version = ${LATEST_SCHEMA_VERSION}`);
-      logger.info(`schema baseline set: user_version 0 -> ${LATEST_SCHEMA_VERSION}`);
-    }
-    return;
-  }
-
-  for (const m of eligible) {
-    if (m.version <= current) continue;
-    notify("started", m.version);
-    logger.info(`running migration ${m.version}: ${m.description}`);
-    const startMs = Date.now();
-    if (m.ownTransaction) {
-      // The migration owns its atomicity (it must toggle a pragma that is
-      // inert inside a transaction). The version stamp still happens in a
-      // small transaction of its own AFTER the body returns, so a crash
-      // between the two re-runs the (idempotent) body rather than skipping
-      // it.
+      step.up(db);
+      db.exec("BEGIN");
+      step.record(Date.now() - startMs);
+      db.exec("COMMIT");
+    } catch (err) {
       try {
-        m.up(db);
-        db.exec("BEGIN");
-        db.exec(`PRAGMA user_version = ${m.version}`);
-        db.prepare(
-          "INSERT INTO schema_migrations (version, description, run_at, duration_ms) VALUES (?, ?, ?, ?)",
-        ).run(m.version, m.description, Date.now(), Date.now() - startMs);
-        db.exec("COMMIT");
-        completed += 1;
-        notify("committed", m.version);
-        logger.info(`migration ${m.version} applied in ${Date.now() - startMs}ms`);
-      } catch (err) {
-        try {
-          db.exec("ROLLBACK");
-        } catch {
-          /* no transaction active — the body already rolled back */
-        }
-        notify("failed", m.version);
-        throw new Error(
-          `migration ${m.version} (${m.description}) failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
-          { cause: err },
-        );
+        db.exec("ROLLBACK");
+      } catch {
+        /* no transaction active — the body already rolled back */
       }
-      continue;
+      throw migrationFailure(step, err);
     }
+  } else {
     try {
       db.exec("BEGIN");
-      m.up(db);
-      db.exec(`PRAGMA user_version = ${m.version}`);
-      db.prepare(
-        "INSERT INTO schema_migrations (version, description, run_at, duration_ms) VALUES (?, ?, ?, ?)",
-      ).run(m.version, m.description, Date.now(), Date.now() - startMs);
+      step.up(db);
+      step.record(Date.now() - startMs);
       db.exec("COMMIT");
-      completed += 1;
-      notify("committed", m.version);
-      logger.info(`migration ${m.version} applied in ${Date.now() - startMs}ms`);
     } catch (err) {
       // Try to roll back if a transaction is still active; if SQLite
       // already cleared it (some errors auto-rollback), swallow the
@@ -5465,15 +5537,202 @@ export function runMigrations(
         db.exec("ROLLBACK");
       } catch (rollbackErr) {
         logger.warn(
-          `migration ${m.version}: rollback skipped (${rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr)})`,
+          `migration ${step.label}: rollback skipped (${rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr)})`,
         );
       }
-      notify("failed", m.version);
-      throw new Error(
-        `migration ${m.version} (${m.description}) failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
-        { cause: err },
-      );
+      throw migrationFailure(step, err);
     }
+  }
+  logger.info(`migration ${step.label} applied in ${Date.now() - startMs}ms`);
+}
+
+function migrationFailure(step: MigrationStep, err: unknown): Error {
+  return new Error(
+    `migration ${step.label} (${step.description}) failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
+    { cause: err },
+  );
+}
+
+/**
+ * Put a database whose numbered chain is complete into keyed mode: create
+ * `applied_migrations` and set `user_version` to {@link KEYED_SCHEMA_VERSION},
+ * atomically. Happens once per database.
+ */
+function switchToKeyedMigrations(
+  db: Db,
+  numberedVersion: number,
+  legacyHead: number,
+  logger: Logger,
+): void {
+  db.transaction(() => {
+    createAppliedMigrationsTable(db);
+    db.exec(`PRAGMA user_version = ${KEYED_SCHEMA_VERSION}`);
+  })();
+  if (numberedVersion > legacyHead) {
+    const foreign = tableExists(db, "schema_migrations")
+      ? db
+          .prepare<[number], { version: number; description: string }>(
+            "SELECT version, description FROM schema_migrations WHERE version > ? ORDER BY version",
+          )
+          .all(legacyHead)
+          .map((row) => `${row.version} (${row.description})`)
+      : [];
+    logger.warn(
+      `numbered schema v${numberedVersion} is past this build's v${legacyHead}: numbered ` +
+        `migrations ${foreign.length > 0 ? foreign.join(", ") : `${legacyHead + 1}–${numberedVersion}`} ` +
+        `came from a build this one does not know (a fork, or a release branch). They stay ` +
+        `applied; migrations are recorded by key from now on`,
+    );
+  } else {
+    logger.info(
+      `numbered migrations complete at v${numberedVersion}; migrations are recorded by key from now on`,
+    );
+  }
+}
+
+/**
+ * Run any unapplied migrations. Idempotent: repeated calls once everything
+ * is applied are no-ops.
+ *
+ * Two phases. While the database is numbered, every numbered migration above
+ * its `user_version` runs in order, each stamping its version — the same
+ * chain every earlier build ran. Once the database reaches the numbered head
+ * it switches to keyed mode, and from then on every keyed migration it has
+ * not recorded runs in list order, each recording its key.
+ *
+ * Caller is `db.ts`'s `createDatabase`, after `runSchemaSetup` has
+ * created the live shape. The order matters: `schema_migrations`
+ * itself lives in the schema, so `runSchemaSetup` must run first.
+ *
+ * Tests pass `migrations` to run a slice of the numbered chain. Keyed
+ * migrations then run only when `keyed` is passed too, and the switch to
+ * keyed mode happens only once `user_version` reaches `legacyHead`.
+ */
+export function runMigrations(
+  db: Db,
+  opts?: {
+    log?: Logger;
+    migrations?: readonly Migration[];
+    keyed?: readonly KeyedMigration[];
+    legacyHead?: number;
+    onProgress?: (progress: MigrationProgress) => void;
+  },
+): void {
+  const logger = opts?.log ?? log;
+  const list = opts?.migrations ?? MIGRATIONS;
+  const keyed = opts?.keyed ?? (opts?.migrations ? [] : KEYED_MIGRATIONS);
+  const legacyHead = opts?.legacyHead ?? LEGACY_SCHEMA_HEAD;
+
+  const current = userVersion(db);
+  if (current > KEYED_SCHEMA_VERSION) {
+    throw new Error(
+      `the database's schema version ${current} is newer than this build understands ` +
+        `(${KEYED_SCHEMA_VERSION}); run a newer build, or restore a backup this build made`,
+    );
+  }
+  const numbered = current !== KEYED_SCHEMA_VERSION;
+  // Sort by version so an out-of-order list still applies sensibly
+  // (defensive: the constant is supposed to be ordered).
+  const eligible = numbered
+    ? list.filter((m) => m.version > current).sort((a, b) => a.version - b.version)
+    : [];
+  // Keyed migrations run only once the numbered chain reaches its head; a
+  // slice of the chain that stops below it, as tests run, never gets there.
+  const reachesKeyed =
+    !numbered ||
+    Math.max(current, ...eligible.map((m) => m.version)) >= legacyHead ||
+    eligible.length === 0;
+  const applied = appliedMigrationKeys(db);
+  const pendingKeyed = reachesKeyed ? keyed.filter((m) => !applied.has(m.key)) : [];
+  const total = eligible.length + pendingKeyed.length;
+
+  let completed = 0;
+  const notify = (
+    phase: MigrationProgress["phase"],
+    step?: { version: number } | { key: string },
+  ): void => {
+    try {
+      opts?.onProgress?.({
+        phase,
+        current:
+          phase === "planned" ? 0 : Math.min(completed + (phase === "committed" ? 0 : 1), total),
+        total,
+        completed,
+        ...step,
+      });
+    } catch {
+      // An observer cannot turn an applied migration into a reported rollback.
+      logger.warn("Migration progress observer failed");
+    }
+  };
+  notify("planned");
+
+  if (numbered) {
+    if (eligible.length === 0 && current < legacyHead) {
+      // No migration definitions but the head says we should be at a
+      // higher version. Set the version forward — typical when the
+      // framework lands on a DB that was created by a previous schema
+      // generation but whose shape now matches the head schema after
+      // `runSchemaSetup`'s idempotent CREATEs ran.
+      db.exec(`PRAGMA user_version = ${legacyHead}`);
+      logger.info(`schema baseline set: user_version ${current} -> ${legacyHead}`);
+    }
+    for (const m of eligible) {
+      notify("started", { version: m.version });
+      try {
+        applyMigrationStep(
+          db,
+          {
+            label: String(m.version),
+            description: m.description,
+            ownTransaction: m.ownTransaction,
+            up: m.up,
+            record: (durationMs) => {
+              db.exec(`PRAGMA user_version = ${m.version}`);
+              db.prepare(
+                "INSERT INTO schema_migrations (version, description, run_at, duration_ms) VALUES (?, ?, ?, ?)",
+              ).run(m.version, m.description, Date.now(), durationMs);
+            },
+          },
+          logger,
+        );
+      } catch (err) {
+        notify("failed", { version: m.version });
+        throw err;
+      }
+      completed += 1;
+      notify("committed", { version: m.version });
+    }
+    const reached = userVersion(db);
+    // A slice of the numbered chain, as tests run, ends below the head.
+    if (reached < legacyHead) return;
+    switchToKeyedMigrations(db, reached, legacyHead, logger);
+  }
+
+  for (const m of pendingKeyed) {
+    notify("started", { key: m.key });
+    try {
+      applyMigrationStep(
+        db,
+        {
+          label: m.key,
+          description: m.description,
+          ownTransaction: m.ownTransaction,
+          up: m.up,
+          record: (durationMs) => {
+            db.prepare(
+              "INSERT INTO applied_migrations (key, description, applied_at, duration_ms) VALUES (?, ?, ?, ?)",
+            ).run(m.key, m.description, Date.now(), durationMs);
+          },
+        },
+        logger,
+      );
+    } catch (err) {
+      notify("failed", { key: m.key });
+      throw err;
+    }
+    completed += 1;
+    notify("committed", { key: m.key });
   }
 }
 

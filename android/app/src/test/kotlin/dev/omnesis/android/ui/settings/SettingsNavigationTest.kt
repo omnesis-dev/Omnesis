@@ -69,7 +69,7 @@ class SettingsNavigationTest {
         compose.onNodeWithText("Configure Models").assertIsDisplayed().performClick()
         compose.onNodeWithText("Configure Devices").assertIsDisplayed().performClick()
         // The gateway's own policy documents, distinct from the published app-store policy
-        // the Legal section links out to.
+        // the About section links out to.
         compose.onNodeWithText("Policies").assertIsDisplayed().performClick()
         compose.runOnIdle {
             assertEquals(1, modelsOpened)
@@ -79,7 +79,7 @@ class SettingsNavigationTest {
     }
 
     @Test
-    fun legalSectionOpensThePublishedMobilePrivacyPolicy() {
+    fun aboutSectionOpensThePublishedMobilePrivacyPolicy() {
         var opened = 0
         compose.setContent {
             OmnesisTheme(darkTheme = false) {
@@ -97,7 +97,7 @@ class SettingsNavigationTest {
             }
         }
 
-        compose.onNodeWithText("Mobile privacy policy").performScrollTo().performClick()
+        compose.onNodeWithText("Privacy policy").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1, opened) }
         assertEquals("https", android.net.Uri.parse(MOBILE_PRIVACY_POLICY_URL).scheme)
     }

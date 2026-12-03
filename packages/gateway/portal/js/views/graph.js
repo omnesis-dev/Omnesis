@@ -19,6 +19,9 @@ import { navigate, replaceUrl } from "../lib/router.js";
 import { getDocumentGraph, lookupDocumentsByUrl } from "../api.js";
 import { renderGraph } from "../lib/graph-render.js";
 import { collapseDuplicateClusters } from "../lib/graph-collapse-duplicates.js";
+import { isPlainNavigation } from "../lib/navigation.js";
+import { vertexHref, vertexLabel, vertexDescription } from "../lib/graph-navigation.js";
+import { sourceLabel } from "../lib/format.js";
 
 const DEFAULT_ROUTE_PATH = "/portal/debug/graph";
 const DEFAULT_DEPTH = 10;
@@ -114,8 +117,16 @@ export function GraphView({
   // is self-contained (clears + redraws) so we don't track previous
   // state. Popover gets reset because vertex identities may shift.
   useEffect(() => {
-    if (!svgRef.current || !visibleGraph) return;
+    if (!svgRef.current) return;
+    if (popoverHideTimer.current) {
+      clearTimeout(popoverHideTimer.current);
+      popoverHideTimer.current = null;
+    }
     setPopover(null);
+    if (!visibleGraph) {
+      svgRef.current.replaceChildren();
+      return;
+    }
     renderGraph(svgRef.current, visibleGraph, {
       onVertexClick: (vertex) => {
         if (vertex.kind === "document" && vertex.documentId) {
@@ -296,8 +307,8 @@ export function GraphView({
       <header class="graph-debug-header">
         <h1>Document graph</h1>
         <p class="graph-debug-subtitle">
-          Walk every inbound + outbound edge — document_links, near-duplicates, and
-          document_people — around one document. Click a vertex to open it.
+          Explore connections between documents and people. Open a vertex to inspect it,
+          or read the graph as a list.
         </p>
       </header>
 
@@ -409,6 +420,8 @@ export function GraphView({
           <svg
             ref=${svgRef}
             class="graph-debug-canvas"
+            role="group"
+            aria-label="Document graph. Use Tab to visit documents and people, or read the graph as a list below."
             xmlns="http://www.w3.org/2000/svg"
           ></svg>
           ${!visibleGraph && !loading && !error
@@ -423,7 +436,46 @@ export function GraphView({
             : null}
         </div>
       </div>
+      ${visibleGraph && html`<${GraphTextResults} graph=${visibleGraph} />`}
     </div>
+  `;
+}
+
+function GraphTextResults({ graph }) {
+  const vertices = new Map(graph.vertices.map((vertex) => [vertex.id, vertex]));
+  const openLink = (event, href) => {
+    if (!isPlainNavigation(event)) return;
+    event.preventDefault();
+    navigate(href);
+  };
+  return html`
+    <details class="graph-debug-node-list">
+      <summary>Read graph as a list (${graph.vertices.length} vertices, ${graph.edges.length} ${graph.edges.length === 1 ? "connection" : "connections"})</summary>
+      <ul>
+        ${graph.vertices.map((vertex) => {
+          const href = vertexHref(vertex);
+          return html`<li key=${vertex.id}>
+            ${href ? html`<a href=${href} onClick=${(event) => openLink(event, href)}>${vertexLabel(vertex)}</a>` : html`<span>${vertexLabel(vertex)}</span>`}
+            <span class="muted"> · ${vertexDescription(vertex)}</span>
+            ${vertex.mergedDocuments?.length > 1 && html`<ul aria-label="Duplicate documents">
+              ${vertex.mergedDocuments.map((member) => {
+                const href = `/portal/doc/${encodeURIComponent(member.documentId)}`;
+                return html`<li key=${member.documentId}><a href=${href} onClick=${(event) => openLink(event, href)}>${member.title || "Untitled document"}</a>
+                  <span class="muted"> · ${sourceLabel(member.sourceId)}</span></li>`;
+              })}
+            </ul>`}
+          </li>`;
+        })}
+      </ul>
+      ${graph.edges.length > 0 && html`<details>
+        <summary>Connections</summary>
+        <ul>${graph.edges.map((edge, index) => html`<li key=${index}>
+          ${vertices.has(edge.from) ? vertexLabel(vertices.get(edge.from)) : "Unknown vertex"}
+          ${edge.directed ? "→" : "↔"} ${edge.type.replaceAll("-", " ")} ${edge.directed ? "→" : "↔"}
+          ${vertices.has(edge.to) ? vertexLabel(vertices.get(edge.to)) : "Unknown vertex"}
+        </li>`)}</ul>
+      </details>`}
+    </details>
   `;
 }
 
@@ -453,7 +505,12 @@ function MergedPopover({ popover, onEnter, onLeave }) {
     <div
       class="graph-debug-popover"
       style=${`left:${x}px;top:${y}px;`}
-      role="tooltip"
+      role="region"
+      aria-label="Duplicate documents"
+      onFocusIn=${onEnter}
+      onFocusOut=${(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) onLeave();
+      }}
       onMouseEnter=${onEnter}
       onMouseLeave=${onLeave}
     >
@@ -468,6 +525,7 @@ function MergedPopover({ popover, onEnter, onLeave }) {
                 class="graph-debug-popover-link"
                 href=${`/portal/doc/${encodeURIComponent(m.documentId)}`}
                 onClick=${(e) => {
+                  if (!isPlainNavigation(e)) return;
                   e.preventDefault();
                   navigate(`/portal/doc/${encodeURIComponent(m.documentId)}`);
                 }}
@@ -475,6 +533,7 @@ function MergedPopover({ popover, onEnter, onLeave }) {
               >
                 ${m.title || m.documentId}
               </a>
+              <span class="muted"> · ${sourceLabel(m.sourceId)}</span>
             </li>
           `,
         )}

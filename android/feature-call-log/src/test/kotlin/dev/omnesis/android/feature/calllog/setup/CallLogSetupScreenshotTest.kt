@@ -75,7 +75,7 @@ class CallLogSetupScreenshotTest {
 
     private val whatsSent: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().background(OmTheme.colors.bgPrimary).padding(OmSpacing.lg)) {
-            SetupWhatsSentDisclosure(CallLogSetupCopy, initiallyExpanded = true)
+            SetupWhatsSentDisclosure(CallLogSetupCopy)
         }
     }
 

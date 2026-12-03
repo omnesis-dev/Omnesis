@@ -3,6 +3,7 @@
 
 import { Worker } from "node:worker_threads";
 import { createLogger, resolveWorkerEntry } from "@omnesis/core";
+import { MIGRATION_KEY_PATTERN } from "../data/keyed-migrations.js";
 import type { MigrationProgress } from "../data/migrations.js";
 import type {
   reconcileIndexForGatewaySchema,
@@ -169,7 +170,9 @@ function isMigrationProgress(value: unknown): value is MigrationProgress {
     Number(progress.total) >= Number(progress.current) &&
     Number(progress.completed) <= Number(progress.current) &&
     (progress.version === undefined ||
-      (Number.isInteger(progress.version) && Number(progress.version) > 0))
+      (Number.isInteger(progress.version) && Number(progress.version) > 0)) &&
+    (progress.key === undefined ||
+      (typeof progress.key === "string" && MIGRATION_KEY_PATTERN.test(progress.key)))
   );
 }
 

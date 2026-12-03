@@ -117,12 +117,14 @@ async function fixture() {
   const logger = { info: vi.fn(), warn: vi.fn() };
   const usage = vi.fn();
   let currentConfig = config();
+  let enabled = true;
   let apiKey: string | undefined = "fixture-key";
   const modelCalls: Array<{
     success: ReturnType<typeof vi.fn>;
     failure: ReturnType<typeof vi.fn>;
   }> = [];
   const service = new RealtimeService({
+    isEnabled: () => enabled,
     getConfig: () => currentConfig,
     getApiKey: () => apiKey,
     getAgent: () => agent,
@@ -163,6 +165,9 @@ async function fixture() {
     logger,
     usage,
     service,
+    setEnabled: (value: boolean) => {
+      enabled = value;
+    },
     setConfig: (value: OmnesisConfig) => {
       currentConfig = value;
     },
@@ -293,12 +298,31 @@ describe("direct realtime Omnesis runtime", () => {
     ).toBeUndefined();
     expect(realtimeBackend(value, (name) => (name === "other" ? "key" : undefined))).toBe("other");
   });
+  it("requires the independent Lab opt-in for discovery and both call admission paths", async () => {
+    const f = await fixture();
+    f.setEnabled(false);
+    expect(f.service.capability()).toMatchObject({ available: false });
+    expect(f.service.capability()).not.toHaveProperty("live");
+    expect(() => f.open()).toThrow(RealtimeAdmissionError);
+    expect(() =>
+      f.service.live.create("token:fixture", "fixture-token", {
+        transport: "websocket",
+        clientSessionId: "00000000-0000-4000-8000-000000000091",
+      }),
+    ).toThrow(RealtimeAdmissionError);
+    expect(f.modelCalls).toHaveLength(0);
+    f.setEnabled(true);
+    expect(f.service.capability()).toMatchObject({
+      available: true,
+      live: { transport: "websocket" },
+    });
+  });
   it("keeps discovery backward compatible while hiding voice when the assignment is cleared", async () => {
     const f = await fixture();
     expect(f.service.capability()).toMatchObject({
       available: true,
       protocol: { min: 1, max: 2 },
-      live: { configuredAgent: true, transport: "webrtc", model: "gpt-live-1" },
+      live: { configuredAgent: true, transport: "websocket", model: "gpt-live-1" },
     });
     const value = config();
     value.inference!.assignments = {};
@@ -1112,6 +1136,7 @@ describe("direct realtime Omnesis runtime", () => {
     const f = await fixture();
     const connect = vi.fn(() => new Socket() as unknown as WebSocket);
     const service = new RealtimeService({
+      isEnabled: () => true,
       getConfig: () => config(),
       getApiKey: () => "fixture-key",
       getAgent: () => f.agent,
@@ -1152,12 +1177,12 @@ describe("direct realtime Omnesis runtime", () => {
     });
     const create = vi.fn(async () => ({
       id: "fixture-provider",
-      sdp: "v=0\r\nanswer",
       send: vi.fn(),
       close: providerClose,
     }));
     const connect = vi.fn(() => new Socket() as unknown as WebSocket);
     const service = new RealtimeService({
+      isEnabled: () => true,
       getConfig: () => config(),
       getApiKey: () => "fixture-key",
       getAgent: () => f.agent,
@@ -1166,7 +1191,10 @@ describe("direct realtime Omnesis runtime", () => {
       liveProvider: () => ({ create }),
       logger: f.logger,
     });
-    const offer = { sdp: "v=0\r\n", clientSessionId: "00000000-0000-4000-8000-000000000091" };
+    const offer = {
+      transport: "websocket" as const,
+      clientSessionId: "00000000-0000-4000-8000-000000000091",
+    };
     const answer = await service.live.create("token:fixture", "fixture-token", offer);
     const states: Array<{ failure?: { code: string } }> = [];
     service.live.subscribe("token:fixture", "fixture-token", answer.id, (state) =>

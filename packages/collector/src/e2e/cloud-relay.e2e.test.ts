@@ -1026,14 +1026,29 @@ describe("native cloud tunnel with real gateway, collector sync engine and CLI",
       socket.connect();
       await socketPath("local", 10_000);
 
+      // Keep a verified HTTP connection available when its network disappears.
+      await whoami();
       leaveHome();
-      // A request made right after leaving waits once for the silent home address, then
-      // completes through the relay.
       relayBefore = relayConnections;
-      expect(await whoami()).toBeLessThan(5_000);
-      expect(relayConnections).toBeGreaterThan(relayBefore);
+      const leavingAt = Date.now();
+      const interrupted = await fetch(`${transport.url}/whoami`, {
+        headers: { authorization: `Bearer ${paired.token}` },
+      });
+      // A borrowed home connection can fail when route-loss detection closes it. If its idle
+      // lease expired first, a fresh dial can already use the relay. Neither case replays HTTP.
+      expect([200, 502]).toContain(interrupted.status);
+      if (interrupted.status === 200)
+        expect(((await interrupted.json()) as { deviceId: string }).deviceId).toBe(
+          paired.device.id,
+        );
+      else await interrupted.arrayBuffer();
+      expect(Date.now() - leavingAt).toBeLessThan(25_000);
       // The device socket, silent on the home route, is released and reconnects on the relay.
       await socketPath("relay", 25_000);
+      // A new independent request succeeds promptly after the path changes; the adapter never
+      // needs to replay the request that was already in flight on the lost home connection.
+      expect(await whoami()).toBeLessThan(5_000);
+      expect(relayConnections).toBeGreaterThan(relayBefore);
       // Away is now known: requests no longer try the home address at all.
       homeBefore = homeDials;
       for (let index = 0; index < 3; index++) await whoami();

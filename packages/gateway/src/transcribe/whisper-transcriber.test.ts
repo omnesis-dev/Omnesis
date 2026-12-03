@@ -276,6 +276,20 @@ describe("whisperDepsAvailable", () => {
     expect(await whisperDepsAvailable(async () => ({ Whisper: class {} as never }))).toBe(true);
   });
 
+  test("reports permission failures without misdiagnosing a missing build", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(
+        await whisperDepsAvailable(async () => {
+          throw new Error("EACCES: permission denied, mkdir '/home/omnesis/.smart-whisper/models'");
+        }),
+      ).toBe(false);
+      expect(warn.mock.calls.flat().join("\n")).toContain("EACCES: permission denied");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   test("false when the module import fails", async () => {
     expect(
       await whisperDepsAvailable(async () => {

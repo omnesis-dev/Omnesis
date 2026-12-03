@@ -496,6 +496,14 @@
           </li>
         </ol>
         <p>
+          Remote access is ready only after the public address answers with a trusted certificate.
+          The gateway briefly checks DNS challenge visibility through its local resolver, then asks
+          the certificate authority to validate public DNS even if the local answer is still cached.
+          If certificate setup fails, local access keeps working and the gateway retries. Run
+          <code>omnesis cloud status</code> to inspect it and <code>omnesis cloud renew</code> to
+          retry immediately; no account reset is needed.
+        </p>
+        <p>
           If you chose to create an account but signed in to one you already had, the gateway links
           to that account and the invite is not used. The portal says so once when connecting
           completes, and the CLI prints it.
@@ -560,6 +568,9 @@
         <p>
           Routing credentials renew automatically without interrupting active portal requests or
           live streams. If renewal is refused or the credential expires, the connection closes.
+          After a disconnect, the gateway retries automatically, spacing out repeated failures to
+          avoid overloading an unavailable relay. Changing networks can interrupt a request already
+          using the old connection. Once the device reconnects, retry that request.
         </p>
         <p>
           If a portal download is interrupted, the page offers <strong>Reload</strong> to try again.
@@ -1059,11 +1070,13 @@ omnesis.example.com {
           <code>OMNESIS_PAIRING_CODE_FILE</code>, reads it from a file only its owner can read and
           keeps it off every command line: the role refuses a file other users can read, and hands
           the code to <code>omnesis pair --code-file</code> through a private copy it removes
-          afterwards. <code>omnesis pair --code-file -</code> reads the code from standard input. On
-          the gateway host,
-          <code>omnesis devices pair --kind collector --ttl 30m --json</code> mints a code that
-          lasts from one minute to two hours (ten minutes by default) and prints the pairing record,
-          with its <code>pairingCode</code> and <code>expiresAt</code>, for a script to pass on.
+          afterwards. On Windows, the CLI verifies the file's owner and access permissions through
+          the same native handle used to read it, and refuses symbolic links and junctions in its
+          path. <code>omnesis pair --code-file -</code> reads the code from standard input. On the
+          gateway host, <code>omnesis devices pair --kind collector --ttl 30m --json</code> mints a
+          code that lasts from one minute to two hours (ten minutes by default) and prints the
+          pairing record, with its <code>pairingCode</code> and <code>expiresAt</code>, for a script
+          to pass on.
         </p>
         <p>
           On macOS, run from a terminal, the install ends by opening the Full Disk Access settings
@@ -1273,7 +1286,8 @@ omnesis.example.com {
         </p>
         <div class="callout warn">
           <p>
-            The extension needs a certificate the browser trusts: Tailscale or mkcert, from
+            The extension needs a certificate the browser trusts: the public certificate on its
+            Omnesis address, Tailscale or mkcert, from
             <a href="#certificates">Certificates</a>. Its background worker cannot click through a
             certificate warning the way a tab can, so against the self-signed certificate, pairing
             and uploads fail; the popup reports the gateway as unreachable and keeps captures
@@ -1288,7 +1302,7 @@ omnesis.example.com {
           >
           (Chrome 130 or newer). In the portal, the Sources page links to the listing until the Web
           Pages source exists. Choosing <strong>Web Pages</strong> in <strong>Add a source</strong>
-          also opens the extension installation and pairing guide. Then mint a code under
+          also opens the extension installation and pairing guide. Create a code under
           <strong>Settings → Devices → Pair device → Browser extension</strong>, or from the CLI:
         </p>
         <div class="term">
@@ -1313,12 +1327,31 @@ omnesis.example.com {
           <code>unknown</code> otherwise.
         </p>
         <p>
-          On the extension's Options page, enter the Chrome profile name shown in Chrome's profile
-          menu, the gateway URL and the code. Chrome does not tell extensions its profile name, so
-          this label marks every visit from this browser; you can change it later on the same page.
-          Pairing asks Chrome for access to HTTPS pages, which the capture needs; if you decline,
-          pairing stops and says why. The extension stores a token scoped to
-          <code>write:web</code> only.
+          On the extension's Options page, enter the gateway URL and pairing code, then choose
+          <strong>Continue</strong> to set up capture.
+        </p>
+        <p>
+          If you have an Omnesis account, which requires an invite, you can instead choose
+          <strong>Sign in to Omnesis</strong>. Use Google or a passkey already linked to your
+          account and choose your gateway. On a device you already use, approve the browser only if
+          its code matches, then confirm the comparison in the extension. Signing in requests access
+          only to the account and gateway hosts.
+        </p>
+        <p>
+          After either connection method, enter the Chrome profile name shown in Chrome's profile
+          menu, read and accept the capture disclosure, then choose
+          <strong>Start capturing</strong> and grant Chrome access to HTTPS pages. Chrome does not
+          tell extensions its profile name, so this label marks every visit from this browser; you
+          can change it later in settings. If you decline page access, pairing stops and says why.
+          The extension stores a token scoped to <code>write:web</code> only. Keep the Options tab
+          open until connected. Closing or reloading it cancels unfinished setup.
+        </p>
+        <p>
+          A gateway address ending in <code>.ts.net</code> shows Tailscale connection guidance. For
+          a private gateway, install or open Tailscale on this computer and connect to the same
+          Tailscale network as the gateway. If pairing fails, keep the code unchanged when trying
+          again. The extension cannot tell whether the desktop Tailscale app is installed or
+          running; public Tailscale Funnel addresses may work without it.
         </p>
         <p>
           The extension also registers the <code>om</code> keyword in Chrome's address bar. On a

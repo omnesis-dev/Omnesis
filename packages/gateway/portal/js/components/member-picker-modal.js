@@ -17,7 +17,8 @@
 // it a key per subject, so every opening starts from a fresh selection.
 
 import { html } from "htm/preact";
-import { useEffect, useState } from "preact/hooks";
+import { useId, useRef, useState } from "preact/hooks";
+import { handleRadioKey, useDialogFocus } from "./dialog-focus.js";
 import { KindIcon } from "../lib/device-kind-icon.js";
 
 /**
@@ -48,13 +49,10 @@ export function MemberPickerModal({
   // stops holding it (a member detached elsewhere while the modal was open).
   const [selectedId, setSelectedId] = useState(devices.length === 1 ? devices[0].id : null);
 
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key === "Escape") onCancel?.();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  const panelRef = useRef(null);
+  const cancelRef = useRef(null);
+  const titleId = useId();
+  useDialogFocus({ panelRef, initialFocus: () => cancelRef.current, onClose: onCancel });
 
   const selected = devices.find((d) => d.id === selectedId) ?? null;
   const bodyText = typeof body === "function" ? (selected ? body(selected) : null) : body;
@@ -63,23 +61,21 @@ export function MemberPickerModal({
   return html`
     <div
       class="confirm-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="member-picker-title"
-      onClick=${onCancel}
+      onClick=${(event) => { event.stopPropagation(); onCancel?.(); }}
     >
-      <div class="confirm-modal" onClick=${(e) => e.stopPropagation()}>
-        <div id="member-picker-title" class="confirm-modal-title">${title}</div>
+      <div ref=${panelRef} tabindex="-1" role="dialog" aria-modal="true" aria-labelledby=${titleId} class="confirm-modal" onClick=${(e) => e.stopPropagation()}>
+        <div id=${titleId} class="confirm-modal-title">${title}</div>
         ${devices.length === 0
           ? html`<div class="confirm-modal-body">${emptyText}</div>`
           : html`
-              <div class="member-picker-list" role="radiogroup" aria-label=${title}>
+              <div class="member-picker-list" role="radiogroup" aria-label=${title} onKeyDown=${handleRadioKey}>
                 ${devices.map(
                   (d) => html`
                     <button
                       type="button"
                       role="radio"
                       aria-checked=${d.id === selectedId}
+                      tabindex=${d.id === selected?.id || (!selected && d.id === devices[0]?.id) ? 0 : -1}
                       class=${`member-picker-item${d.id === selectedId ? " selected" : ""}`}
                       onClick=${() => setSelectedId(d.id)}
                     >
@@ -93,8 +89,9 @@ export function MemberPickerModal({
             `}
         ${bodyText && html`<div class="confirm-modal-body">${bodyText}</div>`}
         <div class="confirm-modal-actions">
-          <button class="btn-ghost" onClick=${onCancel}>Cancel</button>
+          <button type="button" ref=${cancelRef} class="btn-ghost" onClick=${onCancel}>Cancel</button>
           <button
+            type="button"
             class="btn-primary ${danger ? "danger" : ""}"
             disabled=${!selected}
             onClick=${() => selected && onConfirm?.(selected.id)}

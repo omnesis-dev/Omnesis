@@ -1046,6 +1046,41 @@ the address bar at once, is never logged or stored, and is sent only to the
 gateway's `/devices/account/*` routes. Everything in it names one request, and
 the proof expires with the ten-minute window.
 
+## Chrome extension sign-in
+
+The extension uses the same Google and passkey account page as desktop sign-in,
+with `kind: "browser"` and a fixed Chrome Identity callback instead of a loopback
+listener. `POST /_relay/v3/desktop/start` accepts `redirectUrl` only in the exact
+form `https://<extension-id>.chromiumapp.org/omnesis/callback`, where the extension
+id is 32 letters in `a`–`p`. Desktop kinds accept no redirect; browser requests
+accept no loopback port. A request carrying an extension Origin must name the
+same extension in its callback. An extension Origin can never redeem or cancel
+a CLI or collector operation, or another extension's operation.
+
+After a fresh Google or passkey sign-in and explicit continuation, the account
+page redirects to that callback with `operationId` and a one-use `completion`.
+Chrome hands the callback to the extension that launched the authentication
+flow. Redemption needs the native ticket, PKCE verifier and that completion.
+Unlike desktop loopback sign-in, extension redemption never falls back to
+discovery after the grace period without the callback. A connect-code launch
+cannot deliver an extension completion and cannot redeem the operation.
+
+The extension discovers gateways using only the short-lived account discovery
+credential. Its data connection uses the browser's HTTPS validation, as manual
+extension pairing does; browser APIs do not expose the peer certificate for
+native certificate pinning. It must not advertise native pinned-TLS guarantees.
+The gateway always holds browser account enrollment for independent owner
+approval, including when a submitted proof would otherwise qualify for
+automatic enrollment. Approval grants only the browser default `write:web`
+scope, never portal or account administration. The extension still requests
+page-capture host permission separately, after approval and code confirmation,
+on a capture setup screen with the profile name and disclosure. Initial sign-in
+requests access only to the relay host; gateway selection requests access only
+to that gateway host. Neither connection grant registers capture scripts or
+permits capture before the broad HTTPS grant and a committed credential.
+Direct pairing codes remain available
+for gateways without a linked Omnesis account.
+
 ## Connecting without a browser
 
 `POST /_relay/v3/desktop/start` returns `connectUrl` and a short `code`. A machine

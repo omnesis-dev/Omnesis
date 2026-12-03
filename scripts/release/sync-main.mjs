@@ -28,8 +28,16 @@
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { compareStableVersions, highestStableTag } from "./highest-version.mjs";
+import {
+  formatReleasedMigrations,
+  RELEASED_MIGRATIONS_PATH,
+  releaseEntryFromRevision,
+  releaseEntryMatches,
+  withRelease,
+} from "./released-migrations.mjs";
 
 export const RELEASED_SURFACE_FILE = "scripts/release/released-cli-surface.json";
+const SCHEMA_VERSION_PATH = "packages/gateway/src/data/schema-version.ts";
 const PRODUCT_MANIFEST = "packages/cli/package.json";
 const STABLE_HEADING = /^##\s+((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))\s*$/u;
 
@@ -108,6 +116,7 @@ export function planSyncMain({
   consumedChangesets,
   mainChangesets,
   changelogs,
+  migrations = { entry: null, mainText: null },
 }) {
   const order = compareStableVersions(version, mainVersion);
   const adoptsVersion = order >= 0;
@@ -133,14 +142,37 @@ export function planSyncMain({
         "the patch consumed stay pending for main's next release.",
     );
   }
+  // main's convergence test replays the order a database this release
+  // migrated took, whichever version main is at.
+  let migrationsEdit = null;
+  if (migrations.entry === null) {
+    notes.push(`v${version} records no migrations; ${RELEASED_MIGRATIONS_PATH} is left as it is.`);
+  } else if (migrations.mainText === null) {
+    notes.push(
+      `${RELEASED_MIGRATIONS_PATH} does not exist on main; v${version}'s order stays on the branch.`,
+    );
+  } else {
+    const onMain = JSON.parse(migrations.mainText);
+    if (!releaseEntryMatches(onMain, version, migrations.entry)) {
+      migrationsEdit = {
+        path: RELEASED_MIGRATIONS_PATH,
+        text: formatReleasedMigrations(withRelease(onMain, version, migrations.entry)),
+      };
+    }
+  }
   return {
     bumpVersion: order > 0,
     mainVersion,
     version,
     changelogEdits,
     deleteChangesets,
+    migrationsEdit,
     notes,
-    empty: order <= 0 && changelogEdits.length === 0 && deleteChangesets.length === 0,
+    empty:
+      order <= 0 &&
+      changelogEdits.length === 0 &&
+      deleteChangesets.length === 0 &&
+      migrationsEdit === null,
   };
 }
 
@@ -160,6 +192,9 @@ export function formatSyncMainPlan(plan, branch) {
     lines.push(`  ${edit.path}: add ${edit.added.map((v) => `## ${v}`).join(", ")}`);
   }
   for (const path of plan.deleteChangesets) lines.push(`  delete ${path}`);
+  if (plan.migrationsEdit) {
+    lines.push(`  ${plan.migrationsEdit.path}: record v${plan.version}'s migrations, in its order`);
+  }
   for (const note of plan.notes) lines.push(`  ${note}`);
   return lines.join("\n");
 }
@@ -243,6 +278,13 @@ export function readSyncMainFacts(root, git, { version, tag, main }) {
       consumedChangesets,
       mainChangesets,
       changelogs,
+      migrations: {
+        entry: releaseEntryFromRevision(version, {
+          releasedMigrationsText: show(root, git, tag, RELEASED_MIGRATIONS_PATH),
+          schemaVersionText: show(root, git, tag, SCHEMA_VERSION_PATH),
+        }),
+        mainText: show(root, git, main, RELEASED_MIGRATIONS_PATH),
+      },
     },
   };
 }
@@ -257,6 +299,10 @@ export function readSyncMainFacts(root, git, { version, tag, main }) {
  * bumps the version.
  */
 export function applySyncMainPlan(root, plan, { surface, applyVersion }) {
+  // Recorded first: the version guard `applyVersion` ends with requires it.
+  if (plan.migrationsEdit) {
+    writeFileSync(join(root, plan.migrationsEdit.path), plan.migrationsEdit.text);
+  }
   if (plan.bumpVersion) applyVersion(root, plan.mainVersion, plan.version, surface);
   for (const edit of plan.changelogEdits) writeFileSync(join(root, edit.path), edit.text);
   for (const path of plan.deleteChangesets) rmSync(join(root, path), { force: true });
@@ -322,8 +368,8 @@ export function syncMain(root, version, { git, applyVersion, dryRun = false, log
   log(`  git push --set-upstream origin ${branch}`);
   log(
     `  gh pr create --base main --head ${branch} --title "Carry ${tag} onto main" ` +
-      `--body "Records the ${tag} patch release on main: its changelog, and its version and ` +
-      'consumed changesets while main is below it."',
+      `--body "Records the ${tag} patch release on main: its changelog and migration order, ` +
+      'and its version and consumed changesets while main is below it."',
   );
   return branch;
 }

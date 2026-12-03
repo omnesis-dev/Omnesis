@@ -393,3 +393,122 @@ test("a desktop sign-in completed elsewhere, by link or by code, only ever relea
       }),
     ).toThrow("Invalid desktop");
 });
+
+test("extension discovery requires its own callback secret and PKCE verifier and never falls back after the grace period", async () => {
+  const f = await fixture();
+  const extensionId = "a".repeat(32);
+  const requestOrigin = `chrome-extension://${extensionId}`;
+  const verifier = opaque();
+  const op = f.broker.start(
+    {
+      kind: "browser",
+      name: "Fictional browser",
+      nonce: opaque(),
+      challenge: createHash("sha256").update(verifier).digest("base64url"),
+      redirectUrl: `https://${extensionId}.chromiumapp.org/omnesis/callback`,
+    },
+    requestOrigin,
+  );
+  const launch = f.broker.launch(
+    op.operationId,
+    new URL(op.authorizeUrl).searchParams.get("ticket")!,
+    "",
+  );
+  const cookie = launch.cookie!.split(";")[0]!;
+  f.signIn({ operationId: op.operationId, cookie });
+  expect(f.broker.describe(op.operationId, cookie)).toMatchObject({
+    kind: "browser",
+    approvalRequired: true,
+  });
+  const location = new URL(f.broker.confirm(op.operationId, cookie, f.actor).location);
+  expect(location.origin + location.pathname).toBe(
+    `https://${extensionId}.chromiumapp.org/omnesis/callback`,
+  );
+  expect(location.searchParams.get("operationId")).toBe(op.operationId);
+  const input = { operationId: op.operationId, ticket: op.ticket, verifier };
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + LOOPBACK_GRACE_MS + 1 });
+  expect(await f.broker.redeem(input, requestOrigin)).toMatchObject({ status: "pending" });
+  expect(await f.broker.redeem({ ...input, completion: opaque() }, requestOrigin)).toMatchObject({
+    status: "pending",
+  });
+  const completed = { ...input, completion: location.searchParams.get("completion") };
+  await expect(f.broker.redeem(completed, `chrome-extension://${"b".repeat(32)}`)).rejects.toThrow(
+    "origin",
+  );
+  await expect(
+    f.broker.redeem({ ...completed, verifier: opaque() }, requestOrigin),
+  ).rejects.toThrow("verification refused");
+  expect(await f.broker.redeem(completed, requestOrigin)).toMatchObject({
+    status: "approved",
+    signInProof: { type: "google" },
+  });
+  await expect(f.broker.redeem(completed, requestOrigin)).rejects.toThrow("unavailable");
+});
+
+test("extension callbacks reject arbitrary redirects, query injection, desktop reuse and mismatched extension origins", async () => {
+  const f = await fixture();
+  const extensionId = "a".repeat(32);
+  const input = {
+    kind: "browser",
+    name: "Fictional browser",
+    nonce: opaque(),
+    challenge: opaque(),
+    redirectUrl: `https://${extensionId}.chromiumapp.org/omnesis/callback`,
+  };
+  for (const redirectUrl of [
+    "https://foreign.example.test/omnesis/callback",
+    `http://${extensionId}.chromiumapp.org/omnesis/callback`,
+    input.redirectUrl + "?next=elsewhere",
+    input.redirectUrl + "#fragment",
+    `https://${extensionId}.chromiumapp.org:443/omnesis/callback`,
+    `https://user@${extensionId}.chromiumapp.org/omnesis/callback`,
+    `https://${extensionId}.chromiumapp.org/other`,
+  ])
+    expect(() => f.broker.start({ ...input, redirectUrl })).toThrow("Invalid desktop");
+  expect(() => f.broker.start({ ...input, loopbackPort: 49152 })).toThrow("Invalid desktop");
+  expect(() => f.broker.start(input, `chrome-extension://${"b".repeat(32)}`)).toThrow("origin");
+  expect(() => f.broker.start({ ...input, kind: "cli" })).toThrow("Invalid desktop");
+  const desktop = f.start();
+  await expect(
+    f.broker.redeem(
+      { operationId: desktop.operationId, ticket: desktop.ticket, verifier: desktop.verifier },
+      `chrome-extension://${extensionId}`,
+    ),
+  ).rejects.toThrow("origin");
+  expect(() =>
+    f.broker.cancel(desktop.operationId, desktop.ticket, `chrome-extension://${extensionId}`),
+  ).toThrow("origin");
+  expect(
+    await f.broker.redeem({
+      operationId: desktop.operationId,
+      ticket: desktop.ticket,
+      verifier: desktop.verifier,
+    }),
+  ).toMatchObject({ status: "pending" });
+});
+
+test("an extension sign-in completed through a code cannot redeem discovery or a sign-in proof", async () => {
+  const f = await fixture();
+  const verifier = opaque();
+  const op = f.broker.start({
+    kind: "browser",
+    name: "Fictional browser",
+    nonce: opaque(),
+    challenge: createHash("sha256").update(verifier).digest("base64url"),
+    redirectUrl: `https://${"a".repeat(32)}.chromiumapp.org/omnesis/callback`,
+  });
+  const launch = f.codes.claim(op.code, "");
+  const cookie = launch.cookie!.split(";")[0]!;
+  f.signIn({ operationId: op.operationId, cookie });
+  expect(f.broker.confirm(op.operationId, cookie, f.actor).location).toBe(
+    origin + "/_relay/v3/desktop/complete",
+  );
+  await expect(
+    f.broker.redeem({
+      operationId: op.operationId,
+      ticket: op.ticket,
+      verifier,
+      completion: opaque(),
+    }),
+  ).rejects.toThrow("must finish");
+});

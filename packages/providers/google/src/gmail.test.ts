@@ -9,7 +9,12 @@ import {
 } from "@omnesis/core";
 import { SourceId, ProviderId, SyncError } from "@omnesis/types";
 import { GmailSource, gmailMessageUrl } from "./gmail.js";
-import { createMockGmail, createGmailSource, makeGmailMessage } from "./testing/mock-google.js";
+import {
+  createMockGmail,
+  createGmailSource,
+  makeGmailMessage,
+  syncGmailBackfill,
+} from "./testing/mock-google.js";
 
 describe("GmailSource", () => {
   let gmail: ReturnType<typeof createMockGmail>;
@@ -120,8 +125,8 @@ describe("GmailSource", () => {
 
     test("transitions to incremental at twice messagesTotal even if pagination has more", async () => {
       // Gmail's listMessages can keep serving past messagesTotal due to
-      // in-flight churn. Without a count-based escape, the cursor could stay
-      // in bootstrap forever and never pick up new mail via history.list.
+      // in-flight churn. The count guard bounds that listing even while
+      // live history continues to keep recent changes current.
       gmail.users.messages.list = vi.fn(() =>
         Promise.resolve({
           data: { messages: [{ id: "last-1" }], nextPageToken: "page-99" },
@@ -140,14 +145,15 @@ describe("GmailSource", () => {
         processedDocs: 99,
         bootstrapHistoryId: "history-pinned",
       };
-      const result = await source.sync(cursor);
+      const result = await syncGmailBackfill(source, cursor);
 
       const out = result.cursor as any;
       expect(out.phase).toBe("incremental");
-      expect(out.historyId).toBe("history-pinned");
+      expect(out.historyId).toBe("history-2");
       expect(out.pageToken).toBeUndefined();
       expect(out.bootstrapHistoryId).toBeUndefined();
-      expect(result.hasMore).toBe(false);
+      expect(result.hasMore).toBe(true);
+      expect((await source.sync(result.cursor)).hasMore).toBe(false);
     });
 
     test("pins bootstrapHistoryId on the first bootstrap page", async () => {

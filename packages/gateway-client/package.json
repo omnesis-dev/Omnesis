@@ -14,6 +14,11 @@
     "@omnesis/source-sdk": "*",
     "@omnesis/types": "*"
   },
+  "devDependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@hono/node-ws": "^1.3.2",
+    "hono": "^4.13.23"
+  },
   "files": [
     "dist"
   ]

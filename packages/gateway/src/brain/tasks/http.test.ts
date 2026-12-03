@@ -604,6 +604,7 @@ describe("Tasks Lab boundary", () => {
       tasks: true,
       watches: false,
       recordings: false,
+      realtimeCalling: false,
     });
     expect(status.json.labAvailable).toBe(true);
     expect(status.json.tasks.available).toBe(true);
@@ -623,6 +624,7 @@ describe("Tasks Lab boundary", () => {
       tasks: false,
       watches: false,
       recordings: false,
+      realtimeCalling: false,
     });
     setLabFlag(db, "tasks", true);
     expect((await call("GET", `/tasks/${saved.task.id}`)).status).toBe(200);

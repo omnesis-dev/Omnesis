@@ -464,3 +464,45 @@ final class AdminCoordinatorReconnectTests: XCTestCase {
         XCTAssertTrue(observedReconnect)
     }
 }
+
+extension AdminCoordinatorReconnectTests {
+    func testStatusRefreshInvalidatesCallDiscoveryAfterModelConfigurationWithUnchangedLabFlags() async throws {
+        let coord = AdminCoordinator()
+        let session = MockSession()
+        var modelConfigured = false
+        session.responder = { request in
+            let body: String = switch request.url?.path {
+            case "/status":
+                #"{"documents":{"total":0,"bySource":{}},"experimental":true,"lab":{"realtimeCalling":true}}"#
+            case "/agent/realtime":
+                modelConfigured
+                    ? #"{"live":{"version":2,"transport":"websocket","model":"gpt-live-1","configuredAgent":true}}"#
+                    : #"{"available":false}"#
+            default: "{}"
+            }
+            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        let url = try XCTUnwrap(URL(string: "https://gateway.example.com"))
+        try coord.injectSearchClientForTesting(SearchClient(baseURL: url, token: "test-token", session: session))
+        let pairing = try Pairing(
+            url: url,
+            token: "test-token",
+            accountId: "test-account",
+            deviceId: "test-device",
+            gatewayName: "Example gateway"
+        )
+        await coord.refreshGatewayStats()
+        let beforeConfiguration = coord.gatewayCapabilityRevision
+        XCTAssertTrue(coord.statusSnapshot?.lab?.realtimeCalling == true)
+        let unavailable = await RealtimeCapability.offered(pairing: pairing, experimental: true, enabled: true, session: session)
+        XCTAssertFalse(unavailable)
+        modelConfigured = true
+        // Settings dismissal and app activation refresh status. A new revision
+        // restarts AgentView's capability task even though Lab remains enabled.
+        await coord.refreshGatewayStats()
+        XCTAssertNotEqual(coord.gatewayCapabilityRevision, beforeConfiguration)
+        XCTAssertTrue(coord.statusSnapshot?.lab?.realtimeCalling == true)
+        let available = await RealtimeCapability.offered(pairing: pairing, experimental: true, enabled: true, session: session)
+        XCTAssertTrue(available)
+    }
+}

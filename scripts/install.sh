@@ -6652,6 +6652,7 @@ docker_compose_gateway_service() {
   [ "$DOCKER_COMBINED" = 1 ] || printf '    init: true\n'
   printf '    cap_drop: [ALL]\n    security_opt: ["no-new-privileges:true"]\n'
   printf '    user: "%s:%s"\n' "$DOCKER_DAEMON_UID" "$DOCKER_DAEMON_GID"
+  docker_compose_writable_home
   if [ "$DOCKER_NETWORK" = host ]; then
     printf '    network_mode: host\n'
   else
@@ -6732,6 +6733,14 @@ docker_compose_shared_folders() {
   printf '      # shared-folders:end\n'
 }
 
+# Dependencies such as smart-whisper create caches under HOME on import. The
+# host uid need not own the image's home; keep these disposable caches private
+# to each daemon while models and credentials stay in the config mount.
+docker_compose_writable_home() {
+  printf '    tmpfs:\n'
+  printf '      - /home/omnesis:uid=%s,gid=%s,mode=0700,size=16m\n' "$DOCKER_DAEMON_UID" "$DOCKER_DAEMON_GID"
+}
+
 # The home of this account on this host, for the CLI and the collector in the
 # containers: a path the operator types with `~` means this home, not the
 # container's. Left out for a home the compose file cannot carry plainly.
@@ -6784,6 +6793,7 @@ docker_compose_collector_service() {
   fi
   printf '    init: true\n    cap_drop: [ALL]\n    security_opt: ["no-new-privileges:true"]\n'
   printf '    user: "%s:%s"\n' "$DOCKER_DAEMON_UID" "$DOCKER_DAEMON_GID"
+  docker_compose_writable_home
   if [ "$DOCKER_NETWORK" = host ]; then
     printf '    network_mode: host\n'
   else

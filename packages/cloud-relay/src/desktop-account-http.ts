@@ -5,9 +5,9 @@ import { z } from "zod";
 import { RelayError } from "./tunnels.js";
 import { brand } from "./relay-page.js";
 import { serveLaunch } from "./browser-launch.js";
+import { isExtensionSignInOrigin, type DesktopAccountBrowser } from "./desktop-account-browser.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { LoginAdmission } from "./admission.js";
-import type { DesktopAccountBrowser } from "./desktop-account-browser.js";
 
 const launch = z
   .object({ operationId: z.string().uuid(), ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/) })
@@ -63,10 +63,13 @@ export class DesktopAccountHttp {
     )
       throw new RelayError(404, "Desktop sign-in operation not found");
     if (req.method !== "POST") throw new RelayError(405, "Method not allowed");
+    const requestOrigin = req.headers.origin;
+    const extensionRequest =
+      typeof requestOrigin === "string" && isExtensionSignInOrigin(requestOrigin);
     if (
       url.search ||
-      req.headers.origin !== undefined ||
-      req.headers["sec-fetch-site"] !== undefined
+      (!extensionRequest &&
+        (requestOrigin !== undefined || req.headers["sec-fetch-site"] !== undefined))
     )
       throw new RelayError(403, "Use native desktop authentication");
     if (req.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !== "application/json")
@@ -75,12 +78,13 @@ export class DesktopAccountHttp {
     return this.admission[url.pathname.endsWith("/start") ? "run" : "poll"](async () => {
       const body = await readBody(req);
       let value;
-      if (url.pathname.endsWith("/start")) value = this.broker.start(body);
-      else if (url.pathname.endsWith("/redeem")) value = await this.broker.redeem(body);
+      if (url.pathname.endsWith("/start")) value = this.broker.start(body, requestOrigin);
+      else if (url.pathname.endsWith("/redeem"))
+        value = await this.broker.redeem(body, requestOrigin);
       else {
         const input = launch.safeParse(body);
         if (!input.success) throw new RelayError(400, "Invalid desktop cancellation");
-        this.broker.cancel(input.data.operationId, input.data.ticket);
+        this.broker.cancel(input.data.operationId, input.data.ticket, requestOrigin);
         value = { ok: true };
       }
       res.writeHead(200, { "content-type": "application/json" });

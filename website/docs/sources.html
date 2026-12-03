@@ -221,15 +221,19 @@
                   recipients, Bcc included, feed the people graph. Requests are paced to Gmail's
                   per-user quota: a first sync reads about 66 messages a minute while it runs, fewer
                   when they carry attachments, and pauses between runs, so it averages about 53 a
-                  minute and a large mailbox takes days. Other apps signed in to the same account
-                  through the same Google Cloud project spend the same quota; when Google refuses a
-                  request, the source slows down by a quarter, down to about 25 messages a minute,
-                  and speeds up again in steps after ten minutes without a refusal. A rate limit
-                  shows the source as rate-limited; it resumes on its own after a wait that doubles
-                  while the limit persists. Unsent drafts are indexed too by default, up to 500,
-                  each as its own document marked as a draft; a draft that is sent or discarded
-                  leaves the index at the next sync, and the sent email is indexed like any other.
-                  To stop indexing an account's drafts, run
+                  minute and a large mailbox takes days. New mail and changes to existing mail are
+                  synced between historical pages, including while a missed history window is being
+                  recovered, so they do not wait for the initial mailbox read to finish. This work
+                  runs in the collector, so updating only the gateway does not change Gmail sync.
+                  Other apps signed in to the same account through the same Google Cloud project
+                  spend the same quota; when Google refuses a request, the source slows down by a
+                  quarter, down to about 25 messages a minute, and speeds up again in steps after
+                  ten minutes without a refusal. A rate limit shows the source as rate-limited; it
+                  resumes on its own after a wait that doubles while the limit persists. Unsent
+                  drafts are indexed too by default, up to 500, each as its own document marked as a
+                  draft; a draft that is sent or discarded leaves the index at the next sync, and
+                  the sent email is indexed like any other. To stop indexing an account's drafts,
+                  run
                   <code
                     >omnesis config set /sources/gmail:you@example.com/params/indexDrafts
                     false</code

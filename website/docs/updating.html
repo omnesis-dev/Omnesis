@@ -926,6 +926,14 @@
           <code>omnesis update</code>.
         </p>
         <p>
+          Updates also repair installer-managed daemon homes when the container runs as a host
+          account that cannot write the image's home. The updater saves the original Compose file
+          and adds a private, bounded temporary home before recreating the affected containers,
+          including when the images are already current. Custom home settings and mounts are
+          preserved. With <code>--no-restart</code>, the repair takes effect on the next container
+          recreation.
+        </p>
+        <p>
           The <code>omnesis</code> command on the machine is the one part of a Docker install that
           no image carries, so once the containers run the new release, the update also replaces
           that command with the new release's, through a one-shot container that mounts only its
@@ -1110,11 +1118,11 @@
         </p>
         <p>
           <code>GET /health</code> needs no token and returns the gateway's version and a
-          <code>compat</code> block with the connection and pairing protocol numbers and the
-          database schema version, enough for a client to decide whether it can talk to this
-          gateway. <code>GET /admin/compat</code>, with an admin token, returns the full picture:
-          every store and how it is versioned, every protocol and the versions it accepts, and the
-          oldest supported build per device kind.
+          <code>compat</code> block with the connection and pairing protocol numbers, the database
+          schema version and the newest database migration it knows, enough for a client to decide
+          whether it can talk to this gateway. <code>GET /admin/compat</code>, with an admin token,
+          returns the full picture: every store and how it is versioned, every protocol and the
+          versions it accepts, and the oldest supported build per device kind.
         </p>
 
         <nav class="docs-pager" aria-label="Pages">

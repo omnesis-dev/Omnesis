@@ -32,6 +32,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -78,6 +79,8 @@ class OnDeviceFileTranscriber internal constructor(
     private val timeout: Duration,
     /** Where the platform recognizer is created and driven: it accepts the main thread only. */
     private val main: CoroutineContext,
+    /** Where the recording is opened and fed to the recognizer: blocking work kept off the main thread. */
+    private val io: CoroutineContext,
 ) : CaptureTranscriber {
     constructor(context: Context, vocabulary: SpeechVocabulary) : this(
         vocabulary = vocabulary,
@@ -90,10 +93,11 @@ class OnDeviceFileTranscriber internal constructor(
         sdk = Build.VERSION.SDK_INT,
         timeout = TIMEOUT,
         main = Dispatchers.Main.immediate,
+        io = Dispatchers.IO,
     )
 
     /** Where a recording is written into the recognizer's pipe, apart from the call that waits on the result. */
-    private val feeds = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val feeds = CoroutineScope(SupervisorJob() + io)
 
     /** Why this phone can or cannot transcribe a recording itself. */
     enum class Availability {
@@ -115,7 +119,7 @@ class OnDeviceFileTranscriber internal constructor(
     override suspend fun transcribe(audio: File, locale: String?): String? {
         if (availability() != Availability.READY) return null
         val language = languageTag(locale)
-        val decoded = withContext(Dispatchers.IO) { decoder.open(audio) } ?: return null
+        val decoded = withContext(io) { decoder.open(audio) } ?: return null
         return decoded.use { withContext(main) { recognize(decoded, language) } }
     }
 
@@ -130,8 +134,10 @@ class OnDeviceFileTranscriber internal constructor(
             val sink = ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])
             // Not a child of this call. A write into a full pipe cannot be cancelled, so a
             // recognizer that stops reading without closing its end would otherwise keep
-            // this call, and the relay waiting on it, from ever returning.
-            feed = feeds.launch {
+            // this call, and the relay waiting on it, from ever returning. Started atomically
+            // so the feed runs, and closes its end of the pipe, even when this call ends
+            // before the feed is first scheduled.
+            feed = feeds.launch(start = CoroutineStart.ATOMIC) {
                 try {
                     sink.use(audio::writeTo)
                 } catch (_: IOException) {

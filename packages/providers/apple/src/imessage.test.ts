@@ -875,6 +875,65 @@ describe("AppleIMessageSource", () => {
       }
     });
 
+    test("a pending voice clip resumes its saved retry after restart with the same model assignment", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-02-01T12:00:00Z"));
+      insertAudioMessage(join(tmpDir, "clip.caf"));
+      const assignment = { modelKey: "local:fixture-whisper" };
+      const attemptedModelKeys: string[] = [];
+      let runtimeAvailable = false;
+      const transcribeAudio = vi.fn<AudioTranscribeFn>(async () => {
+        attemptedModelKeys.push(assignment.modelKey);
+        return runtimeAvailable ? { text: "recovered voice clip", durationSec: 4 } : null;
+      });
+      const options = {
+        sourceId: "apple-imessage:voice@example.com",
+        providerId: "apple:voice@example.com",
+        transcribeAudio,
+        configDir: tmpDir,
+      };
+      let current = createSource(provider, options);
+      try {
+        const initial = await current.sync(null);
+        expect(initial.documents).toHaveLength(1);
+        const externalId = initial.documents[0].externalId;
+        expect(initial.documents[0].content).toContain("no transcriber available");
+        expect(initial.issues).toEqual([
+          expect.objectContaining({ code: "transcription-awaiting", count: 1 }),
+        ]);
+        const savedCursor: AppleIMessageSyncCursor = JSON.parse(JSON.stringify(initial.cursor));
+        current.dispose();
+
+        // Reopen the real SQLite sidecar and serialized checkpoint, as an
+        // upgraded collector does. The assigned model and callback stay fixed.
+        current = createSource(provider, options);
+        runtimeAvailable = true;
+        vi.setSystemTime(new Date("2026-02-01T12:00:10Z"));
+        const beforeDue = await current.sync(savedCursor);
+        expect(beforeDue.documents).toHaveLength(0);
+        expect(beforeDue.issues).toEqual([
+          expect.objectContaining({ code: "transcription-awaiting", count: 1 }),
+        ]);
+        expect(transcribeAudio).toHaveBeenCalledTimes(1);
+
+        vi.setSystemTime(new Date("2026-02-01T12:00:30Z"));
+        const recovered = await current.sync(beforeDue.cursor);
+        expect(recovered.documents).toHaveLength(1);
+        expect(recovered.documents[0].externalId).toBe(externalId);
+        expect(recovered.documents[0].content).toContain("[Audio, 0:04]: recovered voice clip");
+        expect(recovered.issues).toEqual([]);
+        expect(attemptedModelKeys).toEqual([assignment.modelKey, assignment.modelKey]);
+
+        const settled = await current.sync(recovered.cursor);
+        expect(settled.documents).toHaveLength(0);
+        expect(settled.issues).toEqual([]);
+        expect(transcribeAudio).toHaveBeenCalledTimes(2);
+      } finally {
+        current.dispose();
+        vi.useRealTimers();
+      }
+    });
+
     test("a transcriber outage completes the page and the clip waits for its retry", async () => {
       const audioPath = join(tmpDir, "clip.caf");
       insertAudioMessage(audioPath);

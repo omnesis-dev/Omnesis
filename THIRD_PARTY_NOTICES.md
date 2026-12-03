@@ -394,26 +394,6 @@ rasterize the gateway's shared Omnesis Lab icons. It is licensed under
 [license](https://github.com/BigBadaboom/androidsvg/blob/master/LICENSE)
 is available with the source.
 
-The Omnesis Demo iPhone app also uses **WebRTC M155**, distributed as the standalone
-**shiguredo-webrtc-build m155.8059.4.1** XCFramework. It contains WebRTC and
-its linked third-party libraries, whose respective licenses and copyright
-notices are reproduced verbatim in
-[`ios/Resources/ThirdParty/WebRTC-LICENSE.md`](ios/Resources/ThirdParty/WebRTC-LICENSE.md)
-and bundled with the Omnesis Demo app. The production Omnesis app does not include
-WebRTC. The pinned build distribution's
-[license](ios/Resources/ThirdParty/WebRTC-Build-LICENSE.txt) and
-[notices](ios/Resources/ThirdParty/WebRTC-Build-NOTICE.md) are retained alongside it.
-This is the aggregate generated for the upstream binary, not a replacement license
-for its components. Omnesis does not modify the framework's code. Its device and
-simulator frameworks include the upstream privacy manifest.
-
-The local Swift package wrapper pins the
-[release archive](https://github.com/shiguredo-webrtc-build/webrtc-build/releases/tag/m155.8059.4.1)
-and its SHA-256 checksum. The
-[pinned build source](https://github.com/shiguredo-webrtc-build/webrtc-build/tree/2c8c64dec452ffd05057ae1463d78670619ff81a)
-identifies WebRTC commit `5bd86a2f17a35dfc986b87d058f511e45805bd1d` and
-uses WebRTC's dependency-based license generator for the iOS SDK build.
-
 ## 7. Runtime npm production dependencies
 
 The published `@omnesis/*` packages (and the Docker image, which bakes in their
@@ -525,6 +505,13 @@ The patch also modifies the bundled NumKong ARM64 capability header to include
 `windows.h` before architecture-dependent SDK headers, and scopes MSVC x86
 capability detection to x86 targets. NumKong is Apache-2.0;
 its original copyright and license notices remain in the distribution.
+
+The WhatsApp provider installs `@whiskeysockets/baileys@7.0.0-rc14`
+(MIT, Rajeh Taher) modified by
+`patches/@whiskeysockets+baileys+7.0.0-rc14.patch`, applied by `patch-package`
+on install. The patch advertises the native macOS platform for full-history
+desktop pairing and the Windows hybrid web sub-platform. The package retains
+its upstream MIT license notice.
 
 ### Copyleft and weak-copyleft dependencies (individual callout)
 

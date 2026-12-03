@@ -186,26 +186,36 @@ function SchemaSidebar({ mode, sqliteTables, analyticsTables, onInsert }) {
             const key = `${activeStore}:${t.tableName}`;
             const isOpen = expanded === key;
             const insertBtn = html`
-              <span
+              <button
+                type="button"
                 class="schema-rail-insert"
-                onClick=${(e) => { e.stopPropagation(); onInsert(t.tableName); }}
-              >+</span>
+                aria-label=${`Insert table ${t.tableName} into query`}
+                title=${`Insert ${t.tableName}`}
+                onClick=${() => onInsert(t.tableName)}
+              ><svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3v10M3 8h10"/></svg></button>
             `;
             return html`
               <${SchemaRailItem}
                 key=${key}
                 onClick=${() => toggle(activeStore, t.tableName)}
-                leadIcon=${isOpen ? "▾" : "▸"}
+                leadIcon=${html`<svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5"><path d=${isOpen ? "M4 6l4 4 4-4" : "M6 4l4 4-4 4"}/></svg>`}
                 name=${t.tableName}
                 rowEnd=${insertBtn}
                 title=${t.description}
+                expanded=${isOpen}
+                controls=${`sql-columns-${encodeURIComponent(key)}`}
               >
                 ${isOpen && html`
-                  <ul class="schema-rail-cols">
+                  <ul class="schema-rail-cols" id=${`sql-columns-${encodeURIComponent(key)}`}>
                     ${t.columns.map((c) => html`
-                      <li key=${c.name} onClick=${() => onInsert(c.name)} title=${c.description || c.type}>
-                        <code>${c.name}</code>
-                        <span class="schema-rail-type">${c.type}</span>
+                      <li key=${c.name}>
+                        <button type="button" class="schema-rail-column"
+                          onClick=${() => onInsert(c.name)}
+                          aria-label=${`Insert column ${c.name} from ${t.tableName} into query`}
+                          title=${c.description || c.type}>
+                          <code>${c.name}</code>
+                          <span class="schema-rail-type">${c.type}</span>
+                        </button>
                       </li>
                     `)}
                   </ul>
@@ -242,7 +252,7 @@ function QueryLibrary({ mode, history, saved, onLoad, onSave, onDelete, currentS
         open=${showSaveDialog}
         title="Save query"
         body=${`Give this ${MODE_LABELS[mode]} query a label so you can find it later.`}
-        placeholder="e.g. Recent gmail by sender"
+        placeholder="e.g. Recent documents by author"
         confirmLabel="Save"
         onCancel=${() => setShowSaveDialog(false)}
         onSubmit=${handleSaveConfirm}
