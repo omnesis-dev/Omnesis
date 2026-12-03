@@ -14,11 +14,20 @@ import {
 } from "./push/enrolment.js";
 
 describe("buildCompatManifest", () => {
-  const manifest = buildCompatManifest({ productVersion: "1.2.3", mainDbSchemaVersion: 30 });
+  const migrations = { numberedHead: 25, head: "2026-01-02-fictional-step", count: 2 };
+  const manifest = buildCompatManifest({
+    productVersion: "1.2.3",
+    mainDbSchemaVersion: 30,
+    mainDbMigrations: migrations,
+  });
 
-  test("carries the supplied product version and main-DB schema head", () => {
+  test("carries the supplied product version, main-DB schema version and migrations", () => {
     expect(manifest.productVersion).toBe("1.2.3");
-    expect(manifest.stores.mainDb).toEqual({ policy: "numbered-migrations", version: 30 });
+    expect(manifest.stores.mainDb).toEqual({
+      policy: "keyed-migrations",
+      version: 30,
+      migrations,
+    });
   });
 
   test("classifies every persisted store", () => {
@@ -56,8 +65,14 @@ describe("buildCompatManifest", () => {
     expect(HTTP_API_COMPAT.versionedUrl).toBeNull();
   });
 
-  test("the schema head feeds straight through to mainDb.version", () => {
-    const other = buildCompatManifest({ productVersion: "0.0.1", mainDbSchemaVersion: 7 });
+  test("the schema version and migrations feed straight through to mainDb", () => {
+    const otherMigrations = { numberedHead: 5, head: null, count: 0 };
+    const other = buildCompatManifest({
+      productVersion: "0.0.1",
+      mainDbSchemaVersion: 7,
+      mainDbMigrations: otherMigrations,
+    });
     expect(other.stores.mainDb.version).toBe(7);
+    expect(other.stores.mainDb.migrations).toEqual(otherMigrations);
   });
 });

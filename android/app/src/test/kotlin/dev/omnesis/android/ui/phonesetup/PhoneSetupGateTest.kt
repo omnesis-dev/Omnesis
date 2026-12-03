@@ -10,9 +10,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -20,6 +22,9 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.testing.SynchronousExecutor
+import androidx.work.testing.WorkManagerTestInitHelper
 import dagger.hilt.EntryPoint
 import dagger.hilt.EntryPoints
 import dagger.hilt.InstallIn
@@ -87,7 +92,7 @@ interface PhoneSetupGateEntryPoint {
  * Phone setup reopened from Settings, on the real graph: launches that arrive
  * while it shows wait and land once it closes, including after the activity
  * is recreated under it; Back, Skip and Finish return to Settings and leave
- * the first-run record alone; a source card's "Set up" shows only that
+ * the first-run record alone; a source's Enabled control shows only that
  * source's page and returns.
  */
 @HiltAndroidTest
@@ -109,6 +114,12 @@ class PhoneSetupGateTest {
     @Before
     fun setUp() {
         val application = ApplicationProvider.getApplicationContext<HiltTestApplication>()
+        // Session status probes clear disabled Tasks widgets even when no widget is installed.
+        // HiltTestApplication has no application WorkManager configuration.
+        WorkManagerTestInitHelper.initializeTestWorkManager(
+            application,
+            Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
+        )
         shadowOf(application.packageManager).addActivityIfNotPresent(ComponentName(application, PhoneSetupShellActivity::class.java))
         runBlocking { graph.pairingService().pairManually(gateway.url, "ABCD-EFGH", gateway.fingerprint) }
         scenario = ActivityScenario.launch(PhoneSetupShellActivity::class.java)
@@ -204,8 +215,9 @@ class PhoneSetupGateTest {
     @Test
     fun aSourceCardOpensOnlyThatSourcesPageAndReturnsToSettings() {
         navigate(SETTINGS_ROUTE)
-        waitFor { showing("Set up Photos") }
-        compose.onNodeWithText("Set up Photos").performScrollTo().performClick()
+        waitFor { showing("Photos") }
+        compose.onNodeWithContentDescription("Manage Photos").performScrollTo().performClick()
+        compose.onNode(isToggleable()).performClick()
 
         waitFor { showing("Agree & continue") }
         assertFalse(showing("What should this phone add?"))

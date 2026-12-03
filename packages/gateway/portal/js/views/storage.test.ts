@@ -33,7 +33,7 @@ async function input(selector: string, value: string) {
   await act(async () => { node.dispatchEvent(new window.Event("input", { bubbles: true })); });
 }
 async function click(label: string) {
-  const node = [...host.querySelectorAll("button")].find((button) => button.textContent === label) as HTMLButtonElement;
+  const node = [...host.querySelectorAll("button")].find((button) => (button.getAttribute("aria-label") ?? button.textContent?.trim()) === label) as HTMLButtonElement;
   await act(async () => { node.click(); });
 }
 async function openAction(label: string) {
@@ -437,7 +437,7 @@ test("shows the time-of-day cutoff for a rolling window", async () => {
     await openAction("Set rolling retention");
     expect(host.querySelector("#storage-before")).toBeNull();
     await input("#storage-retention-days", "2");
-    await click("−");
+    await click("Decrease days");
     expect((host.querySelector("#storage-retention-days") as HTMLInputElement).value).toBe("1");
     expect(host.querySelector('[role="dialog"] [data-history-point][role="button"]')).toBeNull();
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain("2026-11-17 18:23 UTC");
@@ -454,7 +454,7 @@ test("toggles from the source row while its action menu remains independent", as
   expect(row.querySelector(".storage-chevron")?.closest("button")).toBeNull();
   await openAction("Trim");
   expect(row.getAttribute("aria-expanded")).toBe("true");
-  await click("✕");
+  await click("Close");
   await act(async () => { row.click(); });
   expect(row.getAttribute("aria-expanded")).toBe("false");
 });

@@ -18,6 +18,8 @@ import {
   patchAdminConfig,
 } from "../api.js";
 import { AnnotationList, OmnesisSparkle } from "../components/annotation-list.js";
+import { PageState } from "../components/page-state.js";
+import { Loading } from "../components/loading.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { cursorPageBoundaryState, LoadMore } from "../components/load-more.js";
 import { PeopleBubbles } from "../components/people-bubbles.js";
@@ -196,7 +198,8 @@ function PersonList({ initialQuery = "" }) {
           ref=${inputRef}
           class="search-input"
           type="text"
-          placeholder="Search people..."
+          placeholder="Search people…"
+          aria-label="Search people"
           value=${query}
           onInput=${handleInput}
         />
@@ -215,8 +218,8 @@ function PersonList({ initialQuery = "" }) {
         </div>
       `}
 
-      ${peoplePage.loading && html`<div class="loading"><span class="spinner"></span> Loading people...</div>`}
-      ${peoplePage.error && html`<div class="sql-error">${peoplePage.error.message ?? String(peoplePage.error)}</div>`}
+      ${peoplePage.loading && html`<${Loading} label="Loading people…" />`}
+      ${peoplePage.error && html`<${PageState} title="Couldn't load people" message="Check the connection to your gateway and try again. Your search is kept here." error=${peoplePage.error} onRetry=${peoplePage.reload} />`}
 
       ${!peoplePage.loading && !peoplePage.error && filtered.length === 0 && html`
         <div class="pc-empty-state">
@@ -229,7 +232,7 @@ function PersonList({ initialQuery = "" }) {
       `}
 
       ${!peoplePage.loading && filtered.length > 0 && html`
-        <div class="results-count">${filtered.length} result${filtered.length !== 1 ? "s" : ""} loaded</div>
+        <div class="results-count" role="status">${filtered.length} result${filtered.length !== 1 ? "s" : ""} loaded</div>
 
         ${self && !isSearching && html`
           <div class="pc-page-section-h">
@@ -373,8 +376,7 @@ function PersonDetail({ id }) {
       })
       .catch((err) => {
         if (!current || currentIdRef.current !== id) return;
-        const reqId = err?.requestId ? ` [id=${String(err.requestId).slice(0, 8)}]` : "";
-        setError(`${err.message}${reqId}`);
+        setError(err);
       })
       .finally(() => {
         if (current && currentIdRef.current === id) setLoading(false);
@@ -463,9 +465,9 @@ function PersonDetail({ id }) {
     }
   }
 
-  if (loading) return html`<div class="loading"><span class="spinner"></span> Loading person...</div>`;
-  if (error) return html`<div class="empty-state"><h2>Error</h2><p>${error}</p></div>`;
-  if (!person) return html`<div class="empty-state"><h2>Person not found</h2></div>`;
+  if (loading) return html`<${Loading} label="Loading person…" />`;
+  if (error) return html`<${PageState} title=${error.status === 404 ? "Person not found" : "Couldn't load this person"} message=${error.status === 404 ? "This person may have been removed or merged. Return to People to find the current entry." : "Check the connection to your gateway and try again."} error=${error} onRetry=${() => setReloadNonce((n) => n + 1)} action=${html`<a class="btn-secondary" href="/portal/people">Back to People</a>`} />`;
+  if (!person) return html`<${PageState} title="Person not found" message="Return to People to find the current entry." action=${html`<a class="btn-secondary" href="/portal/people">Back to People</a>`} />`;
 
   // Loser pages render a banner pointing at the canonical instead of
   // the "Merge with..." button. The portal getPerson API does NOT

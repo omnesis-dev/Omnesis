@@ -3,9 +3,11 @@
 
 package dev.omnesis.android.feature.calllog.ui
 
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import org.junit.Rule
@@ -34,6 +36,7 @@ class CallLogSettingsSectionTest {
             }
         }
 
+        compose.onNodeWithContentDescription("Manage Call Log").performClick()
         compose.onNodeWithText("Permission denied").assertIsDisplayed().assertHasClickAction()
         compose.onNodeWithText("grant it from system Settings instead", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Set up Call Log").assertDoesNotExist()

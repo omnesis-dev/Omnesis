@@ -10,7 +10,7 @@
 // a broken stylesheet. Nothing else in this repo would notice: the portal has
 // no build step to parse it and no test mounts a real browser.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 
@@ -104,4 +104,21 @@ describe("the portal stylesheet", () => {
       [],
     );
   });
+});
+
+
+describe("authored portal stylesheets", () => {
+  const directory = fileURLToPath(new URL("../css/", import.meta.url));
+  for (const name of readdirSync(directory).filter((entry) => entry.endsWith(".css"))) {
+    test(`${name} has balanced rule boundaries`, () => {
+      const content = significant(readFileSync(`${directory}/${name}`, "utf8"));
+      let depth = 0;
+      for (const character of content) {
+        if (character === "{") depth += 1;
+        if (character === "}") depth -= 1;
+        expect(depth, name).toBeGreaterThanOrEqual(0);
+      }
+      expect(depth, name).toBe(0);
+    });
+  }
 });

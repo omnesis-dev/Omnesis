@@ -593,6 +593,53 @@ test("connected: the account page holds the account, the relay page the connecti
   expect(button("Turn off").disabled).toBe(true);
 });
 
+test("an online tunnel with failed certificate setup never promises working remote access", async () => {
+  state.status = connected({
+    connect: { state: "connected" },
+    certificate: { state: "bootstrap", lastError: "certificate-renewal-failed" },
+    publicMcp: {
+      ready: false,
+      url: `https://${HOST}/mcp`,
+      lastError: "public-endpoint-unreachable",
+    },
+  });
+  await show("relay");
+  expect(headline()).toBe("Remote access isn't ready");
+  expect(host.querySelector(".relay-dot-warning")).not.toBeNull();
+  expect(host.querySelector(".relay-dot-ok")).toBeNull();
+  expect(text()).toContain(
+    "Your gateway is connected to the relay, but its public address isn't ready.",
+  );
+  expect(text()).not.toContain("Your devices can reach this gateway from anywhere");
+  expect(host.querySelector(".relay-problems")?.textContent).toContain(
+    "The certificate for this gateway's address could not be renewed.",
+  );
+  expect(button("Turn off")).toBeDefined();
+});
+
+test("the connected headline requires both a usable public certificate and a ready address", async () => {
+  for (const over of [
+    { publicMcp: { ready: false } },
+    { certificate: { state: "bootstrap" } },
+    { certificate: { state: "failed" } },
+    { certificate: { state: "expired" } },
+    { certificate: { state: "unconfigured" } },
+    { certificate: undefined },
+  ]) {
+    state.status = connected(over);
+    await show("relay");
+    expect(headline()).toBe("Remote access isn't ready");
+    expect(host.querySelector(".relay-dot-ok")).toBeNull();
+  }
+  // A failed renewal does not make a still-valid, reachable certificate unusable.
+  state.status = connected({
+    certificate: { state: "expiring", lastError: "certificate-renewal-failed" },
+  });
+  await show("relay");
+  expect(headline()).toBe(`Connected as ${HOST}`);
+  expect(host.querySelector(".relay-dot-ok")).not.toBeNull();
+});
+
 test("turning remote access off and on says what it does, to a pointer, a keyboard and a screen reader", async () => {
   state.status = connected();
   await show("relay");

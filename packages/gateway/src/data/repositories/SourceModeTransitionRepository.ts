@@ -698,11 +698,11 @@ export function finalizeSourceModeTransition(
         `INSERT INTO sync_state (
            source_id, device_id, cursor, last_synced_at, icon, label, url_patterns,
            last_error, errored_at, bg_color, accent_color, content_retention,
-           consent_expires_at, last_document_at, minimum_gateway_version
+           consent_expires_at, last_document_at, minimum_gateway_version, cursor_compat_keys
          )
          SELECT source_id, ?, cursor, last_synced_at, icon, label, url_patterns,
                 last_error, errored_at, bg_color, accent_color, content_retention,
-                consent_expires_at, last_document_at, minimum_gateway_version
+                consent_expires_at, last_document_at, minimum_gateway_version, cursor_compat_keys
            FROM sync_state WHERE source_id = ? AND device_id = ''
          ON CONFLICT(source_id, device_id) DO UPDATE SET
            cursor = excluded.cursor,
@@ -717,7 +717,8 @@ export function finalizeSourceModeTransition(
            content_retention = excluded.content_retention,
            consent_expires_at = excluded.consent_expires_at,
            last_document_at = excluded.last_document_at,
-           minimum_gateway_version = excluded.minimum_gateway_version`,
+           minimum_gateway_version = excluded.minimum_gateway_version,
+           cursor_compat_keys = excluded.cursor_compat_keys`,
       ).run(owner, sourceId);
       // The shared row is also the source's presentation-metadata home. Keep
       // it, but clear the cursor/sync authority that moved to the owner row.
@@ -729,7 +730,8 @@ export function finalizeSourceModeTransition(
                 errored_at = NULL,
                 consent_expires_at = NULL,
                 last_document_at = NULL,
-                minimum_gateway_version = 0
+                minimum_gateway_version = 0,
+                cursor_compat_keys = ''
           WHERE source_id = ? AND device_id = ''`,
       ).run(sourceId);
       db.prepare("UPDATE sources SET multi_device_mode = ?, updated_at = ? WHERE id = ?").run(

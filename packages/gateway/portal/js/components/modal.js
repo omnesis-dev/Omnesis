@@ -23,10 +23,8 @@
  */
 
 import { html } from "htm/preact";
-import { useLayoutEffect, useRef } from "preact/hooks";
-
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+import { useId, useRef } from "preact/hooks";
+import { dialogControls, useDialogFocus } from "./dialog-focus.js";
 
 /**
  * @param {object} props
@@ -42,83 +40,21 @@ export function Modal({ open, onClose, title, ariaLabel, subtitle, size = "md", 
   const panelRef = useRef(null);
   const bodyRef = useRef(null);
 
-  // Move focus into the panel exactly once when it opens — keyed on `open`
-  // alone. An incidental parent re-render (e.g. the models view's 1s
-  // download/probe poll, which re-creates the `onClose` arrow) must not re-run
-  // this and yank focus back to the first field while the user is typing in a
-  // later one. Closing hands focus back to the element that opened the modal;
-  // an element gone from the document with the page behind it is skipped.
-  useLayoutEffect(() => {
-    if (!open) return undefined;
-    const opener = document.activeElement;
-    const panel = panelRef.current;
-    const first = bodyRef.current?.querySelector(FOCUSABLE);
-    (first ?? panel)?.focus?.();
-    return () => {
-      if (opener?.isConnected === false) return;
-      opener?.focus?.();
-    };
-  }, [open]);
-
-  // Esc-to-close and the Tab focus-trap. Separate effect so it can depend on
-  // `onClose` (re-registering the listener when it changes is cheap) without
-  // re-triggering the focus-on-open above.
-  useLayoutEffect(() => {
-    if (!open) return undefined;
-    const panel = panelRef.current;
-
-    const onKey = (e) => {
-      // A confirmation above this panel owns keyboard dismissal and focus.
-      if (document.querySelector(".confirm-modal-backdrop")) return;
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        onClose?.();
-        return;
-      }
-      if (e.key !== "Tab" || !panel) return;
-      // Trap Tab within the panel.
-      const focusable = Array.from(panel.querySelectorAll(FOCUSABLE)).filter(
-        (el) => el.offsetParent !== null || el === document.activeElement,
-      );
-      if (focusable.length === 0) {
-        e.preventDefault();
-        panel.focus?.();
-        return;
-      }
-      const firstEl = focusable[0];
-      const lastEl = focusable[focusable.length - 1];
-      if (e.shiftKey && document.activeElement === firstEl) {
-        e.preventDefault();
-        lastEl.focus();
-      } else if (!e.shiftKey && document.activeElement === lastEl) {
-        e.preventDefault();
-        firstEl.focus();
-      }
-    };
-    // A nested widget may use Escape to dismiss its own tooltip or menu first.
-    const onEscape = (event) => {
-      if (event.key === "Escape" && !event.defaultPrevented) onKey(event);
-    };
-    const onTab = (event) => {
-      if (event.key === "Tab") onKey(event);
-    };
-    window.addEventListener("keydown", onEscape);
-    window.addEventListener("keydown", onTab, true);
-    return () => {
-      window.removeEventListener("keydown", onEscape);
-      window.removeEventListener("keydown", onTab, true);
-    };
-  }, [open, onClose]);
+  const titleId = useId();
+  const subtitleId = useId();
+  useDialogFocus({ open, panelRef, initialFocus: () => dialogControls(bodyRef.current)[0] ?? panelRef.current, onClose });
 
   if (!open) return null;
 
   return html`
-    <div class="modal-backdrop" onClick=${onClose}>
+    <div class="modal-backdrop" onClick=${(event) => { event.stopPropagation(); onClose?.(); }}>
       <div
         class="modal-panel modal-panel--${size}"
         role="dialog"
         aria-modal="true"
         aria-label=${ariaLabel ?? title ?? "Dialog"}
+        aria-labelledby=${title && !ariaLabel ? titleId : undefined}
+        aria-describedby=${subtitle ? subtitleId : undefined}
         tabindex="-1"
         ref=${panelRef}
         onClick=${(e) => e.stopPropagation()}
@@ -126,10 +62,10 @@ export function Modal({ open, onClose, title, ariaLabel, subtitle, size = "md", 
         ${title
           ? html`<div class="modal-head">
               <div>
-                <div class="modal-title">${title}</div>
-                ${subtitle ? html`<div class="modal-subtitle">${subtitle}</div>` : null}
+                <div id=${titleId} class="modal-title">${title}</div>
+                ${subtitle ? html`<div id=${subtitleId} class="modal-subtitle">${subtitle}</div>` : null}
               </div>
-              <button class="modal-close" aria-label="Close" onClick=${onClose}>✕</button>
+              <button type="button" class="modal-close" aria-label="Close" onClick=${onClose}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
             </div>`
           : null}
         <div class="modal-body" ref=${bodyRef}>${children}</div>

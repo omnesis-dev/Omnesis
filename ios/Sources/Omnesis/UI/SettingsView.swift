@@ -6,56 +6,8 @@ import Foundation
 import SwiftUI
 import UIKit
 
-/// A destination within the Settings sheet. `.root` presents Settings itself;
-/// the other cases seed the same navigation stack one level deep for setup
-/// shortcuts such as the agent's "Set up agent model" action.
-@available(iOS 17.0, *)
-enum SettingsDestination: Hashable, Identifiable {
-    case root
-    case permissions(sourceId: String?)
-    case remotePermissions(
-        sourceId: String,
-        deviceId: String,
-        sourceName: String,
-        deviceName: String
-    )
-    case models(initialRole: String?)
-    case devices
-    case lab
-    case notifications
-    /// Every policy a grant can be judged against, listed. Sits beside
-    /// Devices because both answer "what has this gateway agreed to".
-    case policies
-    /// One policy's read-only text, opened from the list. Carries the name so
-    /// the screen is titled before the document arrives.
-    case policy(familyId: String, name: String?)
-    /// Developer mode only: the HealthKit sample-uuid probe.
-    case healthSamples
-    case omnesisAccount
-
-    var id: String {
-        switch self {
-        case .root: "root"
-        case .permissions(let sourceId): "permissions:\(sourceId ?? "all")"
-        case .remotePermissions(let sourceId, let deviceId, _, _):
-            "remote-permissions:\(sourceId):\(deviceId)"
-        case .models(let initialRole): "models:\(initialRole ?? "all")"
-        case .lab: "lab"
-        case .devices: "devices"
-        case .notifications: "notifications"
-        case .policies: "policies"
-        case .policy(let familyId, _): "policy:\(familyId)"
-        case .healthSamples: "health-samples"
-        case .omnesisAccount: "omnesis-account"
-        }
-    }
-}
-
-/// Unified Settings sheet. Its Gateway section owns model and device
-/// management alongside connection identity / URL / re-pair / unpair, then
-/// the phone-source sections own their respective on-device settings. Every
-/// enabled phone source includes its own authoritative status and Sync-now;
-/// source-specific permission and configuration controls remain beside it.
+/// Settings overview with connection controls and local source status.
+/// Source configuration and explanations live one level deeper.
 @available(iOS 17.0, *)
 struct SettingsView: View {
     @Environment(AppStore.self) private var store
@@ -127,9 +79,11 @@ struct SettingsView: View {
                 permissionHealthSection
                 pushHealthSection
 
-                appearanceSection
-
                 gatewaySection
+
+                sourcesSection
+
+                appearanceSection
 
                 if !store.pendingLocalSourceDepartures.isEmpty {
                     Section("Departure pending") {
@@ -153,7 +107,12 @@ struct SettingsView: View {
                     }
                 }
 
-                notificationsSection
+                Section {
+                    NavigationLink(value: SettingsDestination.notifications) {
+                        Label("Notifications", systemImage: "bell")
+                    }
+                }
+                .listRowBackground(Theme.bgSecondary)
 
                 if let dictation = store.dictationStatus, dictation.visible {
                     VoiceSettingsSection(status: dictation)
@@ -163,40 +122,6 @@ struct SettingsView: View {
                     WatchCaptureSettingsSection(status: store.statusSnapshot?.watchCapture
                         ?? WatchCaptureStatus(supported: false, enabled: false, active: false))
                 }
-
-                phoneSetupSection
-
-                if store.appleHealthEnabled {
-                    appleHealthSection
-                } else {
-                    Section {
-                        appleHealthEnableCard
-                            .disabled(!canTurnOn(AppleHealthSetupStep.sourceId))
-                        localSourceIssue(AppleHealthSetupStep.sourceId)
-                        PhoneSetupWhatsSent(copy: AppleHealthSetupStep.copy)
-                    }
-                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                    .listRowBackground(Color.clear)
-                }
-
-                activitySegmentsSection
-
-                coreLocationVisitsSection
-
-                if store.photosEnabled {
-                    photosSection
-                } else {
-                    Section {
-                        photosEnableCard
-                            .disabled(!canTurnOn(PhotosSetupStep.sourceId))
-                        localSourceIssue(PhotosSetupStep.sourceId)
-                        PhoneSetupWhatsSent(copy: PhotosSetupStep.copy)
-                    }
-                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                    .listRowBackground(Color.clear)
-                }
-
-                SafariCaptureSettingsSection(pairing: store.pairing)
 
                 aboutSection
 
@@ -293,7 +218,10 @@ struct SettingsView: View {
                     }
                 }
                 .task(id: scenePhase) { await refreshModelHealthWhileActive() }
-                .task { await omnesisAccount.load(client: store.admin) }
+                .task {
+                    guard destinationMode == .live else { return }
+                    await omnesisAccount.load(client: store.admin)
+                }
                 .refreshable {
                     await store.syncAll()
                     await store.refreshSourcePermissionHealth()
@@ -401,6 +329,10 @@ struct SettingsView: View {
             labDestinationView
         case .notifications:
             notificationsDestinationView
+        case .source(let source):
+            sourceDestinationView(source)
+        case .safari:
+            safariCaptureDestination
         case .policies:
             #if DEBUG
             if destinationMode == .preview {
@@ -420,20 +352,6 @@ struct SettingsView: View {
             }
             #else
             PrivacyPolicyScreen(familyId: familyId, name: name)
-            #endif
-        case .healthSamples:
-            #if canImport(HealthKit)
-            #if DEBUG
-            if destinationMode == .preview {
-                HealthSampleProbeView(previewRows: PreviewMocks.healthSampleProbeRows)
-            } else {
-                HealthSampleProbeView()
-            }
-            #else
-            HealthSampleProbeView()
-            #endif
-            #else
-            EmptyView()
             #endif
         case .omnesisAccount: OmnesisAccountView(model: omnesisAccount, client: store.admin)
         }
@@ -516,86 +434,107 @@ struct SettingsView: View {
             .pickerStyle(.segmented)
         } header: {
             Text("Appearance")
-        } footer: {
-            Text("Light, Dark, or follow the system setting. Dark is the default.")
+        }
+        .listRowBackground(Theme.bgSecondary)
+    }
+}
+
+/// Source overview, management pages, and gateway controls share the Settings state.
+@available(iOS 17.0, *)
+extension SettingsView {
+    private var sourcesSection: some View {
+        Section("Sources") {
+            ForEach(PhoneSourceSettings.allCases, id: \.self) { source in
+                localSourceSyncRow(source: source)
+            }
+            safariCaptureOverview
+            PhoneSetupSettingsRow(summary: store.phoneSetup.sourceSummary) {
+                guard let deviceId = store.pairing?.deviceId else { return }
+                store.phoneSetup.presentFromSettings(deviceId: deviceId)
+            }
+            .disabled(!canTurnOn(AppleHealthSetupStep.sourceId))
         }
         .listRowBackground(Theme.bgSecondary)
     }
 
-    // MARK: - Apple Health hero (when disabled)
+    private var safariCaptureOverview: some View {
+        SafariCaptureSettingsSection(
+            pairing: store.pairing,
+            status: safariPreviewStatus,
+            openSettings: { path.append(.safari) }
+        )
+    }
 
-    private var appleHealthEnableCard: some View {
-        Button {
-            turnOn(AppleHealthSetupStep.sourceId)
-        } label: {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                HStack(spacing: 12) {
-                    Image(systemName: "heart.text.square.fill")
-                        .font(.system(size: 32))
-                        .foregroundStyle(Theme.success)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Enable Apple Health")
-                            .scaledFont(size: 16, weight: .semibold)
-                            .foregroundStyle(Theme.textPrimary)
-                        Text("Sync your iPhone's Health data to Omnesis.")
-                            .scaledFont(size: 12)
-                            .foregroundStyle(Theme.textSecondary)
-                            .multilineTextAlignment(.leading)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.textMuted)
-                }
-                HStack(spacing: 6) {
-                    healthChip("figure.run", "Activity")
-                    healthChip("heart.fill", "Vitals")
-                    healthChip("bed.double.fill", "Sleep")
-                    healthChip("ellipsis", "+5")
-                }
+    private var safariCaptureDestination: some View {
+        Form {
+            SafariCaptureSettingsSection(pairing: store.pairing, status: safariPreviewStatus)
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.bgPrimary)
+        .navigationTitle("Safari")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var safariPreviewStatus: SafariCaptureStatus? {
+        #if DEBUG
+        if destinationMode == .preview { return store.pairing == nil ? .unpaired : .ready }
+        #endif
+        return nil
+    }
+
+    private func sourceEnabled(_ source: PhoneSourceSettings) -> Bool {
+        switch source {
+        case .appleHealth: store.appleHealthEnabled
+        case .movement: store.activitySegmentsEnabled
+        case .places: store.coreLocationVisitsEnabled
+        case .photos: store.photosEnabled
+        }
+    }
+
+    private func sourceDestinationView(_ source: PhoneSourceSettings) -> some View {
+        Form {
+            switch source {
+            case .appleHealth: appleHealthSection
+            case .movement: activitySegmentsSection
+            case .places: coreLocationVisitsSection
+            case .photos: photosSection
             }
-            .padding(Theme.Spacing.md)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                LinearGradient(
-                    colors: [Theme.success.opacity(0.10), Theme.bgSecondary],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.Radius.large)
-                    .stroke(Theme.success.opacity(0.35), lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
         }
-        .buttonStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Theme.bgPrimary)
+        .navigationTitle(source.copy.title)
+        .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func healthChip(_ icon: String, _ label: String) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon)
-                .font(.system(size: 9))
-                .foregroundStyle(Theme.success)
-            Text(label)
-                .scaledFont(size: 10, weight: .medium)
+    @ViewBuilder
+    private func sourceInformation(copy: PhoneSetupCopy, explanation: String, health: Bool = false) -> some View {
+        if let ledger = copy.ledger {
+            Section("What's sent") {
+                PhoneSetupLedgerView(ledger: ledger, style: .plain)
+            }
+            .listRowBackground(Theme.bgSecondary)
+        }
+        Section("How it works") {
+            Text(explanation)
+                .font(.subheadline)
                 .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if health { healthBackgroundHint }
+            Text(Self.localDepartureFooter)
+                .font(.footnote)
+                .foregroundStyle(Theme.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3)
-        .background(Theme.bgTertiary)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
+        .listRowBackground(Theme.bgSecondary)
     }
 
-    // MARK: - Apple Health card (enabled)
+    // MARK: - Apple Health management
 
-    /// Apple Health's source status, master toggle, permission re-prompt, the
-    /// per-category toggles, and the background-sync hint.
+    /// Apple Health's master toggle, permission prompt, and category choices.
+    @ViewBuilder
     private var appleHealthSection: some View {
         Section {
-            localSourceSyncRow(sourceId: "apple-health:local")
-
-            Toggle("Apple Health", isOn: Binding(
+            Toggle("Enabled", isOn: Binding(
                 get: { store.appleHealthEnabled },
                 set: { newValue in
                     if newValue {
@@ -607,30 +546,16 @@ struct SettingsView: View {
             ))
             .disabled(!canTurnOn(AppleHealthSetupStep.sourceId))
             localSourceIssue(AppleHealthSetupStep.sourceId)
-            Button("Re-run HealthKit permission prompt") {
-                Task { await store.requestHealthKitAuthorization() }
-            }
-
-            ForEach(HealthCategory.allCases, id: \.self) { category in
-                Toggle(category.displayName, isOn: categoryBinding(for: category))
-            }
-            PhoneSetupWhatsSent(copy: AppleHealthSetupStep.copy)
-
-            VStack(alignment: .leading, spacing: 8) {
-                Label("Keep Omnesis in your app switcher", systemImage: "square.stack.3d.up.fill")
-                    .font(.headline)
-                    .foregroundStyle(Theme.textPrimary)
-                Text(
-                    "iOS pauses background health sync for force-quit apps. Swiping Omnesis out of the "
-                        + "app switcher stops new data from flowing until you open it again."
-                )
-                .font(.footnote)
-                .foregroundStyle(Theme.textSecondary)
+            if store.appleHealthEnabled {
+                Button("Review Health permissions") {
+                    Task { await store.requestHealthKitAuthorization() }
+                }
+                ForEach(HealthCategory.allCases, id: \.self) { category in
+                    Toggle(category.displayName, isOn: categoryBinding(for: category))
+                }
             }
         } header: {
-            Text("Apple Health")
-        } footer: {
-            Text(Self.appleHealthFooterText)
+            Text("Settings")
         }
         .listRowBackground(Theme.bgSecondary)
         .alert(AppleHealthSetupStep.consentTitle, isPresented: $showMoodConsentAlert) {
@@ -639,56 +564,27 @@ struct SettingsView: View {
         } message: {
             Text(AppleHealthSetupStep.consentMessage)
         }
+        sourceInformation(copy: AppleHealthSetupStep.copy, explanation: Self.appleHealthFooterText, health: true)
     }
 
-    // MARK: - Photos hero (when disabled)
-
-    private var photosEnableCard: some View {
-        Button {
-            turnOn(PhotosSetupStep.sourceId)
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "photo.stack.fill")
-                    .font(.system(size: 32))
-                    .foregroundStyle(Theme.accent)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Enable Photos")
-                        .scaledFont(size: 16, weight: .semibold)
-                        .foregroundStyle(Theme.textPrimary)
-                    Text("OCR your photo library on-device for private search. No image ever leaves your phone.")
-                        .scaledFont(size: 12)
-                        .foregroundStyle(Theme.textSecondary)
-                        .multilineTextAlignment(.leading)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.textMuted)
-            }
-            .padding(Theme.Spacing.md)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                LinearGradient(
-                    colors: [Theme.accent.opacity(0.10), Theme.bgSecondary],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.Radius.large)
-                    .stroke(Theme.accent.opacity(0.35), lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
+    private var healthBackgroundHint: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Keep Omnesis in your app switcher", systemImage: "square.stack.3d.up.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.textPrimary)
+            Text("iOS pauses background health sync for force-quit apps. Swiping Omnesis out of the "
+                + "app switcher stops new data from flowing until you open it again.")
+                .font(.subheadline)
+                .foregroundStyle(Theme.textSecondary)
         }
-        .buttonStyle(.plain)
     }
 
-    // MARK: - Photos card (enabled)
+    // MARK: - Photos management
 
+    @ViewBuilder
     private var photosSection: some View {
         Section {
-            localSourceSyncRow(sourceId: "photos:local")
-            Toggle("Photos", isOn: Binding(
+            Toggle("Enabled", isOn: Binding(
                 get: { store.photosEnabled },
                 set: { newValue in
                     if newValue {
@@ -703,13 +599,11 @@ struct SettingsView: View {
             if store.photosAccess == .limited {
                 PhotosLimitedAccessRow()
             }
-            PhoneSetupWhatsSent(copy: PhotosSetupStep.copy)
         } header: {
-            Text("Photos")
-        } footer: {
-            Text(Self.photosFooterText)
+            Text("Settings")
         }
         .listRowBackground(Theme.bgSecondary)
+        sourceInformation(copy: PhotosSetupStep.copy, explanation: Self.photosFooterText)
     }
 
     private var departurePresented: Binding<Bool> {
@@ -733,71 +627,96 @@ struct SettingsView: View {
             + "and metadata are sent to your gateway, never images. Geotagged photos are "
             + "reverse-geocoded to a place name, which may use your phone's location service. "
             + "New photos process quickly; the full library backfill happens gradually in "
-            + "priority order (screenshots, then recent, then the rest). " + localDepartureFooter
+            + "priority order (screenshots, then recent, then the rest)."
 
     private static let localDepartureFooter =
-        "Turning this off requests a device detach, not a pause. You will review its data consequences before confirming. "
-            + "Use Pause sync in the source details to keep data and cursors while stopping ingestion for the whole source."
+        "Turning this off stops this iPhone from contributing. You will review what happens to its data before confirming."
 
     private static let appleHealthFooterText =
-        "Disabled categories are skipped even if iOS still has access to them. " + localDepartureFooter
+        "Disabled categories are skipped even if iOS still has access to them."
 
     private static let activitySegmentsFooterText =
         "Uses your iPhone's motion coprocessor to log contiguous stretches of stationary, "
-            + "walking, running, driving, and cycling time. iOS asks for Motion & Fitness access when you turn this on. "
-            + localDepartureFooter
+            + "walking, running, driving, and cycling time. iOS asks for Motion & Fitness access when you turn this on."
 
     private static let coreLocationVisitsFooterText =
         "Records the places you spend time — arrivals and departures — and turns each into a named "
             + "place on your device. The name, arrival and departure times, coordinates, accuracy, and "
             + "place details are sent to your paired gateway; searchable summaries omit raw coordinates. "
-            + "iOS will ask to always allow location so visits can be recorded in the background. " + localDepartureFooter
+            + "iOS will ask to always allow location so visits can be recorded in the background."
 
     @ViewBuilder
-    private func localSourceSyncRow(sourceId: String) -> some View {
-        let status = store.localSyncStatus(sourceId: sourceId)
-        let syncing = status?.state == "syncing"
-        HStack(spacing: 10) {
-            if syncing {
-                ProgressView().controlSize(.small)
-            } else {
-                Image(systemName: syncStatusIcon(status))
-                    .foregroundStyle(syncStatusColor(status))
-                    .imageScale(.large)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 2) {
-                    Text(LocalSyncStatusText.headline(status))
-                        .font(.headline)
-                        .foregroundStyle(.primary)
+    private func localSourceSyncRow(source: PhoneSourceSettings) -> some View {
+        let status = store.localSyncStatus(sourceId: source.rawValue)
+        let enabled = sourceEnabled(source)
+        let syncing = enabled && status?.state == "syncing"
+        let open = { path.append(SettingsDestination.source(source)) }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 4) {
+                Button(action: open) {
+                    HStack(spacing: 12) {
+                        Image(systemName: source.copy.symbol)
+                            .font(.title3)
+                            .foregroundStyle(Theme.accent)
+                            .frame(width: 28)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(source.copy.title)
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(Theme.textPrimary)
+                            Text(enabled ? LocalSyncStatusText.headline(status) : "Off")
+                                .font(.caption)
+                                .foregroundStyle(enabled ? syncStatusColor(status) : .secondary)
+                            if enabled {
+                                TimelineView(.periodic(from: .now, by: 30)) { _ in
+                                    if let detail = syncStatusDetail(status) {
+                                        Text(detail).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Manage \(source.copy.title)")
+                .accessibilityValue(enabled ? LocalSyncStatusText.headline(status) : "Off")
+                .accessibilityHint("Opens source settings")
+                if enabled {
                     SourceNoticeIcons(notices: status?.displayNotices ?? [], deviceName: "This iPhone")
                 }
-                if let progress = status?.runningProgress {
-                    SyncProgressLine(progress: progress, unitName: status?.unitName)
-                } else {
-                    TimelineView(.periodic(from: .now, by: 30)) { _ in
-                        if let detail = syncStatusDetail(status) {
-                            Text(detail)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                        }
+                if syncing {
+                    ProgressView().controlSize(.small)
+                        .frame(width: 44, height: 44)
+                        .accessibilityLabel("Syncing \(source.copy.title)")
+                } else if enabled {
+                    Button {
+                        Task { await store.syncSource(sourceId: source.rawValue) }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.body.weight(.semibold))
+                            .frame(minWidth: 44, minHeight: 44)
                     }
+                    .buttonStyle(.borderless)
+                    .disabled(store.pairing == nil)
+                    .accessibilityLabel("Sync \(source.copy.title) now")
                 }
+                Button(action: open) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.textMuted)
+                        .frame(width: 44, height: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHidden(true)
             }
-            Spacer()
-            if !syncing {
-                Button {
-                    Task { await store.syncSource(sourceId: sourceId) }
-                } label: {
-                    Image(systemName: "arrow.triangle.2.circlepath")
-                        .font(.system(size: 18, weight: .semibold))
-                }
-                .buttonStyle(.borderless)
-                .disabled(store.pairing == nil)
-                .accessibilityLabel("Sync now")
+            if let progress = status?.runningProgress, enabled {
+                SyncProgressLine(progress: progress, unitName: status?.unitName)
             }
         }
+        .padding(.vertical, 4)
     }
 
     /// The last-sync time while no sync is running. What is wrong is behind
@@ -806,17 +725,6 @@ struct SettingsView: View {
         guard status?.state != "syncing" else { return nil }
         if let last = formatTimeAgo(status?.lastSyncAt) { return "Last synced \(last)" }
         return nil
-    }
-
-    private func syncStatusIcon(_ status: SourceSyncStatus?) -> String {
-        switch status?.state {
-        case nil, "idle": "clock"
-        case "error": "xmark.circle.fill"
-        case "needs-auth", "auth-expiring", "rate-limited", "stale", "paused", "disabled", "unavailable", "permission-degraded",
-             "background-access-missing":
-            "exclamationmark.triangle.fill"
-        default: "checkmark.circle.fill"
-        }
     }
 
     private func syncStatusColor(_ status: SourceSyncStatus?) -> Color {
@@ -904,11 +812,6 @@ struct SettingsView: View {
             } label: {
                 Label("Authorize an MCP connection", systemImage: "person.badge.key")
             }
-            if store.developerEnabled {
-                NavigationLink(value: SettingsDestination.healthSamples) {
-                    Label("Health sample probe", systemImage: "waveform.path.ecg")
-                }
-            }
 
             Button("Re-pair with gateway") {
                 showRepairConfirm = true
@@ -918,10 +821,6 @@ struct SettingsView: View {
             }
         } header: {
             Text("Gateway")
-        } footer: {
-            if let description = GatewayTrustDescription.message(for: store.pairing?.tlsMode) {
-                Text(description)
-            }
         }
         .listRowBackground(Theme.bgSecondary)
     }
@@ -941,45 +840,6 @@ struct SettingsView: View {
                 saveError = error.localizedDescription
             }
         }
-    }
-}
-
-enum GatewayTrustDescription {
-    static func message(for mode: PairingTlsMode?) -> String? {
-        switch mode {
-        case .system:
-            "This pairing uses system HTTPS verification. Re-pair to change its URL. "
-                + "Re-pair wipes the token + buffered batches and scans a new QR."
-        case .pinnedKeyStrict:
-            "Omnesis verifies this gateway's public key and HTTPS hostname. "
-                + "Certificates can renew automatically; re-pair if the gateway key changes."
-        case .pinnedLeaf, .pinnedLeafStrict:
-            "Omnesis requires HTTPS. Edit the URL only when the same certificate-pinned "
-                + "gateway moves; re-pair if the gateway or certificate was replaced."
-        case .legacy:
-            "This legacy pairing uses HTTPS with system verification. Re-pair to upgrade "
-                + "its trust settings before changing the gateway URL."
-        case nil:
-            nil
-        }
-    }
-}
-
-/// Explicit first-level back control for gateway configuration pages. Keeping
-/// "Settings" visible makes the hierarchy unambiguous while `dismiss()` still
-/// performs a normal one-level stack pop.
-@available(iOS 17.0, *)
-struct SettingsBackButton: View {
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        Button { dismiss() } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "chevron.left")
-                Text("Settings")
-            }
-        }
-        .accessibilityLabel("Back to Settings")
     }
 }
 
@@ -1007,11 +867,6 @@ extension SettingsView {
         )
     }
 
-    // MARK: - Activity Segments
-
-    /// Single master toggle — unlike Apple Health there are no
-    /// per-category sub-toggles, so this is one row plus an explainer,
-    /// not a whole opt-in hero card.
     // MARK: - Notifications
 
     private var notificationsSection: some View {
@@ -1201,12 +1056,10 @@ extension SettingsView {
         #endif
     }
 
+    @ViewBuilder
     private var activitySegmentsSection: some View {
         Section {
-            if store.activitySegmentsEnabled {
-                localSourceSyncRow(sourceId: "activity-segments:local")
-            }
-            Toggle("Movement", isOn: Binding(
+            Toggle("Enabled", isOn: Binding(
                 get: { store.activitySegmentsEnabled },
                 set: { newValue in
                     if newValue {
@@ -1218,23 +1071,19 @@ extension SettingsView {
             ))
             .disabled(!canTurnOn(MovementSetupStep.sourceId))
             localSourceIssue(MovementSetupStep.sourceId)
-            PhoneSetupWhatsSent(copy: MovementSetupStep.copy)
         } header: {
-            Text("Movement")
-        } footer: {
-            Text(Self.activitySegmentsFooterText)
+            Text("Settings")
         }
         .listRowBackground(Theme.bgSecondary)
+        sourceInformation(copy: MovementSetupStep.copy, explanation: Self.activitySegmentsFooterText)
     }
 
     // MARK: - Places
 
+    @ViewBuilder
     private var coreLocationVisitsSection: some View {
         Section {
-            if store.coreLocationVisitsEnabled {
-                localSourceSyncRow(sourceId: "core-location-visits:local")
-            }
-            Toggle("Places", isOn: Binding(
+            Toggle("Enabled", isOn: Binding(
                 get: { store.coreLocationVisitsEnabled },
                 set: { newValue in
                     if newValue {
@@ -1251,30 +1100,15 @@ extension SettingsView {
                 }
             }
             localSourceIssue(PlacesSetupStep.sourceId)
-            PhoneSetupWhatsSent(copy: PlacesSetupStep.copy)
         } header: {
-            Text("Places")
-        } footer: {
-            Text(Self.coreLocationVisitsFooterText)
+            Text("Settings")
         }
         .listRowBackground(Theme.bgSecondary)
+        sourceInformation(copy: PlacesSetupStep.copy, explanation: Self.coreLocationVisitsFooterText)
     }
 
     private var aboutSection: some View {
         AboutSection(versions: AppBuild.versionInfo)
-    }
-
-    private var phoneSetupSection: some View {
-        Section {
-            PhoneSetupSettingsRow(summary: store.phoneSetup.sourceSummary) {
-                guard let deviceId = store.pairing?.deviceId else { return }
-                store.phoneSetup.presentFromSettings(deviceId: deviceId)
-            }
-            .disabled(store.admin == nil)
-        } header: {
-            Text("This iPhone")
-        }
-        .listRowBackground(Theme.bgSecondary)
     }
 
     /// Turning a source on opens its phone setup page, which returns here once
@@ -1292,7 +1126,10 @@ extension SettingsView {
     /// A source can be switched while the gateway client exists and no
     /// activation for it is already running.
     private func canTurnOn(_ sourceId: String) -> Bool {
-        store.admin != nil && !store.localSourceActivationsInFlight.contains(sourceId)
+        #if DEBUG
+        if destinationMode == .preview { return store.pairing != nil }
+        #endif
+        return store.admin != nil && !store.localSourceActivationsInFlight.contains(sourceId)
     }
 
     /// Why this source is off, shown beside its switch: it can't be turned on
@@ -1486,21 +1323,6 @@ struct SourceDepartureConfirmation: View {
 #Preview("Settings — Policies") {
     SettingsView(initialDestination: .policies, previewData: true)
         .environment(AppStore.preview())
-}
-
-@available(iOS 17.0, *)
-#Preview("Settings — developer mode (Health sample probe entry)") {
-    SettingsView(initialDestination: .root, previewData: true)
-        .environment(AppStore.preview(
-            statusSnapshot: PreviewMocks.statusSnapshotDeveloper,
-            indexStats: PreviewMocks.indexStats
-        ))
-}
-
-@available(iOS 17.0, *)
-#Preview("Settings — Health sample probe") {
-    SettingsView(initialDestination: .healthSamples, previewData: true)
-        .environment(AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotDeveloper))
 }
 
 @available(iOS 17.0, *)

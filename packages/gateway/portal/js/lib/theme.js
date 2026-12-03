@@ -1,47 +1,63 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-// Portal light/dark theme preference — runtime read/write + live application.
-//
-// The active theme is the value of `data-theme` on <html>. An inline script in
-// index.html sets it before first paint (reading THEME_KEY from localStorage,
-// default "dark") so there's no flash of the wrong palette on load. This module
-// owns the preference at runtime: it persists changes, keeps the mobile browser
-// chrome colour in sync, and fires an `omnesis:themechange` event for the few
-// surfaces that can't observe CSS custom properties (the QR canvas redraws on
-// it). Everything else re-themes automatically because it reads the tokens
-// defined in style.css, which `[data-theme="light"]` overrides.
-
+// Browser-local appearance preference. index.html resolves the same choice
+// before paint; the runtime observes system changes and other open tabs.
 export const THEME_KEY = "omnesis.theme";
+const META_COLOR = { dark: "#0d1117", light: "#f4f6f8" };
+const preference = (value) => value === "light" || value === "dark" ? value : "system";
+const systemQuery = () => window.matchMedia?.("(prefers-color-scheme: dark)");
 
-/** The page background per theme — mirrors --bg-primary, used for the
- *  `<meta name="theme-color">` that tints mobile browser chrome. */
-const META_COLOR = { dark: "#0d1117", light: "#ffffff" };
-
-/** The currently-applied theme ("dark" | "light"), read off <html>. */
 export function getTheme() {
   return document.documentElement.dataset.theme === "light" ? "light" : "dark";
 }
 
-/**
- * Apply `theme`, persist it, sync the browser-chrome colour, and notify
- * non-CSS surfaces. Anything other than "light" resolves to "dark".
- */
-export function applyTheme(theme) {
-  const next = theme === "light" ? "light" : "dark";
-  document.documentElement.dataset.theme = next;
-  try {
-    localStorage.setItem(THEME_KEY, next);
-  } catch {
-    /* private mode / quota — the in-DOM attribute still holds for the session */
+export function getThemePreference() {
+  if (document.documentElement.dataset.themeStorageUnavailable === "true") {
+    return preference(document.documentElement.dataset.themePreference);
   }
+  try { return preference(localStorage.getItem(THEME_KEY)); }
+  catch { return preference(document.documentElement.dataset.themePreference); }
+}
+
+function renderPreference(choice) {
+  const next = choice === "system" ? (systemQuery()?.matches === false ? "light" : "dark") : choice;
+  document.documentElement.dataset.themePreference = choice;
+  document.documentElement.dataset.theme = next;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", META_COLOR[next]);
-  window.dispatchEvent(new CustomEvent("omnesis:themechange", { detail: { theme: next } }));
+  window.dispatchEvent(new CustomEvent("omnesis:themechange", { detail: { theme: next, preference: choice } }));
   return next;
 }
 
-/** Flip dark↔light and return the new theme. */
+export function applyTheme(value) {
+  const choice = preference(value);
+  try {
+    localStorage.setItem(THEME_KEY, choice);
+    delete document.documentElement.dataset.themeStorageUnavailable;
+  } catch {
+    document.documentElement.dataset.themeStorageUnavailable = "true";
+  }
+  return renderPreference(choice);
+}
+
+/** Attach once per mounted app; explicit choices ignore system changes. */
+export function observeThemePreference() {
+  const query = systemQuery();
+  const systemChanged = () => {
+    if (getThemePreference() === "system") renderPreference("system");
+  };
+  const storageChanged = (event) => {
+    if (event.key === THEME_KEY || event.key === null) renderPreference(getThemePreference());
+  };
+  query?.addEventListener?.("change", systemChanged);
+  window.addEventListener("storage", storageChanged);
+  return () => {
+    query?.removeEventListener?.("change", systemChanged);
+    window.removeEventListener("storage", storageChanged);
+  };
+}
+
 export function toggleTheme() {
   return applyTheme(getTheme() === "light" ? "dark" : "light");
 }

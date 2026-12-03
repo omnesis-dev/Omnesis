@@ -37,19 +37,27 @@ export function SchemaRailItem({
   name,
   rowEnd,
   title,
+  expanded,
+  controls,
   children,
 }) {
   return html`
     <div class="schema-rail-item-wrap">
-      <button
-        class=${`schema-rail-item ${active ? "active" : ""}`}
-        onClick=${onClick}
-        title=${title}
-      >
-        ${leadIcon != null ? html`<span class="schema-rail-caret">${leadIcon}</span>` : null}
-        <span class="schema-rail-name">${name}</span>
+      <div class="schema-rail-item-row">
+        <button
+          type="button"
+          class=${`schema-rail-item ${active ? "active" : ""}`}
+          onClick=${onClick}
+          title=${title}
+          aria-pressed=${active == null ? undefined : Boolean(active)}
+          aria-expanded=${expanded}
+          aria-controls=${controls}
+        >
+          ${leadIcon != null ? html`<span class="schema-rail-caret" aria-hidden="true">${leadIcon}</span>` : null}
+          <span class="schema-rail-name">${name}</span>
+        </button>
         ${rowEnd != null ? html`<span class="schema-rail-end">${rowEnd}</span>` : null}
-      </button>
+      </div>
       ${children}
     </div>
   `;

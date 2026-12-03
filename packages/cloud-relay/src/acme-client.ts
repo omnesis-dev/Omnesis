@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Resolver } from "node:dns/promises";
 import * as acme from "acme-client";
 import { z } from "zod";
+import { createLogger } from "@omnesis/core";
 import { relayOrigin } from "./network.js";
 import { caaBinding, lookupCaa, type CaaLookup } from "./acme-caa.js";
 
@@ -52,6 +53,30 @@ async function dnsContains(hostname: string, value: string, signal: AbortSignal)
   } finally {
     signal.removeEventListener("abort", cancel);
   }
+}
+
+/** Local recursive DNS may cache an absent or old proof; only the CA decides authorization. */
+async function waitForLocalDns(
+  hostname: string,
+  value: string,
+  signal: AbortSignal,
+  lookup: typeof dnsContains,
+): Promise<void> {
+  const readiness = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
+  try {
+    for (let count = 0; count < 60; count++) {
+      readiness.throwIfAborted();
+      if (await lookup(hostname, value, readiness)) return;
+      await delay(1000, undefined, { signal: readiness });
+    }
+  } catch {
+    // A local readiness timeout must not consume the CA's validation budget.
+    signal.throwIfAborted();
+  }
+  signal.throwIfAborted();
+  createLogger("cloud-relay:acme").warn(
+    "Local DNS did not confirm the challenge; asking the certificate authority to validate public DNS",
+  );
 }
 
 /** RFC8555 account/JWS/CSR operations use the maintained ACME client; all network/polling stays bounded. */
@@ -124,15 +149,8 @@ export async function issueAcmeCertificate(options: {
       const value = await client.getChallengeKeyAuthorization(challenge);
       const lease = await options.presenter.create(value, signal);
       try {
-        let visible = false;
-        for (let count = 0; count < 60; count++) {
-          if (await (options.lookup ?? dnsContains)(hostname, value, signal)) {
-            visible = true;
-            break;
-          }
-          await delay(1000, undefined, { signal });
-        }
-        if (!visible) throw new Error("ACME DNS propagation limit exceeded");
+        await waitForLocalDns(hostname, value, signal, options.lookup ?? dnsContains);
+        signal.throwIfAborted();
         await client.completeChallenge(challenge);
         await wait(async () => (await client.getAuthorizations(order))[0]!, ["valid"]);
       } finally {

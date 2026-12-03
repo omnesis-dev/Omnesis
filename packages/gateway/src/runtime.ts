@@ -982,9 +982,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     ),
   );
   if (preparedIndex.reconciled.ran)
-    log.info(
-      `Index reconciled for gateway schema v${preparedIndex.reconciled.gatewaySchemaVersion}`,
-    );
+    log.info(`Index reconciled for gateway schema ${preparedIndex.reconciled.gatewaySchema}`);
   if (preparedIndex.scrubbed.sourceIds.length > 0)
     log.info(
       `Re-applied ${preparedIndex.scrubbed.sourceIds.length} pending source-index purges before search startup`,
@@ -1988,6 +1986,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // wipe-and-reindex for the embedder; a hot swap for the rest).
   const lastModelProgressBroadcastAt = new Map<string, number>();
   const modelManager = new ModelManager({
+    realtimeCallingEnabled: () => labFeatureEnabled(db, "realtimeCalling"),
     assertStorageCanGrow: (additionalBytes) => {
       if (!storagePressureHandle)
         throw new InsufficientStorageError(
@@ -3640,6 +3639,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
 
   mountDeviceWsRoute(app, wsServer, upgradeWebSocket);
   const realtimeService = new RealtimeService({
+    isEnabled: () => labFeatureEnabled(db, "realtimeCalling"),
     beginModelCall: () => inferenceRegistry.health.beginCall("speech-to-speech"),
     getConfig: () => configStore.get(),
     getApiKey: (backend) => inferenceRegistry.getBackendApiKey(backend),

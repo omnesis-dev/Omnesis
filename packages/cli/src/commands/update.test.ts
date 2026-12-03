@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineCommand, runCommand } from "citty";
+import { parse as parseYaml } from "yaml";
+import { planDockerDaemonHomes, applyDockerDaemonHomes } from "../update/docker-home.js";
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   acquireUpdateLock,
@@ -1983,6 +1985,37 @@ describe("executing a host's plan", () => {
 
 // ── updateDocker ────────────────────────────────────────────────────────
 
+function managedDockerHomes(
+  path: string,
+  events: string[],
+): NonNullable<UpdateFlowDeps["dockerHomes"]> {
+  return {
+    plan: () =>
+      planDockerDaemonHomes(path, {
+        run: async () => {
+          const parsed = parseYaml(readFileSync(path, "utf8"));
+          const services = Object.fromEntries(
+            ["gateway", "collector"].map((name) => {
+              const service = parsed.services[name];
+              return [name, { image: service.image, user: service.user, tmpfs: service.tmpfs }];
+            }),
+          );
+          return { code: 0, stdout: JSON.stringify({ services }) };
+        },
+      }),
+    apply: (plan) => {
+      events.push("repair homes");
+      return applyDockerDaemonHomes(plan);
+    },
+  };
+}
+function managedComposeFixture(): string {
+  return readFileSync(
+    new URL("../update/fixtures/docker-compose-0.8.1.yml", import.meta.url),
+    "utf8",
+  );
+}
+
 describe("updateDocker", () => {
   /**
    * A compose project with both daemons and the updater this command runs as,
@@ -2078,6 +2111,66 @@ describe("updateDocker", () => {
     backup: true,
     ...over,
   });
+
+  test("repairs managed Docker homes before restarting containers during a normal update", async () => {
+    writeFileSync(composeFile, managedComposeFixture());
+    const events: string[] = [];
+    const runner = dockerRunner(events);
+    await updateDocker(
+      opts(),
+      dockerDeps(events, runner, { dockerHomes: managedDockerHomes(composeFile, events) }),
+    );
+    expect(events.indexOf("repair homes")).toBeGreaterThanOrEqual(0);
+    expect(events.indexOf("repair homes")).toBeLessThan(
+      events.indexOf(`docker compose -f ${composeFile} up -d --no-deps gateway`),
+    );
+    expect(readFileSync(composeFile, "utf8")).toContain("uid=12345,gid=23456,mode=0700,size=16m");
+  });
+
+  test("an already-current Docker update repairs and recreates only once without pulling images", async () => {
+    writeFileSync(composeFile, managedComposeFixture());
+    const events: string[] = [],
+      runner = dockerRunner(events);
+    const deps = dockerDeps(events, runner, {
+      latestDockerVersion: async () => "0.4.1",
+      applyState: fakeApplyState(
+        serializeUpdateApplyState(completedDockerApplyState(projectDir, "0.4.1")),
+      ).store,
+      dockerHomes: managedDockerHomes(composeFile, events),
+    });
+    await updateDocker(opts(), deps);
+    expect(events).toContain("repair homes");
+    expect(events).toContain(`docker compose -f ${composeFile} up -d --no-deps gateway`);
+    expect(events).toContain(`docker compose -f ${composeFile} up -d --no-deps collector`);
+    expect(events.some((event) => event.includes(" pull"))).toBe(false);
+    events.length = 0;
+    await updateDocker(opts(), deps);
+    expect(events).toEqual([]);
+  });
+
+  test.each([true, false])(
+    "an already-current home repair honors dry-run=%s and no-restart",
+    async (dryRun) => {
+      const original = managedComposeFixture();
+      writeFileSync(composeFile, original);
+      const events: string[] = [],
+        runner = dockerRunner(events);
+      await updateDocker(
+        opts({ dryRun }),
+        dockerDeps(events, runner, {
+          latestDockerVersion: async () => "0.4.1",
+          restart: false,
+          applyState: fakeApplyState(
+            serializeUpdateApplyState(completedDockerApplyState(projectDir, "0.4.1")),
+          ).store,
+          dockerHomes: managedDockerHomes(composeFile, events),
+        }),
+      );
+      expect(events.some((event) => event.includes(" up -d"))).toBe(false);
+      expect(readFileSync(composeFile, "utf8") === original).toBe(dryRun);
+      expect(events.includes("repair homes")).toBe(!dryRun);
+    },
+  );
 
   test("a gateway container update takes no backup by default", async () => {
     const events: string[] = [];
@@ -2422,6 +2515,27 @@ describe("updateDocker", () => {
           ...over,
         }),
       );
+
+    test("an already-current home repair checks socket access before changing homes or recreating", async () => {
+      writeFileSync(composeFile, managedComposeFixture());
+      const events: string[] = [],
+        runner = dockerRunner(events);
+      await expect(
+        updateDocker(
+          opts(),
+          dockerDeps(events, runner, {
+            latestDockerVersion: async () => "0.4.1",
+            applyState: fakeApplyState(
+              serializeUpdateApplyState(completedDockerApplyState(projectDir, "0.4.1")),
+            ).store,
+            dockerHomes: managedDockerHomes(composeFile, events),
+            dockerSocket: denied(),
+          }),
+        ),
+      ).rejects.toMatchObject({ exitCode: EXIT_FAILURE });
+      expect(events).toEqual([]);
+      expect(readFileSync(composeFile, "utf8")).not.toContain("tmpfs:");
+    });
 
     test("is refused before anything changes, and the updater given the socket's group", async () => {
       writeFileSync(composeFile, UPDATER, "utf8");
@@ -6232,6 +6346,125 @@ describe("hand-over paths a single run never had", () => {
       await run;
       expect(readContinuation(configDir)?.state).toBe("accepted");
       expect(refreshDockerLauncher).toHaveBeenCalledWith(subject);
+    });
+
+    test("the target Docker updater repairs an old installer compose before its continuation recreates daemons", async () => {
+      const composeFile = join(configDir, "docker-compose.yml");
+      writeFileSync(composeFile, managedComposeFixture());
+      const subject = { ...dockerOffer().subject, composeFile, projectDir: configDir };
+      writeContinuation(configDir, doc({ subject, deferredBackup: null }));
+      const events: string[] = [];
+      const { run } = take({
+        detection: { method: "docker", composeFile, projectDir: configDir },
+        deps: {
+          roles: hostRoles({ gateway: supervised, collector: supervised }),
+          dockerHomes: managedDockerHomes(composeFile, events),
+          restartService: async (component) => {
+            expect(readFileSync(composeFile, "utf8")).toContain(
+              "uid=12345,gid=23456,mode=0700,size=16m",
+            );
+            events.push(`restart ${component}`);
+          },
+          awaitHealth: async () => {
+            events.push("health");
+          },
+        },
+      });
+      await run;
+      expect(events).toEqual(["repair homes", "restart gateway", "health", "restart collector"]);
+      expect(readContinuation(configDir)?.state).toBe("accepted");
+    });
+
+    test.each(["planning", "concurrent edit", "ownership refusal"])(
+      "the accepted Docker continuation rolls back a home repair %s failure before restarting",
+      async (failure) => {
+        const composeFile = join(configDir, "docker-compose.yml");
+        writeFileSync(composeFile, managedComposeFixture());
+        const subject = { ...dockerOffer().subject, composeFile, projectDir: configDir };
+        writeContinuation(configDir, doc({ subject, deferredBackup: null }));
+        const events: string[] = [];
+        let selected = subject.target;
+        const homes = managedDockerHomes(composeFile, events);
+        const { run } = take({
+          detection: { method: "docker", composeFile, projectDir: configDir },
+          deps: {
+            roles: hostRoles({ gateway: supervised, collector: supervised }),
+            dockerHomes: {
+              plan:
+                failure === "planning"
+                  ? async () => {
+                      throw new Error("compose resolution refused");
+                    }
+                  : homes.plan,
+              apply: (plan) => {
+                if (failure === "concurrent edit")
+                  writeFileSync(composeFile, "# concurrent owner edit\n");
+                if (failure === "ownership refusal") plan.uid += 1;
+                return homes.apply(plan);
+              },
+            },
+            select: async (tag) => {
+              selected = tag;
+              events.push(`select ${tag}`);
+            },
+            run: async (spec) => {
+              events.push([spec.command, ...spec.args].join(" "));
+              return { code: 0, stdout: "" };
+            },
+            restartService: async (component) => {
+              expect(selected).toBe("0.4.10");
+              events.push(`restart ${component} ${selected}`);
+            },
+          },
+        });
+        await expect(run).rejects.toMatchObject({ exitCode: EXIT_FAILURE });
+        expect(events).toContain("select 0.4.10");
+        expect(
+          events
+            .filter((event) => event.startsWith("restart "))
+            .every((event) => event.endsWith("0.4.10")),
+        ).toBe(true);
+        expect(events).toContain(`docker compose -f ${composeFile} --profile update pull --quiet`);
+        expect(readContinuation(configDir)?.state).toBe("accepted");
+        expect(readFileSync(composeFile, "utf8")).not.toContain("tmpfs:");
+      },
+    );
+
+    test("a signal during accepted Docker home planning cancels repair and restores the previous images", async () => {
+      const composeFile = join(configDir, "docker-compose.yml");
+      writeFileSync(composeFile, managedComposeFixture());
+      const subject = { ...dockerOffer().subject, composeFile, projectDir: configDir };
+      writeContinuation(configDir, doc({ subject, deferredBackup: null }));
+      const interruptions = new UpdateInterruptionRouter(() => {
+        throw new Error("unexpected default signal handler");
+      });
+      const selected: string[] = [];
+      const apply = vi.fn(() => "/unused/backup");
+      const { run } = take({
+        interruptions,
+        detection: { method: "docker", composeFile, projectDir: configDir },
+        deps: {
+          dockerHomes: {
+            plan: async (signal) => {
+              expect(signal).toBeInstanceOf(AbortSignal);
+              interruptions.dispatch("SIGTERM");
+              expect(signal?.aborted).toBe(true);
+              return null;
+            },
+            apply,
+          },
+          run: async () => ({ code: 0, stdout: "" }),
+          select: async (tag) => {
+            selected.push(tag);
+          },
+        },
+      });
+      const failure = await run.catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(CliError);
+      if (failure instanceof CliError) expect(failure.exitCode, failure.message).toBe(143);
+      expect(selected).toEqual(["0.4.10"]);
+      expect(apply).not.toHaveBeenCalled();
+      expect(readFileSync(composeFile, "utf8")).not.toContain("tmpfs:");
     });
 
     test("a source checkout's continuing build has no container launcher to refresh", async () => {

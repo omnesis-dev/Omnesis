@@ -14,7 +14,7 @@ import SwiftUI
 enum PreviewMocks {
     /// The gateway catalog copied for offline visual previews.
     static let lab: LabSnapshot = try! JSONDecoder().decode(LabSnapshot.self, from: Data(#"""
-    {"experimental": true, "features": [{"id": "brain", "name": "Brain", "description": "Processes your data in the background to connect information, keep knowledge up to date, and surface useful insights.", "iconSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 5a3 3 0 0 0-5.8-1A3.5 3.5 0 0 0 3 8a4 4 0 0 0-1 7 3.5 3.5 0 0 0 4 5 3 3 0 0 0 6-1V5Zm0 0a3 3 0 0 1 5.8-1A3.5 3.5 0 0 1 21 8a4 4 0 0 1 1 7 3.5 3.5 0 0 1-4 5 3 3 0 0 1-6-1\"/><path d=\"M6 8c2 0 3 1 3 3m-6 4c2-1 4 0 4 2m11-9c-2 0-3 1-3 3m6 4c-2-1-4 0-4 2\"/></svg>", "enabled": false}, {"id": "tasks", "name": "Tasks", "description": "Keep a personal task journal. Add, schedule, and complete tasks yourself or ask Omnesis to help. Enable the Brain as well for background suggestions and updates.", "iconSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"4\" y=\"3\" width=\"16\" height=\"18\" rx=\"3\"/><path d=\"m7 8 1.5 1.5L11 7m2 2h4m-10 6 1.5 1.5L11 14m2 2h4\"/></svg>", "enabled": true}, {"id": "watches", "name": "Watches", "description": "Watch for changes in your data and receive a notification when your conditions are met.", "iconSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M12 1v2m0 18v2\"/></svg>", "enabled": false}]}
+    {"experimental": true, "features": [{"id": "brain", "name": "Brain", "description": "Processes your data in the background to connect information, keep knowledge up to date, and surface useful insights.", "iconSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 5a3 3 0 0 0-5.8-1A3.5 3.5 0 0 0 3 8a4 4 0 0 0-1 7 3.5 3.5 0 0 0 4 5 3 3 0 0 0 6-1V5Zm0 0a3 3 0 0 1 5.8-1A3.5 3.5 0 0 1 21 8a4 4 0 0 1 1 7 3.5 3.5 0 0 1-4 5 3 3 0 0 1-6-1\"/><path d=\"M6 8c2 0 3 1 3 3m-6 4c2-1 4 0 4 2m11-9c-2 0-3 1-3 3m6 4c-2-1-4 0-4 2\"/></svg>", "enabled": false}, {"id": "tasks", "name": "Tasks", "description": "Keep a personal task journal. Add, schedule, and complete tasks yourself or ask Omnesis to help. Enable the Brain as well for background suggestions and updates.", "iconSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"4\" y=\"3\" width=\"16\" height=\"18\" rx=\"3\"/><path d=\"m7 8 1.5 1.5L11 7m2 2h4m-10 6 1.5 1.5L11 14m2 2h4\"/></svg>", "enabled": true}, {"id": "watches", "name": "Watches", "description": "Watch for changes in your data and receive a notification when your conditions are met.", "iconSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M12 1v2m0 18v2\"/></svg>", "enabled": false}, {"id": "realtimeCalling", "name": "Real-time calling", "description": "Have a live spoken conversation with Omnesis. Enable this experiment, then choose a speech-to-speech model in Settings → Models.", "iconSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 3h4l2 5-3 2a15 15 0 0 0 6 6l2-3 5 2v4a2 2 0 0 1-2 2A18 18 0 0 1 3 5a2 2 0 0 1 2-2Z\"/></svg>", "enabled": false}]}
     """#.utf8))
 
     static func labFeatures(enabled: Bool) -> LabSnapshot {
@@ -754,25 +754,6 @@ enum PreviewMocks {
     )
 
     static let devices: [DeviceRecord] = [deviceCollector, devicePhone, deviceAgent]
-
-    /// Invented HealthKit sample identities for the developer sample probe.
-    static let healthSampleProbeRows: [HealthSampleProbe.Row] = {
-        let base = Date(timeIntervalSince1970: 1_756_000_000)
-        func row(_ uuid: String, _ type: String, minutesAgo: Double) -> HealthSampleProbe.Row {
-            HealthSampleProbe.Row(uuid: uuid, typeIdentifier: type, endDate: base.addingTimeInterval(-60 * minutesAgo))
-        }
-        let heartRate = "HKQuantityTypeIdentifierHeartRate"
-        let steps = "HKQuantityTypeIdentifierStepCount"
-        let sleep = "HKCategoryTypeIdentifierSleepAnalysis"
-        return [
-            row("7C0E5F1A-2B3D-4E5F-8A9B-0C1D2E3F4A5B", heartRate, minutesAgo: 4),
-            row("1F2E3D4C-5B6A-4798-8877-665544332211", heartRate, minutesAgo: 9),
-            row("A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5D", heartRate, minutesAgo: 14),
-            row("0F1E2D3C-4B5A-4697-8899-AABBCCDDEEFF", steps, minutesAgo: 31),
-            row("9E8D7C6B-5A49-4382-9170-6F5E4D3C2B1A", steps, minutesAgo: 91),
-            row("5D4C3B2A-1908-4F7E-A6D5-C4B3A2918070", sleep, minutesAgo: 480),
-        ]
-    }()
 
     static let deviceForgetImpact = DeviceForgetImpact(
         sources: [
@@ -8490,6 +8471,24 @@ enum PreviewPageArt {
             .foregroundColor: color,
         ]
         NSAttributedString(string: string, attributes: attributes).draw(at: point)
+    }
+}
+#endif
+
+#if DEBUG && canImport(SwiftUI) && canImport(UIKit)
+@available(iOS 17.0, *)
+extension PreviewMocks {
+    @MainActor
+    static func settingsSourcesStore() -> AppStore {
+        AppStore.preview(
+            statusesBySource: syncStatuses,
+            pairedDeviceId: "dev_iphone",
+            statusSnapshot: statusSnapshot,
+            indexStats: indexStats,
+            activitySegmentsEnabled: true,
+            coreLocationVisitsEnabled: true,
+            photosEnabled: true
+        )
     }
 }
 #endif

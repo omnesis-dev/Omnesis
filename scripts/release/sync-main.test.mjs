@@ -88,13 +88,47 @@ describe("planSyncMain", () => {
     baseText: "## 0.8.1\n\n- Old.\n",
     mainText,
   });
+  const recorded = (releases) => JSON.stringify({ format: 1, releases, forks: {} }, null, 2) + "\n";
+  const PATCH_ORDER = { numberedHead: 225, keyed: ["2030-01-02-fix", "2030-01-01-base"] };
   const facts = (overrides = {}) => ({
     version: "0.8.2",
     mainVersion: "0.8.1",
     consumedChangesets: [".changeset/fix.md", ".changeset/branch-only.md"],
     mainChangesets: [".changeset/fix.md", ".changeset/feature.md"],
     changelogs: [changelog("## 0.8.1\n\n- Old.\n")],
+    migrations: {
+      entry: PATCH_ORDER,
+      mainText: recorded({ "v0.8.1": { numberedHead: 225, keyed: ["2030-01-01-base"] } }),
+    },
     ...overrides,
+  });
+
+  test("records the patch's migration order on main, whichever version main is at", () => {
+    for (const mainVersion of ["0.8.1", "0.9.0"]) {
+      const plan = planSyncMain(facts({ mainVersion }));
+      expect(plan.migrationsEdit.path).toBe("scripts/release/released-migrations.json");
+      expect(JSON.parse(plan.migrationsEdit.text).releases).toEqual({
+        "v0.8.1": { numberedHead: 225, keyed: ["2030-01-01-base"] },
+        "v0.8.2": PATCH_ORDER,
+      });
+    }
+    // Already recorded: nothing to carry for it.
+    const carried = planSyncMain(
+      facts({
+        mainVersion: "0.8.2",
+        mainChangesets: [".changeset/feature.md"],
+        changelogs: [changelog("## 0.8.2\n\n- Fix.\n\n## 0.8.1\n\n- Old.\n")],
+        migrations: { entry: PATCH_ORDER, mainText: recorded({ "v0.8.2": PATCH_ORDER }) },
+      }),
+    );
+    expect(carried.migrationsEdit).toBeNull();
+    expect(carried.empty).toBe(true);
+  });
+
+  test("a release that records no migrations is reported, and the file is left alone", () => {
+    const plan = planSyncMain(facts({ migrations: { entry: null, mainText: recorded({}) } }));
+    expect(plan.migrationsEdit).toBeNull();
+    expect(plan.notes.join("\n")).toMatch(/v0\.8\.2 records no migrations/u);
   });
 
   test("a main below the patch adopts its version, changelog and consumed changesets", () => {
@@ -129,6 +163,7 @@ describe("planSyncMain", () => {
         mainVersion: "0.8.2",
         mainChangesets: [".changeset/feature.md"],
         changelogs: [changelog("## 0.8.2\n\n- Fix.\n\n## 0.8.1\n\n- Old.\n")],
+        migrations: { entry: PATCH_ORDER, mainText: recorded({ "v0.8.2": PATCH_ORDER }) },
       }),
     );
     expect(plan.empty).toBe(true);

@@ -14,7 +14,7 @@ import {
   syncStateCursorCodec,
   type SyncStateCursor,
 } from "../json-columns.js";
-import { CURSOR_COMPAT_SCHEMA_VERSION } from "../migrations.js";
+import { CURSOR_COMPAT_KEYS, CURSOR_COMPAT_SCHEMA_VERSION } from "../migrations.js";
 import type { StoredSyncState } from "../types.js";
 import type { SourceMeta, SourceMetaEntry, SourceSyncMeta, SyncCursor } from "@omnesis/source-sdk";
 import { sourceTypeOf } from "@omnesis/types";
@@ -309,8 +309,8 @@ export function setSyncState(
     () =>
       db
         .prepare(
-          `INSERT INTO sync_state (source_id, device_id, cursor, last_synced_at, icon, label, url_patterns, bg_color, accent_color, content_retention, consent_expires_at, last_document_at, last_error, errored_at, last_error_remediation, minimum_gateway_version)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?)
+          `INSERT INTO sync_state (source_id, device_id, cursor, last_synced_at, icon, label, url_patterns, bg_color, accent_color, content_retention, consent_expires_at, last_document_at, last_error, errored_at, last_error_remediation, minimum_gateway_version, cursor_compat_keys)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)
        ON CONFLICT(source_id, device_id) DO UPDATE SET
          cursor = excluded.cursor,
          last_synced_at = excluded.last_synced_at,
@@ -325,7 +325,8 @@ export function setSyncState(
          last_error = NULL,
          errored_at = NULL,
          last_error_remediation = NULL,
-         minimum_gateway_version = excluded.minimum_gateway_version`,
+         minimum_gateway_version = excluded.minimum_gateway_version,
+         cursor_compat_keys = excluded.cursor_compat_keys`,
         )
         .run(
           sourceId,
@@ -341,6 +342,7 @@ export function setSyncState(
           nextConsent,
           hadDocuments ? now : null,
           CURSOR_COMPAT_SCHEMA_VERSION,
+          CURSOR_COMPAT_KEYS,
         ),
     { op: "setSyncState" },
   );

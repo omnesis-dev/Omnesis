@@ -4,7 +4,7 @@
 import { PassThrough } from "node:stream";
 import { X509Certificate, createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { ServerResponse, type IncomingMessage } from "node:http";
+import { ServerResponse, type IncomingMessage, type ClientRequest } from "node:http";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   challengeIsFresh,
@@ -18,6 +18,7 @@ import {
   SESSION_HEADER,
   websocketUrl,
 } from "./network.js";
+import { HttpUpstreamPool } from "./http-upstream-pool.js";
 
 const mocks = vi.hoisted(() => ({ tcp: vi.fn(), tls: vi.fn() }));
 vi.mock("node:net", async (original) => ({
@@ -200,10 +201,42 @@ test("an interrupted upload destroys its upstream without retaining the dial", a
       done();
     },
   });
-  forwardHttp(incoming, response, upstream, "gateway.local");
+  const pool = new HttpUpstreamPool(async () => ({ stream: upstream, path: "relay" }));
+  const lease = await pool.acquire(new AbortController().signal);
+  forwardHttp(incoming, response, lease, "gateway.local");
   incoming.destroy(new Error("client disconnected mid-upload"));
   await new Promise((resolve) => setImmediate(resolve));
   expect(upstream.destroyed).toBe(true);
+  pool.close();
+});
+
+test("an upstream failure after response headers closes the lease without replacing the response", async () => {
+  const incoming = Object.assign(new PassThrough(), {
+    method: "POST",
+    url: "/documents/upsert",
+    headers: {},
+  }) as unknown as IncomingMessage;
+  const response = new ServerResponse(incoming);
+  const stream = new PassThrough();
+  const pool = new HttpUpstreamPool(() => Promise.resolve({ stream, path: "relay" }));
+  const lease = await pool.acquire(new AbortController().signal);
+  let upstream!: ClientRequest;
+  // Keep the real HTTP request object but hold its socket assignment so the failure boundary
+  // is deterministic: response headers have already been committed when the transport fails.
+  const agent = lease.agent as typeof lease.agent & { addRequest(req: ClientRequest): void };
+  vi.spyOn(agent, "addRequest").mockImplementation((req) => {
+    upstream = req;
+  });
+  const writeHead = vi.spyOn(response, "writeHead");
+  response.writeHead(200);
+  forwardHttp(incoming, response, lease, "gateway.local");
+  upstream.emit("error", new Error("upstream failed after headers"));
+  expect(response.statusCode).toBe(200);
+  expect(writeHead).toHaveBeenCalledExactlyOnceWith(200);
+  expect(response.writableEnded).toBe(true);
+  expect(stream.destroyed).toBe(true);
+  incoming.destroy();
+  pool.close();
 });
 
 test("opaque gateway dials preserve TLS bytes and connection overrides retain the original SNI and pin", async () => {

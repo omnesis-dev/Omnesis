@@ -13,7 +13,8 @@
 // `.confirm-modal-*` CSS that already exists in `style.css`.
 
 import { html } from "htm/preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useDialogFocus } from "./dialog-focus.js";
 
 /**
  * Confirm-style modal. Use `destructive` for delete-flavoured actions —
@@ -55,54 +56,21 @@ export function ConfirmModal({
   const confirmRef = useRef(null);
   const modalRef = useRef(null);
 
-  useEffect(() => {
-    if (!open) return undefined;
-    // Default focus → cancel (or confirm if cancel is hidden) so Enter
-    // doesn't immediately fire the destructive action.
-    if (hideCancel) confirmRef.current?.focus();
-    else cancelRef.current?.focus();
-
-    const onKey = (e) => {
-      if (e.key === "Escape" && !cancelDisabled) onCancel?.();
-      if (e.key !== "Tab") return;
-      const focusable = [...(modalRef.current?.querySelectorAll(
-        "button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex='-1'])",
-      ) ?? [])];
-      if (focusable.length === 0) {
-        e.preventDefault();
-        modalRef.current?.focus();
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable.at(-1);
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open, hideCancel, cancelDisabled]);
+  const titleId = useId();
+  const bodyId = useId();
+  useDialogFocus({ open, panelRef: modalRef, initialFocus: () => hideCancel ? confirmRef.current : cancelRef.current, onClose: onCancel, closeDisabled: cancelDisabled });
 
   if (!open) return null;
 
   return html`
     <div
       class="confirm-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="confirm-modal-title"
-      onClick=${cancelDisabled ? undefined : onCancel}
+      onClick=${(event) => { event.stopPropagation(); if (!cancelDisabled) onCancel?.(); }}
     >
-      <div ref=${modalRef} tabindex="-1" class="confirm-modal" onClick=${(e) => e.stopPropagation()}>
-        <div id="confirm-modal-title" class="confirm-modal-title">${title}</div>
+      <div ref=${modalRef} tabindex="-1" role="dialog" aria-modal="true" aria-labelledby=${titleId} aria-describedby=${body ? bodyId : undefined} class="confirm-modal" onClick=${(e) => e.stopPropagation()}>
+        <div id=${titleId} class="confirm-modal-title">${title}</div>
         ${body
-          ? html`<div class="confirm-modal-body">${body}</div>`
+          ? html`<div id=${bodyId} class="confirm-modal-body">${body}</div>`
           : null}
         <div class="confirm-modal-actions">
           ${hideCancel
@@ -112,7 +80,7 @@ export function ConfirmModal({
                 class="btn-ghost"
                 ref=${cancelRef}
                 disabled=${cancelDisabled}
-                onClick=${onCancel}
+                onClick=${(event) => { event.stopPropagation(); onCancel?.(); }}
               >
                 ${cancelLabel}
               </button>`}
@@ -161,23 +129,17 @@ export function PromptModal({
 }) {
   const [value, setValue] = useState(defaultValue);
   const inputRef = useRef(null);
+  const modalRef = useRef(null);
+  const titleId = useId();
+  const bodyId = useId();
+  const inputId = useId();
+  useDialogFocus({ open, panelRef: modalRef, initialFocus: () => { inputRef.current?.select?.(); return inputRef.current; }, onClose: onCancel });
 
   // Reset the input each time the modal opens so a previously typed
   // value doesn't leak across separate prompts.
   useEffect(() => {
     if (open) setValue(defaultValue);
   }, [open, defaultValue]);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    inputRef.current?.focus();
-    inputRef.current?.select?.();
-    const onKey = (e) => {
-      if (e.key === "Escape") onCancel?.();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
 
   if (!open) return null;
 
@@ -191,18 +153,19 @@ export function PromptModal({
   return html`
     <div
       class="confirm-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="prompt-modal-title"
       onClick=${onCancel}
     >
-      <div class="confirm-modal" onClick=${(e) => e.stopPropagation()}>
-        <div id="prompt-modal-title" class="confirm-modal-title">${title}</div>
+      <div ref=${modalRef} tabindex="-1" role="dialog" aria-modal="true" aria-labelledby=${titleId} aria-describedby=${body ? bodyId : undefined} class="confirm-modal" onClick=${(e) => e.stopPropagation()}>
+        <div id=${titleId} class="confirm-modal-title">${title}</div>
         ${body
-          ? html`<div class="confirm-modal-body">${body}</div>`
+          ? html`<div id=${bodyId} class="confirm-modal-body">${body}</div>`
           : null}
         <form onSubmit=${handleSubmit}>
           <input
+            id=${inputId}
+            aria-labelledby=${titleId}
+            aria-describedby=${body ? bodyId : undefined}
+            required
             ref=${inputRef}
             type="text"
             class="search-input"

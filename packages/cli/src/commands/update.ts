@@ -87,6 +87,11 @@ import {
 } from "@omnesis/core";
 import { upsertDotEnv } from "@omnesis/config";
 import { dockerReleaseImages, newestCommonDockerTag } from "../update/docker-registry.js";
+import {
+  planDockerDaemonHomes,
+  applyDockerDaemonHomes,
+  type DockerHomePlan,
+} from "../update/docker-home.js";
 import { IMAGE_CLEANUP_FILE, removePreviousDockerImages } from "../update/docker-images.js";
 import {
   explainDeniedSocket,
@@ -516,6 +521,11 @@ export interface UpdateFlowDeps {
    * update: what it could not do, it says.
    */
   refreshDockerLauncher?(install: { composeFile: string; projectDir: string }): Promise<void>;
+  /** Compatible repairs of an installer-managed compose project, also run by the target continuation. */
+  dockerHomes?: {
+    plan(signal?: AbortSignal): Promise<DockerHomePlan | null>;
+    apply(plan: DockerHomePlan): string | Promise<string>;
+  };
   /**
    * Make node-gyp's Node headers whole before a source checkout's `npm ci`
    * (`prepareNodeGypHeaders`). Best effort: it never fails the update.
@@ -1329,6 +1339,18 @@ interface HostPlanPhase {
   downgrade?: boolean;
 }
 
+async function repairDockerHomes(deps: UpdateFlowDeps, signal?: AbortSignal): Promise<void> {
+  const plan = await deps.dockerHomes?.plan(signal);
+  signal?.throwIfAborted();
+  if (!plan || !deps.dockerHomes) return;
+  const backup = await deps.dockerHomes.apply(plan);
+  console.log(
+    `Prepared private writable homes for ${plan.services.join(" and ")}; compose backup: ${backup}`,
+  );
+  if (deps.restart === false)
+    console.log("The home repair takes effect when those containers are recreated.");
+}
+
 /**
  * Run the ordered plan. Everything before the apply step is reversible on its
  * own; from the apply step on, a failure — a backup deferred behind the apply
@@ -1443,6 +1465,21 @@ async function executeHostPlan(
   };
 
   try {
+    if (deps.dockerHomes) {
+      if (phase.applied) release = deps.interruptions.claim(onSignal);
+      try {
+        await repairDockerHomes(deps, controller.signal);
+      } catch (error) {
+        if (error instanceof UpdateProcessCleanupUncertainError) throw error;
+        await rollBackIfInterrupted(false);
+        if (phase.applied) {
+          const detail = error instanceof Error ? error.message : String(error);
+          await rollBack(`Could not repair managed Docker homes: ${detail}`);
+        }
+        throw error;
+      }
+      await rollBackIfInterrupted(false);
+    }
     for (const [index, step] of steps.entries()) {
       deps.updateLock?.setStep(describeStep(step, targetLabel));
       switch (step.kind) {
@@ -1524,7 +1561,7 @@ async function executeHostPlan(
           break;
         }
         case "apply": {
-          release = deps.interruptions.claim(onSignal);
+          release ??= deps.interruptions.claim(onSignal);
           if (phase.applied) {
             // The offering process put the target in place and recorded it;
             // from here its way back is this process's to take.
@@ -2927,6 +2964,49 @@ export async function updateDocker(
   }
 
   if (evidence.complete && !opts.force) {
+    const repair = await deps.dockerHomes?.plan();
+    if (repair) {
+      const repairRoles = {
+        ...roles,
+        harnesses: [],
+        gateway: {
+          ...roles.gateway,
+          present: roles.gateway.present && repair.services.includes("gateway"),
+        },
+        collector: {
+          ...roles.collector,
+          present: roles.collector.present && repair.services.includes("collector"),
+        },
+      };
+      const repairSteps = planHostUpdate(repairRoles, {
+        restart: flowDeps.restart,
+        backup: opts.backup === true,
+      });
+      console.log(
+        `Images are already current; repair private writable homes for ${repair.services.join(" and ")}.`,
+      );
+      printPlan(repairSteps, target);
+      if (opts.dryRun) {
+        console.log(`${c.dim}Dry run — nothing executed.${c.reset}`);
+        return null;
+      }
+      if (flowDeps.restart !== false)
+        await assertDockerUpdateSocket(opts, composeText, baseline, deps);
+      await flowDeps.confirm(
+        `Repair the managed container home configuration in ${opts.composeFile}?`,
+      );
+      const repairApply: ApplyPlan = {
+        apply: [],
+        rollback: [],
+        target,
+        previous: baseline,
+        installs: "images",
+        applyChangesNothingRunning: true,
+      };
+      await executeHostPlan(repairSteps, repairApply, target, target, flowDeps);
+      await refreshLauncherIfOwnRelease(target, opts, deps);
+      return target;
+    }
     if (evidence.attested) {
       // The gateway's own answer stood in for a record written before
       // completion tracking; leave the record so the next run need not ask.
@@ -2996,6 +3076,23 @@ export async function updateDocker(
 
   // A daemon the update cannot reach fails the pull, and then the pull back,
   // with nothing changed either time; found here, it is said that way.
+  await assertDockerUpdateSocket(opts, composeText, baseline, deps);
+
+  await flowDeps.confirm(`Update the containers in ${opts.composeFile} to ${target}?`);
+  await executeHostPlan(steps, applyPlan, target, target, flowDeps, {
+    ...(offer ? { offer } : {}),
+    downgrade: assessment.direction === "downgrade",
+  });
+  await refreshLauncherIfOwnRelease(target, opts, deps);
+  return target;
+}
+
+async function assertDockerUpdateSocket(
+  opts: { composeFile: string },
+  composeText: string,
+  baseline: string,
+  deps: UpdateFlowDeps,
+): Promise<void> {
   const socket = await deps.dockerSocket?.();
   if (socket?.kind === "denied") {
     throw new CliError(
@@ -3007,14 +3104,6 @@ export async function updateDocker(
       EXIT_FAILURE,
     );
   }
-
-  await flowDeps.confirm(`Update the containers in ${opts.composeFile} to ${target}?`);
-  await executeHostPlan(steps, applyPlan, target, target, flowDeps, {
-    ...(offer ? { offer } : {}),
-    downgrade: assessment.direction === "downgrade",
-  });
-  await refreshLauncherIfOwnRelease(target, opts, deps);
-  return target;
 }
 
 /**
@@ -3674,6 +3763,16 @@ function hostUpdateDeps(ctx: HostUpdateContext): {
           })
         : undefined,
     select: plan.kind === "docker" ? (tag) => selectImageTag(plan.projectDir, tag) : undefined,
+    dockerHomes:
+      plan.kind === "docker"
+        ? {
+            plan: (signal) =>
+              planDockerDaemonHomes(plan.composeFile, {
+                run: (spec) => spawnRunner(spec, "capture", signal ? { signal } : undefined),
+              }),
+            apply: applyDockerDaemonHomes,
+          }
+        : undefined,
     latestDockerVersion,
     dockerSocket: plan.kind === "docker" ? () => probeDockerSocket() : undefined,
     awaitHealth: async (expectVersion, signal) => {

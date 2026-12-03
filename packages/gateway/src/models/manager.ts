@@ -90,6 +90,8 @@ export type ProgressBroadcast =
   | { kind: "cancelled"; downloadId: string; modelId: string };
 
 export interface ModelManagerOptions {
+  /** Effective persisted Lab opt-in; callers without Lab authority cannot offer calling. */
+  realtimeCallingEnabled?: () => boolean;
   /** Capacity preflight and per-chunk admission; applies across concurrent model downloads. */
   assertStorageCanGrow?: (additionalBytes?: number) => void;
   modelsDir: string;
@@ -118,6 +120,7 @@ export interface ModelManagerOptions {
 }
 
 export class ModelManager {
+  private readonly realtimeCallingEnabled: () => boolean;
   private readonly assertStorageCanGrow?: (additionalBytes?: number) => void;
   private readonly modelsDir: string;
   private readonly manifestPath: string;
@@ -136,6 +139,7 @@ export class ModelManager {
   >();
 
   constructor(opts: ModelManagerOptions) {
+    this.realtimeCallingEnabled = opts.realtimeCallingEnabled ?? (() => false);
     this.assertStorageCanGrow = opts.assertStorageCanGrow;
     this.modelsDir = opts.modelsDir;
     this.manifestPath = opts.manifestPath ?? join(opts.modelsDir, "manifest.json");
@@ -262,6 +266,7 @@ export class ModelManager {
       // a card for a model the operator can't use.
       capabilities: Object.values(CAPABILITY_METADATA)
         .filter((c) => !c.hidden && (!c.experimental || experimentalVisible()))
+        .filter((c) => c.role !== "speech-to-speech" || this.realtimeCallingEnabled())
         .map(({ experimentalDescription, ...capability }) => ({
           ...capability,
           description:

@@ -38,7 +38,7 @@ struct AboutSection: View {
             }
             .textSelection(.enabled)
             Link(destination: Self.privacyPolicyURL) {
-                Label("Privacy Policy", systemImage: "hand.raised")
+                Label("Privacy policy", systemImage: "hand.raised")
             }
             .accessibilityHint("Opens the Omnesis mobile privacy policy in your browser")
         }
