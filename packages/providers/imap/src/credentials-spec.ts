@@ -17,11 +17,20 @@ export const imapCredentialsSpec: ProviderCredentialsSpec = {
       patternHint: "Enter the TLS IMAP hostname from your mail provider",
     },
     {
-      name: "username",
+      name: "email",
+      // Older callers send an email-shaped username as both identity and login.
+      required: false,
       label: "Email address",
       placeholder: "account@example.com",
       pattern: "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
       patternHint: "Use the full email address",
+    },
+    {
+      name: "username",
+      label: "IMAP username",
+      placeholder: "Your email address or the login your provider specifies",
+      pattern: "^[^\\x00-\\x1f\\x7f]{1,320}$",
+      patternHint: "Enter the IMAP login from your mail provider",
     },
     {
       name: "app_password",
@@ -45,7 +54,7 @@ export const imapCredentialsSpec: ProviderCredentialsSpec = {
       {
         kind: "instruction",
         title: "Enter the secure IMAP credentials",
-        body: "Use the exact username from your mail provider. Omnesis connects with TLS on port 993 and does not allow plaintext IMAP.",
+        body: "Enter your email address and the exact IMAP username from your mail provider. Use your email address as the username when they are the same. Omnesis connects with TLS on port 993 and does not allow plaintext IMAP.",
       },
     ],
   },
