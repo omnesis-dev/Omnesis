@@ -9264,30 +9264,36 @@ a.ext-promo-open { text-decoration: none; }
   margin-top: 16px;
 }
 
-/* Sources-page promo row: the install cards (browser extension, iOS app,
- * Android app) sit side by side, each capped at a third of the row net of
- * the two 12px gaps, so all three fit on one line. A lone
- * card stays left-aligned. Cards stack full-width on narrow viewports.
- */
+/* Size suggestions against the content area: one column on phones, two
+ * on laptops, and four only when each card has room for readable copy. */
+.sources-collection-options {
+  container-type: inline-size;
+}
 .sources-promo-row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 .sources-promo-row > .ext-promo {
-  flex: 1 1 280px;
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  align-items: start;
   min-width: 0;
+  padding: 16px;
 }
-@media (min-width: 900px) {
-  .sources-promo-row > .ext-promo {
-    flex: 0 1 calc((100% - 24px) / 3);
-    max-width: calc((100% - 24px) / 3);
+.sources-promo-row .ext-promo-open {
+  grid-column: 2;
+  justify-self: start;
+}
+@container (min-width: 640px) {
+  .sources-promo-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@media (min-width: 900px) {
-  .sources-promo-row:has(> .ext-promo:nth-child(4)) > .ext-promo {
-    flex-basis: calc((100% - 36px) / 4);
-    max-width: calc((100% - 36px) / 4);
+@container (min-width: 1280px) {
+  .sources-promo-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 

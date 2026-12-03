@@ -166,6 +166,52 @@ test.describe("Portal", () => {
     await seedDocuments();
   });
 
+  test("collection suggestions keep readable copy at laptop and phone widths", async ({ page }) => {
+    await page.route("**/admin/sources", (route) => route.fulfill({ json: { items: [] } }));
+    await page.route("**/admin/access", (route) =>
+      route.fulfill({
+        json: { oauth: { resource: "https://gateway.example.org/mcp" }, principals: [] },
+      }),
+    );
+    await loginToPortal(page);
+    await page.goto("/portal/sources");
+    const cards = page.locator(".sources-promo-row > .ext-promo");
+    await expect(cards).toHaveCount(4);
+
+    for (const [width, columns] of [
+      [1280, 2],
+      [1366, 2],
+      [390, 1],
+      [1920, 4],
+    ]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(async () => {
+        const layout = await cards.evaluateAll((elements) =>
+          elements.map((card) => {
+            const bounds = card.getBoundingClientRect();
+            const body = card.querySelector(".ext-promo-body")!.getBoundingClientRect();
+            const action = card.querySelector(".ext-promo-open")!.getBoundingClientRect();
+            return {
+              top: bounds.top,
+              right: bounds.right,
+              textWidth: body.width,
+              bodyBottom: body.bottom,
+              actionTop: action.top,
+              actionRight: action.right,
+            };
+          }),
+        );
+        expect(layout.filter((card) => card.top === layout[0].top)).toHaveLength(columns);
+        for (const card of layout) {
+          expect(card.textWidth).toBeGreaterThanOrEqual(180);
+          expect(card.actionTop).toBeGreaterThanOrEqual(card.bodyBottom);
+          expect(card.actionRight).toBeLessThanOrEqual(card.right);
+          expect(card.right).toBeLessThanOrEqual(width);
+        }
+      }).toPass();
+    }
+  });
+
   test("page loads without errors", async ({ page }) => {
     const errors = trackConsoleErrors(page);
 
