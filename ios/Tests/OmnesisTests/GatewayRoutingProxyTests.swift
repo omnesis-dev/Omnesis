@@ -510,26 +510,48 @@ extension GatewayRoutingProxyTests {
             allowLoopbackForTesting: true
         ))
         let pin = PinnedSession(spkiFingerprint: gateway.info.spkiFingerprint, host: route.host)
+        // The fixture controls the wrong-key attempt and relay readiness on a scripted transport clock.
+        let clock = ScriptedGatewayClock()
+        let network = HeldReadinessNetwork(clock: clock, held: gateway.info.targetPort)
+        let keyRejected = XCTestExpectation(description: "The LAN hint fails its actual pin check")
+        keyRejected.assertForOverFulfill = false
         let proxy = try GatewayRoutingProxy(
             route: route,
             limits: .production,
             listenPort: 0,
             relayEndpoint: .hostPort(host: "127.0.0.1", port: XCTUnwrap(NWEndpoint.Port(rawValue: UInt16(gateway.info.targetPort)))),
-            verifyTrust: { trust, host in pin.resolve(trust, challengeHost: host) == .pinned(systemTrusted: false) }
+            transport: network.transport,
+            clock: clock.clock,
+            verifyTrust: { trust, host in
+                let accepted = pin.resolve(trust, challengeHost: host) == .pinned(systemTrusted: false)
+                if !accepted { keyRejected.fulfill() }
+                return accepted
+            }
         )
         defer { proxy.close() }
         let selected = expectation(description: "Wrong-key LAN hint falls back to relay")
         let observer = proxy.observePath { path in if path == .relay { selected.fulfill() } }
         defer { proxy.removePathObserver(observer) }
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForResource = 10
+        // The default request timeout bounds missing progress while the transport clock is scripted.
         proxy.configure(configuration)
         let session = URLSession(configuration: configuration, delegate: pin, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         var request = URLRequest(url: route.origin.appendingPathComponent("probe"))
         request.setValue("Bearer device-test-token", forHTTPHeaderField: "Authorization")
+        let probe = request
+        let response = Task { try await session.data(for: probe).0 }
+        defer { response.cancel() }
+        await fulfillment(of: [keyRejected], timeout: 30)
+        // A rejected TLS connection can wait for its attempt deadline; expire that production budget explicitly.
+        clock.advance(GatewayRoutingProxy.Limits.production.attempt)
+        clock.expireDue()
+        await fulfillment(of: [network.heldReady], timeout: 30)
+        XCTAssertEqual(network.dialledPorts, [gateway.info.targetPort])
+        XCTAssertEqual(try stats(unrelated)["requests"], 0)
+        network.releaseReady()
         let data: Data
-        do { data = try await session.data(for: request).0 } catch {
+        do { data = try await response.value } catch {
             // A relay connection tells a stalled application handshake from a fallback that never started.
             let relay = try? stats(gateway)["primary"], hint = try? stats(unrelated)["primary"]
             XCTFail("Relay connections: \(String(describing: relay)); LAN hint connections: \(String(describing: hint))")
@@ -543,6 +565,7 @@ extension GatewayRoutingProxyTests {
         XCTAssertGreaterThan(rejected["primary"] ?? 0, 0)
         XCTAssertEqual(rejected["requests"], 0)
         XCTAssertEqual(try stats(gateway)["requests"], 1)
+        XCTAssertEqual(network.dialledPorts, [gateway.info.targetPort])
     }
 
     func testAuthenticatedLANPreflightDoesNotReplaceApplicationTLSVerification() async throws {
