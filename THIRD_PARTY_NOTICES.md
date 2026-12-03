@@ -526,6 +526,13 @@ The patch also modifies the bundled NumKong ARM64 capability header to include
 capability detection to x86 targets. NumKong is Apache-2.0;
 its original copyright and license notices remain in the distribution.
 
+The WhatsApp provider installs `@whiskeysockets/baileys@7.0.0-rc14`
+(MIT, Rajeh Taher) modified by
+`patches/@whiskeysockets+baileys+7.0.0-rc14.patch`, applied by `patch-package`
+on install. The patch advertises the native macOS platform for full-history
+desktop pairing and the Windows hybrid web sub-platform. The package retains
+its upstream MIT license notice.
+
 ### Copyleft and weak-copyleft dependencies (individual callout)
 
 The following distributed dependencies carry copyleft or weak-copyleft licenses
