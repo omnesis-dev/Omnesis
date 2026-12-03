@@ -967,6 +967,20 @@ class PrivacyScreenshotTest {
     @Test
     fun privacy_policy_dark() = capture("privacy_policy_dark", true) { policyContent() }
 
+    @Test
+    fun privacy_approval_long_answer_light() = capture("privacy_approval_long_answer_light", false) {
+        approvalContent(approvalDetail.copy(
+            candidateAnswer = List(40) { "An invented project milestone with supporting details." }.joinToString("\n\n"),
+        ))
+    }
+
+    @Test
+    fun privacy_approval_long_answer_dark() = capture("privacy_approval_long_answer_dark", true) {
+        approvalContent(approvalDetail.copy(
+            candidateAnswer = List(40) { "An invented project milestone with supporting details." }.joinToString("\n\n"),
+        ))
+    }
+
     /* ── One approval, opened by id ── */
 
     @Test

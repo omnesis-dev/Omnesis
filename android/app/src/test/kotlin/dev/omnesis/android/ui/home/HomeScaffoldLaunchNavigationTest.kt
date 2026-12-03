@@ -3,6 +3,9 @@
 
 package dev.omnesis.android.ui.home
 
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -76,7 +79,7 @@ class HomeScaffoldLaunchNavigationTest {
         val hold = harness.gateway.holdApprovalsReplies()
 
         harness.composeShell()
-        harness.waitUntil { harness.gateway.approvalsReads() == 1 }
+        harness.waitUntil { harness.gateway.approvalsReads() >= 1 }
 
         harness.launchBus.postPrivacyApproval("approval-launch")
         harness.waitUntil { harness.currentApprovalId == "approval-launch" }
@@ -91,6 +94,7 @@ class HomeScaffoldLaunchNavigationTest {
 
         // The presentation was not spent on the dropped offer: the next foreground, with no
         // launch of its own, opens the held answer.
+        compose.runOnIdle { harness.nav.popBackStack() }
         harness.background()
         harness.foreground()
         harness.waitUntil { harness.currentApprovalId == "approval-held" }
@@ -168,6 +172,172 @@ class HomeScaffoldLaunchNavigationTest {
 
         assertTrue(harness.viewModel.privacyPendingCount.value == 1)
         assertEquals(listOf("approval-held"), harness.approvalsOpened)
+    }
+
+    @Test
+    fun aDismissedApprovalIsOfferedAgainOnResume() {
+        harness.gateway.heldApprovalId = "approval-held"
+        harness.composeShell()
+        harness.waitUntil { harness.currentApprovalId == "approval-held" }
+        compose.runOnIdle { harness.nav.popBackStack() }
+        harness.background()
+        harness.foreground()
+        harness.waitUntil { harness.approvalsOpened.size == 2 }
+        assertEquals("approval-held", harness.currentApprovalId)
+    }
+
+    @Test
+    fun aNewRequestIsPresentedWhileTheAppRemainsOpen() {
+        harness.composeShell()
+        harness.waitUntil { harness.gateway.approvalsReads() >= 1 }
+        harness.gateway.heldApprovalId = "approval-new"
+        compose.runOnIdle { harness.viewModel.refreshPrivacyPending(offerPendingApproval = true) }
+        harness.waitUntil { harness.currentApprovalId == "approval-new" }
+        harness.gateway.heldApprovalId = null
+        compose.runOnIdle { harness.viewModel.refreshPrivacyPending(offerPendingApproval = true) }
+        harness.waitUntil { harness.viewModel.privacyPendingCount.value == 0 }
+        harness.gateway.heldApprovalId = "approval-other"
+        compose.runOnIdle { harness.viewModel.refreshPrivacyPending(offerPendingApproval = true) }
+        harness.waitUntil { harness.viewModel.privacyPendingCount.value == 1 }
+        compose.waitForIdle()
+        assertEquals("approval-new", harness.currentApprovalId)
+    }
+
+    @Test
+    fun aSlowSubscriptionBadgeCannotDelayApprovalPresentation() {
+        harness.gateway.statusJson = """{"documents":{"total":0,"bySource":{}},"experimental":true,"lab":{"watches":true}}"""
+        val hold = java.util.concurrent.CountDownLatch(1)
+        val watchRequested = java.util.concurrent.CountDownLatch(1)
+        harness.gateway.extraRoutes = { request ->
+            if (request.path?.startsWith("/admin/privacy/subscription-approvals") == true) {
+                watchRequested.countDown()
+                hold.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                okhttp3.mockwebserver.MockResponse().setBody("""{"approvals":[],"totalCount":0}""")
+            } else null
+        }
+        try {
+            harness.composeShell()
+            harness.waitUntil { harness.viewModel.lab.value.watches }
+            harness.gateway.heldApprovalId = "approval-fast"
+            compose.runOnIdle { harness.viewModel.refreshPrivacyPending(offerPendingApproval = true) }
+            harness.waitUntil { watchRequested.count == 0L && harness.currentApprovalId == "approval-fast" }
+            assertEquals(1L, hold.count)
+        } finally { hold.countDown() }
+    }
+
+    @Test
+    fun dismissingAReviewAfterResumeDoesNotImmediatelyReopenIt() {
+        harness.gateway.heldApprovalId = "approval-held"
+        harness.composeShell()
+        harness.waitUntil { harness.currentApprovalId == "approval-held" }
+        harness.background()
+        harness.foreground()
+        compose.runOnIdle { harness.nav.popBackStack() }
+        harness.gateway.heldApprovalId = null
+        compose.runOnIdle { harness.viewModel.refreshPrivacyPending(offerPendingApproval = true) }
+        harness.waitUntil { harness.viewModel.privacyPendingCount.value == 0 }
+        harness.gateway.heldApprovalId = "approval-held"
+        compose.runOnIdle { harness.viewModel.refreshPrivacyPending(offerPendingApproval = true) }
+        harness.waitUntil { harness.viewModel.privacyPendingCount.value == 1 }
+        assertEquals("agent", harness.currentRoute)
+        assertEquals(listOf("approval-held"), harness.approvalsOpened)
+    }
+
+    @Test
+    fun aBadgeRefreshCannotDiscardTheStartupApprovalOffer() {
+        harness.gateway.heldApprovalId = "approval-held"
+        val hold = harness.gateway.holdApprovalsReplies()
+        harness.composeShell()
+        harness.waitUntil { harness.gateway.approvalsReads() >= 1 }
+        val reads = harness.gateway.approvalsReads()
+        compose.runOnIdle { harness.viewModel.refreshPrivacyPending() }
+        harness.waitUntil { harness.gateway.approvalsReads() > reads }
+        hold.release()
+        harness.waitUntil { harness.currentApprovalId == "approval-held" }
+    }
+
+    @Test
+    fun aRemotelyDecidedReviewAdvancesOnlyAfterItsExactStatusIsConfirmed() {
+        harness.gateway.heldApprovalId = "approval-first"
+        harness.composeShell()
+        harness.waitUntil { harness.currentApprovalId == "approval-first" }
+        harness.gateway.extraRoutes = { request ->
+            if (request.path == "/admin/privacy/approvals/approval-first") {
+                okhttp3.mockwebserver.MockResponse().setBody(
+                    """{"approval":{"id":"approval-first","status":"approved"}}""",
+                )
+            } else null
+        }
+        harness.gateway.heldApprovalId = "approval-next"
+        compose.runOnIdle { harness.viewModel.refreshPrivacyPending(offerPendingApproval = true) }
+        harness.waitUntil { harness.currentApprovalId == "approval-next" }
+        assertEquals(listOf("approval-first", "approval-next"), harness.approvalsOpened)
+    }
+
+    @Test
+    fun aPendingReviewOutsideTheBoundedQueueIsNotReplacedByANewerRequest() {
+        harness.gateway.statusJson = """{"documents":{"total":0,"bySource":{}},"experimental":true,"lab":{"watches":true}}"""
+        harness.gateway.heldApprovalId = "approval-first"
+        harness.composeShell()
+        harness.waitUntil { harness.currentApprovalId == "approval-first" && harness.viewModel.lab.value.watches }
+        val confirmed = java.util.concurrent.atomic.AtomicBoolean(false)
+        harness.gateway.extraRoutes = { request ->
+            when {
+                request.path == "/admin/privacy/approvals/approval-first" -> {
+                    confirmed.set(true)
+                    okhttp3.mockwebserver.MockResponse().setBody(
+                        """{"approval":{"id":"approval-first","status":"pending","candidateAnswer":"An invented answer."}}""",
+                    )
+                }
+                request.path?.startsWith("/admin/privacy/subscription-approvals") == true ->
+                    okhttp3.mockwebserver.MockResponse().setBody(
+                        """{"approvals":[],"totalCount":${if (confirmed.get()) 3 else 0}}""",
+                    )
+                else -> null
+            }
+        }
+        harness.gateway.heldApprovalId = "approval-next"
+        compose.runOnIdle { harness.viewModel.refreshPrivacyPending(offerPendingApproval = true) }
+        // The independent badge completes after the exact-detail read. Waiting for its
+        // count proves the pending verdict has been processed, rather than asserting early.
+        harness.waitUntil { confirmed.get() && harness.viewModel.privacyPendingCount.value == 4 }
+        assertEquals("approval-first", harness.currentApprovalId)
+        assertEquals(listOf("approval-first"), harness.approvalsOpened)
+    }
+
+    @Test
+    fun aCommittedDecisionWithAFailedReplyReconcilesBeforeAdvancingToTheNextReview() {
+        harness.gateway.heldApprovalId = "approval-first"
+        harness.composeShell()
+        harness.waitUntil { harness.currentApprovalId == "approval-first" }
+        harness.waitUntil { compose.onAllNodesWithText("Share once").fetchSemanticsNodes().isNotEmpty() }
+        val posting = java.util.concurrent.CountDownLatch(1)
+        val finish = java.util.concurrent.CountDownLatch(1)
+        harness.gateway.extraRoutes = { request ->
+            when {
+                request.method == "POST" && request.path == "/admin/privacy/approvals/approval-first/approve" -> {
+                    posting.countDown()
+                    finish.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    okhttp3.mockwebserver.MockResponse().setResponseCode(500)
+                }
+                posting.count == 0L && request.path == "/admin/privacy/approvals/approval-first" ->
+                    okhttp3.mockwebserver.MockResponse().setBody(
+                        """{"approval":{"id":"approval-first","status":"approved"}}""",
+                    )
+                else -> null
+            }
+        }
+        try {
+            compose.onNodeWithText("Share once").performClick()
+            harness.waitUntil { posting.count == 0L }
+            harness.gateway.heldApprovalId = "approval-next"
+            val reads = harness.gateway.approvalsReads()
+            compose.runOnIdle { harness.viewModel.refreshPrivacyPending(offerPendingApproval = true) }
+            harness.waitUntil { harness.gateway.approvalsReads() > reads }
+            assertEquals("approval-first", harness.currentApprovalId)
+            finish.countDown()
+            harness.waitUntil { harness.currentApprovalId == "approval-next" }
+        } finally { finish.countDown() }
     }
 
     private companion object {

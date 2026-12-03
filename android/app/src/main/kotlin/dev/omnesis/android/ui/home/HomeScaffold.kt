@@ -308,6 +308,11 @@ fun HomeScaffold(
             }
         }
     }
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            vm.observePrivacyApprovals()
+        }
+    }
     val latestHasExplicitLaunch by rememberUpdatedState(
         captureRequest != null || searchRequest != null || taskWidgetRequest != null || privacyApprovalRequest != null ||
             accessAuthorizationRequest != null ||
@@ -316,6 +321,7 @@ fun HomeScaffold(
             pairingRequestsRequest != null || tailscaleJoinRequest != null,
     )
     val latestAgentRouteActive by rememberUpdatedState(currentRoute == "agent")
+    val latestApprovalRouteActive by rememberUpdatedState(currentRoute == "privacy/approvals/{approvalId}")
     val latestRestoreForeground by rememberUpdatedState(
         newValue = {
             val destination = vm.foregroundDestination()
@@ -343,12 +349,15 @@ fun HomeScaffold(
                     // surface is still restored underneath and the approval, when there is
                     // one, is navigated to on top of it.
                     vm.onForegroundStarted(explicitLaunchPending = latestHasExplicitLaunch)
-                    if (!latestHasExplicitLaunch) {
+                    if (!latestHasExplicitLaunch && !latestApprovalRouteActive) {
                         if (vm.setupPresenting.value) foregroundRestoreDeferred = true else latestRestoreForeground()
                     }
                     vm.onForeground()
                 }
-                Lifecycle.Event.ON_STOP -> vm.recordAppBackgrounded(latestAgentRouteActive)
+                Lifecycle.Event.ON_STOP -> {
+                    vm.onForegroundStopped()
+                    vm.recordAppBackgrounded(latestAgentRouteActive)
+                }
                 else -> Unit
             }
         }
@@ -394,6 +403,13 @@ fun HomeScaffold(
         }
     }
 
+    LaunchedEffect(currentRoute, nav.currentBackStackEntry?.arguments?.getString("approvalId")) {
+        vm.setReviewingApproval(
+            nav.currentBackStackEntry?.arguments?.getString("approvalId")
+                .takeIf { currentRoute == "privacy/approvals/{approvalId}" },
+        )
+    }
+
     // A tapped privacy notification always lands on the decision it names. Not gated on
     // experimental mode: an Answer integration can require an operator decision in normal
     // operation, and a banner the user can tap must always land somewhere.
@@ -410,10 +426,12 @@ fun HomeScaffold(
     }
 
     // The queue read on becoming active, once it has an answer. An explicit launch names its
-    // own destination and wins — whether it is still on its bus or was handled earlier in
-    // this foreground — so the offer is dropped rather than stacked on top of it.
-    LaunchedEffect(pendingApprovalToPresent, setupPresenting) {
-        if (vm.setupPresenting.value || pendingApprovalToPresent == null) return@LaunchedEffect
+    // own destination and fences reads started before it. Capture keeps its microphone and
+    // unsaved draft; the waiting offer is handled as soon as the capture screen closes.
+    LaunchedEffect(pendingApprovalToPresent, setupPresenting, currentRoute) {
+        if (vm.setupPresenting.value || pendingApprovalToPresent == null ||
+            currentRoute?.startsWith("capture") == true
+        ) return@LaunchedEffect
         val approvalId = vm.takePendingApprovalToPresent(
             explicitLaunchPending = latestHasExplicitLaunch,
         ) ?: return@LaunchedEffect

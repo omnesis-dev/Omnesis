@@ -79,6 +79,23 @@ class MainActivityLaunchReplayTest {
     private fun passTime(duration: Duration) = ShadowSystemClock.advanceBy(duration)
 
     @Test
+    fun aPrivacyNotificationRoutesOnColdAndWarmLaunchWithoutReplayingOnRecreation() {
+        fun tap(id: String, stamp: Long) = Intent(context, MainActivity::class.java)
+            .setAction(MainActivity.ACTION_PRIVACY_APPROVAL)
+            .putExtra(MainActivity.EXTRA_APPROVAL_ID, id)
+            .putExtra(MainActivity.EXTRA_APPROVAL_LAUNCH_STAMP, stamp)
+        val first = tap("approval-first", 1L)
+        val activity = created(first)
+        assertEquals("approval-first", notifications.privacyApproval.value?.approvalId)
+        notifications.consumePrivacyApproval()
+        activity.newIntent(tap("approval-second", 2L))
+        assertEquals("approval-second", notifications.privacyApproval.value?.approvalId)
+        notifications.consumePrivacyApproval()
+        activity.killedAndRebuiltWith(first)
+        assertNull(notifications.privacyApproval.value)
+    }
+
+    @Test
     fun a_tile_tap_opens_capture_once() {
         val tap = tileTap()
         val activity = created(tap)

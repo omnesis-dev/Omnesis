@@ -43,6 +43,18 @@ class PrivacyResolutionBus @Inject constructor() {
     val resolved = _resolved.asSharedFlow()
     private val _deleted = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val deleted = _deleted.asSharedFlow()
+    private val _updatedApproval = MutableSharedFlow<PrivacyApprovalDetail>(extraBufferCapacity = 1)
+    val updatedApproval = _updatedApproval.asSharedFlow()
+    private val resolvingApprovals = mutableSetOf<String>()
+    private val _finishedApproval = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val finishedApproval = _finishedApproval.asSharedFlow()
+
+    fun notifyApprovalUpdated(detail: PrivacyApprovalDetail) { _updatedApproval.tryEmit(detail) }
+    fun isResolving(id: String): Boolean = id in resolvingApprovals
+    fun beginResolving(id: String) { resolvingApprovals.add(id) }
+    fun finishResolving(id: String) {
+        if (resolvingApprovals.remove(id)) _finishedApproval.tryEmit(id)
+    }
 
     fun notifyResolved(conversationId: String) {
         _resolved.tryEmit(conversationId)
@@ -871,6 +883,9 @@ data class PrivacyApprovalUiState(
     val error: Throwable? = null,
 )
 
+internal fun privacyApprovalIsTerminal(status: String?): Boolean =
+    status in setOf("approved", "denied", "expired")
+
 internal class PrivacyApprovalRequestGate {
     private var generation = 0L
 
@@ -893,6 +908,18 @@ class PrivacyApprovalViewModel @Inject constructor(
 
     init {
         load()
+        viewModelScope.launch {
+            resolutionBus.updatedApproval.collect { updated ->
+                if (updated.id == approvalId && _state.value.resolving == null && _state.value.resolution == null) {
+                    requestGate.begin()
+                    _state.value = PrivacyApprovalUiState(loading = false, detail = updated)
+                }
+            }
+        }
+    }
+
+    fun refreshOnResume() {
+        if (_state.value.resolving == null && _state.value.resolution == null) load()
     }
 
     fun load() {
@@ -931,47 +958,52 @@ class PrivacyApprovalViewModel @Inject constructor(
             resolving = "$approvalId:${if (approve) "approve" else "deny"}",
             actionError = null,
         )
+        resolutionBus.beginResolving(approvalId)
         viewModelScope.launch {
-            runCatching {
-                val admin = session.requireSession().admin
-                if (approve) admin.approvePrivacyApproval(approvalId) else admin.denyPrivacyApproval(approvalId)
-            }.fold(
-                onSuccess = { resolution ->
-                    if (!requestGate.owns(generation)) return@fold
-                    _state.value = _state.value.copy(
-                        resolving = null,
-                        resolution = privacyResolutionCopy(
-                            resolution.status,
-                            resolution.reason,
-                            detail.externalAgent,
-                        ),
-                    )
-                    resolutionBus.notifyResolved(detail.conversationId)
-                },
-                onFailure = { error ->
-                    if (!requestGate.owns(generation)) return@fold
-                    if (error is GatewayException.ServerError && error.status == 409) {
-                        val latest = runCatching {
-                            session.requireSession().admin.privacyApproval(approvalId)
-                        }.getOrNull()
+            try {
+                runCatching {
+                    val admin = session.requireSession().admin
+                    if (approve) admin.approvePrivacyApproval(approvalId) else admin.denyPrivacyApproval(approvalId)
+                }.fold(
+                    onSuccess = { resolution ->
                         if (!requestGate.owns(generation)) return@fold
-                        if (latest != null) {
-                            _state.value = PrivacyApprovalUiState(loading = false, detail = latest)
-                            resolutionBus.notifyResolved(latest.conversationId)
+                        _state.value = _state.value.copy(
+                            resolving = null,
+                            resolution = privacyResolutionCopy(
+                                resolution.status,
+                                resolution.reason,
+                                detail.externalAgent,
+                            ),
+                        )
+                        resolutionBus.notifyResolved(detail.conversationId)
+                    },
+                    onFailure = { error ->
+                        if (!requestGate.owns(generation)) return@fold
+                        if (error is GatewayException.ServerError && error.status == 409) {
+                            val latest = runCatching {
+                                session.requireSession().admin.privacyApproval(approvalId)
+                            }.getOrNull()
+                            if (!requestGate.owns(generation)) return@fold
+                            if (latest != null) {
+                                _state.value = PrivacyApprovalUiState(loading = false, detail = latest)
+                                if (privacyApprovalIsTerminal(latest.status)) resolutionBus.notifyResolved(latest.conversationId)
+                            } else {
+                                _state.value = _state.value.copy(
+                                    resolving = null,
+                                    actionError = privacyErrorMessage(error),
+                                )
+                            }
                         } else {
                             _state.value = _state.value.copy(
                                 resolving = null,
                                 actionError = privacyErrorMessage(error),
                             )
                         }
-                    } else {
-                        _state.value = _state.value.copy(
-                            resolving = null,
-                            actionError = privacyErrorMessage(error),
-                        )
-                    }
-                },
-            )
+                    },
+                )
+            } finally {
+                resolutionBus.finishResolving(approvalId)
+            }
         }
     }
 }
