@@ -1458,9 +1458,11 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             <strong>What it refuses.</strong> System and configuration folders such as
             <code>Library</code> and <code>.config</code>, build and dependency folders, and files
             that look like keys or secrets are never read, even inside a chosen folder. Git working
-            trees and Obsidian vaults are skipped whole — the Obsidian source indexes vaults — and
-            naming one as a folder is refused at setup with the reason. Protected configuration
-            locations are also refused when selected directly or reached through an alias.
+            trees are scanned with the same file filters as other folders; their <code>.git</code>
+            metadata is skipped. Obsidian vaults are skipped whole — the Obsidian source indexes
+            vaults — and naming one as a folder is refused at setup with the reason. Protected
+            configuration locations are also refused when selected directly or reached through an
+            alias.
           </li>
           <li>
             <strong>Files it cannot read.</strong> A damaged PDF keeps the text of the pages that

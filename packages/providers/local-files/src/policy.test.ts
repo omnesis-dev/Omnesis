@@ -77,9 +77,9 @@ describe("isRefusedPath", () => {
 });
 
 describe("subtreePruneReason", () => {
-  test("a .git entry prunes the whole working tree, file or dir", () => {
-    // Directory or linked-worktree/submodule file: the name is what matters.
-    expect(subtreePruneReason([".git", "README.md", "src"])).toBe("git-repo");
+  test("a .git entry leaves the working tree eligible", () => {
+    // Git metadata is excluded by path policy, not by pruning its parent.
+    expect(subtreePruneReason([".git", "README.md", "src"])).toBeNull();
     expect(subtreePruneReason(["src", "notes.txt"])).toBeNull();
     expect(subtreePruneReason([])).toBeNull();
   });
@@ -88,8 +88,8 @@ describe("subtreePruneReason", () => {
     expect(subtreePruneReason(["daily.md", ".obsidian"])).toBe("obsidian-vault");
   });
 
-  test("git wins when both markers are present", () => {
-    expect(subtreePruneReason([".git", ".obsidian"])).toBe("git-repo");
+  test("an Obsidian vault remains excluded when it also uses git", () => {
+    expect(subtreePruneReason([".git", ".obsidian"])).toBe("obsidian-vault");
   });
 
   test("marker names match exactly", () => {
