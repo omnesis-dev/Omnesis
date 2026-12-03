@@ -483,7 +483,7 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
       "openai-mcp/1.0.0 (Codex)",
     );
     expect(recognised.result?.["events"], JSON.stringify(recognised)).toEqual([
-      expect.objectContaining({ name: EVENT, delivery: ["webhook"] }),
+      expect.objectContaining({ name: EVENT, delivery: ["webhook", "push"] }),
     ]);
 
     const plainTools = (await answerOnly.client.listTools()).tools.map((tool) => tool.name);
