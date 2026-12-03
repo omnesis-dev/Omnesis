@@ -822,6 +822,31 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           changes the agent already made remain until you undo them.
         </p>
         <p>
+          On iOS, offline notes and Watch recordings belong to the gateway address and device
+          identity paired when captured. An open draft keeps that pairing if you change gateways
+          before saving. Switching gateways never sends that backlog to the new pairing.
+          Reconnecting the original address and device resumes delivery; refreshing its token does
+          not change ownership. In <strong>Unsent notes</strong>, copy a held note's text or choose
+          <strong>Export recording</strong> to recover audio locally. Captures from app or Watch
+          versions that did not record their pairing stay local until you recover or discard them.
+          Update both the iPhone and Watch apps for automatic Watch delivery. A new Watch app paired
+          with an older iPhone app keeps captures on the Watch and asks you to update and open the
+          iPhone app. The updated Watch app keeps a local copy until the iPhone app confirms it has
+          stored the capture, even if the transfer has finished. After the phone updates, captures
+          without a recorded pairing move to the phone's local recovery queue; they are never
+          adopted by its current gateway. Owned captures with the same pairing continue normally
+          after a phone update. A full <strong>Unpair</strong> still removes the phone's local
+          queue. A voice note without a fallback transcript keeps its original recording if
+          transcription is unavailable. Temporary service failures retry; an older gateway or
+          disabled dictation waits until the gateway reports it ready. A recording above the
+          gateway's limit stays in <strong>Unsent notes</strong> for export rather than retrying
+          automatically or being discarded. Expired Watch recordings and interrupted questions
+          remain available for manual recovery; they are not asked again or automatically saved as
+          new notes. Watch text questions carry the same original pairing. Older, already-seen, or
+          differently paired questions stay in <strong>Unsent notes</strong> for manual copying
+          instead of running on the current gateway.
+        </p>
+        <p>
           Android notes and dictated audio stay with the gateway and device pairing that captured
           them. Pairing with another gateway never sends those queued captures there. Restore the
           original pairing to resume delivery. Token renewal and connection-route changes keep the
@@ -928,11 +953,12 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           starts recording immediately, without showing a transcript. Tap <strong>Ask</strong> to
           stop recording and open a conversation, or <strong>Tell</strong> to save a note. “Got it.
           I'll deal with it.” confirms that the Watch has stored the recording; it does not wait for
-          the phone or gateway. Recordings are kept on the Watch and retried for up to a week, then
-          retained by the phone until processed. The phone retries unfinished captures when opened;
-          delivery or transcription failures produce a notification. Interrupting or reaching the
-          recording limit leaves the capture ready for an explicit Ask or Tell; it does not send an
-          undecided recording.
+          the phone or gateway. Ordinary captures are retried on the Watch for up to a week; legacy
+          captures whose original pairing is unknown wait for an updated phone to accept them for
+          recovery. The phone retains accepted captures until processed. The phone retries
+          unfinished captures when opened; delivery or transcription failures produce a
+          notification. Interrupting or reaching the recording limit leaves the capture ready for an
+          explicit Ask or Tell; it does not send an undecided recording.
         </p>
         <p>
           Opening the Watch app normally shows <strong>Tap to speak</strong>; the complication
@@ -974,8 +1000,13 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           enabled personal vocabulary hints. Enable Speech Recognition from the Apple Watch section
           in iPhone Settings first. A supported on-device language is required; audio is never sent
           to Apple's speech service by this flow. A suspended phone or unavailable recognizer can
-          delay processing. Pending recordings expire after a week, with a notification. Update the
-          paired phone app before using the unified complication. Replace an installed Omnesis note
+          delay processing. Recordings already accepted by the iPhone go to
+          <strong>Unsent notes</strong> for local recovery if processing expires or an Ask's
+          delivery is interrupted. The Watch has a separate outbox limit: ordinary owned recordings
+          still waiting there can expire after a week, with a notice. An older phone app pauses that
+          expiry while captures are held for its update; ordinary outbox expiry resumes once it
+          updates. Legacy captures with an unknown pairing remain available for local recovery.
+          Update both apps before using the unified complication. Replace an installed Omnesis note
           complication with the Omnesis logo complication.
         </p>
         <p>

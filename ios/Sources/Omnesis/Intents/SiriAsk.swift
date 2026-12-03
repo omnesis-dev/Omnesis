@@ -452,8 +452,10 @@ public enum SiriAskWire {
     /// Watch → iPhone: carry the dictated question, tagged with the ref the
     /// phone echoes back on the result so a late message from an earlier ask
     /// cannot be mistaken for this one's answer.
-    public static func request(question: String, ref: String) -> [String: String] {
-        [kindKey: askKind, questionKey: question, refKey: ref]
+    public static func request(question: String, ref: String, owner: NotePairingOwner? = nil) -> [String: String] {
+        var message = [kindKey: askKind, questionKey: question, refKey: ref]
+        owner?.metadata.forEach { message[$0.key] = $0.value }
+        return message
     }
 
     /// iPhone side: the ref carried by an ask, to be echoed on its result.
@@ -568,5 +570,23 @@ public enum SiriAskWire {
             return .failed(reason: reply[textKey] as? String)
         }
         return SiriAskOutcome(tag: tag) ?? .relayFailed
+    }
+}
+
+/// A failed local write keeps the only text visible without voicing its content.
+public enum WatchAskRecovery {
+    public static let spokenInstruction = "Couldn't save your question. Copy it before closing this screen."
+
+    public static func visibleText(_ question: String) -> String {
+        spokenInstruction + "\n\n" + question
+    }
+}
+
+extension SiriAskOutcome {
+    var gatewayAcceptedCapture: Bool {
+        switch self {
+        case .answered, .emptyAnswer, .stillWorking: true
+        default: false
+        }
     }
 }

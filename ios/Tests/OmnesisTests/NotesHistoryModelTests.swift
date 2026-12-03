@@ -189,7 +189,11 @@ final class NotesHistoryModelTests: XCTestCase {
         let outcome = await coordinator.save(text: "Workshop note", surface: .app)
         XCTAssertEqual(outcome, .saved)
         XCTAssertEqual(coordinator.historyRevision, 1)
-        try await store.enqueue(PendingNote(text: "Offline workshop note", surface: "ios-app"))
+        try await store.enqueue(PendingNote(
+            owner: NotePairingOwner(baseURL: XCTUnwrap(URL(string: "https://gateway.example.com")), deviceId: "test-device"),
+            text: "Offline workshop note",
+            surface: "ios-app"
+        ))
         await coordinator.drainPending()
         XCTAssertEqual(coordinator.historyRevision, 2)
     }

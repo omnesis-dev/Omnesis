@@ -390,12 +390,15 @@ struct HomeView: View {
                         surface: captureSurface,
                         onClose: { unifiedCapture = false },
                         unified: true,
-                        onAsk: { text in
+                        onAsk: { text, captureContext in
                             store.agent.newConversation()
                             store.agent.composerDraft = text
                             selection = .agent
                             closeCapture()
-                            Task { await store.agent.sendComposerDraft(text) }
+                            Task {
+                                guard store.notes.isCurrent(captureContext) else { return }
+                                await store.agent.sendComposerDraft(text)
+                            }
                         }
                     )
                     .environment(store)
