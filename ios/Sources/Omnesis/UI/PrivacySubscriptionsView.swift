@@ -108,6 +108,17 @@ struct PrivacySubscriptionApprovalDetailView: View {
                         if let purpose = statedPurpose(detail) {
                             trustedTextSection(title: "What the agent says it is for", text: purpose)
                         }
+                        if let instructions = detail.instructions {
+                            trustedTextSection(
+                                title: "What the agent will do when it fires",
+                                text: instructions.instructions ?? "No instructions.",
+                                footnote: [
+                                    instructions.prefer?.text,
+                                    "The agent's own words. It reads them only by asking Omnesis about a firing, "
+                                        + "and changing them asks you again.",
+                                ].compactMap(\.self).joined(separator: " ")
+                            )
+                        }
                         if let review = detail.privacyReview {
                             PrivacyWatchCheckCard(review: review)
                         }

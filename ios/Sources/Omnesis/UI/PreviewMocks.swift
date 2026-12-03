@@ -5866,6 +5866,11 @@ extension PreviewMocks {
                 awaitingOwner: true,
                 askGrantId: "grant-juniper-example",
                 askConnectionName: "Juniper Notes on the studio laptop"
+            ),
+            instructions: PrivacyWatchInstructions(
+                instructions: "Add the invoice's amount and due date to the fictional budget sheet, "
+                    + "then file the invoice under Bills.",
+                prefer: .freshRun
             )
         )
     }()

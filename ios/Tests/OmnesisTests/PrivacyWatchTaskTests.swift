@@ -43,6 +43,35 @@ final class PrivacyWatchTaskTests: PrivacyClientTestCase {
         }
     }
 
+    func testGetSubscriptionApprovalReadsTheWatchInstructions() async throws {
+        let detail = try await connectionApproval(deliverTo: """
+        ,"instructions":{"instructions":"File the fictional invoice under Bills.","prefer":"fresh_run"}
+        """)
+        XCTAssertEqual(
+            detail.instructions,
+            PrivacyWatchInstructions(instructions: "File the fictional invoice under Bills.", prefer: .freshRun)
+        )
+        XCTAssertEqual(detail.instructions?.prefer?.text, "When it fires: start a fresh run.")
+    }
+
+    func testGetSubscriptionApprovalReadsInstructionsThatSayNothingAsNone() async throws {
+        for instructions in [
+            "",
+            #","instructions":null"#,
+            #","instructions":{"instructions":" ","prefer":null}"#,
+            #","instructions":{"instructions":null,"prefer":"whenever"}"#,
+            #","instructions":"File it""#,
+        ] {
+            let detail = try await connectionApproval(deliverTo: instructions)
+            XCTAssertNil(detail.instructions, instructions)
+            XCTAssertEqual(detail.connection?.grantId, "grant-example")
+        }
+        let unknownStart = try await connectionApproval(deliverTo: """
+        ,"instructions":{"instructions":"File it.","prefer":"whenever"}
+        """)
+        XCTAssertEqual(unknownStart.instructions, PrivacyWatchInstructions(instructions: "File it.", prefer: nil))
+    }
+
     func testApprovingWithTheTaskSendsOneDecisionThatConfirmsIt() async throws {
         let session = MockSession()
         session.responder = { [weak self] request in self!.response(request, body: "{}") }

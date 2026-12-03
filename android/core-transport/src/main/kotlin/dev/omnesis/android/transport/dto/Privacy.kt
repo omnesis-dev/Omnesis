@@ -648,6 +648,12 @@ data class PrivacySubscriptionApprovalDetail(
      */
     @Serializable(with = PrivacyWatchTaskDestinationSerializer::class)
     val deliverTo: PrivacyWatchTaskDestination? = null,
+    /**
+     * What a connected app's watch says to do when it fires. Null when its agent saved none, from
+     * a gateway that predates them, and for instructions this build cannot read.
+     */
+    @Serializable(with = PrivacyWatchInstructionsSerializer::class)
+    val instructions: PrivacyWatchInstructions? = null,
 )
 
 /**

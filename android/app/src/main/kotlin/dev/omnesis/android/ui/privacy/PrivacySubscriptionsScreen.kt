@@ -343,6 +343,19 @@ private fun SubscriptionApprovalBody(
         detail.workflow.purpose.trim().takeIf { it.isNotEmpty() }?.let { purpose ->
             item { TrustedTextCard("What the agent says it is for", purpose) }
         }
+        detail.instructions?.let { instructions ->
+            item {
+                TrustedTextCard(
+                    "What the agent will do when it fires",
+                    instructions.instructions ?: "No instructions.",
+                    listOfNotNull(
+                        instructions.prefer?.text,
+                        "The agent's own words. It reads them only by asking Omnesis about a firing, " +
+                            "and changing them asks you again.",
+                    ).joinToString(" "),
+                )
+            }
+        }
         detail.privacyReview?.let { review ->
             item { PrivacyWatchCheckCard(review, onOpenPolicy) }
         }

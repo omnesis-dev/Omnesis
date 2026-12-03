@@ -11,7 +11,8 @@ import org.junit.Test
 /**
  * The Claude scheduled task an agent supplied as its watch's destination, as a watch request
  * carries it: read by its trigger id, and an unknown or malformed one read as none, as is a
- * request from a gateway that predates it.
+ * request from a gateway that predates it. The instructions an agent saved with the watch read the
+ * same tolerant way.
  */
 class PrivacyWatchTaskDestinationTest {
     private fun approval(extra: String) = OmnesisJson.decodeFromString<PrivacySubscriptionApprovalEnvelope>(
@@ -62,6 +63,35 @@ class PrivacyWatchTaskDestinationTest {
             assertNull(extra, detail.deliverTo)
             assertEquals("grant-example", detail.connection?.grantId)
         }
+    }
+
+    @Test fun the_instructions_an_agent_saved_read_with_the_start_it_asks_for() {
+        val detail = approval(
+            ""","instructions":{"instructions":"File the fictional invoice under Bills.","prefer":"fresh_run"}""",
+        )
+        assertEquals(
+            PrivacyWatchInstructions("File the fictional invoice under Bills.", PrivacyWatchPrefer.FRESH_RUN),
+            detail.instructions,
+        )
+        assertEquals("When it fires: start a fresh run.", detail.instructions?.prefer?.text)
+    }
+
+    @Test fun instructions_that_say_nothing_read_as_none_and_an_unknown_start_keeps_the_text() {
+        for (extra in listOf(
+            "",
+            ""","instructions":null""",
+            ""","instructions":"File it"""",
+            ""","instructions":{"instructions":" ","prefer":null}""",
+            ""","instructions":{"prefer":"whenever"}""",
+        )) {
+            val detail = approval(extra)
+            assertNull(extra, detail.instructions)
+            assertEquals("grant-example", detail.connection?.grantId)
+        }
+        assertEquals(
+            PrivacyWatchInstructions("File it.", null),
+            approval(""","instructions":{"instructions":"File it.","prefer":"whenever"}""").instructions,
+        )
     }
 
     @Test fun a_decision_carries_the_task_only_when_it_confirms_one() {

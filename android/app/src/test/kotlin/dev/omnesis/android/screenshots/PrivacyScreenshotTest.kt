@@ -54,6 +54,8 @@ import dev.omnesis.android.transport.dto.PrivacySubscriptionConnectionOwner
 import dev.omnesis.android.transport.dto.PrivacySubscriptionIntegrationDevice
 import dev.omnesis.android.transport.dto.PrivacySubscriptionReaction
 import dev.omnesis.android.transport.dto.PrivacySubscriptionWorkflow
+import dev.omnesis.android.transport.dto.PrivacyWatchInstructions
+import dev.omnesis.android.transport.dto.PrivacyWatchPrefer
 import dev.omnesis.android.transport.dto.PrivacyWatchTaskDestination
 import dev.omnesis.android.ui.common.CursorPagingState
 import dev.omnesis.android.ui.privacy.PRIVACY_CITATIONS_SHARED_HEADING
@@ -1029,9 +1031,12 @@ class PrivacyScreenshotTest {
         )
     }
 
-    /** An agent supplied a Claude task: shown by its trigger id, approved with the watch. */
+    /**
+     * An agent supplied a Claude task and instructions: the task shown by its trigger id, the
+     * instructions quoted, both approved with the watch.
+     */
     @Test
-    @Config(qualifiers = "w411dp-h1700dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1900dp-xxhdpi")
     fun privacy_subscription_claude_task_dark() =
         capture("privacy_subscription_claude_task_dark", true) {
             subscriptionApprovalContent(
@@ -1050,6 +1055,11 @@ class PrivacyScreenshotTest {
                             awaitingOwner = true,
                             askGrantId = "grant-northstar-example",
                             askConnectionName = "Northstar desktop assistant",
+                        ),
+                        instructions = PrivacyWatchInstructions(
+                            instructions = "Summarize the project update in two sentences and add it to " +
+                                "the fictional planning document.",
+                            prefer = PrivacyWatchPrefer.FRESH_RUN,
                         ),
                     ),
                 ),

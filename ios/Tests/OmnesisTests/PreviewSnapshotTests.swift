@@ -8108,7 +8108,8 @@ final class PreviewSnapshotTests: XCTestCase {
     }
 
     /// A watch whose agent supplied a Claude task shows the task by its
-    /// trigger id and approves the watch and the task together.
+    /// trigger id, quotes the instructions the agent saved, and approves the
+    /// watch and the task together.
     func testPrivacySubscriptionApprovalClaudeTask() {
         let view = NavigationStack {
             PrivacySubscriptionApprovalDetailView(
@@ -8119,7 +8120,7 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(
             view,
             name: "111tsfb-privacy-subscription-claude-task",
-            size: CGSize(width: 393, height: 1700)
+            size: CGSize(width: 393, height: 1900)
         )
     }
 
