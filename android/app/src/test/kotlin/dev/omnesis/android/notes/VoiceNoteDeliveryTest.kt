@@ -63,12 +63,12 @@ class VoiceNoteDeliveryTest {
         now = { NOW },
     )
 
-    /** Audio timestamps share the repository clock instead of the host filesystem clock. */
     private fun recording(): VoiceNoteAudio =
-        VoiceNoteAudio(files.newRecording("wav").apply {
-            writeText(AUDIO)
-            assertTrue(setLastModified(NOW.toEpochMilli() + 1))
-        }, "audio/wav", ownerKey = "test-owner")
+        VoiceNoteAudio(files.newRecording("wav").apply { writeText(AUDIO) }, "audio/wav", ownerKey = "test-owner")
+
+    /** Audio an earlier process left in the folder: its own [VoiceNoteFiles] named it. */
+    private fun leftByAnEarlierProcess(): File =
+        VoiceNoteFiles(folder).newRecording("wav").apply { writeText(AUDIO) }
 
     private fun accepted() = MockResponse().setResponseCode(202).setBody("""{"id":"n1","transcription":"pending"}""")
 
@@ -284,11 +284,8 @@ class VoiceNoteDeliveryTest {
     @Test
     fun held_capture_preserves_audio_without_draining_unrelated_files() = runTest {
         val repo = repo(paired = false)
-        val audio = recording().apply { assertTrue(file.setLastModified(NOW.toEpochMilli())) }
-        val orphan = files.newRecording("wav").apply {
-            writeText(AUDIO)
-            assertTrue(setLastModified(NOW.toEpochMilli() - 1))
-        }
+        val audio = recording()
+        val orphan = leftByAnEarlierProcess()
 
         assertEquals(CaptureOutcome.Queued(QueueReason.PAIRING_CHANGED), repo.capture("", "android-app", audio))
 
@@ -302,8 +299,8 @@ class VoiceNoteDeliveryTest {
     fun a_drain_deletes_only_earlier_audio_no_queued_note_needs() = runTest {
         val repo = repo(paired = false)
         repo.capture("", "android-app", recording())
-        val kept = store.readAll().single().audio!!.file.apply { setLastModified(1_000) }
-        val orphan = files.newRecording("wav").apply { writeText(AUDIO); setLastModified(1_000) }
+        val kept = store.readAll().single().audio!!.file
+        val orphan = leftByAnEarlierProcess()
         val inProgress = recording().file
 
         repo.drain()

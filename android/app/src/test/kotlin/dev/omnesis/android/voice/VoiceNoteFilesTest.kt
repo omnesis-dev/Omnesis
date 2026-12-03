@@ -46,13 +46,25 @@ class VoiceNoteFilesTest {
     }
 
     @Test
-    fun the_sweep_keeps_referenced_and_recent_files() {
-        val referenced = files.newRecording("wav").apply { writeText("a"); setLastModified(1_000) }
-        val orphan = files.newRecording("wav").apply { writeText("b"); setLastModified(1_000) }
-        val recent = files.newRecording("wav").apply { writeText("c") }
-        files.sweepOrphans(setOf(referenced.absolutePath), writtenBeforeMs = 10_000)
+    fun the_sweep_keeps_referenced_files_and_every_file_this_process_named() {
+        val earlierProcess = VoiceNoteFiles(dir)
+        val referenced = earlierProcess.newRecording("wav").apply { writeText("a") }
+        val orphan = earlierProcess.newRecording("wav").apply { writeText("b") }
+        // Timestamps are no guide: these read as older than everything else in the folder.
+        val recording = files.newRecording("wav").apply { writeText("c"); setLastModified(1_000) }
+        val adopted = files.adopt(
+            VoiceNoteAudio(files.newRecording("wav").apply { writeText("d") }, "audio/wav"), "note-id-2",
+        ).file.apply { setLastModified(1_000) }
+        val notYetWritten = files.newRecording("wav")
+
+        files.sweepOrphans(setOf(referenced.absolutePath))
+        notYetWritten.writeText("e")
+        files.sweepOrphans(setOf(referenced.absolutePath))
+
         assertTrue(referenced.exists())
         assertFalse(orphan.exists())
-        assertTrue(recent.exists())
+        assertTrue(recording.exists())
+        assertTrue(adopted.exists())
+        assertTrue(notYetWritten.exists())
     }
 }

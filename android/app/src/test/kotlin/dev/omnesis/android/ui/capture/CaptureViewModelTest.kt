@@ -125,7 +125,7 @@ class CaptureViewModelTest {
             repository = NotesRepository(
                 store = store,
                 gateway = gateway,
-                audioFiles = VoiceNoteFiles(File(context.noBackupFilesDir, "voice-notes")),
+                audioFiles = audioFiles,
                 now = { NOW },
             ),
             voiceNotes = voiceNoteSessions ?: VoiceNoteSessions {
@@ -141,11 +141,12 @@ class CaptureViewModelTest {
     private lateinit var store: PendingNotesStore
     private var beginCount = 0
 
-    private fun recordingSession(name: String = "recording-test.wav", captured: Boolean = true, ownerKey: String? = null): FakeVoiceNoteSession {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val dir = File(context.noBackupFilesDir, "voice-notes").apply { mkdirs() }
-        return FakeVoiceNoteSession(File(dir, name), writtenAtMs = NOW.toEpochMilli(), captured = captured, ownerKey = ownerKey)
-    }
+    private val audioFiles = VoiceNoteFiles(
+        File(ApplicationProvider.getApplicationContext<Context>().noBackupFilesDir, "voice-notes"),
+    )
+
+    private fun recordingSession(captured: Boolean = true, ownerKey: String? = null): FakeVoiceNoteSession =
+        FakeVoiceNoteSession(audioFiles.newRecording("wav"), captured = captured, ownerKey = ownerKey)
 
     /** The paired route fixture must never send a note or touch a real endpoint. */
     private fun pairedRouteGateway() = NotesGateway(
@@ -167,7 +168,7 @@ class CaptureViewModelTest {
         // What the gateway's status decides is unknown until readiness: asked earlier, the
         // capture would be a phone-transcribed note without its recording.
         val ready = CompletableDeferred<Unit>()
-        val recording = recordingSession("cold-start.wav")
+        val recording = recordingSession()
         vm = makeVm(
             { null },
             savedStateHandle = fromTile,
@@ -319,7 +320,7 @@ class CaptureViewModelTest {
     }
 
     @Test fun recordedAskTranscribesBeforeOpeningChatAndDeletesFinishedAudio() {
-        val recording = recordingSession("external-ask.wav", ownerKey = "test-owner")
+        val recording = recordingSession(ownerKey = "test-owner")
         vm = makeVm({ pairedRouteGateway() }, recording, savedStateHandle = SavedStateHandle(mapOf("surface" to CaptureSurface.TILE)),
             routing = CaptureRouting(active = { false }, route = { error("manual Ask must not classify") },
                 transcribe = { "Where is the example document?" }))
@@ -335,7 +336,7 @@ class CaptureViewModelTest {
     @Test fun automaticRecordedCaptureTranscribesBeforeClassifyingAndSubmitsOnce() {
         val events = mutableListOf<String>()
         val verdict = kotlinx.coroutines.CompletableDeferred<String>()
-        val recording = recordingSession("external-classify.wav", ownerKey = "test-owner")
+        val recording = recordingSession(ownerKey = "test-owner")
         vm = makeVm({ pairedRouteGateway() }, recording, savedStateHandle = SavedStateHandle(mapOf("surface" to CaptureSurface.TILE)),
             routing = CaptureRouting(active = { true }, route = { text ->
                 events += "route:$text"
@@ -352,7 +353,7 @@ class CaptureViewModelTest {
     }
 
     @Test fun automaticRecordedNoteSavesTheAuthoritativeTranscriptWithoutRetranscribingAudio() {
-        val recording = recordingSession("external-note.wav", ownerKey = "test-owner")
+        val recording = recordingSession(ownerKey = "test-owner")
         var gateway: NotesGateway? = pairedRouteGateway()
         var transcriptionCount = 0
         vm = makeVm({ gateway }, recording, savedStateHandle = SavedStateHandle(mapOf("surface" to CaptureSurface.TILE)),
@@ -368,7 +369,7 @@ class CaptureViewModelTest {
     }
 
     @Test fun failedTranscriptionKeepsAudioForManualTell() {
-        val recording = recordingSession("external-retry.wav")
+        val recording = recordingSession()
         vm = makeVm({ null }, recording, savedStateHandle = SavedStateHandle(mapOf("surface" to CaptureSurface.TILE)),
             routing = CaptureRouting(active = { true }, route = { error("no words to classify") },
                 transcribe = { error("gateway offline") }))
@@ -383,7 +384,7 @@ class CaptureViewModelTest {
     }
 
     @Test fun manualAskCanUsePhoneTranscriptAfterGatewayTranscriptionFailure() {
-        val recording = recordingSession("external-fallback.wav", ownerKey = "test-owner")
+        val recording = recordingSession(ownerKey = "test-owner")
         vm = makeVm({ pairedRouteGateway() }, recording, savedStateHandle = SavedStateHandle(mapOf("surface" to CaptureSurface.TILE)),
             routing = CaptureRouting(active = { true }, route = { error("must not classify") },
                 transcribe = { error("transcriber unavailable") }))
@@ -542,7 +543,6 @@ class CaptureViewModelTest {
         val session = recordingSession()
         val orphan = File(context.noBackupFilesDir, "voice-notes/orphan.wav").apply {
             writeText("RIFF-invented-orphan")
-            assertTrue(setLastModified(NOW.toEpochMilli() - 1))
         }
         vm = makeVm(gateway = { null }, session)
         vm.onMicPermission(true)
@@ -558,7 +558,7 @@ class CaptureViewModelTest {
     @Test
     fun a_lost_recording_hands_over_the_phones_words_as_an_editable_note() {
         val session = recordingSession()
-        vm = makeVm(gateway = { null }, session, recordingSession("second.wav"))
+        vm = makeVm(gateway = { null }, session, recordingSession())
         vm.onMicPermission(true)
         transcriber.listener!!.onFinal("book the ferry")
         session.listener!!.onLost()
@@ -822,7 +822,7 @@ class CaptureViewModelTest {
     @Test
     fun deferred_ask_rejection_retains_original_audio_and_draft_for_tell() {
         var owner = "test-owner"
-        val recording = recordingSession("deferred-ask.wav", ownerKey = owner)
+        val recording = recordingSession(ownerKey = owner)
         vm = makeVm({ pairedRouteGateway().copy(ownerKey = owner) }, recording,
             routing = CaptureRouting(active = { false }, route = { "ask" }, transcribe = { "An invented captured question" }))
         vm.startListening()

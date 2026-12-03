@@ -118,9 +118,6 @@ class NotesRepository(
 
     private val drainMutex = Mutex()
 
-    /** Dictation audio written before this repository existed belongs to an earlier process. */
-    private val createdAtMs = now().toEpochMilli()
-
     private val _pending = MutableStateFlow<List<PendingNote>>(emptyList())
 
     /** The queued (not-yet-synced) notes, oldest first, for diagnostics and warning state. */
@@ -423,13 +420,13 @@ class NotesRepository(
     /**
      * Deletes dictation audio no queued note references, left behind by a process that
      * died mid-recording or mid-delivery. Runs with every drain — at each app start and
-     * foreground — and keeps files written since this repository was created, which
-     * belong to this process's recordings.
+     * foreground — and keeps every file this process's [VoiceNoteFiles] named, which may
+     * still be recording or on their way into the queue.
      */
     private suspend fun sweepOrphanAudioUnlocked() {
         val files = audioFiles ?: return
         val referenced = store.readAll().mapNotNull { it.audio?.file?.absolutePath }.toSet()
-        withContext(Dispatchers.IO) { files.sweepOrphans(referenced, createdAtMs) }
+        withContext(Dispatchers.IO) { files.sweepOrphans(referenced) }
     }
 
     /**
