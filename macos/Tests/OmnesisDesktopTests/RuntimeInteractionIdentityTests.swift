@@ -100,7 +100,11 @@ final class RuntimeInteractionIdentityTests: XCTestCase {
 
         prompt = try JSONDecoder().decode(BridgeEnvelope.self, from: JSONSerialization.data(withJSONObject: [
             "version": 1, "event": "interaction",
-            "interaction": ["id": "33333333-3333-4333-8333-333333333333", "kind": "openBrowser", "url": "https://library.example.org/portal/"],
+            "interaction": [
+                "id": "33333333-3333-4333-8333-333333333333",
+                "kind": "openBrowser",
+                "url": "https://library.example.org/portal/",
+            ],
         ]))
         bridge.onEnvelope?(prompt)
         XCTAssertNil(store.interaction)
