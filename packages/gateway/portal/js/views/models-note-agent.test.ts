@@ -35,8 +35,8 @@ describe("Note agent setting", () => {
     api.getCodexRuntimeUpdate.mockReset().mockResolvedValue(null);
     api.patchAdminConfig.mockReset().mockResolvedValue({ ok: true });
   });
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     if (originalDocument === undefined) delete globalThis.document; else globalThis.document = originalDocument;
     if (originalWindow === undefined) delete globalThis.window; else globalThis.window = originalWindow;
   });

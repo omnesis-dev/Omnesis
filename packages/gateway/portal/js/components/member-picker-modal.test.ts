@@ -22,8 +22,8 @@ beforeEach(() => {
   host = document.querySelector("main")!;
   vi.clearAllMocks();
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
 });
 

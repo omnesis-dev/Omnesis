@@ -20,7 +20,7 @@ beforeEach(() => {
   vi.stubGlobal("window", window);
   host = document.querySelector("main") as unknown as HTMLElement;
 });
-afterEach(() => { render(null, host); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(() => render(null, host)); vi.unstubAllGlobals(); });
 
 it("keeps phase coverage, skipped evidence, outstanding work and undated sources distinct", () => {
   expect(coverageTotals(months, "interpretation")).toEqual({

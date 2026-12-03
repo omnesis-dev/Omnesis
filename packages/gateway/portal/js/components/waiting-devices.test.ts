@@ -57,8 +57,8 @@ beforeEach(() => {
   cloud.cloudPairingRequests.mockResolvedValue({ items: [] });
   tailscale.tailscaleJoinRequests.mockResolvedValue({ requests: [] });
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
 });
 

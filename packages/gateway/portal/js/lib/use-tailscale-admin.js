@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { getTailscale } from "./tailscale-api.js";
 import { useVisiblePoll } from "./use-visible-poll.js";
 
@@ -113,7 +113,7 @@ export function useTailscaleAdmin() {
     setState(next);
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     void refresh();
     return () => {

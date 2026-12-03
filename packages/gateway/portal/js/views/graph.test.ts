@@ -14,7 +14,7 @@ vi.mock("../lib/router.js", () => ({ navigate, replaceUrl: vi.fn() }));
 vi.mock("../lib/graph-render.js", () => ({ renderGraph: vi.fn() }));
 vi.mock("../lib/format.js", () => ({ sourceLabel: (id: string) => id === "example-docs" ? "Example documents" : "Example files" }));
 let host: HTMLElement;
-afterEach(() => { render(null, host); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+afterEach(async () => { await act(() => render(null, host)); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 test("text alternative includes collapsed members, source identities, people and connections", async () => {
   const dom = parseHTML("<html><body><div id='test'></div></body></html>");

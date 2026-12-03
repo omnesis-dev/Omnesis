@@ -51,8 +51,8 @@ beforeEach(() => {
   mocks.getProvenance.mockResolvedValue(empty);
 });
 
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   if (originalDocument === undefined) delete globalThis.document;
   else globalThis.document = originalDocument;
   if (originalWindow === undefined) delete globalThis.window;

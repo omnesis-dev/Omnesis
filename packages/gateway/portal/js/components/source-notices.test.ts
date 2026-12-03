@@ -127,8 +127,8 @@ describe("SourceNoticeIcons", () => {
     host = parsed.document.querySelector("#root");
   });
 
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     for (const [key, value] of [
       ["document", originalDocument],
       ["window", originalWindow],

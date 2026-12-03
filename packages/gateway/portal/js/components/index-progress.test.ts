@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { h, render } from "preact";
+import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, expect, test, vi } from "vitest";
 // @ts-expect-error — portal modules are plain JS.
@@ -22,6 +23,6 @@ for (const pct of [0, 10, 50, 90, 100]) {
     expect(fillText.textContent).toBe(text.textContent);
     expect(fillText.getAttribute("aria-hidden")).toBe("true");
     expect(fillText.getAttribute("style")).toContain(`inset(0 ${100-pct}% 0 0)`);
-    render(null, host);
+    act(() => render(null, host));
   });
 }

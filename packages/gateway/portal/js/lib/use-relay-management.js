@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import {
   relayManagement,
   relayError,
@@ -102,7 +102,7 @@ export function useRelayManagement() {
   // While a connect is under way the person is often in another tab (the security check, the
   // sign-in), so the page keeps following it then even out of view.
   const following = IN_PROGRESS.includes(status?.connect?.state);
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     void run();
     gatewayVersion().then((value) => mounted.current && setVersion(value));

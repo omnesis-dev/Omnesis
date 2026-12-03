@@ -87,9 +87,9 @@ describe("per-device health", () => {
     host = parsed.document.querySelector("#root") as unknown as HTMLElement;
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await act(() => render(null, host));
     vi.unstubAllGlobals();
-    render(null, host);
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else globalThis.document = originalDocument;
     if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
@@ -221,8 +221,8 @@ describe("fleet health action", () => {
     apiMocks.requestFleetDoctor.mockResolvedValue({ devices: [] });
   });
 
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     vi.useRealTimers();
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else globalThis.document = originalDocument;
@@ -627,8 +627,8 @@ describe("browser extension pairing", () => {
     apiMocks.pairDevice.mockClear();
   });
 
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else globalThis.document = originalDocument;
     if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
@@ -730,7 +730,7 @@ describe("browser extension pairing", () => {
           "Copy pairing code",
         );
       }
-      render(null, host);
+      await act(() => render(null, host));
     }
   });
 
@@ -1116,7 +1116,7 @@ describe("browser extension pairing", () => {
         );
       });
       expect(host.querySelector(".devices-ext-cert"), kind).toBeNull();
-      render(null, host);
+      await act(() => render(null, host));
     }
   });
 
@@ -1180,9 +1180,10 @@ describe("browser extension pairing", () => {
         if (kind !== "browser" && kind !== "portal") {
           expect(copyables.some(({ text }) => text?.includes("FICTION-2486")), kind).toBe(true);
         }
-        render(null, host);
+        await act(() => render(null, host));
       }
     } finally {
+      await act(() => render(null, host));
       vi.unstubAllGlobals();
     }
   });
@@ -1525,7 +1526,7 @@ describe("device revocation impact", () => {
     host = document.getElementById("root") as unknown as HTMLElement;
   });
 
-  afterEach(() => render(null, host));
+  afterEach(async () => await act(() => render(null, host)));
 
   test("names each connection the revocation stops, with its sign-in when it is named differently", async () => {
     await act(async () => {
@@ -1781,8 +1782,8 @@ describe("the collector pairing instructions", () => {
     host = parsed.document.querySelector("#root") as unknown as HTMLElement;
   });
 
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else globalThis.document = originalDocument;
     if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
@@ -1839,8 +1840,8 @@ describe("expanded device cards", () => {
     host = parsed.document.querySelector("#root") as unknown as HTMLElement;
   });
 
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else globalThis.document = originalDocument;
     if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
@@ -2410,8 +2411,8 @@ describe("device access level picker", () => {
     host = parsed.document.querySelector("#root");
   });
 
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     if (originalDocument === undefined) delete globalThis.document;
     else globalThis.document = originalDocument;
     if (originalWindow === undefined) delete globalThis.window;
@@ -2575,8 +2576,8 @@ describe("devices view access level save", () => {
     apiMocks.setDeviceAccessLevel.mockResolvedValue({ deviceId: "device-voice", level: null });
   });
 
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     if (originalDocument === undefined) delete globalThis.document;
     else globalThis.document = originalDocument;
     if (originalWindow === undefined) delete globalThis.window;
@@ -2750,8 +2751,8 @@ describe("device roster read lifecycle", () => {
     apiMocks.listTokens.mockReset().mockResolvedValue({ items: [] });
     apiMocks.getFleetDoctor.mockReset().mockResolvedValue({ devices: [] });
   });
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });

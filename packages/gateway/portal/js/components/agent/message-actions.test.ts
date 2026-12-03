@@ -9,8 +9,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MessageActions } from "./message-actions.js";
 
 let host;
-afterEach(() => {
-  if (host) render(null, host);
+afterEach(async () => {
+  if (host) await act(() => render(null, host));
   vi.unstubAllGlobals();
 });
 

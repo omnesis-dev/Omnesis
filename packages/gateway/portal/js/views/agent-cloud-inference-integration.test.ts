@@ -18,8 +18,8 @@ import { AgentView } from "./agent.js";
 
 describe("Agent landing after cloud inference recovery", () => {
   let host, originalDocument, originalWindow;
-  afterEach(() => {
-    if (host) render(null, host);
+  afterEach(async () => {
+    if (host) await act(() => render(null, host));
     vi.unstubAllGlobals();
     if (originalDocument === undefined) delete globalThis.document; else globalThis.document = originalDocument;
     if (originalWindow === undefined) delete globalThis.window; else globalThis.window = originalWindow;

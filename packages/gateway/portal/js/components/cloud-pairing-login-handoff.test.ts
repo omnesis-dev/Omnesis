@@ -74,8 +74,8 @@ beforeEach(() => {
   api.takeAccountSignIn.mockReturnValue(null);
   transport.mockReset();
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
 });
 async function show() {
@@ -234,7 +234,7 @@ test("a handed-over sign-in that cannot be used fails safely and leaves the norm
     expect(host.querySelector("button")?.textContent).toContain("Continue with passkey");
     expect(api.login).not.toHaveBeenCalled();
     expect(api.setPortalDeviceName).not.toHaveBeenCalled();
-    render(null, host);
+    await act(() => render(null, host));
   }
 });
 
@@ -254,7 +254,7 @@ test("a gateway without automatic enrollment drops the handed-over sign-in witho
     expect(transport).not.toHaveBeenCalled();
     expect(host.querySelector('[role="alert"]')).toBeNull();
     api.takeAccountSignIn.mockClear();
-    render(null, host);
+    await act(() => render(null, host));
   }
 });
 
@@ -266,11 +266,13 @@ test("a view that is gone before its configuration arrives leaves the handed-ove
     }),
   );
   await show();
-  render(null, host);
-  deliver(config);
-  await settle();
-  expect(api.takeAccountSignIn).not.toHaveBeenCalled();
-  expect(transport).not.toHaveBeenCalled();
+  await act(async () => {
+    render(null, host);
+    deliver(config);
+    await settle();
+    expect(api.takeAccountSignIn).not.toHaveBeenCalled();
+    expect(transport).not.toHaveBeenCalled();
+  });
 });
 
 test("leaving the page while the gateway's answer is checked abandons the handed-over sign-in", async () => {
@@ -300,12 +302,14 @@ test("leaving the page while the gateway's answer is checked abandons the handed
     await settle();
     expect(waiting).toBe(true);
   });
-  render(null, host);
-  // The answer checks out, but nobody is waiting for it any more.
-  release!();
-  await settle();
-  await settle();
-  expect(api.login).not.toHaveBeenCalled();
-  expect(location.reload).not.toHaveBeenCalled();
-  expect(host.textContent).toBe("");
+  await act(async () => {
+    render(null, host);
+    // The answer checks out, but nobody is waiting for it any more.
+    release!();
+    await settle();
+    await settle();
+    expect(api.login).not.toHaveBeenCalled();
+    expect(location.reload).not.toHaveBeenCalled();
+    expect(host.textContent).toBe("");
+  });
 });

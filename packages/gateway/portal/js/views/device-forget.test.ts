@@ -32,7 +32,7 @@ beforeEach(() => {
   api.getDeviceForgetImpact.mockReset().mockResolvedValue(impact);
   api.forgetDevice.mockReset().mockResolvedValue(true);
 });
-afterEach(() => { render(null, host); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(() => render(null, host)); vi.unstubAllGlobals(); });
 
 async function open() {
   const onClose = vi.fn();
