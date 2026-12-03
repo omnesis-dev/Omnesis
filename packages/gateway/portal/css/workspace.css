@@ -92,7 +92,6 @@ input::placeholder, textarea::placeholder { color: var(--text-secondary); opacit
 .sources-collection-options-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .sources-collection-options-head h2 { font-size: 16px; }
 .sources-collection-options-head p { color: var(--text-secondary); margin-top: 4px; }
-.sources-collection-options .sources-promo-row > * { flex: 1 1 300px; }
 .search-start { max-width: 760px; margin: 48px auto; }
 .search-start h2 { font-size: 24px; margin-bottom: 8px; }
 .search-start > p { color: var(--text-secondary); line-height: 1.6; }
@@ -115,7 +114,6 @@ input::placeholder, textarea::placeholder { color: var(--text-secondary); opacit
   .sources-header-v2 { flex-wrap: wrap; gap: 16px; }
   .sources-header-right { margin-left: auto; }
   .sources-collection-options-head { align-items: flex-start; }
-  .sources-promo-row { grid-template-columns: minmax(0, 1fr); }
   .source-name-v2, .source-account-v2 { overflow-wrap: anywhere; }
   .schema-rail-item, .schema-rail-column, .schema-rail-insert { min-height: 36px; }
   .search-start { margin: 32px 0; }
