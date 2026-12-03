@@ -49,7 +49,7 @@ export interface WatchInstructionsState {
 }
 
 /** A version that says nothing: no instructions and no preference. */
-export const NO_WATCH_INSTRUCTIONS: WatchInstructionsVersion = {
+const NO_WATCH_INSTRUCTIONS: WatchInstructionsVersion = {
   instructions: null,
   prefer: null,
 };
@@ -94,10 +94,7 @@ function readRow(db: Db, watchId: string): InstructionsRow | undefined {
 }
 
 /** Whether two versions say the same thing. */
-export function sameWatchInstructions(
-  a: WatchInstructionsVersion,
-  b: WatchInstructionsVersion,
-): boolean {
+function sameWatchInstructions(a: WatchInstructionsVersion, b: WatchInstructionsVersion): boolean {
   return a.instructions === b.instructions && a.prefer === b.prefer;
 }
 
