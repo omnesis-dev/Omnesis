@@ -28,6 +28,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { npmCiFixture } from "../test-fixtures/npm-ci-fixture.mjs";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const script = join(repoRoot, "scripts", "hardened-gateway.sh");
@@ -74,11 +75,108 @@ test("the release build runs npm ci with the root-certificate preload it writes 
   // The preload's body is held to core's by packages/core/src/tls-distrust.test.ts.
   const text = readFileSync(script, "utf8");
   expect(text).toContain(`cat > "$BUILD_DIR/distrust-roots.mjs" <<'EOF'`);
-  expect(text).toMatch(
-    /^NODE_OPTIONS="--import=file:\/\/\$BUILD_VIEW\/distrust-roots\.mjs" npm ci /m,
-  );
-  expect(text).not.toMatch(/^npm ci /m);
+  expect(text).not.toMatch(/^\s*npm ci /m);
 });
+
+test.skipIf(!LINUX).each(["current", "legacy", "broken-helper"])(
+  "the generated %s release build preserves header and trust boundaries",
+  (mode) => {
+    const root = mkdtempSync(join(scratch, "build-headers-"));
+    const fixture = npmCiFixture(root, ["ok"], { clean: true });
+    const view = join(root, "view");
+    const bin = join(root, "bin");
+    const legacyHeaders = join(root, "legacy-headers");
+    for (const directory of [view, bin, join(root, "tmp"), join(root, "home")])
+      mkdirSync(directory);
+    symlinkSync(fixture.checkout, join(view, "src"), "dir");
+    mkdirSync(join(legacyHeaders, "include/node"), { recursive: true });
+    writeFileSync(join(legacyHeaders, "include/node/common.gypi"), mode === "current" ? "" : "{}");
+    writeFileSync(join(bin, "npm"), '#!/bin/sh\nexec "$FIXTURE_NODE" "$FIXTURE_NPM_CLI" "$@"\n', {
+      mode: 0o700,
+    });
+    writeFileSync(
+      fixture.npmCli,
+      `const fs=require('node:fs'),path=require('node:path');
+      const args=process.argv.slice(2),events=${JSON.stringify(fixture.events)};
+      if(args[0]==='ci'){
+        const headers=process.env.npm_package_config_node_gyp_nodedir??process.env.npm_config_nodedir;
+        if(!fs.readFileSync(path.join(headers,'include/node/common.gypi'),'utf8').trim())throw Error('incomplete node headers reached native install');
+        fs.appendFileSync(events,JSON.stringify({stage:'ci',headers,args,nodeOptions:process.env.NODE_OPTIONS})+'\\n');
+      }else if(args[0]==='run'&&args[1]==='build'){
+        fs.appendFileSync(events,JSON.stringify({stage:'build',args})+'\\n');
+      }else throw Error('Unexpected owned npm command');`,
+    );
+    const gyp = join(dirname(dirname(fixture.npmCli)), "node_modules/node-gyp/bin/node-gyp.js");
+    let gypSource = readFileSync(gyp, "utf8").replace(
+      "{stage:'headers',version,arch,root}",
+      "{stage:'headers',version,arch,root,nodeOptions:process.env.NODE_OPTIONS}",
+    );
+    if (mode === "broken-helper")
+      gypSource += "\nfs.writeFileSync(path.join(dir,'common.gypi'),'');\n";
+    writeFileSync(gyp, gypSource);
+    if (mode === "legacy") rmSync(join(fixture.checkout, "scripts/ci/npm-ci.mjs"));
+
+    const text = readFileSync(script, "utf8");
+    const preload = text.match(/cat > "\$BUILD_DIR\/distrust-roots\.mjs" <<'EOF'\n[\s\S]*?\nEOF/);
+    const build = text.match(/cat > "\$BUILD_DIR\/build\.sh" <<EOF\n[\s\S]*?\nEOF/);
+    expect(preload).not.toBeNull();
+    expect(build).not.toBeNull();
+    const env = {
+      ...process.env,
+      PATH: `${dirname(fixture.nodePath)}:${bin}:${process.env.PATH ?? ""}`,
+      HOME: join(root, "home"),
+      TMPDIR: join(root, "tmp"),
+      BUILD_DIR: view,
+      BUILD_VIEW: view,
+      build_offline: "--prefer-offline",
+      npm_execpath: fixture.npmCli,
+      npm_config_nodedir: legacyHeaders,
+      npm_package_config_node_gyp_nodedir: legacyHeaders,
+      FIXTURE_NODE: fixture.nodePath,
+      FIXTURE_NPM_CLI: fixture.npmCli,
+      NPM_CI_ATTEMPTS: "1",
+      NPM_CI_RETRY_SECONDS: "0",
+    };
+    const generated = spawnSync("sh", ["-c", `${preload[0]}\n${build[0]}\n`], {
+      env,
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    expect(generated.status, generated.stderr).toBe(0);
+    const result = spawnSync("sh", [join(view, "build.sh")], {
+      env,
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    const events = existsSync(fixture.events)
+      ? readFileSync(fixture.events, "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line))
+      : [];
+    if (mode === "broken-helper") {
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("Could not prepare complete headers");
+      expect(events.map((event) => event.stage)).toEqual(["headers"]);
+      return;
+    }
+    expect(result.status, result.stderr).toBe(0);
+    expect(events.map((event) => event.stage)).toEqual(
+      mode === "legacy" ? ["ci", "build"] : ["headers", "ci", "build"],
+    );
+    const ci = events.find((event) => event.stage === "ci");
+    expect(ci.args.slice(-3)).toEqual(["--no-audit", "--no-fund", "--prefer-offline"]);
+    expect(ci.args).not.toContain("--ignore-scripts");
+    const preloadOption = `--import=file://${view}/distrust-roots.mjs`;
+    expect(ci.nodeOptions).toBe(preloadOption);
+    if (mode === "current") {
+      expect(events[0].nodeOptions).toBe(preloadOption);
+      expect(ci.headers).toBe(events[0].root);
+      expect(ci.headers).not.toBe(legacyHeaders);
+      expect(existsSync(ci.headers)).toBe(false);
+    } else expect(ci.headers).toBe(legacyHeaders);
+  },
+);
 
 test("both scripts are executable in the tree", () => {
   for (const file of ["hardened-gateway.sh", "hardened-gateway-exec.sh"]) {
