@@ -125,7 +125,10 @@ beforeEach(async () => {
   db = createFreshTestDatabase(dbPath);
   analyticsDb = new AnalyticsDb(analyticsPath);
   await analyticsDb.open();
-  previewPath = `/tmp/omnesis-capture-policy-test-${randomUUID()}.previews.db`;
+  previewPath = fixtureJoin(
+    fixtureTmpdir(),
+    `omnesis-capture-policy-test-${randomUUID()}.previews.db`,
+  );
   previewStore = DocumentPreviewStore.open(previewPath, null);
   app = createServer(db, undefined, { analyticsDb, previewStore });
   resetOwnedWebDomains();

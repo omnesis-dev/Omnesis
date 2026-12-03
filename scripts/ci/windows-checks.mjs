@@ -34,6 +34,22 @@ export const INSTALLER_TEST_EXCLUSIONS = [
 // PRs keep native boundaries and runtime integration coverage. Expensive CLI
 // and service decision matrices run in the complete daily/manual unit lane.
 export const FOCUSED_UNIT_FILES = [
+  "scripts/release/stage-runtime.test.mjs",
+  "packages/providers/whatsapp/src/credential-state.test.ts",
+  // OS temporary paths, shell interpreters, file URLs and native private-file assertions.
+  "packages/gateway/src/http/routes/admin/sync-now.test.ts",
+  "packages/gateway/src/previews/store.test.ts",
+  "packages/gateway/src/search/lexical-index-service.test.ts",
+  "packages/gateway/src/storage/retention.test.ts",
+  "packages/gateway/src/http/routes/document-previews.test.ts",
+  "packages/gateway/src/http/routes/web-capture-policy.test.ts",
+  "packages/gateway/src/http/routes/browser-extension-contract.test.ts",
+  "packages/core/src/gateway-access.test.ts",
+  "packages/providers/apple/src/imessage-preview-ledger.test.ts",
+  "packages/providers/slack/src/bridge.test.ts",
+  "packages/providers/slack/src/bridge-transport.test.ts",
+  "scripts/ci/ios-trust-asset-block.test.mjs",
+
   "scripts/ci/production-network.test.mjs",
   "packages/config/src/dotenv-writer.test.ts",
   "packages/config/src/load-dotenv.test.ts",

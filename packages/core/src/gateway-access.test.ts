@@ -22,6 +22,7 @@ import {
   withGatewayAccessHeaders,
   writeGatewayAccessCredentials,
 } from "./gateway-access.js";
+import { inspectWindowsPrivatePathSync } from "./windows-private-file.js";
 import { fetchAllowingSlowResponse } from "./models/slow-response-fetch.js";
 import { ensureInstallRootKey } from "./secret-store.js";
 import { clearSecretFileKeyCacheForTests, isEncryptedSecretFile } from "./secret-file.js";
@@ -120,7 +121,9 @@ describe("reading the service token", () => {
   test("a saved token is an owner-only file without a root key", async () => {
     const saved = await writeGatewayAccessCredentials(dir, CREDENTIALS);
     expect(saved).toEqual({ path: gatewayAccessCredentialsPath(dir), encrypted: false });
-    expect(statSync(saved.path).mode & 0o777).toBe(0o600);
+    if (process.platform === "win32")
+      expect(inspectWindowsPrivatePathSync(saved.path, "file").private).toBe(true);
+    else expect(statSync(saved.path).mode & 0o777).toBe(0o600);
     expect(await readGatewayAccessCredentials(dir, {})).toEqual({
       ...CREDENTIALS,
       source: "file",

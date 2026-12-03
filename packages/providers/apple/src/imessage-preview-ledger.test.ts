@@ -31,7 +31,8 @@ function open(): IMessagePreviewLedger {
 }
 
 describe("IMessagePreviewLedger", () => {
-  test("is a private file holding only the schedule", () => {
+  // The iMessage source runs on macOS; mode bits have no ACL meaning on Windows.
+  test.skipIf(process.platform === "win32")("is a private file holding only the schedule", () => {
     open();
     expect(statSync(join(dir!, "state", "imessage-previews.db")).mode & 0o777).toBe(0o600);
   });
