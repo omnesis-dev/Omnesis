@@ -79,52 +79,32 @@ final class SpeechRecognizer {
     static var permissionRequestsDisabledForSnapshots = false
     #endif
 
-    /// Request microphone + speech-recognition permissions. Call once
-    /// early (e.g. when the mic button first appears) so the system
-    /// prompt fires before the user tries to speak.
-    func requestPermissionsIfNeeded() {
+    /// Read permission state without presenting a system prompt over another app task.
+    /// Undecided permissions remain available to request when the owner starts dictation.
+    func refreshPermissions() {
         #if DEBUG
-        if Self.permissionRequestsDisabledForSnapshots { return }
-        // Demo automation: skip the mic + speech-recognition prompts so the
-        // system TCC alert never appears over a screen recording. The agent
-        // composer is on screen from the first frame of a recorded demo, and
-        // the replayed conversation needs neither input. Push registration is
-        // skipped under the same flag in `AppStore.requestPushAndRegister()`.
+        if previewOnly || Self.permissionRequestsDisabledForSnapshots { return }
         if ProcessInfo.processInfo.environment["DEMO_AUTO_SEND"] != nil {
             state = .unavailable
             return
         }
         #endif
-        let permissionGeneration = permissionRequest.begin()
-        SFSpeechRecognizer.requestAuthorization { [weak self] authStatus in
-            DispatchQueue.main.async {
-                guard let self, self.permissionRequest.owns(permissionGeneration) else { return }
-                if authStatus != .authorized {
-                    self.state = .unavailable
-                }
-            }
-        }
-        AVAudioApplication.requestRecordPermission { [weak self] granted in
-            DispatchQueue.main.async {
-                guard let self, self.permissionRequest.owns(permissionGeneration) else { return }
-                if !granted {
-                    self.state = .unavailable
-                }
-            }
-        }
+        guard state != .listening, state != .finishing else { return }
+        let speech = SFSpeechRecognizer.authorizationStatus()
+        let microphone = AVAudioApplication.shared.recordPermission
+        state = speech == .denied || speech == .restricted || microphone == .denied ? .unavailable : .idle
     }
 
-    /// Request permissions and start listening as soon as they resolve.
-    /// Used by the quick-capture surface, which listens immediately on
-    /// appear: calling `startListening()` before the system prompts
-    /// resolve would see `.notDetermined` and latch the sticky
-    /// `.unavailable` state, so the start is chained onto the grants
-    /// instead. No-ops (grant path included) when the user denies.
+    /// Request permissions only when the owner starts dictation or opens a recording capture.
+    /// Listening begins after both grants; denial never starts the microphone.
     func requestPermissionsAndStart() {
         #if DEBUG
+        if previewOnly {
+            startListening()
+            return
+        }
         if Self.permissionRequestsDisabledForSnapshots { return }
-        // Demo automation: same TCC-prompt skip as
-        // `requestPermissionsIfNeeded()`.
+        // Recorded demos use scripted input and never request live speech access.
         if ProcessInfo.processInfo.environment["DEMO_AUTO_SEND"] != nil {
             state = .unavailable
             return
@@ -156,7 +136,7 @@ final class SpeechRecognizer {
     func toggle() {
         switch state {
         case .idle:
-            startListening()
+            requestPermissionsAndStart()
         case .listening:
             stopListening()
         case .finishing, .unavailable:
@@ -178,8 +158,7 @@ final class SpeechRecognizer {
             return
         }
 
-        // Check authorization status synchronously — the prompt should
-        // have fired from `requestPermissionsIfNeeded` already.
+        // Recording starts only after the explicit permission request has succeeded.
         guard SFSpeechRecognizer.authorizationStatus() == .authorized else {
             state = .unavailable
             return

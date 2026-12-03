@@ -51,6 +51,10 @@ final class PushTapUITests: XCTestCase {
         try runPrivacyApproval(mode: "privacy-foreground")
     }
 
+    func testPrivacyApprovalInvalidationDuringLaunchRetainsPendingReview() throws {
+        try runPrivacyApproval(mode: "privacy-launch-invalidation")
+    }
+
     func testOpeningAppProactivelyGoesStraightToControls() throws {
         try runPrivacyApproval(mode: "privacy-proactive")
     }
@@ -59,8 +63,28 @@ final class PushTapUITests: XCTestCase {
         let app = Self.harnessApp()
         app.launchEnvironment["DEMO_PUSH_TAP"] = mode
         app.launch()
+        let directory = URL(fileURLWithPath: "/tmp/omnesis-snapshots", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer {
+            try? app.screenshot().pngRepresentation.write(to: directory.appendingPathComponent("\(mode)-approval-controls.png"))
+            try? app.debugDescription.write(
+                to: directory.appendingPathComponent("\(mode)-hierarchy.txt"),
+                atomically: true,
+                encoding: .utf8
+            )
+        }
+        if mode == "privacy-foreground" {
+            let request = app.buttons["demo.approvalRequest"]
+            XCTAssertTrue(request.waitForExistence(timeout: 3))
+            request.tap()
+        }
         let started = Date()
         XCTAssertTrue(app.navigationBars["Review"].waitForExistence(timeout: 3))
+        XCTAssertFalse(
+            XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists,
+            "An unrelated system permission prompt must never cover a privacy review"
+        )
+        XCTAssertFalse(app.alerts.firstMatch.exists)
         let approve = app.buttons["Share once"]
         XCTAssertTrue(approve.waitForExistence(timeout: 3))
         XCTAssertTrue(approve.isHittable, "Long held answers must open at the decision controls without a swipe")
@@ -69,9 +93,6 @@ final class PushTapUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(approve.frame.height, 44)
         XCTAssertGreaterThanOrEqual(deny.frame.height, 44)
         XCTAssertLessThan(Date().timeIntervalSince(started), 3, "Approval must not wait for unrelated 30-second reads")
-        let directory = URL(fileURLWithPath: "/tmp/omnesis-snapshots", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try app.screenshot().pngRepresentation.write(to: directory.appendingPathComponent("\(mode)-approval-controls.png"))
     }
 
     func testWidgetTaskTapClosesAnAlreadyOpenMenuOnTasks() throws {

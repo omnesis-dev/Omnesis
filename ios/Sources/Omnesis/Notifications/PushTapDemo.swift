@@ -33,10 +33,16 @@ struct PushTapDemoRoot: View {
     @State private var store: AppStore
     private let mode: String
     private let delegate: OmnesisAppDelegate
+    private let approvalSession: ApprovalDemoSession
 
     init(mode: String, delegate: OmnesisAppDelegate) {
         self.mode = mode
         self.delegate = delegate
+        let approvalSession = ApprovalDemoSession(
+            proactive: ["privacy-proactive", "privacy-foreground", "privacy-launch-invalidation"].contains(mode),
+            initiallyPending: mode != "privacy-foreground"
+        )
+        self.approvalSession = approvalSession
         let store = AppStore.preview(
             pairedDeviceId: mode.hasPrefix("privacy-") ? "preview-phone" : nil,
             statusSnapshot: mode == "warm" ? PreviewMocks.statusSnapshotExperimental : nil
@@ -44,7 +50,7 @@ struct PushTapDemoRoot: View {
         if mode.hasPrefix("privacy-") {
             store.installPrivacyPreviewClient(PrivacyClient(
                 baseURL: URL(string: "https://gateway.example.com")!, token: "omn_preview",
-                session: ApprovalDemoSession(proactive: mode == "privacy-proactive" || mode == "privacy-foreground")
+                session: approvalSession
             ))
         }
         self._store = State(wrappedValue: store)
@@ -75,7 +81,15 @@ struct PushTapDemoRoot: View {
             .environment(store)
             .environment(store.notificationRouter)
             .overlay(alignment: .bottomTrailing) {
-                if mode == "widget-menu" {
+                if mode == "privacy-foreground" {
+                    Button("Simulate approval request") {
+                        Task {
+                            await approvalSession.makePending()
+                            delegate.handleForegroundNotification(userInfo: probePayload)
+                        }
+                    }
+                    .accessibilityIdentifier("demo.approvalRequest")
+                } else if mode == "widget-menu" {
                     Button("Simulate widget task tap") {
                         store.notificationRouter.pendingTarget = widgetTarget
                     }
@@ -88,6 +102,8 @@ struct PushTapDemoRoot: View {
                 } else if mode == "privacy-proactive" {
                     store.bindAppDelegate(delegate)
                 } else if mode == "privacy-foreground" {
+                    store.bindAppDelegate(delegate)
+                } else if mode == "privacy-launch-invalidation" {
                     store.bindAppDelegate(delegate)
                     delegate.handleForegroundNotification(userInfo: probePayload)
                 } else if mode == "cold" || mode == "pairing-cold" || mode == "privacy-cold" {
@@ -109,8 +125,18 @@ struct PushTapDemoRoot: View {
 }
 
 /// A stalled automatic ledger/status read must never delay an explicit notification target.
-private struct ApprovalDemoSession: URLSessionLike {
+private actor ApprovalDemoSession: URLSessionLike {
     let proactive: Bool
+    private var pending: Bool
+
+    init(proactive: Bool, initiallyPending: Bool) {
+        self.proactive = proactive
+        self.pending = initiallyPending
+    }
+
+    func makePending() {
+        pending = true
+    }
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         let url = request.url!
@@ -126,6 +152,8 @@ private struct ApprovalDemoSession: URLSessionLike {
             "confidence":0.9,"policyRevision":"revision-example","envelopeDigest":"digest-example",
             "findings":[],"rationale":"Approval is required.","fallbackCause":"policy_requires_review"}}}
             """
+        } else if proactive, url.path.hasSuffix("/approvals"), !pending {
+            body = #"{"approvals":[],"totalCount":0,"nextCursor":null}"#
         } else if proactive, url.path.hasSuffix("/approvals") {
             body = """
             {"approvals":[{"id":"approval-demo","taskId":"task-example","workflowId":"workflow-example",
