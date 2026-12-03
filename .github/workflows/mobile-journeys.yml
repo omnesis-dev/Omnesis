@@ -45,10 +45,11 @@ on:
         options: [both, ios, android]
         default: both
 
-# A newer push to a pull request replaces its run. Runs on main are never
-# cancelled, so each finished run is a verdict on its commit.
+# A newer push to a pull request replaces its run. Non-PR commits get separate
+# groups, so a newer main push cannot replace an older pending run. Repeated
+# manual dispatches of one revision retain the shared single pending slot.
 concurrency:
-  group: mobile-journeys-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}', github.event_name, github.ref) }}
+  group: mobile-journeys-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}-{2}', github.event_name, github.ref, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
