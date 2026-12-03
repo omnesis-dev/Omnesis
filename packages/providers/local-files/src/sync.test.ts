@@ -592,6 +592,7 @@ describe("local-files sync", () => {
       const second = await instance.sync(cursor);
       expect(second.presentExternalIds).toBeUndefined();
       expect(second.presentClaims).toBeUndefined();
+      expect(second.membershipCoverage).toBeUndefined();
       blindCursor = second.cursor as LocalFilesSyncCursor;
       expect(Object.keys(blindCursor.fileMap)).toContain(join(root, "keep.txt"));
     } finally {
@@ -632,7 +633,10 @@ describe("local-files sync", () => {
       // No whole-source snapshot — one folder is unreadable — but the folder
       // that read cleanly still says exactly what it holds.
       expect(second.presentExternalIds).toBeUndefined();
-      expect(second.presentClaims).toEqual([{ partition: healthy, ids: [staysId] }]);
+      expect(second.presentClaims).toEqual([
+        { partition: healthy, ids: [staysId], membershipCoverage: "all-history" },
+      ]);
+      expect(second.membershipCoverage).toBeUndefined();
       expect(second.issues).toEqual([expect.objectContaining({ code: "snapshot-withheld" })]);
       // And the dark folder's own files are still tracked, so nothing under
       // it is proposed for deletion.
@@ -809,6 +813,7 @@ describe("local-files sync", () => {
 
       expect(second.documents).toHaveLength(0);
       expect(second.presentExternalIds).toContain(oldId);
+      expect(second.membershipCoverage).toBe("all-history");
     });
   });
 

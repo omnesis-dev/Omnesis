@@ -1879,6 +1879,8 @@ export interface StructuredSyncResult<TCursor extends SyncCursor = SyncCursor> {
    * Partial pages MUST leave this `undefined` — see SyncResult docs.
    */
   presentExternalIds?: string[];
+  /** Complete membership inventory, including items outside the content import window. */
+  membershipCoverage?: "all-history";
 
   /**
    * The same assertion narrowed to named partitions, matching the shape on

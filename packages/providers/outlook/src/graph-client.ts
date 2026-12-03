@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createLogger, retry } from "@omnesis/core";
+import { readBoundedResponseBytes } from "@omnesis/source-sdk";
 import { SyncError } from "@omnesis/types";
 
 const log = createLogger("provider:outlook:graph");
@@ -56,22 +57,42 @@ export function toConnectionAuthError(error: AuthError): SyncError {
 }
 
 /**
- * Internal retry signal — thrown for the 429/502/503/504 statuses
+ * Internal retry signal — thrown for the 429/500/502/503/504 statuses
  * Graph emits transiently. The `@omnesis/core` retry primitive
  * inspects the error class to decide whether to retry, and reads the
  * (optional) parsed `Retry-After` to override the exponential
- * default. Never escapes this module — the retry loop either
- * resolves the request or rethrows the underlying status as a plain
- * `Error` after the budget is exhausted.
+ * default. After the retry budget is exhausted, the transient classification
+ * reaches the source so it retains its page for a later attempt.
  */
-class TransientGraphError extends Error {
+class TransientGraphError extends SyncError {
   constructor(
     public readonly status: number,
-    public readonly retryAfterMs: number | undefined,
+    retryAfterMs: number | undefined,
   ) {
-    super(`Graph API ${status} (transient)`);
+    super("transient", `Graph API ${status} (transient)`, { retryAfterMs });
     this.name = "TransientGraphError";
   }
+}
+
+/** Classify failures of fetch itself without treating unrelated exceptions as network errors. */
+async function fetchGraphResponse(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (error) {
+    if (
+      error instanceof TypeError ||
+      (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError"))
+    ) {
+      throw new SyncError("transient", "Graph API request could not reach a response", {
+        cause: error,
+      });
+    }
+    throw error;
+  }
+}
+
+function isTransientStatus(status: number): boolean {
+  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
 }
 
 /**
@@ -157,12 +178,29 @@ export class GraphClient {
    * 302-redirects to a short-lived pre-authed download URL). The first request
    * is still constrained to Graph; a cross-origin download redirect is followed
    * without the Graph bearer token attached.
+   * A byte limit applies while reading the final response, including a
+   * redirected download; exceeding it cancels the body and returns null.
    */
-  async getBytes(path: string): Promise<Uint8Array> {
+  getBytes(path: string): Promise<Uint8Array>;
+  getBytes(path: string, maxBytes: number): Promise<Uint8Array | null>;
+  async getBytes(path: string, maxBytes?: number): Promise<Uint8Array | null> {
     const urlString = resolveGraphUrl(path);
-    return this.request(urlString, async (res) => new Uint8Array(await res.arrayBuffer()), {
-      allowUnauthenticatedRedirect: true,
-    });
+    return this.request(
+      urlString,
+      async (res) => {
+        try {
+          return maxBytes === undefined
+            ? new Uint8Array(await res.arrayBuffer())
+            : await readBoundedResponseBytes(res, maxBytes);
+        } catch (error) {
+          if (error instanceof SyncError || error instanceof RangeError) throw error;
+          // An incomplete response is not an unreadable file. The source must
+          // retry this page instead of recording its fingerprint and moving on.
+          throw new SyncError("transient", "Graph download body was interrupted", { cause: error });
+        }
+      },
+      { allowUnauthenticatedRedirect: true },
+    );
   }
 
   private async request<T>(
@@ -173,7 +211,7 @@ export class GraphClient {
     return retry<T>(
       async () => {
         const send = (token: string) =>
-          fetch(urlString, {
+          fetchGraphResponse(urlString, {
             headers: {
               Authorization: `Bearer ${token}`,
               ...opts.headers,
@@ -200,8 +238,16 @@ export class GraphClient {
             return this.request(redirectUrl.toString(), parse, opts);
           }
 
-          const redirected = await fetch(redirectUrl.toString(), { redirect: "follow" });
+          const redirected = await fetchGraphResponse(redirectUrl.toString(), {
+            redirect: "follow",
+          });
           if (redirected.ok) return parse(redirected);
+          if (isTransientStatus(redirected.status)) {
+            throw new TransientGraphError(
+              redirected.status,
+              parseRetryAfter(redirected.headers.get("Retry-After")),
+            );
+          }
           const body = await redirected.text().catch(() => "");
           throw new Error(`Graph download redirect error ${redirected.status}: ${body}`);
         }
@@ -212,9 +258,7 @@ export class GraphClient {
         if (res.status === 410) throw new DeltaExpiredError();
         if (res.status === 401) throw new AuthError();
 
-        const transient =
-          res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504;
-        if (transient) {
+        if (isTransientStatus(res.status)) {
           throw new TransientGraphError(
             res.status,
             parseRetryAfter(res.headers.get("Retry-After")),

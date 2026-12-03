@@ -15,6 +15,7 @@
  *                                  a real handler
  */
 
+import type { AbsenceImportPolicy } from "../absence/import-window.js";
 import type Database from "better-sqlite3";
 import { readOccMeta } from "../data/occ-materialized.js";
 import { collectorRosterSnapshot } from "../collector-declaration-roster.js";
@@ -430,8 +431,15 @@ export const ioHandlers = {
     scope?: SnapshotAbsenceScope,
   ) => computeSnapshotAbsencePlan(db, providerId, sourceId, presentExternalIds, policy, scope),
   "io.staleAbsences": (db: Db, limit: number) => listStaleAbsences(db, limit),
-  "io.dueAbsences": (db: Db, opts: { dueBefore: number; minObservations: number; limit: number }) =>
-    listDueAbsences(db, opts),
+  "io.dueAbsences": (
+    db: Db,
+    opts: {
+      dueBefore: number;
+      minObservations: number;
+      limit: number;
+      importPolicy?: AbsenceImportPolicy;
+    },
+  ) => listDueAbsences(db, opts),
   "io.pendingAbsenceCascades": (db: Db, limit: number) => listPendingAbsenceCascades(db, limit),
   "io.planAnalyticsSweep": (db: Db, candidates: AnalyticsSweepCandidate[]) =>
     planAnalyticsSweep(db, candidates),

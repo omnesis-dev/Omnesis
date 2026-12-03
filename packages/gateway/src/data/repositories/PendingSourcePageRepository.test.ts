@@ -48,34 +48,43 @@ afterEach(() => {
   db.close();
   rmSync(dir, { recursive: true, force: true });
 });
-const prepare = (cursorRow = "") => {
+const prepare = (cursorRow = "", membershipCoverage?: "all-history") => {
   const args = {
     sourceId: source.id,
     cursorRow,
     deviceId: device.id,
     writeEpoch: beginSyncAttempt(db, source.id, cursorRow),
     id: randomUUID(),
-    payload: { result: { cursor: { bookmark: 7 }, hasMore: false } },
+    payload: {
+      result: {
+        cursor: { bookmark: 7 },
+        hasMore: false,
+        ...(membershipCoverage === undefined ? {} : { presentExternalIds: [], membershipCoverage }),
+      },
+    },
   };
   expect(preparePendingSourcePage(db, args)?.id).toBe(args.id);
   return args;
 };
 
-test("a new attempt reuses exact prepared output across database reopen", () => {
-  const first = prepare();
-  db.close();
-  db = createDatabase(join(dir, "state.db"));
-  const nextEpoch = beginSyncAttempt(db, source.id);
-  expect(
-    preparePendingSourcePage(db, {
-      ...first,
-      id: randomUUID(),
-      writeEpoch: nextEpoch,
-      payload: { changed: true },
-    }),
-  ).toEqual({ id: first.id, payload: first.payload, cursorCommitted: false });
-  expect(preparePendingSourcePage(db, first)).toBeNull();
-});
+test.each([undefined, "all-history"] as const)(
+  "a new attempt reuses exact prepared output across database reopen (coverage: %s)",
+  (membershipCoverage) => {
+    const first = prepare("", membershipCoverage);
+    db.close();
+    db = createDatabase(join(dir, "state.db"));
+    const nextEpoch = beginSyncAttempt(db, source.id);
+    expect(
+      preparePendingSourcePage(db, {
+        ...first,
+        id: randomUUID(),
+        writeEpoch: nextEpoch,
+        payload: { changed: true },
+      }),
+    ).toEqual({ id: first.id, payload: first.payload, cursorCommitted: false });
+    expect(preparePendingSourcePage(db, first)).toBeNull();
+  },
+);
 
 test("cursor commit retains journal until matched acknowledgement and does not replay documents", () => {
   const page = prepare();

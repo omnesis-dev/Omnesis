@@ -117,6 +117,30 @@ describe("appleContactsStateSpec", () => {
   );
 });
 
+describe.each([
+  ["apple-notes:local", appleNotesStateSpec],
+  ["apple-contacts:local", appleContactsStateSpec],
+  ["apple-calendar:local", appleCalendarStateSpec],
+] as const)("%s snapshot refresh state", (sourceId, spec) => {
+  test("resumes legacy checkpoints and round-trips the optional snapshot timestamp", async () => {
+    const legacy = { lastModifiedTimestamp: 700, lastSnapshotSignature: "settled" };
+    const next = { ...legacy, lastSnapshotListedAt: Date.UTC(2026, 0, 1) };
+    const { instance, seen } = recordingInstance(next);
+    const outcomes: StateOutcome[] = [];
+    const versioned = withVersionedState(instance, spec, {
+      sourceId,
+      onResolve: (outcome) => outcomes.push(outcome),
+    });
+    const upgraded = await versioned.sync(legacy);
+    expect(upgraded.cursor).toMatchObject({ v: 1, m: 1 });
+    expect(["resume", "migrated"]).toContain(outcomes[0]?.kind);
+    await versioned.sync(upgraded.cursor);
+    expect(outcomes[1]?.kind).toBe("resume");
+    expect(seen).toEqual([legacy, next]);
+    expect(spec.decode({ ...legacy, lastSnapshotListedAt: "bad" })).toBeNull();
+  });
+});
+
 describe("appleRemindersStateSpec", () => {
   testsCommonToEverySpec(
     "apple-reminders:local",

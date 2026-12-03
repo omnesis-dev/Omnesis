@@ -19,6 +19,7 @@
  * behind should turn into a catch-up burst.
  */
 
+import type { AbsenceImportPolicy } from "./import-window.js";
 import { type Logger } from "@omnesis/core";
 import { ScanTracker } from "../background-jobs/trackers.js";
 import { periodicJob } from "../background-jobs/scheduler-job.js";
@@ -73,6 +74,7 @@ const DEFAULT_DELETION_GRACE_MS = 5 * 60_000;
 
 export interface AbsenceSweepTaskOptions {
   writeGate: WriteGate;
+  getImportPolicy?: () => AbsenceImportPolicy;
   ioGate: Pick<
     IoGate,
     "dueAbsences" | "pendingAbsenceCascades" | "staleAbsences" | "planAnalyticsSweep"
@@ -182,6 +184,7 @@ export function createAbsenceSweepTask(
     const stale = await opts.ioGate.staleAbsences(batchSize);
     if (stale.length > 0) await opts.writeGate.reclaimStaleAbsences(stale);
     const due: DueAbsence[] = await opts.ioGate.dueAbsences({
+      importPolicy: opts.getImportPolicy?.(),
       dueBefore,
       minObservations,
       limit: batchSize,
@@ -197,7 +200,16 @@ export function createAbsenceSweepTask(
       // the source's corpus, is caught there rather than here.
       const batch = await opts.writeGate.sweepDueAbsences(
         chunk.map((row) => row.documentId),
-        { minObservations, dueBefore, now: clock() },
+        {
+          minObservations,
+          dueBefore,
+          now: clock(),
+          ...(opts.getImportPolicy
+            ? {
+                importWindows: chunk.flatMap((row) => (row.importWindow ? [row.importWindow] : [])),
+              }
+            : {}),
+        },
       );
       deleted += batch.deletedDocumentIds.length;
       revoked += batch.revoked;

@@ -317,6 +317,8 @@ export class AnalyticsService {
           tableName,
           deviceId,
           snapshot: {
+            observationId: body.observationId,
+            streamId: body.streamId,
             named: restored.filter((key) => present.has(key)),
             omitted: restored.filter((key) => !present.has(key) && !tombstoned.has(key)),
           },

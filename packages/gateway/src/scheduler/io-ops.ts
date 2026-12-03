@@ -18,6 +18,7 @@
  * via `runWithPriority`.
  */
 
+import type { AbsenceImportPolicy } from "../absence/import-window.js";
 import { STORAGE_INDEX_READS } from "../storage/reads.js";
 import { IO_READS } from "./io-read-ports.js";
 import { ioReadOpNames, ioReadPort, type ReadPort } from "./read-port.js";
@@ -321,6 +322,7 @@ export interface IoGate
    * rows do not turn the sweep into a scan of the corpus.
    */
   dueAbsences(opts: {
+    importPolicy?: AbsenceImportPolicy;
     dueBefore: number;
     minObservations: number;
     limit: number;

@@ -42,6 +42,7 @@ import {
   type FileIdentity,
 } from "./package-migration-files.js";
 import type { Supervisor } from "../service/supervisor.js";
+import type { LaunchdProcessType } from "../service/types.js";
 
 export type ServiceDefinitionVerdict =
   | { kind: "unchanged" }
@@ -72,6 +73,7 @@ interface InstalledInputs {
   passphraseCredentialPath?: string;
   /** systemd only: the units this one is ordered after. */
   after: string[];
+  launchdProcessType?: LaunchdProcessType;
 }
 
 class Unreadable extends Error {}
@@ -187,7 +189,10 @@ function systemdLoss(before: string, after: string, dropped: ReadonlySet<string>
 
 type PlistValue = string | number | boolean | PlistValue[] | Map<string, PlistValue>;
 
-/** Plist keys whose value the release decides; any earlier value is replaced. */
+/**
+ * Plist keys refreshed from release defaults. An installed collector's
+ * ProcessType is carried into its regenerated spec rather than defaulted.
+ */
 const LAUNCHD_RELEASE_OWNED = new Set([
   "RunAtLoad",
   "KeepAlive",
@@ -289,7 +294,21 @@ function readLaunchdInputs(content: string): InstalledInputs {
     if (typeof entry !== "string") throw new Unreadable(`its ${key} is not a string`);
     env[key] = entry;
   }
-  return { exec: args, env, after: [] };
+  const inputs: InstalledInputs = { exec: args, env, after: [] };
+  const processType = plist.get("ProcessType");
+  switch (processType) {
+    case undefined:
+      break;
+    case "Background":
+    case "Standard":
+    case "Adaptive":
+    case "Interactive":
+      inputs.launchdProcessType = processType;
+      break;
+    default:
+      throw new Unreadable("it has an unrecognised ProcessType");
+  }
+  return inputs;
 }
 
 /** What the new plist would drop of the old one, or null when nothing. */
@@ -395,6 +414,11 @@ export function regenerateServiceDefinition(
         ? { passphraseCredentialPath: installed.passphraseCredentialPath }
         : {}),
     });
+    // A collector's class can be an operator's response to local resource
+    // pressure. Gateway updates still apply their Standard-class policy.
+    if (input.component === "collector" && installed.launchdProcessType !== undefined) {
+      spec.launchdProcessType = installed.launchdProcessType;
+    }
     let content: string;
     let loss: string | null;
     if (input.platform === "darwin") {

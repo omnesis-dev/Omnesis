@@ -5,6 +5,8 @@ import { spawnSync } from "node:child_process";
 import { describe, test, expect } from "vitest";
 import JSZip from "jszip";
 import { extractOfficeText } from "./extract-office.js";
+import type { ExtractionResult } from "./types.js";
+import { OFFICE_ZIP_MAX_PART_BYTES } from "./office-zip.js";
 
 // ─── DOCX fixture ────────────────────────────────────────────────────────────
 
@@ -350,6 +352,32 @@ const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingm
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
+/** Keep malformed files from blocking or exhausting the test runner itself. */
+function extractInChild(data: Uint8Array, mimeType: string): ExtractionResult | null {
+  const child = spawnSync(
+    process.execPath,
+    [
+      "--max-old-space-size=128",
+      "--import",
+      "tsx",
+      "--input-type=module",
+      "-e",
+      `
+        import { readFileSync } from "node:fs";
+        const { extractOfficeText } = await import(process.argv[1]);
+        const bytes = Buffer.from(readFileSync(0, "utf8"), "base64");
+        process.stdout.write(JSON.stringify(await extractOfficeText(bytes, process.argv[2])));
+      `,
+      new URL("./extract-office.ts", import.meta.url).href,
+      mimeType,
+    ],
+    { input: Buffer.from(data).toString("base64"), encoding: "utf8", timeout: 30_000 },
+  );
+  expect(child.error, child.stderr).toBeUndefined();
+  expect(child.status, child.stderr).toBe(0);
+  return JSON.parse(child.stdout) as ExtractionResult | null;
+}
+
 // ─── DOCX tests ───────────────────────────────────────────────────────────────
 
 describe("extractOfficeText — DOCX", () => {
@@ -434,6 +462,34 @@ describe("extractOfficeText — DOCX", () => {
 // ─── XLSX tests ───────────────────────────────────────────────────────────────
 
 describe("extractOfficeText — XLSX", () => {
+  test("skips out-of-range columns while retaining valid cells", async () => {
+    const zip = await JSZip.loadAsync(await createXlsx({ Safety: [["7"]] }));
+    zip.file(
+      "xl/worksheets/sheet1.xml",
+      '<worksheet><sheetData><row><c r="ZZZZZZZ1"><v>99</v></c><c r="XFE1"><v>88</v></c><c r="A1"><v>7</v></c></row></sheetData></worksheet>',
+    );
+    const data = await zip.generateAsync({ type: "uint8array" });
+    expect(extractInChild(data, XLSX_MIME)).toMatchObject({
+      text: "## Sheet: Safety\n7",
+      truncated: false,
+    });
+  });
+
+  test("retains the final legal column XFD", async () => {
+    const zip = await JSZip.loadAsync(await createXlsx({ Wide: [["7"]] }));
+    zip.file(
+      "xl/worksheets/sheet1.xml",
+      '<worksheet><sheetData><row><c r="A1"><v>7</v></c><c r="XFD1"><v>9</v></c></row></sheetData></worksheet>',
+    );
+    const result = await extractOfficeText(
+      await zip.generateAsync({ type: "uint8array" }),
+      XLSX_MIME,
+    );
+    const cells = result!.text.split("\n")[1]!.split(",");
+    expect(cells).toHaveLength(16_384);
+    expect(cells[0]).toBe("7");
+    expect(cells.at(-1)).toBe("9");
+  });
   test("single sheet extraction", async () => {
     const data = await createXlsx({
       Sheet1: [
@@ -523,6 +579,14 @@ describe("extractOfficeText — XLSX", () => {
 // ─── PPTX tests ───────────────────────────────────────────────────────────────
 
 describe("extractOfficeText — PPTX", () => {
+  test("skips an incomplete slide without repeatedly searching its unclosed text tags", async () => {
+    const zip = await JSZip.loadAsync(
+      await createPptx([{ text: "broken" }, { text: "Kept slide" }]),
+    );
+    zip.file("ppt/slides/slide1.xml", "<a:t>".repeat(200_000));
+    const result = extractInChild(await zip.generateAsync({ type: "uint8array" }), PPTX_MIME);
+    expect(result).toMatchObject({ text: "## Slide 2\nKept slide", pages: 2, truncated: false });
+  });
   test("single slide with text", async () => {
     const data = await createPptx([{ text: "Welcome to the presentation" }]);
     const result = await extractOfficeText(data, PPTX_MIME);
@@ -600,6 +664,35 @@ describe("extractOfficeText — PPTX", () => {
 // ─── Dispatch tests ───────────────────────────────────────────────────────────
 
 describe("extractOfficeText — dispatch", () => {
+  test.each(["docx", "xlsx", "pptx"] as const)(
+    "%s rejects a compressed part above the decompression ceiling",
+    async (format) => {
+      const content = "a".repeat(OFFICE_ZIP_MAX_PART_BYTES + 1);
+      const zip = await JSZip.loadAsync(
+        format === "docx"
+          ? await createDocx(["Kept content"])
+          : format === "xlsx"
+            ? await createXlsx({ Example: [["7"]] })
+            : await createPptx([{ text: "Kept content" }]),
+      );
+      if (format === "docx") {
+        // A part mammoth does not need still shares the archive's preflight
+        // budget; valid document text must not bypass it.
+        zip.file("word/media/oversized.bin", content);
+      } else if (format === "xlsx") {
+        zip.file(
+          "xl/worksheets/sheet1.xml",
+          `<worksheet><sheetData><row><c r="A1" t="inlineStr"><is><t>${content}</t></is></c></row></sheetData></worksheet>`,
+        );
+      } else {
+        zip.file("ppt/slides/slide1.xml", `<a:t>${content}</a:t>`);
+      }
+      const bytes = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+      const mime = format === "docx" ? DOCX_MIME : format === "xlsx" ? XLSX_MIME : PPTX_MIME;
+      expect(extractInChild(bytes, mime)).toBeNull();
+    },
+  );
+
   test("DOCX MIME type routes to DOCX extractor", async () => {
     const data = await createDocx(["Hello DOCX dispatch"]);
     const result = await extractOfficeText(data, DOCX_MIME);

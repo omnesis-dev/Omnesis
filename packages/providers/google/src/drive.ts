@@ -29,6 +29,7 @@ import {
   DRIVE_TEXT_MIME_PREFIXES,
 } from "./constants.js";
 import { googleApiStatus, mapGoogleApiError } from "./api-error.js";
+import { readGoogleDownload } from "./download-response.js";
 import type {
   AttachmentExtractionConfig,
   AttachmentExtractFn,
@@ -584,18 +585,26 @@ export class GoogleDriveSource {
     try {
       const exportMimeType = DRIVE_EXPORT_MAP[mimeType];
       if (exportMimeType) {
-        const res = await this.drive.files.export({
-          fileId,
-          mimeType: exportMimeType,
-        });
-        const text = typeof res.data === "string" ? res.data : String(res.data);
-        return { text, truncated: false };
+        const res = await this.drive.files.export(
+          {
+            fileId,
+            mimeType: exportMimeType,
+          },
+          { responseType: "stream" },
+        );
+        const bytes = await readGoogleDownload(res.data, DRIVE_MAX_CONTENT_SIZE);
+        if (bytes === null) return null;
+        return { text: new TextDecoder().decode(bytes), truncated: false };
       }
 
       if (isTextMimeType(mimeType)) {
-        const res = await this.drive.files.get({ fileId, alt: "media" }, { responseType: "text" });
-        const text = typeof res.data === "string" ? res.data : String(res.data);
-        return { text, truncated: false };
+        const res = await this.drive.files.get(
+          { fileId, alt: "media" },
+          { responseType: "stream" },
+        );
+        const bytes = await readGoogleDownload(res.data, DRIVE_MAX_CONTENT_SIZE);
+        if (bytes === null) return null;
+        return { text: new TextDecoder().decode(bytes), truncated: false };
       }
 
       // Binary files (PDF, Office, EML, …) — route through the shared
@@ -607,6 +616,7 @@ export class GoogleDriveSource {
         if (!check.extract) return null;
 
         const bytes = await this.downloadBytes(fileId);
+        if (bytes === null) return null;
         if (bytes.length === 0) {
           // Drive sometimes returns empty bytes for files that are listed in
           // metadata but have no usable payload (e.g. uploaded as zero-byte
@@ -634,6 +644,14 @@ export class GoogleDriveSource {
       // null by the collector's shared extractor; permanent extraction failures
       // (corrupt PDF, unsupported type, genuinely-no-text) also stay null.
       if (isTransientSyncError(error)) throw error;
+      const mapped = mapGoogleApiError(error);
+      if (
+        mapped.kind === "network" ||
+        mapped.kind === "transient" ||
+        mapped.kind === "auth" ||
+        mapped.kind === "rate-limit"
+      )
+        throw mapped;
       const msg = error instanceof Error ? error.message : String(error);
       log.warn(`Failed to extract content from file ${fileId} (${mimeType}): ${msg}`);
       return null;
@@ -641,28 +659,11 @@ export class GoogleDriveSource {
   }
 
   /**
-   * Download a Drive file's raw bytes. Used by the binary-extraction path —
-   * Workspace docs go through `files.export`, plain-text MIME types go
-   * through `files.get` with `responseType: "text"`, and only binaries that
-   * the shared attachment pipeline can decode (PDF / Office / EML) come
-   * through here.
+   * Stream a binary file under the configured actual-byte ceiling. Metadata
+   * can describe an earlier version of the file than the bytes downloaded.
    */
-  private async downloadBytes(fileId: string): Promise<Uint8Array> {
-    const res = await this.drive.files.get(
-      { fileId, alt: "media" },
-      { responseType: "arraybuffer" },
-    );
-    // googleapis returns ArrayBuffer when responseType is "arraybuffer" in
-    // Node, but the typings widen it to `any`. The two real-world shapes
-    // are ArrayBuffer (production) and Uint8Array (test mocks); Node's
-    // Buffer extends Uint8Array, so the Uint8Array branch covers it too.
-    // The final warning is a safety net for any unexpected runtime shape.
-    const data = res.data as unknown;
-    if (data instanceof Uint8Array) return data;
-    if (data instanceof ArrayBuffer) return new Uint8Array(data);
-    log.warn(
-      `downloadBytes ${fileId}: unexpected response shape (${(data as { constructor?: { name?: string } } | null)?.constructor?.name}), returning empty`,
-    );
-    return new Uint8Array(0);
+  private async downloadBytes(fileId: string): Promise<Uint8Array | null> {
+    const res = await this.drive.files.get({ fileId, alt: "media" }, { responseType: "stream" });
+    return readGoogleDownload(res.data, this.attachmentConfig.maxSizeBytes);
   }
 }

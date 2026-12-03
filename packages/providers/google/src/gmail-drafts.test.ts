@@ -58,6 +58,7 @@ describe("Gmail drafts", () => {
 
   beforeEach(() => {
     gmail = createMockGmail();
+    gmail.users.messages.get = vi.fn(() => Promise.reject(apiError(404)));
   });
 
   test("first sync indexes each active draft under its own document id", async () => {
@@ -72,7 +73,7 @@ describe("Gmail drafts", () => {
     });
     const result = await createGmailSource(gmail).sync(null);
 
-    const draft = result.documents.find((d) => d.externalId === "gmail-draft:r-1")!;
+    const draft = result.documents.find((d) => d.externalId === "m-1")!;
     expect(draft).toBeDefined();
     expect(draft.title).toBe("Lunch plans");
     expect(draft.content).toContain("Are you free on Friday?");
@@ -110,7 +111,7 @@ describe("Gmail drafts", () => {
     expect((result.cursor as GmailSyncCursor).drafts).toEqual({ "r-1": "m-1" });
   });
 
-  test("a settled legacy cursor replaces the raw draft identity without a mail history change", async () => {
+  test("a settled legacy cursor retains the raw draft identity without a mail history change", async () => {
     // Released cursors predate the draft-id map; an old corpus holds the message id.
     const legacy = { phase: "incremental", historyId: "h-old" } as GmailSyncCursor;
     gmail.users.history.list = vi.fn(() =>
@@ -118,12 +119,12 @@ describe("Gmail drafts", () => {
     );
     serveDrafts(gmail, { "r-1": draftMessage("m-1") });
     const upgraded = await createGmailSource(gmail).sync(legacy);
-    expect(upgraded.documents.map((doc) => doc.externalId)).toEqual(["gmail-draft:r-1"]);
-    expect(upgraded.deletedExternalIds).toEqual(["m-1"]);
+    expect(upgraded.documents.map((doc) => doc.externalId)).toEqual(["m-1"]);
+    expect(upgraded.deletedExternalIds).toEqual([]);
     const indexed = new Set(["m-1"]);
     for (const doc of upgraded.documents) indexed.add(doc.externalId);
     for (const id of upgraded.deletedExternalIds) indexed.delete(id);
-    expect([...indexed]).toEqual(["gmail-draft:r-1"]);
+    expect([...indexed]).toEqual(["m-1"]);
 
     const restarted = await createGmailSource(gmail).sync(upgraded.cursor);
     expect(restarted.documents).toEqual([]);
@@ -193,8 +194,8 @@ describe("Gmail drafts", () => {
       expect((failed.cursor as GmailSyncCursor).drafts).toBeUndefined();
       serveDrafts(gmail, { "r-1": draftMessage("m-1") });
       const recovered = await createGmailSource(gmail).sync(failed.cursor);
-      expect(recovered.documents.map((doc) => doc.externalId)).toEqual(["gmail-draft:r-1"]);
-      expect(recovered.deletedExternalIds).toEqual(["m-1"]);
+      expect(recovered.documents.map((doc) => doc.externalId)).toEqual(["m-1"]);
+      expect(recovered.deletedExternalIds).toEqual([]);
     },
   );
 
@@ -208,7 +209,7 @@ describe("Gmail drafts", () => {
       }),
     });
     const result = await createGmailSource(gmail).sync(null);
-    const extra = result.documents.find((d) => d.externalId === "gmail-draft:r-1")!.metadata.extra!;
+    const extra = result.documents.find((d) => d.externalId === "m-1")!.metadata.extra!;
     expect(extra.bccAddresses).toEqual(["carol@example.com", "bob@example.com"]);
     expect(extra.replyTo).toBe("alice+replies@example.com");
   });
@@ -224,7 +225,7 @@ describe("Gmail drafts", () => {
       }),
     });
     const result = await createGmailSource(gmail).sync(null);
-    const draft = result.documents.find((d) => d.externalId === "gmail-draft:r-1")!;
+    const draft = result.documents.find((d) => d.externalId === "m-1")!;
     const declared = new Set(
       gmailDocumentEventProfile.metadataFields?.map((f) => f.path.replace(/^extra\./, "")),
     );
@@ -243,15 +244,15 @@ describe("Gmail drafts", () => {
 
     serveDrafts(gmail, { "r-1": draftMessage("m-1") });
     const second = await source.sync(first.cursor);
-    expect(second.documents.filter((d) => d.externalId.startsWith("gmail-draft:"))).toEqual([]);
+    expect(second.documents.filter((d) => d.metadata.extra?.isDraft === true)).toEqual([]);
     expect(gmail.users.drafts.get).not.toHaveBeenCalled();
 
     // Gmail gives an edited draft a new message; the draft id stays.
     serveDrafts(gmail, { "r-1": draftMessage("m-2", { body: "Friday at noon works." }) });
     const third = await source.sync(second.cursor);
-    const edited = third.documents.filter((d) => d.externalId.startsWith("gmail-draft:"));
+    const edited = third.documents.filter((d) => d.metadata.extra?.isDraft === true);
     expect(edited).toHaveLength(1);
-    expect(edited[0]!.externalId).toBe("gmail-draft:r-1");
+    expect(edited[0]!.externalId).toBe("m-1");
     expect(edited[0]!.content).toContain("Friday at noon works.");
     expect(edited[0]!.contentHash).not.toBe(first.documents[0]!.contentHash);
     expect(third.deletedExternalIds).toEqual(["m-2"]);
@@ -265,12 +266,12 @@ describe("Gmail drafts", () => {
 
     serveDrafts(gmail, { "r-2": draftMessage("m-2") });
     const second = await source.sync(first.cursor);
-    expect(second.deletedExternalIds).toEqual(["gmail-draft:r-1"]);
+    expect(second.deletedExternalIds).toEqual(["m-1"]);
     expect((second.cursor as GmailSyncCursor).drafts).toEqual({ "r-2": "m-2" });
 
     serveDrafts(gmail, {});
     const third = await source.sync(second.cursor);
-    expect(third.deletedExternalIds).toEqual(["gmail-draft:r-2"]);
+    expect(third.deletedExternalIds).toEqual(["m-2"]);
     expect((third.cursor as GmailSyncCursor).drafts).toBeUndefined();
 
     const fourth = await source.sync(third.cursor);
@@ -291,12 +292,12 @@ describe("Gmail drafts", () => {
     const source = createGmailSource(gmail);
     serveDrafts(gmail, { "r-1": draftMessage("m-1") });
     const first = await source.sync(null);
-    expect(first.documents.map((doc) => doc.externalId)).toContain("gmail-draft:r-1");
+    expect(first.documents.map((doc) => doc.externalId)).toContain("m-1");
 
     serveDrafts(gmail, { "r-1": draftMessage("m-2") });
     gmail.users.drafts.get = vi.fn(() => Promise.reject(apiError(404)));
     const discarded = await source.sync(first.cursor);
-    expect(discarded.deletedExternalIds).toEqual(["gmail-draft:r-1"]);
+    expect(discarded.deletedExternalIds).toEqual(["m-1"]);
     expect((discarded.cursor as GmailSyncCursor).drafts).toBeUndefined();
 
     // A restarted collector receives the committed checkpoint, not an in-memory map.
@@ -322,17 +323,19 @@ describe("Gmail drafts", () => {
         },
       }),
     );
-    gmail.users.messages.get = vi.fn(() =>
-      Promise.resolve({
-        data: {
-          ...makeGmailMessage("m-2"),
-          labelIds: ["SENT"],
-        },
-      }),
+    gmail.users.messages.get = vi.fn((p: { id: string }) =>
+      p.id === "m-1"
+        ? Promise.reject(apiError(404))
+        : Promise.resolve({
+            data: {
+              ...makeGmailMessage("m-2"),
+              labelIds: ["SENT"],
+            },
+          }),
     );
 
     const sent = await source.sync(first.cursor);
-    expect(sent.deletedExternalIds).toEqual(["gmail-draft:r-1"]);
+    expect(sent.deletedExternalIds).toEqual(["m-1"]);
     expect(sent.documents.map((doc) => doc.externalId)).toEqual(["m-2"]);
     expect((sent.cursor as GmailSyncCursor).drafts).toBeUndefined();
   });
@@ -354,15 +357,15 @@ describe("Gmail drafts", () => {
       expect((unreadable.cursor as GmailSyncCursor).drafts).toEqual({ "r-1": "m-1" });
       serveDrafts(gmail, {});
       const reconciled = await createGmailSource(gmail).sync(unreadable.cursor);
-      expect(reconciled.deletedExternalIds).toEqual(["gmail-draft:r-1"]);
+      expect(reconciled.deletedExternalIds).toEqual(["m-1"]);
     },
   );
 
-  test("a sent draft's message keeps its own id and never collides with the draft document", async () => {
+  test("a sent legacy draft replaces its raw document without being deleted", async () => {
     const source = createGmailSource(gmail);
     serveDrafts(gmail, { "r-1": draftMessage("m-1") });
     const first = await source.sync(null);
-    const draftDoc = first.documents.find((d) => d.externalId === "gmail-draft:r-1")!;
+    const draftDoc = first.documents.find((d) => d.externalId === "m-1")!;
 
     // Sent: the draft disappears and its message arrives as sent mail under its message id.
     serveDrafts(gmail, {});
@@ -378,9 +381,9 @@ describe("Gmail drafts", () => {
       }),
     );
     const sent = await source.sync(cursor);
-    expect(sent.deletedExternalIds).toEqual(["gmail-draft:r-1"]);
+    expect(sent.deletedExternalIds).toEqual([]);
     const mail = sent.documents.find((d) => d.externalId === "m-1")!;
-    expect(mail.externalId).not.toBe(draftDoc.externalId);
+    expect(mail.externalId).toBe(draftDoc.externalId);
     const extra = mail.metadata.extra as Record<string, unknown>;
     expect(extra.isDraft).toBeUndefined();
     expect(extra.draftId).toBeUndefined();
@@ -393,7 +396,7 @@ describe("Gmail drafts", () => {
     const result = await createGmailSource(gmail).sync(null);
 
     const ids = result.documents.map((d) => d.externalId).sort();
-    expect(ids).toEqual(["a", "gmail-draft:r-1"]);
+    expect(ids).toEqual(["a", "m-1"]);
     const extra = result.documents.find((d) => d.externalId === "a")!.metadata.extra as Record<
       string,
       unknown
@@ -418,7 +421,7 @@ describe("Gmail drafts", () => {
 
     const first = await source.sync(null);
     expect(first.hasMore).toBe(true);
-    expect(first.documents.map((d) => d.externalId)).toContain("gmail-draft:r-1");
+    expect(first.documents.map((d) => d.externalId)).toContain("m-1");
 
     const live = await source.sync(first.cursor);
     expect(live.cursor.phase).toBe("bootstrap");
@@ -431,9 +434,10 @@ describe("Gmail drafts", () => {
     expect((second.cursor as GmailSyncCursor).drafts).toEqual({ "r-1": "m-1" });
 
     // The first incremental sync after the walk reads them again.
+    gmail.users.messages.get = vi.fn(() => Promise.reject(apiError(404)));
     serveDrafts(gmail, {});
     const third = await source.sync(second.cursor);
-    expect(third.deletedExternalIds).toEqual(["gmail-draft:r-1"]);
+    expect(third.deletedExternalIds).toEqual(["m-1"]);
   });
 
   test("a mid-bootstrap page carries the draft map without listing drafts", async () => {
@@ -490,7 +494,7 @@ describe("Gmail drafts", () => {
         : Promise.resolve({ data: { id: "r-2", message: draftMessage("m-4") } }),
     );
     const second = await source.sync(first.cursor);
-    expect(second.documents.map((d) => d.externalId)).toEqual(["gmail-draft:r-2"]);
+    expect(second.documents.map((d) => d.externalId)).toEqual(["m-2"]);
     expect(second.deletedExternalIds).toEqual(["m-4"]);
     expect((second.cursor as GmailSyncCursor).drafts).toEqual({ "r-1": "m-1", "r-2": "m-4" });
   });
@@ -554,12 +558,12 @@ describe("Gmail drafts", () => {
         : Promise.resolve({ data: { id: "r-2", message: draftMessage("m-4") } }),
     );
     const second = await source.sync(first.cursor);
-    expect(second.documents.map((d) => d.externalId)).toEqual(["gmail-draft:r-2"]);
+    expect(second.documents.map((d) => d.externalId)).toEqual(["m-2"]);
     expect(second.deletedExternalIds).toEqual(["m-4"]);
     expect((second.cursor as GmailSyncCursor).drafts).toEqual({ "r-1": "m-1", "r-2": "m-4" });
   });
 
-  test("a draft's own message is not indexed, and a copy indexed under its message id is deleted", async () => {
+  test("a draft's raw anchor is indexed once and retained when its message revision changes", async () => {
     // Bootstrap: the listing returns a DRAFT-labelled message beside ordinary mail.
     gmail.users.messages.list = vi.fn(() =>
       Promise.resolve({ data: { messages: [{ id: "a" }, { id: "m-1" }] } }),
@@ -570,19 +574,23 @@ describe("Gmail drafts", () => {
     serveDrafts(gmail, { "r-1": draftMessage("m-1") });
     const source = createGmailSource(gmail);
     const first = await source.sync(null);
-    expect(first.documents.map((d) => d.externalId).sort()).toEqual(["a", "gmail-draft:r-1"]);
-    expect(first.deletedExternalIds).toEqual(["m-1"]);
+    expect(first.documents.map((d) => d.externalId).sort()).toEqual(["a", "m-1"]);
+    expect(first.deletedExternalIds).toEqual([]);
 
     // Incremental: an edit gives the draft a new message, which history reports as added.
     serveDrafts(gmail, { "r-1": draftMessage("m-2") });
-    gmail.users.messages.get = vi.fn(() => Promise.resolve({ data: draftMessage("m-2") }));
+    gmail.users.messages.get = vi.fn((p: { id: string }) =>
+      p.id === "m-1"
+        ? Promise.reject(apiError(404))
+        : Promise.resolve({ data: draftMessage("m-2") }),
+    );
     gmail.users.history.list = vi.fn(() =>
       Promise.resolve({
         data: { historyId: "h-2", history: [{ messagesAdded: [{ message: { id: "m-2" } }] }] },
       }),
     );
     const second = await source.sync(first.cursor);
-    expect(second.documents.map((d) => d.externalId)).toEqual(["gmail-draft:r-1"]);
+    expect(second.documents.map((d) => d.externalId)).toEqual(["m-1"]);
     expect(second.deletedExternalIds).toEqual(["m-2"]);
   });
 
@@ -607,10 +615,8 @@ describe("Gmail drafts", () => {
     const known = { "r-900": "m-900" };
     const result = await source.sync({ phase: "bootstrap", drafts: known } as GmailSyncCursor);
     expect(gmail.users.drafts.list).toHaveBeenCalledTimes(5);
-    expect(result.documents.filter((d) => d.externalId.startsWith("gmail-draft:"))).toHaveLength(
-      500,
-    );
-    expect(result.deletedExternalIds).toHaveLength(500);
+    expect(result.documents.filter((d) => d.metadata.extra?.isDraft === true)).toHaveLength(499);
+    expect(result.deletedExternalIds).toHaveLength(0);
     expect(result.deletedExternalIds).not.toContain("gmail-draft:r-900");
     expect((result.cursor as GmailSyncCursor).drafts!["r-900"]).toBe("m-900");
   });
@@ -642,8 +648,8 @@ describe("Gmail drafts", () => {
       serveDrafts(gmail, { "r-1": draftMessage("m-1"), "r-3": draftMessage("m-3") });
       const result = await createGmailSource(gmail).sync(cursor);
       expect(gmail.users.drafts.list).toHaveBeenCalledTimes(1);
-      expect(result.documents.map((d) => d.externalId)).toEqual(["a", "gmail-draft:r-3"]);
-      expect(result.deletedExternalIds).toEqual(["m-3", "gmail-draft:r-2"]);
+      expect(result.documents.map((d) => d.externalId)).toEqual(["a", "m-3"]);
+      expect(result.deletedExternalIds).toEqual(["gmail-draft:r-2"]);
     });
 
     test("makes no drafts request, deletes every known draft and clears the map, leaving mail as it was", async () => {

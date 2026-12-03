@@ -14,7 +14,7 @@ import { OneDriveSource } from "./onedrive.js";
 import { OutlookCalendarSource } from "./outlook-calendar.js";
 import { outlookEmailStateSpec, outlookCalendarStateSpec, oneDriveStateSpec } from "./state.js";
 import type { CalendarGraphClientLike } from "./outlook-calendar-types.js";
-import type { DriveDeltaResponse } from "./onedrive-types.js";
+import type { DriveDeltaResponse, OneDriveCursor } from "./onedrive-types.js";
 
 function emailInstance(): SourceInstance {
   const source = createOutlookEmailSource(createMockGraph());
@@ -153,6 +153,90 @@ describe("oneDriveStateSpec via the host decorator", () => {
     const second = await versioned.sync(first.cursor);
     expect(outcomes[1]?.kind).toBe("resume");
     expect(isStateEnvelope(second.cursor)).toBe(true);
+  });
+
+  it("budgets both ledgers on a large paginated drive and refuses an oversized checkpoint without mutation", async () => {
+    const ids = Array.from(
+      { length: 10_000 },
+      (_, index) => `file-${index.toString().padStart(8, "0")}`,
+    );
+    const fingerprints = Object.fromEntries(
+      ids.map((id) => [id, "12|2024-01-02T00:00:00Z|etag-version"]),
+    );
+    const cursor: OneDriveCursor = {
+      phase: "incremental",
+      link: "delta-saved",
+      seen: fingerprints,
+      memberIds: ids,
+      contentCutoff: null,
+      inventoryComplete: false,
+      rewalk: {
+        seen: fingerprints,
+        memberIds: ids,
+        contentCutoff: null,
+        total: ids.length,
+        link: "next-page",
+      },
+    };
+    const original = JSON.stringify(cursor);
+    const instance = { sync: async () => emptySync(cursor) };
+    const wrapped = withVersionedState(instance, oneDriveStateSpec, {
+      sourceId: "onedrive:tester",
+    });
+    const result = await wrapped.sync(cursor);
+    expect(result.cursor).toMatchObject({ v: 1, m: 2, state: { memberIds: ids } });
+    const bytes = Buffer.byteLength(JSON.stringify(result.cursor));
+    const bounded = withVersionedState(
+      instance,
+      { ...oneDriveStateSpec, maxBytes: bytes - 1 },
+      { sourceId: "onedrive:tester" },
+    );
+    await expect(bounded.sync(cursor)).rejects.toMatchObject({
+      name: "SourceStateTooLargeError",
+      bytes,
+      maxBytes: bytes - 1,
+    });
+    expect(JSON.stringify(cursor)).toBe(original);
+  });
+
+  it("resumes a prior-minor inventory checkpoint and stamps compatible proof metadata", async () => {
+    const legacy: OneDriveCursor = {
+      phase: "incremental",
+      link: "delta-saved",
+      seen: { kept: "fingerprint" },
+    };
+    const seen: unknown[] = [];
+    const versioned = withVersionedState(
+      {
+        sync: async (cursor) => {
+          seen.push(cursor);
+          return emptySync({
+            ...legacy,
+            memberIds: ["kept", "outside-cutoff"],
+            contentCutoff: null,
+            inventoryComplete: true,
+            lastSnapshotListedAt: 1_000,
+          });
+        },
+      },
+      oneDriveStateSpec,
+      { sourceId: "onedrive:tester" },
+    );
+    const result = await versioned.sync({ e: 1, v: 1, s: "onedrive:tester", state: legacy });
+    expect(seen).toEqual([legacy]);
+    expect(result.cursor).toMatchObject({
+      v: 1,
+      m: 2,
+      state: { link: "delta-saved", inventoryComplete: true },
+    });
+    await versioned.sync(result.cursor);
+    expect(seen[1]).toEqual({
+      ...legacy,
+      memberIds: ["kept", "outside-cutoff"],
+      contentCutoff: null,
+      inventoryComplete: true,
+      lastSnapshotListedAt: 1_000,
+    });
   });
 });
 

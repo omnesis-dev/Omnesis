@@ -15,6 +15,28 @@ import { assertsPresence, pageSnapshot } from "./page-snapshot.js";
 const log = () => ({ error: vi.fn() });
 
 describe("a completed page's assertion", () => {
+  test("only complete certified inventories carry coverage, including empty inventories", () => {
+    expect(
+      pageSnapshot(
+        "example:inventory",
+        { hasMore: false, presentExternalIds: [], membershipCoverage: "all-history" },
+        log(),
+      ),
+    ).toEqual({ presentExternalIds: [], membershipCoverage: "all-history" });
+    for (const page of [
+      { hasMore: false, membershipCoverage: "all-history" as const },
+      { hasMore: true, presentExternalIds: [], membershipCoverage: "all-history" as const },
+      { hasMore: false, presentClaims: [], membershipCoverage: "all-history" as const },
+    ])
+      expect(pageSnapshot("example:inventory", page, log())).toEqual({});
+    const claims = [
+      { partition: "complete", ids: [], membershipCoverage: "all-history" as const },
+      { partition: "windowed", ids: [] },
+    ];
+    expect(
+      pageSnapshot("example:inventory", { hasMore: false, presentClaims: claims }, log()),
+    ).toEqual({ presentClaims: claims });
+  });
   test("only attempted assertions report assessment, including successful recovery", () => {
     const assessed = vi.fn();
     pageSnapshot("example:local", { hasMore: false }, log(), assessed);

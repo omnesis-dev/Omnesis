@@ -149,6 +149,75 @@ describe("regenerateServiceDefinition applies what a release changed", () => {
     expect(regenerate("darwin", plist, { component: "collector" })).toEqual({ kind: "unchanged" });
   });
 
+  it.each(["Standard", "Adaptive", "Interactive"])(
+    "preserves a collector's %s class while refreshing release-owned settings",
+    (processType) => {
+      const current = install("darwin", {
+        component: "collector",
+        exec: COLLECTOR_EXEC,
+        extraEnv: { OMNESIS_GATEWAY_URL: "https://gateway.example.test:17600" },
+      }).replace(
+        "<key>ProcessType</key>\n    <string>Background</string>",
+        `<key>ProcessType</key>\n    <string>${processType}</string>`,
+      );
+      expect(regenerate("darwin", current, { component: "collector" })).toEqual({
+        kind: "unchanged",
+      });
+      const installed = current.replace(
+        "<key>ThrottleInterval</key>\n    <integer>10</integer>",
+        "<key>ThrottleInterval</key>\n    <integer>20</integer>",
+      );
+      expect(installed).not.toBe(current);
+      expect(regenerate("darwin", installed, { component: "collector" })).toEqual({
+        kind: "changed",
+        content: current,
+      });
+      const withoutProvenance = installed.replace(
+        "      <key>OMNESIS_SERVICE_MANAGER</key>\n      <string>launchd-user</string>\n",
+        "",
+      );
+      expect(withoutProvenance).not.toBe(installed);
+      expect(regenerate("darwin", withoutProvenance, { component: "collector" })).toEqual({
+        kind: "changed",
+        content: current,
+      });
+    },
+  );
+
+  it("gives a collector installed without ProcessType the default Background class", () => {
+    const current = install("darwin", {
+      component: "collector",
+      exec: COLLECTOR_EXEC,
+      extraEnv: { OMNESIS_GATEWAY_URL: "https://gateway.example.test:17600" },
+    });
+    const installed = current.replace(
+      "    <key>ProcessType</key>\n    <string>Background</string>\n",
+      "",
+    );
+    expect(installed).not.toBe(current);
+    expect(regenerate("darwin", installed, { component: "collector" })).toEqual({
+      kind: "changed",
+      content: current,
+    });
+  });
+
+  it.each(["<string>Unknown</string>", "<integer>20</integer>"])(
+    "refuses an unrecognised ProcessType %s rather than replacing it",
+    (value) => {
+      const installed = install("darwin", {
+        component: "collector",
+        exec: COLLECTOR_EXEC,
+      }).replace(
+        "<key>ProcessType</key>\n    <string>Background</string>",
+        `<key>ProcessType</key>\n    ${value}`,
+      );
+      expect(regenerate("darwin", installed, { component: "collector" })).toEqual({
+        kind: "refused",
+        reason: expect.stringContaining("ProcessType"),
+      });
+    },
+  );
+
   describe("a collector plist installed beside its gateway without a gateway URL", () => {
     const plist = install("darwin", { component: "collector", exec: COLLECTOR_EXEC });
     const configEnv = () =>

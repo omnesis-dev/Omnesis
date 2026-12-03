@@ -87,3 +87,27 @@ describe("collapsing the two spellings of a snapshot", () => {
     ).toThrow(/twice/);
   });
 });
+
+test("coverage remains scoped to independently certified partitions", () => {
+  expect(
+    normalizeSnapshot({
+      presentClaims: [
+        { partition: "complete", ids: [], membershipCoverage: "all-history" },
+        { partition: "windowed", ids: [] },
+      ],
+    }),
+  ).toEqual({
+    presentExternalIds: [],
+    claimedPartitions: ["complete", "windowed"],
+    allHistoryPartitions: ["complete"],
+  });
+  expect(
+    normalizeSnapshot({ presentExternalIds: [], membershipCoverage: "all-history" }),
+  ).toMatchObject({ membershipCoverage: "all-history" });
+  expect(() => normalizeSnapshot({ membershipCoverage: "all-history" })).toThrow(
+    "requires presentExternalIds",
+  );
+  expect(() =>
+    normalizeSnapshot({ presentExternalIds: [], membershipCoverage: "all-history", hasMore: true }),
+  ).toThrow("terminal");
+});

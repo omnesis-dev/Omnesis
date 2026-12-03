@@ -49,6 +49,7 @@ import type { SourceStateSpec } from "@omnesis/source-sdk";
 
 export const appleNotesStateSpec: SourceStateSpec<AppleNotesSyncCursor> = {
   version: 1,
+  minorVersion: 1,
   // The validator already accepts every field this source's `sync` can leave
   // out of a page — `lastModifiedPk`, `cycleQueueTotal` and
   // `lastSnapshotSignature` are all optional, so a mid-cycle page (which
@@ -64,6 +65,7 @@ export const appleNotesStateSpec: SourceStateSpec<AppleNotesSyncCursor> = {
 
 export const appleContactsStateSpec: SourceStateSpec<AppleContactsSyncCursor> = {
   version: 1,
+  minorVersion: 1,
   decode: (value) => (isAppleContactsSyncCursor(value) ? value : null),
   onUnreadable: "rebootstrap",
 };
@@ -81,12 +83,14 @@ export const appleRemindersStateSpec: SourceStateSpec<AppleRemindersSyncCursor> 
 
 export const appleCalendarStateSpec: SourceStateSpec<AppleCalendarSyncCursor> = {
   version: 1,
+  minorVersion: 1,
   decode: (value) => (isAppleCalendarSyncCursor(value) ? value : null),
   onUnreadable: "rebootstrap",
 };
 
 export const appleCallLogStateSpec: SourceStateSpec<AppleCallLogSyncCursor> = {
   version: 1,
+  minorVersion: 1,
   decode: (value) => (isAppleCallLogSyncCursor(value) ? value : null),
   /**
    * A runaway guard, not a capacity limit.

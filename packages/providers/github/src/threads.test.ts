@@ -59,15 +59,27 @@ async function runToCompletion(source: GithubThreadsSource, cursor: GithubThread
   const edges: EdgeDeclaration[] = [];
   let presentExternalIds: string[] | undefined;
   let presentClaims: SnapshotClaim[] | undefined;
+  let membershipCoverage: "all-history" | undefined;
   let current = cursor;
   for (let i = 0; i < 300; i++) {
     const result = await source.sync(current);
     docs.push(...result.documents);
     edges.push(...(result.edges ?? []));
-    if (result.presentExternalIds) presentExternalIds = result.presentExternalIds;
+    if (result.presentExternalIds !== undefined) {
+      presentExternalIds = result.presentExternalIds;
+      membershipCoverage = result.membershipCoverage;
+    }
     if (result.presentClaims) presentClaims = result.presentClaims;
     current = result.cursor;
-    if (!result.hasMore) return { docs, edges, presentExternalIds, presentClaims, cursor: current };
+    if (!result.hasMore)
+      return {
+        docs,
+        edges,
+        presentExternalIds,
+        presentClaims,
+        membershipCoverage,
+        cursor: current,
+      };
   }
   throw new Error("sync did not converge in 300 iterations");
 }
@@ -176,7 +188,9 @@ describe("GithubThreadsSource incremental", () => {
       docs.push(...result.documents);
       if (result.cursor.discoveryQueue?.includes("acme/beta"))
         docsWhileBetaQueued += result.documents.length;
-      if (result.presentExternalIds) presentExternalIds = result.presentExternalIds;
+      if (result.presentExternalIds !== undefined) {
+        presentExternalIds = result.presentExternalIds;
+      }
       cursor = result.cursor;
       if (!result.hasMore) break;
     }
@@ -190,6 +204,7 @@ describe("GithubThreadsSource incremental", () => {
     const later = build(fake, "2026-05-01T01:00:00Z"); // < 24h: incremental
     const second = await runToCompletion(later, cursor);
     expect(second.docs).toHaveLength(0);
+    expect(second.membershipCoverage).toBeUndefined();
     expect(second.presentExternalIds).toBeUndefined();
   });
 
@@ -275,11 +290,13 @@ describe("GithubThreadsSource snapshot", () => {
     // The sibling repo's update still materializes …
     expect(second.docs.map((d) => d.externalId)).toEqual(["acme/widgets/issues/1"]);
     // … the gone repo's documents are not swept on an ambiguous error …
+    expect(second.membershipCoverage).toBeUndefined();
     expect(second.presentExternalIds).toBeUndefined();
     // … and the sibling is still vouched for by name, so a deletion inside it
     // is found this cycle instead of waiting on a repair that may never come.
     expect(second.presentClaims?.map((c) => c.partition)).toEqual([REPO]);
     expect(second.presentClaims?.[0]?.ids).toContain("acme/widgets/issues/1");
+    expect(second.presentClaims?.[0]?.membershipCoverage).toBe("all-history");
     // Every document says which repository it is in, or the claim above would
     // name a partition holding nothing.
     expect(new Set(first.docs.map((d) => d.partitionKey))).toEqual(new Set([REPO, "acme/docs"]));
@@ -326,6 +343,7 @@ describe("GithubThreadsSource snapshot", () => {
     ).toISOString();
     const second = await runToCompletion(build(fake, afterADay), cursor);
     expect(second.presentExternalIds).toEqual([]);
+    expect(second.membershipCoverage).toBe("all-history");
   });
 });
 
@@ -527,11 +545,13 @@ describe("GithubThreadsSource dataCutoff", () => {
         issueAt(2, "2026-04-05T10:00:00Z"),
       ],
     });
-    const { docs } = await runToCompletion(
+    const { docs, presentExternalIds, membershipCoverage } = await runToCompletion(
       build(fake, "2026-05-01T00:00:00Z", { dataCutoff: "2026-03-01T00:00:00Z" }),
       null,
     );
     expect(docs.map((d) => d.externalId)).toEqual(["acme/widgets/issues/2"]);
+    expect(presentExternalIds?.sort()).toEqual(["acme/widgets/issues/1", "acme/widgets/issues/2"]);
+    expect(membershipCoverage).toBe("all-history");
   });
 });
 

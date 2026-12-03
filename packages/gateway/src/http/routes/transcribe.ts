@@ -123,7 +123,7 @@ export function mountTranscribeRoutes(app: RouteApp, deps: TranscribeRoutesDeps)
       });
       switch (outcome.kind) {
         case "unavailable":
-          return c.json({ available: false as const }, 200);
+          return c.json({ available: false as const, reason: outcome.reason }, 200);
         case "unreadable":
           if (c.req.header(TRANSCRIBE_REPORT_UNREADABLE_HEADER) === "1") {
             throw new HttpError(

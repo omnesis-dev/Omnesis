@@ -5,6 +5,8 @@ import { BadRequestError } from "../http/errors.js";
 
 /** What a page says exists, in the one shape the absence machinery reads. */
 export interface NormalizedSnapshot {
+  membershipCoverage?: "all-history";
+  allHistoryPartitions?: readonly string[];
   /** Every id the page vouches for, across all the partitions it claimed. */
   presentExternalIds: string[] | undefined;
   /**
@@ -16,21 +18,13 @@ export interface NormalizedSnapshot {
 
 export interface SnapshotInput {
   presentExternalIds?: readonly string[];
-  presentClaims?: readonly { partition: string; ids: readonly string[] }[];
-}
-
-/**
- * Whether a snapshot vouches for the whole source, or only for named parts.
- *
- * A claim-shaped snapshot says nothing about the partitions it did not name,
- * so every consumer that treats "absent from the id set" as evidence of
- * deletion has to ask this first. The absence plan scopes its scan; the
- * replica-restorer verdict cannot scope anything, because a restored item is
- * recorded per device rather than per partition — so it declines to judge at
- * all rather than count an unread partition's item as omitted.
- */
-export function vouchesForWholeSource(snapshot: NormalizedSnapshot): boolean {
-  return snapshot.claimedPartitions === undefined;
+  membershipCoverage?: "all-history";
+  hasMore?: boolean;
+  presentClaims?: readonly {
+    partition: string;
+    ids: readonly string[];
+    membershipCoverage?: "all-history";
+  }[];
 }
 
 /**
@@ -48,11 +42,24 @@ export function vouchesForWholeSource(snapshot: NormalizedSnapshot): boolean {
  * is about what was actually read.
  */
 export function normalizeSnapshot(input: SnapshotInput): NormalizedSnapshot {
-  const { presentExternalIds, presentClaims } = input;
+  const { presentExternalIds, presentClaims, membershipCoverage } = input;
+  if (membershipCoverage !== undefined && presentExternalIds === undefined) {
+    throw new BadRequestError(
+      "Membership coverage requires presentExternalIds; partition claims certify their own coverage",
+    );
+  }
+  if (
+    input.hasMore &&
+    (membershipCoverage !== undefined ||
+      presentClaims?.some((claim) => claim.membershipCoverage !== undefined))
+  ) {
+    throw new BadRequestError("Membership coverage requires a terminal sync page");
+  }
   if (presentClaims === undefined) {
     return {
       presentExternalIds: presentExternalIds ? [...presentExternalIds] : undefined,
       claimedPartitions: undefined,
+      ...(membershipCoverage === undefined ? {} : { membershipCoverage }),
     };
   }
   if (presentExternalIds !== undefined) {
@@ -74,5 +81,12 @@ export function normalizeSnapshot(input: SnapshotInput): NormalizedSnapshot {
     partitions.push(claim.partition);
     for (const id of claim.ids) ids.add(id);
   }
-  return { presentExternalIds: [...ids], claimedPartitions: partitions };
+  const allHistoryPartitions = presentClaims
+    .filter((claim) => claim.membershipCoverage === "all-history")
+    .map((claim) => claim.partition);
+  return {
+    presentExternalIds: [...ids],
+    claimedPartitions: partitions,
+    ...(allHistoryPartitions.length === 0 ? {} : { allHistoryPartitions }),
+  };
 }

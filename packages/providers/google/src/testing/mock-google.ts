@@ -126,6 +126,8 @@ export function createGmailSource(
     /** Paces the source's requests; unpaced unless a test is about pacing. */
     quota?: QuotaPacer;
     indexDrafts?: boolean;
+    draftIdentityPath?: string;
+    configDir?: string;
   },
 ): GmailSource {
   const accountId = opts?.accountId ?? "test@example.com";
@@ -135,6 +137,8 @@ export function createGmailSource(
     extractAttachment: opts?.extractAttachment,
     quota: opts?.quota ?? QuotaPacer.unlimited(),
     indexDrafts: opts?.indexDrafts,
+    draftIdentityPath: opts?.draftIdentityPath,
+    configDir: opts?.configDir,
   });
   Object.defineProperty(source, "gmail", {
     value: mockGmail,

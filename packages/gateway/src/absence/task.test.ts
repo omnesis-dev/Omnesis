@@ -13,6 +13,7 @@
 import { describe, expect, test, vi } from "vitest";
 import { createLogger } from "@omnesis/core";
 import { getActivePriority, runWithPriority } from "../priority.js";
+import type { AbsenceImportPolicy, AbsenceImportWindow } from "./import-window.js";
 import { createAbsenceSweepTask } from "./task.js";
 import type { DueAbsence, AbsenceCascade } from "../data/repositories/AbsenceRepository.js";
 import type { Scheduler } from "../scheduler/scheduler.js";
@@ -48,6 +49,7 @@ interface AnalyticsDue {
 function harness(
   opts: {
     due?: DueAbsence[];
+    importPolicy?: AbsenceImportPolicy;
     /** Document ids the writer finds no longer due when it re-decides. */
     revoked?: string[];
     batchSize?: number;
@@ -141,6 +143,7 @@ function harness(
           ? undefined
           : { dueAbsences: analyticsDueAbsences, deleteAbsentRecords },
       cascadeCognitionFor,
+      getImportPolicy: opts.importPolicy ? () => opts.importPolicy! : undefined,
       getMinObservations: () => 3,
       getMinAgeMs: () => DAY,
       log: createLogger("test:absence"),
@@ -499,4 +502,19 @@ describe("absence sweep", () => {
     // and back the whole sweep off while documents are still queued.
     expect(h.dueAbsences).toHaveBeenCalledTimes(2);
   });
+});
+
+test("the sweep carries reader-resolved import authority into the bounded writer batch", async () => {
+  const importPolicy: AbsenceImportPolicy = { config: { dataRetention: { maxAge: "30d" } } };
+  const importWindow: AbsenceImportWindow = {
+    sourceId: "fixture",
+    sourceConfig: null,
+    memberConfig: null,
+    deviceId: "",
+    cutoff: "2026-01-01",
+  };
+  const h = harness({ due: [{ ...absence("retained"), importWindow }], importPolicy });
+  await h.task.run(undefined, context);
+  expect(h.dueAbsences).toHaveBeenCalledWith(expect.objectContaining({ importPolicy }));
+  expect(h.sweepArgs[0]!.opts).toMatchObject({ importWindows: [importWindow] });
 });

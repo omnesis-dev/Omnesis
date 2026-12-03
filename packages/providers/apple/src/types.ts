@@ -33,11 +33,12 @@ export interface AppleNotesSyncCursor extends Record<string, unknown> {
   cycleProcessed?: number;
   /**
    * Signature of the snapshot ID set we last reported to the gateway —
-   * `"<count>:<maxModificationDate>"`. The signature query is one cheap
-   * COUNT/MAX scan; the full ID enumeration only runs when the signature
-   * has actually changed since the previous cycle.
+   * `"<count>:<maxModificationDate>:<maxPk>:<sumModificationDate>"`.
+   * A cheap aggregate scan detects changes between daily full ID enumerations.
    */
   lastSnapshotSignature?: string;
+  /** Unix milliseconds of the last complete snapshot; absent on older cursors. */
+  lastSnapshotListedAt?: number;
 }
 
 export function isAppleNotesSyncCursor(v: unknown): v is AppleNotesSyncCursor {
@@ -48,6 +49,8 @@ export function isAppleNotesSyncCursor(v: unknown): v is AppleNotesSyncCursor {
   if (c.cycleQueueTotal !== undefined && typeof c.cycleQueueTotal !== "number") return false;
   // `cycleProcessed` is deliberately unchecked: a malformed one reads as 0.
   if (c.lastSnapshotSignature !== undefined && typeof c.lastSnapshotSignature !== "string")
+    return false;
+  if (c.lastSnapshotListedAt !== undefined && typeof c.lastSnapshotListedAt !== "number")
     return false;
   return true;
 }
@@ -157,11 +160,14 @@ export interface AppleContactsSyncCursor extends Record<string, unknown> {
   cycleProcessed?: number;
   /**
    * Signature of the snapshot ID set we last reported to the gateway —
-   * `"<count>:<maxModificationDate>"` joined per source DB with `|`. Cheap
-   * scan runs every cycle; the costly multi-DB enumeration only fires when
-   * the signature changed since the previous cycle.
+   * `"<book>=<count>:<maxModificationDate>:<maxPk>:<sumModificationDate>"`,
+   * joined per source DB with `|`. Cheap
+   * scan runs every cycle; the costly multi-DB enumeration also runs daily
+   * so an unchanged address book can confirm physical deletions.
    */
   lastSnapshotSignature?: string;
+  /** Unix milliseconds of the last complete snapshot; absent on older cursors. */
+  lastSnapshotListedAt?: number;
 }
 
 export function isAppleContactsSyncCursor(v: unknown): v is AppleContactsSyncCursor {
@@ -174,6 +180,8 @@ export function isAppleContactsSyncCursor(v: unknown): v is AppleContactsSyncCur
   if (c.cycleQueueTotal !== undefined && typeof c.cycleQueueTotal !== "number") return false;
   // `cycleProcessed` is deliberately unchecked: a malformed one reads as 0.
   if (c.lastSnapshotSignature !== undefined && typeof c.lastSnapshotSignature !== "string")
+    return false;
+  if (c.lastSnapshotListedAt !== undefined && typeof c.lastSnapshotListedAt !== "number")
     return false;
   return true;
 }
@@ -410,14 +418,16 @@ export interface AppleCalendarSyncCursor extends Record<string, unknown> {
    * Signature of the snapshot ID set we last reported to the gateway —
    * `"<count>:<maxModKey>:<maxRowId>:<sumModKey>"`. The signature query is
    * one cheap aggregate scan; the full ID enumeration only runs when the
-   * signature has actually changed since the previous cycle. Each component
-   * catches a change class the others miss: count (adds/removes), max key
+   * signature changed since the previous cycle or its daily refresh is due.
+   * Each component catches a change class the others miss: count (adds/removes), max key
    * (ordinary edits), max ROWID (equal-count feed swaps — replaced rows get
    * fresh AUTOINCREMENT ROWIDs while their modification keys sit at the
    * same constant sentinel), and key sum (in-place edits stamped with a
    * past-valued `last_modified`, which trigger the one-shot rescan).
    */
   lastSnapshotSignature?: string;
+  /** Unix milliseconds of the last complete snapshot; absent on older cursors. */
+  lastSnapshotListedAt?: number;
 }
 
 export function isAppleCalendarSyncCursor(v: unknown): v is AppleCalendarSyncCursor {
@@ -439,6 +449,8 @@ export function isAppleCalendarSyncCursor(v: unknown): v is AppleCalendarSyncCur
     if (c[key] !== undefined && typeof c[key] !== "boolean") return false;
   }
   if (c.lastSnapshotSignature !== undefined && typeof c.lastSnapshotSignature !== "string")
+    return false;
+  if (c.lastSnapshotListedAt !== undefined && typeof c.lastSnapshotListedAt !== "number")
     return false;
   return true;
 }
@@ -581,6 +593,8 @@ export interface AppleCallLogSyncCursor extends Record<string, unknown> {
    * count/max/sum signatures remain accepted and force a canonical walk.
    */
   lastSnapshotSignature?: string;
+  /** Last complete presence inventory, including inventories with unchanged content. */
+  lastSnapshotListedAt?: number;
   /** Legacy in-flight day list; accepted but replaced by a bounded keyset walk. */
   affectedDates?: string[];
   /** Completed a canonical day rebuild, including summaries written by older cursors. */
@@ -589,6 +603,8 @@ export interface AppleCallLogSyncCursor extends Record<string, unknown> {
   dayReconciliation?: {
     afterDay: string;
     signature: string;
+    /** Enumerate presence without rebuilding unchanged day documents. */
+    presenceOnly?: boolean;
   };
 }
 
@@ -611,6 +627,13 @@ export function isAppleCallLogSyncCursor(v: unknown): v is AppleCallLogSyncCurso
     return false;
   if (c.lastSnapshotSignature !== undefined && typeof c.lastSnapshotSignature !== "string")
     return false;
+  if (
+    c.lastSnapshotListedAt !== undefined &&
+    (typeof c.lastSnapshotListedAt !== "number" ||
+      !Number.isFinite(c.lastSnapshotListedAt) ||
+      c.lastSnapshotListedAt < 0)
+  )
+    return false;
   if (c.affectedDates !== undefined) {
     if (!Array.isArray(c.affectedDates) || !c.affectedDates.every((d) => typeof d === "string"))
       return false;
@@ -626,6 +649,7 @@ export function isAppleCallLogSyncCursor(v: unknown): v is AppleCallLogSyncCurso
       typeof scan.signature !== "string"
     )
       return false;
+    if (scan.presenceOnly !== undefined && typeof scan.presenceOnly !== "boolean") return false;
   }
   return true;
 }

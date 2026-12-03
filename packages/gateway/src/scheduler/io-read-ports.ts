@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { RESTORER_SNAPSHOT_READS } from "../absence/restorer-snapshot.js";
 import { STORAGE_READS } from "../storage/reads.js";
 import { STATUS_CACHE_READS } from "../http/services/status-cache-reads.js";
 import { ANALYTICS_REPLICA_READS } from "../http/services/analytics-replica-reads.js";
@@ -13,6 +14,7 @@ import { mergeReadPorts } from "./read-port.js";
  * `io-ops.ts` register this whole set, so a new port is one argument here.
  */
 export const IO_READS = mergeReadPorts(
+  RESTORER_SNAPSHOT_READS,
   STORAGE_READS,
   STATUS_CACHE_READS,
   KNOWLEDGE_ENGINE_READS,
