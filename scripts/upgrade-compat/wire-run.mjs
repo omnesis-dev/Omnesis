@@ -89,13 +89,14 @@ async function runActor(checkout, input, directory) {
   }
 }
 
-async function collector(gateway) {
+async function collector(gateway, label = "primary") {
+  const hostname = `upgrade-${label}-collector.example.org`;
   const paired = await requestJson(gateway.base, gateway.token, "/admin/devices", {
-    name: "Upgrade compatibility collector",
+    name: `Upgrade compatibility ${label} collector`,
     kind: "collector",
     scopes: ["read", "write:*", "admin"],
     capabilities: {
-      hostname: "upgrade-collector.example.org",
+      hostname,
       platform: "linux",
       hostableSourceTypes: ["upgrade-wire"],
     },
@@ -104,12 +105,12 @@ async function collector(gateway) {
     paired.device?.id && paired.token,
     "Gateway must issue a real isolated collector credential",
   );
-  return { id: paired.device.id, token: paired.token };
+  return { id: paired.device.id, token: paired.token, hostname };
 }
 
 async function persistentCollector(checkout, gateway, version, directory) {
   await mkdir(directory, { recursive: true });
-  const peer = await collector(gateway);
+  const peer = await collector(gateway, "persistent");
   const lifecyclePath = join(directory, "lifecycle");
   const inputPath = join(directory, "input.json");
   await writeFile(
@@ -119,6 +120,7 @@ async function persistentCollector(checkout, gateway, version, directory) {
       gatewayUrl: gateway.base,
       token: peer.token,
       deviceId: peer.id,
+      hostname: peer.hostname,
       clientVersion: version,
       accountId: "persistent",
       externalIds: ["persistent-peer"],
@@ -242,6 +244,7 @@ export async function runWireCompatibility(options) {
           mode: "sync",
           gatewayUrl: gateway.base,
           token: peer.token,
+          hostname: peer.hostname,
           clientVersion: checkout === baselineCheckout ? baseline.version : candidate.version,
           externalIds,
           bookmark,

@@ -35,6 +35,7 @@ async function sync(checkout, input) {
       load(checkout, "packages/core/src/index.ts"),
     ]);
   const account = input.accountId ?? fixtureAccount;
+  const hostname = input.hostname ?? "upgrade-collector.example.org";
   const sourceId = `${fixtureType}:${account}`;
   const source = new fixtures.MockSource({
     sourceType: fixtureType,
@@ -73,7 +74,7 @@ async function sync(checkout, input) {
   engine.registerProvider(fixtures.createMockProvider(fixtureType, account, [source]));
   const ws = new GatewayWsClient(input.gatewayUrl, input.token, {
     capabilities: {
-      hostname: "upgrade-collector.example.org",
+      hostname,
       platform: "linux",
       version: input.clientVersion,
       hostableSourceTypes: [fixtureType],
@@ -84,7 +85,7 @@ async function sync(checkout, input) {
     if (command.type === "source.descriptors")
       return Promise.resolve({
         descriptors: [sdk.serializeDescriptor(descriptor)],
-        hostname: "upgrade-collector.example.org",
+        hostname,
       });
     if (command.type === "sources.snapshot") return Promise.resolve({ ok: true, applied: true });
     if (command.type === "source.sync")
