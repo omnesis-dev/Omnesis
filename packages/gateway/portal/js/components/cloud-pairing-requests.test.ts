@@ -119,6 +119,14 @@ test("the card asks about the device, shows the gateway's code as sent, and appr
   );
   expect(refreshed).toHaveBeenCalledOnce();
 });
+test("unmount revokes a detached approval button before passive effects flush", async () => {
+  await show();
+  const approve = button("Yes, approve");
+  render(null, host);
+  approve.click();
+  expect(api.decideCloudPairing).not.toHaveBeenCalled();
+  await settle();
+});
 test("a six-digit code is shown in two groups of three; any other code as the gateway sends it", async () => {
   for (const [verificationCode, groups] of [
     ["465 774", ["465", "774"]],

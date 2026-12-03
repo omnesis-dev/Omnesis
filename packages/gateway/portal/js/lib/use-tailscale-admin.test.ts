@@ -134,7 +134,7 @@ describe("useTailscaleAdmin polling", () => {
     });
     await advance(2000);
     expect(signal?.aborted).toBe(false);
-    await act(async () => render(null, host));
+    render(null, host);
     expect(signal?.aborted).toBe(true);
     await advance(20_000);
     expect(api.getTailscale).toHaveBeenCalledTimes(2);

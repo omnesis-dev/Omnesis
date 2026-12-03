@@ -373,7 +373,7 @@ describe("naming agents and their reach in HostAgents", () => {
   }
 
   const optionValues = (select: Element | null) =>
-    [...(select?.querySelectorAll("option") ?? [])].map((option) => option.getAttribute("value"));
+    [...(select?.querySelectorAll("option") ?? [])].map((option) => option.value);
 
   test("normalizes an agent name the way the gateway saves it", () => {
     expect(hostAgentName("researcher-1")).toBe("instance:researcher-1");

@@ -241,7 +241,7 @@ test("unmount aborts and late success or rejection cannot mutate a replacement c
   await mount();
   const signal = request.mock.calls[0][2] as AbortSignal;
   const staleRun = current.run;
-  await act(async () => render(null, host));
+  render(null, host);
   expect(signal.aborted).toBe(true);
   await act(async () => staleRun("enable"));
   expect(request).toHaveBeenCalledTimes(1);
