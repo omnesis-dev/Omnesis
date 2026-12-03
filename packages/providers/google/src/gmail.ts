@@ -571,8 +571,16 @@ export class GmailSource {
     if (due) {
       try {
         const synced = await this.syncDrafts(state.drafts ?? {});
+        // History may already see a sent message while the draft read still
+        // reports its preceding state. Never retire mail this page just read.
+        const currentMail = new Set(result.documents.map((document) => document.externalId));
         result.documents.push(...synced.documents);
-        result.deletedExternalIds.push(...synced.deletedExternalIds);
+        result.deletedExternalIds = [
+          ...new Set([
+            ...result.deletedExternalIds,
+            ...synced.deletedExternalIds.filter((id) => !currentMail.has(id)),
+          ]),
+        ];
         drafts = synced.drafts;
       } catch (error: unknown) {
         const reason = mapGoogleApiError(error).message;
@@ -648,6 +656,7 @@ export class GmailSource {
 
     const drafts: Record<string, string> = {};
     const documents: DocumentInput[] = [];
+    const deletedExternalIds: string[] = [];
     for (const [id, messageId] of listed) {
       if (known[id] === messageId && messageId) drafts[id] = messageId;
     }
@@ -656,13 +665,19 @@ export class GmailSource {
       if (result === "denied") {
         // Keep what was indexed of it until it can be read again.
         if (known[id] !== undefined) drafts[id] = known[id];
-      } else if (result !== null) {
+      } else if (result === null) {
+        // A draft can be sent or discarded after its listing. Retire its
+        // indexed copy on the same page that forgets its bookmark.
+        if (known[id] !== undefined) deletedExternalIds.push(gmailDraftExternalId(id));
+      } else {
         documents.push(result.document);
+        // Older collectors indexed drafts under their raw message ids. Only a
+        // confirmed DRAFT read proves that identity is safe to retire.
+        deletedExternalIds.push(result.messageId);
         drafts[id] = result.messageId;
       }
     });
 
-    const deletedExternalIds: string[] = [];
     for (const id of Object.keys(known)) {
       if (listed.has(id)) continue;
       if (complete) deletedExternalIds.push(gmailDraftExternalId(id));
@@ -681,8 +696,13 @@ export class GmailSource {
       if (googleApiStatus(error) === 404) return null;
       throw error;
     });
-    const msg = res?.data.message;
-    if (!msg?.id || !msg.payload) return null;
+    if (res === null) return null;
+    const msg = res.data.message;
+    // A malformed successful reply does not prove deletion. The caller keeps
+    // the previous bookmark so a later read or complete listing can settle it.
+    if (!msg?.id || !msg.payload || !msg.labelIds?.includes("DRAFT")) {
+      throw new Error("Gmail draft reply has no readable draft message");
+    }
 
     const payload = msg.payload;
     await this.fetchDeferredBodyText(msg.id, payload);
