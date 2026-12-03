@@ -198,6 +198,9 @@ const FORBIDDEN_TABLES = new Set([
   // one: live delivery authority for this installation, never a seed.
   "mcp_event_streams",
   "mcp_event_tickets",
+  // What a connection's watch says to do when it fires: a connection's own
+  // text, approved by this installation's owner, never a seed.
+  "watch_instructions",
 ]);
 
 // Export is deliberately default-deny. Adding a production table requires an

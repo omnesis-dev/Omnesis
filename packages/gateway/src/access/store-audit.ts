@@ -202,6 +202,9 @@ function boundedSubject(subject: McpToolInvocationSubject): McpToolInvocationSub
     ...(subject.webhookId === undefined ? {} : { webhookId: boundedAuditField(subject.webhookId) }),
     ...(subject.allWatches === undefined ? {} : { allWatches: subject.allWatches === true }),
     ...(subject.paused === undefined ? {} : { paused: subject.paused === true }),
+    ...(subject.instructionsChange === undefined
+      ? {}
+      : { instructionsChange: subject.instructionsChange === true }),
     ...(subject.compiling === undefined ? {} : { compiling: subject.compiling === true }),
   };
 }

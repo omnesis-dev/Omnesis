@@ -29,6 +29,7 @@ import { migrateWatchFiringDelivery } from "./migration-watch-firing-delivery.js
 import { addWatchAgentHostColumns } from "./migration-watch-agent-hosts.js";
 import { addWatchHookColumns } from "./migration-watch-hooks.js";
 import { createMcpEventStreamTables } from "./migration-mcp-event-streams.js";
+import { createWatchInstructionsTable } from "./migration-watch-instructions.js";
 import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
 import type { Db } from "./types.js";
 
@@ -166,6 +167,13 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "record MCP Events push streams and the delivery tickets that open one per watch",
     invalidatesSourceCursors: false,
     up: createMcpEventStreamTables,
+  },
+  {
+    key: "2026-12-03-watch-instructions",
+    description:
+      "keep what a connection's watch says to do when it fires, and a change waiting for the owner",
+    invalidatesSourceCursors: false,
+    up: createWatchInstructionsTable,
   },
 ];
 

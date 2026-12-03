@@ -278,6 +278,7 @@ import {
   FiringFollowUpService,
   notifyWatchHookSuspended,
   notifyWatchWithoutRoute,
+  notifyWatchInstructionsChange,
 } from "./subscriptions/firing-follow-up.js";
 import { webhookDeliveryTimingFromEnv, webhookTestTargets } from "./mcp/events/store.js";
 import {
@@ -2757,6 +2758,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         );
       },
       onCreatedWithoutRoute: (watchId) => notifyWatchWithoutRoute(pushBroadcaster, watchId),
+      onInstructionsChangeRequested: (change) =>
+        notifyWatchInstructionsChange(pushBroadcaster, change),
       enabled: () => labFeatureEnabled(db, "watches"),
       compiles: compilesInFlight,
       claudeTaskOrigin: claudeTaskTriggerOrigin(),

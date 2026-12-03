@@ -140,7 +140,7 @@ export function watchFiredEventType() {
   return {
     name: WATCH_FIRED_EVENT,
     description:
-      "One of your watches fired. The payload names the watch and the firing; to learn what happened, call ask_omnesis with the firingId.",
+      "One of your watches fired. The payload names the watch and the firing; to learn what happened, and the watch's approved instructions, call ask_omnesis with the firingId.",
     delivery: ["webhook", "push"],
     inputSchema: {
       type: "object",
@@ -161,6 +161,12 @@ export function watchFiredEventType() {
         condition: { type: "string", description: "The condition as you wrote it." },
         label: { type: ["string", "null"] },
         matchCount: { type: "integer", minimum: 0 },
+        prefer: {
+          type: "string",
+          enum: ["same_conversation", "fresh_run"],
+          description:
+            "How the watch's agent asked for a firing to be handled: continue the conversation that made the watch, or start a new run. Absent when it said neither.",
+        },
         test: {
           type: "boolean",
           description:

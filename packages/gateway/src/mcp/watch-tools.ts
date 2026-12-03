@@ -4,12 +4,18 @@
 import * as z from "zod/v4";
 import { describeWatchRoute } from "../subscriptions/watch-route.js";
 import { MAX_WATCH_THREAD_CHARS } from "../subscriptions/host-watch-agent.js";
+import {
+  MAX_WATCH_INSTRUCTIONS_CHARS,
+  WATCH_PREFER_VALUES,
+  type WatchPrefer,
+} from "../subscriptions/watch-instructions.js";
 import { WATCH_FIRED_EVENT } from "./events/protocol.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type {
   ConnectionWatchStart,
   ConnectionWatchView,
   DeliveryTicket,
+  WatchInstructionsPatch,
   WatchRouteTest,
 } from "../subscriptions/connection-watches.js";
 
@@ -28,14 +34,24 @@ export const WATCHES_MCP_INSTRUCTIONS =
   "such as an email, message or event arriving. Write the condition as one plain sentence about the user's data. " +
   "The watch may need the user's approval in Omnesis before it starts. " +
   "Subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method, which registers a webhook), or hold an MCP events/stream open for it; when a watch fires, Omnesis sends that event, carrying the watchId and firingId. In Claude Code, the Omnesis plugin holds the stream for you and wakes the session with the firingId. To learn what happened, " +
-  "call ask_omnesis with that firingId. Keep what to do about a firing in your own instructions: Omnesis does not store them. " +
-  "When you create a watch, say in purpose why the user wants it and what you will do when it fires; the user sees it when approving. " +
+  "call ask_omnesis with that firingId. " +
+  "When you create a watch, say in purpose why the user wants it, and in instructions what to do when it fires; the user approves both with the watch. " +
+  "Asking about a firing returns the watch's approved instructions and prefer, so a fresh run knows what to do: prefer same_conversation to continue the conversation that made the watch, fresh_run to have each firing start a new run. " +
+  "update_watch with instructions or prefer asks the user again; the approved version keeps serving until they decide. " +
   "To have a Claude scheduled task handle a watch's firings, pass deliverTo with the task's API trigger address and token; the user confirms the task when approving the watch, and each firing then fires the task with the firingId to ask about. " +
   "Each watch says in route where its firings go; test_watch_route sends a test firing through it. " +
   "On an agent host, each agent keeps and sees only its own watches; pass target.thread with create_watch and every firing carries the person, the agent and that thread. " +
-  "Use list_watches, get_watch, update_watch (pause or resume) and delete_watch to manage watches you created.";
+  "Use list_watches, get_watch, update_watch (pause, resume, or change instructions) and delete_watch to manage watches you created.";
 
 const watchId = z.string().min(1).max(128);
+
+const instructionsField = z
+  .string()
+  .min(1)
+  .max(MAX_WATCH_INSTRUCTIONS_CHARS)
+  .refine((value) => value.trim().length > 0, "Instructions must not be blank.");
+
+const preferField = z.enum(WATCH_PREFER_VALUES);
 
 export const createWatchInputSchema = z.strictObject({
   condition: z
@@ -77,6 +93,16 @@ export const createWatchInputSchema = z.strictObject({
     })
     .optional()
     .describe("Where the firings belong, for an agent host that runs many agents."),
+  instructions: instructionsField
+    .optional()
+    .describe(
+      "What to do each time the watch fires, for the run that handles the firing. The user approves it with the watch and their privacy policy reads it; asking Omnesis about a firing returns it.",
+    ),
+  prefer: preferField
+    .optional()
+    .describe(
+      "How a firing should be handled: same_conversation continues the conversation that made the watch, fresh_run starts a new run. A hint the route and your client honour where they can.",
+    ),
   deliverTo: z
     .strictObject({
       kind: z.literal("claude_task"),
@@ -97,10 +123,26 @@ export const createWatchInputSchema = z.strictObject({
 
 export const watchIdInputSchema = z.strictObject({ watchId });
 
-export const updateWatchInputSchema = z.strictObject({
-  watchId,
-  paused: z.boolean().describe("true pauses the watch; false resumes it."),
-});
+export const updateWatchInputSchema = z
+  .strictObject({
+    watchId,
+    paused: z.boolean().optional().describe("true pauses the watch; false resumes it."),
+    instructions: instructionsField
+      .nullable()
+      .optional()
+      .describe(
+        "New instructions for what to do when the watch fires; null removes them. The user approves the change; until then firings keep the approved instructions.",
+      ),
+    prefer: preferField
+      .nullable()
+      .optional()
+      .describe("A new prefer; null removes it. Approved with the instructions."),
+  })
+  .refine(
+    (value) =>
+      value.paused !== undefined || value.instructions !== undefined || value.prefer !== undefined,
+    "Pass paused, instructions or prefer.",
+  );
 
 const routeSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -137,6 +179,21 @@ const watchViewSchema = z.object({
   firingCount: z.number().int().nonnegative(),
   heldReason: z.string().optional(),
   thread: z.string().nullable().describe("The thread named when the watch was created."),
+  instructions: z
+    .string()
+    .nullable()
+    .describe("What to do when the watch fires, as the user approved it."),
+  prefer: preferField.nullable().describe("How a firing should be handled, as approved."),
+  instructionsChange: z
+    .object({
+      instructions: z.string().nullable(),
+      prefer: preferField.nullable(),
+      requestedAt: z.string(),
+    })
+    .nullable()
+    .describe(
+      "A change of instructions or prefer waiting for the user's approval; firings keep the approved version until then.",
+    ),
 });
 
 /**
@@ -165,12 +222,16 @@ export interface McpWatchClient {
     purpose?: string;
     thread?: string;
     deliverTo?: { kind: "claude_task"; url: string; token: string };
+    instructions?: string;
+    prefer?: WatchPrefer;
     requestId: string;
   }): Promise<ConnectionWatchStart>;
   testRoute(watchId: string): Promise<WatchRouteTest>;
   list(): Promise<ConnectionWatchView[]>;
   get(watchId: string): Promise<ConnectionWatchView>;
   setPaused(watchId: string, paused: boolean): Promise<ConnectionWatchView>;
+  /** Ask the user to change the watch's instructions; the approved ones keep serving. */
+  changeInstructions(watchId: string, patch: WatchInstructionsPatch): Promise<ConnectionWatchView>;
   delete(watchId: string): Promise<void>;
   /**
    * A delivery ticket for one of the connection's watches. Present only for
@@ -204,7 +265,10 @@ function describe(view: ConnectionWatchView): string {
     view.deliverTo && !view.deliverTo.confirmed
       ? ` The Claude scheduled task ${view.deliverTo.triggerId} waits for the user to confirm it in Omnesis; until then, firings take the route named above.`
       : "";
-  return `Watch ${view.watchId} (${name}) is ${STATUS_TEXT[view.status]}. ${describeWatchRoute(view.route)}${task}`;
+  const change = view.instructionsChange
+    ? " A change of its instructions waits for the user's approval; firings keep the approved instructions until then."
+    : "";
+  return `Watch ${view.watchId} (${name}) is ${STATUS_TEXT[view.status]}. ${describeWatchRoute(view.route)}${task}${change}`;
 }
 
 /**
@@ -312,6 +376,8 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
           ...(args.label ? { label: args.label.trim() } : {}),
           ...(args.purpose ? { purpose: args.purpose.trim() } : {}),
           ...(args.target ? { thread: args.target.thread.trim() } : {}),
+          ...(args.instructions ? { instructions: args.instructions.trim() } : {}),
+          ...(args.prefer ? { prefer: args.prefer } : {}),
           ...(args.deliverTo
             ? {
                 deliverTo: {
@@ -454,16 +520,27 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
   server.registerTool(
     "update_watch",
     {
-      title: "WATCHES — Pause or resume a watch",
+      title: "WATCHES — Pause, resume or change a watch's instructions",
       description:
-        "Pause or resume one of your watches. To change what a watch looks for, delete it and create a new one.",
+        "Pause or resume one of your watches, or change its instructions or prefer. A change of instructions or prefer waits for the user's approval in Omnesis; until they approve it, firings and ask_omnesis keep the approved version, and if they keep it, it stays. " +
+        "To change what a watch looks for, delete it and create a new one.",
       inputSchema: updateWatchInputSchema,
       outputSchema: watchViewSchema,
       annotations: writeAnnotations,
     },
-    async ({ watchId: id, paused }) => {
+    async ({ watchId: id, paused, instructions, prefer }) => {
       try {
-        const view = await client.setPaused(id, paused);
+        let view: ConnectionWatchView | null = null;
+        if (instructions !== undefined || prefer !== undefined) {
+          view = await client.changeInstructions(id, {
+            ...(instructions === undefined
+              ? {}
+              : { instructions: instructions === null ? null : instructions.trim() }),
+            ...(prefer === undefined ? {} : { prefer }),
+          });
+        }
+        if (paused !== undefined) view = await client.setPaused(id, paused);
+        if (view === null) throw new McpWatchToolError("Pass paused, instructions or prefer.");
         return {
           content: [{ type: "text" as const, text: describe(view) }],
           structuredContent: view,

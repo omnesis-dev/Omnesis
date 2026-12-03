@@ -104,8 +104,8 @@ export function claudeTaskFiringText(firing: ClaudeTaskFiring): string {
     `Firing: ${firing.firingId}`,
     "",
     "This message carries identifiers only. To learn what the watch saw, call the Omnesis " +
-      `connector's ask_omnesis tool with firingId "${firing.firingId}" and your question, ` +
-      "then act on the answer as the purpose says.",
+      `connector's ask_omnesis tool with firingId "${firing.firingId}" and your question. ` +
+      "Its answer also carries the watch's instructions, which the user approved: act on the answer as they say, or as the purpose says when there are none.",
   ].join("\n");
 }
 

@@ -89,6 +89,30 @@ export async function notifyWatchWithoutRoute(
 }
 
 /**
+ * Tells the owner an agent asked to change what one of its watches does when
+ * it fires. Names the watch only; the change is read and decided on the
+ * watch's page, and the approved instructions keep serving until then. A
+ * newer change of the same watch replaces the notice.
+ */
+export async function notifyWatchInstructionsChange(
+  publisher: NotificationPublisher,
+  change: { watchId: string; changeId: string },
+): Promise<void> {
+  const { watchId } = change;
+  await publisher.publish(
+    {
+      kind: "watch",
+      title: "An agent asks to change a watch's instructions",
+      body: "It wants to change what it does when the watch fires. Open the watch to approve the change or keep the current instructions.",
+      data: { watchId },
+      collapseId: `watch-instructions:${watchId}`,
+    },
+    undefined,
+    { idempotencyKey: `watch-instructions:${change.changeId}` },
+  );
+}
+
+/**
  * Tells the owner a watch's own hook has failed for a whole day and is no
  * longer tried. Names the watch only; the firings wait for the owner to fix
  * the hook or remove it.

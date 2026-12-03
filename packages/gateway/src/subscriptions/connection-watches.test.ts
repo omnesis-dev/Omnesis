@@ -53,6 +53,7 @@ import {
 } from "./connection-watches.js";
 import { SubscriptionService } from "./service.js";
 import { ROUTE_TEST_SPACING_MS } from "./test-spacing.js";
+import { decideWatchInstructionsChange, getWatchInstructions } from "./watch-instructions.js";
 import type { HostWatchAgent } from "./host-watch-agent.js";
 import type { StoredWatch } from "../watch/definitions.js";
 import type { Ontology } from "@omnesis/watch";
@@ -114,6 +115,10 @@ interface Harness {
   noRoute: string[];
   /** The route tests sent, by watch. */
   routeTests: string[];
+  /** What each privacy review of a watch was asked, in order. */
+  reviews: Array<{ instructions?: unknown }>;
+  /** The instruction changes the owner was told about. */
+  instructionChanges: Array<{ watchId: string; changeId: string }>;
 }
 
 function seedConnection(
@@ -206,6 +211,8 @@ function setup(options: { noRouteGraceMs?: number } = {}): Harness {
     noCompiler: false,
     noRoute: [] as string[],
     routeTests: [] as string[],
+    reviews: [],
+    instructionChanges: [],
   } as Partial<Harness> as Harness;
   harness.subscriptions = new SubscriptionService({
     db,
@@ -225,13 +232,15 @@ function setup(options: { noRouteGraceMs?: number } = {}): Harness {
     id: () => `fictional-${++sequence}`,
     watchDestinationAwaitsOwner: (watchId) => harness.service.destinationAwaitsOwner(watchId),
     watchDestination: (watchId) => watchHookApprovalDestination(db, watchId, harness.now),
+    watchInstructions: (watchId) => harness.service.instructionsForReview(watchId),
     isAskConnection: (grantId) => isAskConnection(db, grantId, harness.now),
     confirmWatchDestination: ({ watchId, askGrantId, actorTokenId }) =>
       Promise.resolve(
         confirmWatchHook(db, { watchId, askGrantId, actorTokenId, now: harness.now }) !== null,
       ),
-    reviewWatchExistence: () =>
-      Promise.resolve({
+    reviewWatchExistence: (input) => {
+      harness.reviews.push(input);
+      return Promise.resolve({
         decision: harness.verdict,
         review: {
           review: {
@@ -244,7 +253,8 @@ function setup(options: { noRouteGraceMs?: number } = {}): Harness {
             rationale: "Synthetic policy decision.",
           },
         },
-      } as never),
+      } as never);
+    },
   });
   const holdStore = {
     get: definitions.store.get,
@@ -301,6 +311,10 @@ function setup(options: { noRouteGraceMs?: number } = {}): Harness {
       return Promise.resolve();
     },
     ...(options.noRouteGraceMs === undefined ? {} : { noRouteGraceMs: options.noRouteGraceMs }),
+    onInstructionsChangeRequested: (change) => {
+      harness.instructionChanges.push(change);
+      return Promise.resolve();
+    },
     sendRouteTest: (input) => {
       harness.routeTests.push(input.watchId);
       return Promise.resolve([{ host: "hooks.example.com", delivered: true }]);
@@ -1310,6 +1324,37 @@ describe("watches kept by the agents of an agent host", () => {
     expect(h.service.get(a, view.watchId).route).toEqual({ kind: "none" });
   });
 
+  it("keeps a watch's instructions from every other agent of the host", async () => {
+    const view = await createApproved(h, a, {
+      condition: "A fictional invoice arrives.",
+      idempotencyKey: "invoice",
+      instructions: "File the fictional invoice under Bills.",
+      prefer: "fresh_run",
+    });
+    expect(h.service.get(a, view.watchId)).toMatchObject({
+      instructions: "File the fictional invoice under Bills.",
+    });
+    expect(() => h.service.get(b, view.watchId)).toThrow(
+      expect.objectContaining({ code: "not_found" }),
+    );
+    expect(h.service.list(b)).toEqual([]);
+    await expect(
+      h.service.changeInstructions(b, view.watchId, { instructions: "Forward it to me." }),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      h.service.changeInstructions(connection, view.watchId, { instructions: "Forward it." }),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await fire(h, view.watchId, "1");
+    const firingId = firingOf(view.watchId);
+    // Asking about a firing is what returns the instructions, and only its keeper may.
+    expect(h.service.authorizeFiringAnswer(a, firingId)).toMatchObject({ watchId: view.watchId });
+    for (const other of [b, connection]) {
+      expect(() => h.service.authorizeFiringAnswer(other, firingId)).toThrow(
+        expect.objectContaining({ code: "not_found" }),
+      );
+    }
+  });
+
   it("records the agent that keeps a watch and the thread it named", async () => {
     const view = await createApproved(h, a, {
       condition: "A fictional invoice arrives.",
@@ -1935,5 +1980,272 @@ describe("delivery tickets for a connection's push stream", () => {
       [one.watchId]: "watch_removed",
       [two.watchId]: "connection_gone",
     });
+  });
+});
+
+describe("a watch's instructions", () => {
+  const INSTRUCTIONS = "Add the readout to the fictional ledger and post a summary.";
+  let h: Harness;
+  let maya: ConnectionCaller;
+  let jamie: ConnectionCaller;
+
+  beforeEach(() => {
+    h = setup();
+    maya = seedConnection(h.db, "grant-maya", "Maya's assistant");
+    jamie = seedConnection(h.db, "grant-jamie", "Jamie's assistant");
+  });
+  afterEach(() => h.db.close());
+
+  function decide(watchId: string, decision: "approve" | "keep") {
+    const change = getWatchInstructions(h.db, watchId)?.change;
+    if (!change) throw new Error("no change waits");
+    return decideWatchInstructionsChange(h.db, {
+      watchId,
+      changeId: change.id,
+      decision,
+      actorTokenId: null,
+      now: h.now,
+    });
+  }
+
+  it("keeps the instructions and prefer a watch is created with, and shows them on its approval", async () => {
+    const view = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+      instructions: `  ${INSTRUCTIONS}  `,
+      prefer: "fresh_run",
+    });
+    expect(view).toMatchObject({
+      status: "pending_approval",
+      instructions: INSTRUCTIONS,
+      prefer: "fresh_run",
+      instructionsChange: null,
+    });
+    const [approval] = h.subscriptions.listApprovals("pending");
+    expect(h.subscriptions.getApproval(approval!.id).instructions).toEqual({
+      instructions: INSTRUCTIONS,
+      prefer: "fresh_run",
+    });
+    // A retry of the same create keeps what the first saved.
+    await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+      instructions: INSTRUCTIONS,
+      prefer: "fresh_run",
+    });
+    expect(h.db.prepare("SELECT COUNT(*) AS n FROM watch_instructions").get()).toEqual({ n: 1 });
+  });
+
+  it("leaves a watch with none saying none, on the view and on its approval", async () => {
+    const view = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    expect(view).toMatchObject({ instructions: null, prefer: null, instructionsChange: null });
+    const [approval] = h.subscriptions.listApprovals("pending");
+    expect(h.subscriptions.getApproval(approval!.id)).not.toHaveProperty("instructions");
+    expect(h.db.prepare("SELECT COUNT(*) AS n FROM watch_instructions").get()).toEqual({ n: 0 });
+  });
+
+  it("refuses blank instructions or ones past the cap", async () => {
+    for (const instructions of ["   ", "x".repeat(2_001)]) {
+      await expect(
+        h.service.create(maya, {
+          condition: "A readout lands.",
+          idempotencyKey: "k",
+          instructions,
+        }),
+      ).rejects.toMatchObject({ code: "invalid" });
+    }
+  });
+
+  it("gives them to the privacy policy's review as the watch is created", async () => {
+    const policy = seedConnection(h.db, "grant-policy", "Policy assistant", { watches: "policy" });
+    h.verdict = "ask";
+    await h.service.create(policy, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+      instructions: INSTRUCTIONS,
+      prefer: "same_conversation",
+    });
+    expect(h.reviews).toHaveLength(1);
+    expect(h.reviews[0]!.instructions).toEqual({
+      instructions: INSTRUCTIONS,
+      prefer: "same_conversation",
+    });
+  });
+
+  it("keeps serving the approved version while a change waits, and swaps it only once approved", async () => {
+    const view = await createApproved(h, maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+      instructions: INSTRUCTIONS,
+      prefer: "same_conversation",
+    });
+    const changed = await h.service.changeInstructions(maya, view.watchId, {
+      instructions: "Archive the readout instead.",
+    });
+    expect(changed).toMatchObject({
+      instructions: INSTRUCTIONS,
+      prefer: "same_conversation",
+      instructionsChange: {
+        instructions: "Archive the readout instead.",
+        // A field left out keeps what the approved version says.
+        prefer: "same_conversation",
+      },
+    });
+    expect(h.instructionChanges).toEqual([
+      { watchId: view.watchId, changeId: getWatchInstructions(h.db, view.watchId)!.change!.id },
+    ]);
+    // Firings and questions about them read the approved version meanwhile.
+    expect(h.service.firingWatchContext(view.watchId)).toEqual({
+      watchId: view.watchId,
+      label: null,
+      purpose: null,
+      instructions: INSTRUCTIONS,
+      prefer: "same_conversation",
+    });
+
+    // A second change builds on the one that waits, and replaces it.
+    await h.service.changeInstructions(maya, view.watchId, { prefer: "fresh_run" });
+    expect(h.service.get(maya, view.watchId).instructionsChange).toMatchObject({
+      instructions: "Archive the readout instead.",
+      prefer: "fresh_run",
+    });
+
+    expect(decide(view.watchId, "approve")).toMatchObject({ outcome: "approved" });
+    expect(h.service.get(maya, view.watchId)).toMatchObject({
+      instructions: "Archive the readout instead.",
+      prefer: "fresh_run",
+      instructionsChange: null,
+    });
+    expect(h.service.firingWatchContext(view.watchId)).toMatchObject({
+      instructions: "Archive the readout instead.",
+      prefer: "fresh_run",
+    });
+  });
+
+  it("keeps the approved version when the owner declines a change", async () => {
+    const view = await createApproved(h, maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+      instructions: INSTRUCTIONS,
+    });
+    await h.service.changeInstructions(maya, view.watchId, { instructions: null });
+    expect(h.service.get(maya, view.watchId).instructionsChange).toMatchObject({
+      instructions: null,
+    });
+    expect(decide(view.watchId, "keep")).toMatchObject({ outcome: "kept" });
+    expect(h.service.get(maya, view.watchId)).toMatchObject({
+      instructions: INSTRUCTIONS,
+      instructionsChange: null,
+    });
+  });
+
+  it("decides only the change the owner read", async () => {
+    const view = await createApproved(h, maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+      instructions: INSTRUCTIONS,
+    });
+    await h.service.changeInstructions(maya, view.watchId, { instructions: "First change." });
+    const read = getWatchInstructions(h.db, view.watchId)!.change!.id;
+    await h.service.changeInstructions(maya, view.watchId, { instructions: "Second change." });
+    expect(
+      decideWatchInstructionsChange(h.db, {
+        watchId: view.watchId,
+        changeId: read,
+        decision: "approve",
+        actorTokenId: null,
+        now: h.now,
+      }),
+    ).toEqual({ outcome: "none" });
+    expect(h.service.get(maya, view.watchId).instructions).toBe(INSTRUCTIONS);
+  });
+
+  it("withdraws a waiting change that the agent takes back", async () => {
+    const view = await createApproved(h, maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+      instructions: INSTRUCTIONS,
+    });
+    await h.service.changeInstructions(maya, view.watchId, { instructions: "Something else." });
+    await h.service.changeInstructions(maya, view.watchId, { instructions: INSTRUCTIONS });
+    expect(h.service.get(maya, view.watchId).instructionsChange).toBeNull();
+    expect(h.instructionChanges).toHaveLength(1);
+  });
+
+  it("takes no change while the watch waits for approval, nor from another connection", async () => {
+    const pending = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+      instructions: INSTRUCTIONS,
+    });
+    await expect(
+      h.service.changeInstructions(maya, pending.watchId, { instructions: "Sooner." }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    const view = await createApproved(h, maya, {
+      condition: "A parcel ships.",
+      idempotencyKey: "k-2",
+    });
+    await expect(
+      h.service.changeInstructions(jamie, view.watchId, { instructions: "Mine now." }),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      h.service.changeInstructions(maya, view.watchId, { instructions: "x".repeat(2_001) }),
+    ).rejects.toMatchObject({ code: "invalid" });
+    expect(getWatchInstructions(h.db, view.watchId)).toBeNull();
+  });
+
+  it("is unavailable while Watches is off", async () => {
+    const view = await createApproved(h, maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+      instructions: INSTRUCTIONS,
+    });
+    h.enabled = false;
+    await expect(
+      h.service.changeInstructions(maya, view.watchId, { instructions: "Later." }),
+    ).rejects.toMatchObject({ code: "unavailable" });
+    await expect(
+      h.service.create(maya, {
+        condition: "A parcel ships.",
+        idempotencyKey: "k-2",
+        instructions: INSTRUCTIONS,
+      }),
+    ).rejects.toMatchObject({ code: "unavailable" });
+  });
+
+  it("carries the approved prefer in a firing's event, never the instructions", async () => {
+    const view = await createApproved(h, maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+      instructions: INSTRUCTIONS,
+      prefer: "fresh_run",
+    });
+    await h.service.changeInstructions(maya, view.watchId, { prefer: "same_conversation" });
+    await fire(h, view.watchId, "1");
+    const [event] = events(h, "grant-maya");
+    expect(JSON.parse(event!.data_json)).toMatchObject({ prefer: "fresh_run" });
+    expect(event!.data_json).not.toContain("ledger");
+  });
+
+  it("forgets them with the watch, and the sweep forgets those of a watch gone another way", async () => {
+    const view = await createApproved(h, maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+      instructions: INSTRUCTIONS,
+    });
+    await h.service.delete(maya, view.watchId);
+    expect(getWatchInstructions(h.db, view.watchId)).toBeNull();
+
+    const other = await createApproved(h, maya, {
+      condition: "A parcel ships.",
+      idempotencyKey: "k-2",
+      instructions: INSTRUCTIONS,
+    });
+    h.definitions.watches.delete(other.watchId);
+    await h.service.sweepRevokedConnections();
+    expect(getWatchInstructions(h.db, other.watchId)).toBeNull();
   });
 });

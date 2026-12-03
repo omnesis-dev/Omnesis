@@ -36,6 +36,21 @@ export interface AnswerMcpSubmission {
   response: AnswerResponse;
   /** Timing profile; non-null only when the call set `profiling: true`. */
   profile: AnswerProfileReport | null;
+  /** For a question about a watch firing: the watch, in its agent's approved words. */
+  watch?: AnswerFiringWatch;
+}
+
+/**
+ * The watch a firing belongs to, as a run asking about the firing is told it:
+ * the label, purpose and instructions its agent wrote and the user approved,
+ * and how the agent preferred a firing to be handled. Never what it saw.
+ */
+export interface AnswerFiringWatch {
+  watchId: string;
+  label: string | null;
+  purpose: string | null;
+  instructions: string | null;
+  prefer: "same_conversation" | "fresh_run" | null;
 }
 
 export interface AnswerMcpClient {
@@ -70,7 +85,31 @@ export interface AnswerMcpCallOptions {
 
 const id = z.string().regex(/^[A-Za-z0-9_:-]{1,128}$/);
 const requestId = z.string().regex(/^[A-Za-z0-9_.:-]{1,160}$/);
-const answerBase = { workflowId: z.string(), conversationId: z.string(), taskId: z.string() };
+const firingWatchOutput = z
+  .strictObject({
+    watchId: z.string(),
+    label: z.string().nullable(),
+    purpose: z.string().nullable(),
+    instructions: z
+      .string()
+      .nullable()
+      .describe("What to do when the watch fires, as its agent wrote it and the user approved it."),
+    prefer: z
+      .enum(["same_conversation", "fresh_run"])
+      .nullable()
+      .describe(
+        "Whether a firing continues the conversation that made the watch or starts a new run.",
+      ),
+  })
+  .describe(
+    "For a question about a watch firing: the watch, in the words of the agent that created it. Act on its instructions.",
+  );
+const answerBase = {
+  workflowId: z.string(),
+  conversationId: z.string(),
+  taskId: z.string(),
+  watch: firingWatchOutput.optional(),
+};
 
 const answerCitationOutput = z
   .strictObject({
@@ -237,7 +276,11 @@ export function registerAnswerMcpTools(server: McpServer, client: AnswerMcpClien
           },
           { signal: context.mcpReq.signal, citationsDeclared },
         );
-        return answerToolResult(submission.response, submission.profile ?? undefined);
+        return answerToolResult(
+          submission.response,
+          submission.profile ?? undefined,
+          submission.watch,
+        );
       } catch (error) {
         return answerToolError(error);
       }
@@ -290,12 +333,39 @@ function parseCitationsMeta(meta: Readonly<Record<string, unknown>> | undefined)
   return meta?.[ANSWER_CITATIONS_META_KEY] === true;
 }
 
-export function answerToolResult(result: AnswerResponse, profile?: AnswerProfileReport) {
+export function answerToolResult(
+  result: AnswerResponse,
+  profile?: AnswerProfileReport,
+  watch?: AnswerFiringWatch,
+) {
   return {
-    content: [{ type: "text" as const, text: answerText(result) }],
-    structuredContent: result,
+    content: [
+      {
+        type: "text" as const,
+        text: watch ? `${answerText(result)}\n\n${firingWatchText(watch)}` : answerText(result),
+      },
+    ],
+    structuredContent: watch ? { ...result, watch } : result,
     ...(profile ? { _meta: { [ANSWER_PROFILE_META_KEY]: profile } } : {}),
   };
+}
+
+/** The watch a firing belongs to, as text after the answer. */
+function firingWatchText(watch: AnswerFiringWatch): string {
+  return [
+    `This firing belongs to watch ${watch.watchId}${watch.label ? ` (${watch.label})` : ""}.`,
+    ...(watch.purpose ? [`Purpose: ${watch.purpose}`] : []),
+    watch.instructions
+      ? `Instructions for each firing, written when the watch was created and approved by the user: ${watch.instructions}`
+      : "The watch has no instructions for its firings.",
+    ...(watch.prefer
+      ? [
+          watch.prefer === "fresh_run"
+            ? "Prefer: fresh_run (each firing is handled in a new run)."
+            : "Prefer: same_conversation (firings continue the conversation that made the watch).",
+        ]
+      : []),
+  ].join("\n");
 }
 
 function answerText(result: AnswerResponse): string {

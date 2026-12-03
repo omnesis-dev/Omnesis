@@ -52,6 +52,15 @@ import {
 } from "./connection-firing-authority.js";
 import { getSubscriptionCompiledPlan, subscriptionOwnerIdForGrant } from "./store-queries.js";
 import { isWatchV2Plan } from "./watch-v2-plan.js";
+import {
+  getWatchInstructions,
+  hasWatchInstructions,
+  MAX_WATCH_INSTRUCTIONS_CHARS,
+  watchesWithInstructions,
+  type WatchInstructionsState,
+  type WatchInstructionsVersion,
+  type WatchPrefer,
+} from "./watch-instructions.js";
 import { SubscriptionServiceError } from "./service.js";
 import type { SubscriptionService, ConnectionSubscriptionCaller } from "./service.js";
 import type { AuthorWatchRequest, AuthorWatchResult } from "../watch/authoring.js";
@@ -142,6 +151,35 @@ export interface ConnectionWatchView {
   heldReason?: string;
   /** The thread the agent named when it asked, carried in every firing. */
   thread: string | null;
+  /** What the agent said to do when the watch fires, as approved. */
+  instructions: string | null;
+  /** Whether a firing should continue the conversation that made the watch or start fresh. */
+  prefer: WatchPrefer | null;
+  /** A change of the two above the agent asked for, waiting for the user. */
+  instructionsChange: {
+    instructions: string | null;
+    prefer: WatchPrefer | null;
+    requestedAt: string;
+  } | null;
+}
+
+/**
+ * What a run woken by one of a watch's firings is told about the watch when
+ * it asks about the firing: its own words, never what it saw.
+ */
+export interface FiringWatchContext {
+  watchId: string;
+  label: string | null;
+  purpose: string | null;
+  /** The approved instructions; a change still waiting for the user is not here. */
+  instructions: string | null;
+  prefer: WatchPrefer | null;
+}
+
+/** A change to a watch's instructions: a field left out keeps its value, null clears it. */
+export interface WatchInstructionsPatch {
+  instructions?: string | null;
+  prefer?: WatchPrefer | null;
 }
 
 export type ConnectionWatchErrorCode =
@@ -190,6 +228,9 @@ export interface ConnectionWatchServiceDeps {
     | "retireConnectionSubscriptions"
     | "finalizeConnectionFiringAnswerEgress"
     | "proposeWatchHook"
+    | "saveWatchInstructions"
+    | "requestWatchInstructionsChange"
+    | "removeWatchInstructions"
     | "removeWatchHook"
     | "issueMcpEventTicket"
     | "revokeMcpEventTickets"
@@ -226,6 +267,11 @@ export interface ConnectionWatchServiceDeps {
   readonly onCreatedWithoutRoute?: (watchId: string) => Promise<void>;
   /** How long a watch whose ticket follows may wait for a route; {@link NO_ROUTE_GRACE_MS} by default. */
   readonly noRouteGraceMs?: number;
+  /** Tell the owner an agent asked to change what one of its watches does when it fires. */
+  readonly onInstructionsChangeRequested?: (change: {
+    watchId: string;
+    changeId: string;
+  }) => Promise<void>;
   /** Whether Watches is enabled in Omnesis Lab. */
   readonly enabled: () => boolean;
   /**
@@ -288,6 +334,10 @@ export interface ConnectionWatchCreateInput {
   thread?: string;
   /** A Claude scheduled task to deliver to, which the owner confirms. */
   deliverTo?: ClaudeTaskDestination;
+  /** What to do when the watch fires, approved with the watch. */
+  instructions?: string;
+  /** How a run woken by a firing should start, approved with the watch. */
+  prefer?: WatchPrefer;
   /**
    * The client's plugin asks for a delivery ticket right after the watch is
    * made, so a watch without a route is reported to the owner only if it
@@ -362,6 +412,12 @@ export class ConnectionWatchService {
    * the watch, and it must already wait for the owner then.
    */
   private readonly destinationsCompiling = new Set<string>();
+  /**
+   * The instructions of creates while they compile, by request key. The
+   * watch's record is reviewed before the instructions can be stored against
+   * the watch, and the review reads them.
+   */
+  private readonly instructionsCompiling = new Map<string, WatchInstructionsVersion>();
 
   constructor(private readonly deps: ConnectionWatchServiceDeps) {
     this.now = deps.now ?? Date.now;
@@ -398,11 +454,21 @@ export class ConnectionWatchService {
     // A retry under a new requestId joins the compile of the same condition
     // only when it names the same destination; a different task is a
     // different request.
+    // The same holds for different instructions.
     const destination =
-      input.deliverTo === undefined
+      input.deliverTo === undefined &&
+      input.instructions === undefined &&
+      input.prefer === undefined
         ? ""
         : createHash("sha256")
-            .update(`${input.deliverTo.url}\u0000${input.deliverTo.token}`)
+            .update(
+              JSON.stringify([
+                input.deliverTo?.url ?? null,
+                input.deliverTo?.token ?? null,
+                input.instructions?.trim() ?? null,
+                input.prefer ?? null,
+              ]),
+            )
             .digest("hex");
     const conditionKey = `${scope}\u0000${input.condition.trim().toLowerCase()}\u0000${destination}`;
     let entry =
@@ -501,6 +567,7 @@ export class ConnectionWatchService {
     label: string | undefined;
     purpose: string | undefined;
     thread: string | undefined;
+    version: WatchInstructionsVersion;
   } {
     const keeper = keeperOfCaller(caller);
     const condition = input.condition.trim();
@@ -552,7 +619,11 @@ export class ConnectionWatchService {
         );
       }
     }
-    return { keeper, condition, label, purpose, thread };
+    const version: WatchInstructionsVersion = {
+      instructions: validInstructions(input.instructions),
+      prefer: input.prefer ?? null,
+    };
+    return { keeper, condition, label, purpose, thread, version };
   }
 
   async create(
@@ -560,7 +631,10 @@ export class ConnectionWatchService {
     input: ConnectionWatchCreateInput,
   ): Promise<ConnectionWatchView> {
     this.requireAvailable(caller);
-    const { keeper, condition, label, purpose, thread } = this.validateCreate(caller, input);
+    const { keeper, condition, label, purpose, thread, version } = this.validateCreate(
+      caller,
+      input,
+    );
     const deliverTo = input.deliverTo;
     // Scoped to the keeper, because the key is a name the client chose and two
     // connections, or two agents of one host, can choose the same one.
@@ -583,6 +657,7 @@ export class ConnectionWatchService {
       this.creating.set(caller.grantId, inFlight + 1);
     }
     if (deliverTo !== undefined) this.destinationsCompiling.add(requestKey);
+    if (hasWatchInstructions(version)) this.instructionsCompiling.set(requestKey, version);
     let result: AuthorWatchResult | undefined;
     try {
       result = await this.deps.authorWatch({
@@ -611,10 +686,22 @@ export class ConnectionWatchService {
       ) {
         await this.proposeDestination(keeper.grantId, result.watch.id, deliverTo, purpose);
       }
+      if (
+        hasWatchInstructions(version) &&
+        (result.status === "installed" || result.status === "unarmed")
+      ) {
+        await this.deps.writeGate.saveWatchInstructions({
+          grantId: keeper.grantId,
+          watchId: result.watch.id,
+          version,
+          now: this.now(),
+        });
+      }
     } finally {
       // Settled either way: a compile that timed out installed nothing, and a
-      // retry carries its destination again.
+      // retry carries its destination and instructions again.
       this.destinationsCompiling.delete(requestKey);
+      this.instructionsCompiling.delete(requestKey);
       if (retried === null) {
         const left = (this.creating.get(caller.grantId) ?? 1) - 1;
         if (left > 0) this.creating.set(caller.grantId, left);
@@ -742,6 +829,7 @@ export class ConnectionWatchService {
         fired.get(watch.id),
         this.routeOf(keeper, watch.id),
         getWatchHook(this.deps.db, watch.id, this.now()),
+        getWatchInstructions(this.deps.db, watch.id),
       ),
     );
   }
@@ -833,6 +921,109 @@ export class ConnectionWatchService {
   }
 
   /**
+   * Ask the user to change what one of this caller's watches does when it
+   * fires. Fields left out keep what the latest version says — the change
+   * already waiting, or else the approved one — and null clears one.
+   *
+   * Only an approved watch takes a change: one still waiting for approval is
+   * reviewed with the instructions it was asked with. The change waits for
+   * the user, and the approved version keeps serving firings until they
+   * decide; a change that says what the approved version says withdraws one
+   * that waited.
+   */
+  async changeInstructions(
+    caller: ConnectionCaller,
+    watchId: string,
+    patch: WatchInstructionsPatch,
+  ): Promise<ConnectionWatchView> {
+    this.requireAvailable(caller);
+    const keeper = keeperOfCaller(caller);
+    const watch = this.owned(keeper, watchId);
+    const record = this.records(keeper).get(watchId);
+    if (record === undefined || (record.status !== "active" && record.status !== "paused")) {
+      throw new ConnectionWatchError(
+        "conflict",
+        record?.status === "pending_approval"
+          ? "This watch still waits for the user's approval. Change its instructions once it is approved."
+          : "Only an approved watch can have its instructions changed.",
+      );
+    }
+    const state = getWatchInstructions(this.deps.db, watchId);
+    const base = state?.change ?? state?.current ?? { instructions: null, prefer: null };
+    const version: WatchInstructionsVersion = {
+      instructions:
+        patch.instructions === undefined
+          ? base.instructions
+          : validInstructions(patch.instructions),
+      prefer: patch.prefer === undefined ? base.prefer : patch.prefer,
+    };
+    const result = await this.deps.writeGate.requestWatchInstructionsChange({
+      grantId: keeper.grantId,
+      watchId,
+      version,
+      now: this.now(),
+    });
+    const change = result.outcome === "requested" ? result.state.change : null;
+    if (change !== null) {
+      log.info(`Watch ${watchId} has an instructions change waiting for the owner`);
+      const notify = this.deps.onInstructionsChangeRequested;
+      notify?.({ watchId, changeId: change.id }).catch((error: unknown) => {
+        log.warn(
+          `Could not tell the owner that watch ${watchId} asks to change its instructions: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+    }
+    return this.viewOne(keeper, watch);
+  }
+
+  /**
+   * The instructions the privacy policy and the owner review with a watch's
+   * record: those stored for the watch, or those of the create still
+   * compiling it. Null when it has none. A reader.
+   */
+  instructionsForReview(watchId: string): WatchInstructionsVersion | null {
+    const stored = getWatchInstructions(this.deps.db, watchId);
+    if (stored) return hasWatchInstructions(stored.current) ? stored.current : null;
+    const requestKey = this.deps.definitions.get(watchId)?.requestKey;
+    return requestKey ? (this.instructionsCompiling.get(requestKey) ?? null) : null;
+  }
+
+  /**
+   * What a caller already allowed to ask about one of a watch's firings is
+   * told about the watch: its label and purpose, and the approved
+   * instructions and preference. The firing's authority decides who may ask;
+   * this only reads. Null for a watch no connection keeps.
+   */
+  firingWatchContext(watchId: string): FiringWatchContext | null {
+    const watch = this.deps.definitions.get(watchId);
+    const declared = watch ? wakeDelivery(watch.dsl) : null;
+    if (declared?.kind !== "connection") return null;
+    const current = getWatchInstructions(this.deps.db, watchId)?.current;
+    return {
+      watchId,
+      label: declared.label,
+      purpose: declared.purpose,
+      instructions: current?.instructions ?? null,
+      prefer: current?.prefer ?? null,
+    };
+  }
+
+  /**
+   * For the owner's watch page: a connection's watch's instructions, the
+   * approved version and a change that waits. Null for a watch no connection
+   * keeps; a state with nothing in it for one that has no instructions.
+   */
+  ownerInstructions(watchId: string): WatchInstructionsState | null {
+    if (this.keeperOf(watchId) === null) return null;
+    return (
+      getWatchInstructions(this.deps.db, watchId) ?? {
+        current: { instructions: null, prefer: null },
+        change: null,
+      }
+    );
+  }
+
+  /**
    * Whether this keeper keeps a watch that has not ended: what a delivery
    * ticket for it, and a push stream narrowed to it, rest on. A reader.
    */
@@ -911,6 +1102,7 @@ export class ConnectionWatchService {
       reason,
       now: this.now(),
     });
+    await this.deps.writeGate.removeWatchInstructions({ watchId });
   }
 
   /**
@@ -1160,11 +1352,13 @@ export class ConnectionWatchService {
     }
     const orphanedHooks = await this.retireOrphanedHooks(now);
     const endedTickets = await this.retireEndedTickets(now);
+    const orphanedInstructions = await this.forgetOrphanedInstructions();
     const retired =
       result.revokedSubscriptionIds.length +
       result.terminatedEndpoints +
       orphanedHooks +
-      endedTickets;
+      endedTickets +
+      orphanedInstructions;
     if (retired > 0 || removals.size > 0 || holds.length > 0 || resumed > 0) {
       log.info(
         `retired ${result.revokedSubscriptionIds.length} record(s), ${result.terminatedEndpoints} event endpoint(s) and ${removals.size} watch(es) of connections that are gone; held ${holds.length} and resumed ${resumed} watch(es) of connections whose watches were turned off or on`,
@@ -1218,6 +1412,20 @@ export class ConnectionWatchService {
       ) {
         removed += 1;
       }
+    }
+    return removed;
+  }
+
+  /**
+   * Forget the instructions of watches that are gone, whichever path removed
+   * them, so an agent's text is not kept for a watch that no longer fires.
+   * Returns how many it forgot.
+   */
+  private async forgetOrphanedInstructions(): Promise<number> {
+    let removed = 0;
+    for (const watchId of watchesWithInstructions(this.deps.db)) {
+      if (this.deps.definitions.get(watchId)) continue;
+      if (await this.deps.writeGate.removeWatchInstructions({ watchId })) removed += 1;
     }
     return removed;
   }
@@ -1319,6 +1527,7 @@ export class ConnectionWatchService {
       this.firingStats(keeper.grantId, watch.id).get(watch.id),
       this.routeOf(keeper, watch.id),
       getWatchHook(this.deps.db, watch.id, this.now()),
+      getWatchInstructions(this.deps.db, watch.id),
     );
   }
 
@@ -1469,8 +1678,10 @@ function view(
   fired: FiringStats | undefined,
   route: WatchRoute,
   hook: WatchHook | null,
+  instructions: WatchInstructionsState | null,
 ): ConnectionWatchView {
   const declared = wakeDelivery(watch.dsl);
+  const change = instructions?.change ?? null;
   return {
     watchId: watch.id,
     condition: requestOf(watch) ?? watch.name,
@@ -1486,7 +1697,33 @@ function view(
         ? { kind: "claude_task", triggerId: hook.triggerId, confirmed: !hook.awaitingOwner }
         : null,
     thread: declared?.kind === "connection" ? declared.thread : null,
+    instructions: instructions?.current.instructions ?? null,
+    prefer: instructions?.current.prefer ?? null,
+    instructionsChange:
+      change === null
+        ? null
+        : {
+            instructions: change.instructions,
+            prefer: change.prefer,
+            requestedAt: new Date(change.requestedAt).toISOString(),
+          },
   };
+}
+
+/**
+ * Instructions as given, trimmed; null when none were given. Blank or longer
+ * than {@link MAX_WATCH_INSTRUCTIONS_CHARS} is refused.
+ */
+function validInstructions(value: string | null | undefined): string | null {
+  if (value === undefined || value === null) return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_WATCH_INSTRUCTIONS_CHARS) {
+    throw new ConnectionWatchError(
+      "invalid",
+      `Instructions are 1 to ${MAX_WATCH_INSTRUCTIONS_CHARS} characters.`,
+    );
+  }
+  return trimmed;
 }
 
 /**

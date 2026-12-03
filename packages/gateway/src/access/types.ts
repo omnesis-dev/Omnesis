@@ -119,6 +119,8 @@ export interface McpToolInvocationSubject {
   allWatches?: boolean;
   /** What `update_watch` asked for. */
   paused?: boolean;
+  /** `update_watch` asked the user to change the watch's instructions. */
+  instructionsChange?: boolean;
   /** `create_watch` answered while the compile was still running. */
   compiling?: boolean;
 }

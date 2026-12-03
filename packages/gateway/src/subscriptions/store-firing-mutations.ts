@@ -29,6 +29,7 @@ import {
 import { connectionWatchReceivers } from "./watch-route.js";
 import { isWatchV2Plan } from "./watch-v2-plan.js";
 import { stampFiringRoute } from "./store-firing-delivery.js";
+import { watchPreferOf } from "./watch-instructions.js";
 import type { Db } from "../data/types.js";
 import type { PrivacyCumulativeCategory } from "@omnesis/types/privacy";
 import type { FireSubscriptionMutation, FireSubscriptionMutationResult } from "./store-types.js";
@@ -380,6 +381,9 @@ function writeConnectionEvent(
   },
 ): string {
   const eventId = watchFiredEventId(input.firingId);
+  // The approved preference rides along so a route or plugin can honour it;
+  // the instructions themselves are only ever answered to ask_omnesis.
+  const prefer = watchPreferOf(db, input.watchId);
   const data = {
     watchId: input.watchId,
     firingId: input.firingId,
@@ -387,6 +391,7 @@ function writeConnectionEvent(
     condition: input.condition,
     label: input.label,
     matchCount: input.matchCount,
+    ...(prefer === null ? {} : { prefer }),
     ...(input.agent
       ? { person: input.agent.person, agent: input.agent.agent, thread: input.thread }
       : {}),

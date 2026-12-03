@@ -84,6 +84,9 @@ function callAction(item) {
       if (ok && subject.compiling) return "asked for a watch, which was still compiling";
       return name ? `${ok ? "created" : "tried to create"} a watch: ${name}` : null;
     case "update_watch":
+      if (subject.instructionsChange) {
+        return `${ok ? "asked" : "tried to ask"} to change what ${name ?? "a watch"} does when it fires`;
+      }
       if (subject.paused === undefined) return null;
       return `${ok ? "" : "tried to "}${subject.paused ? "pause" : "resume"}${ok ? "d" : ""} ${name ?? "a watch"}`;
     case "get_watch":

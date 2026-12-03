@@ -701,7 +701,10 @@ function createUnifiedHandler(
             ...(citations ? { includeCitations: true } : {}),
           },
         );
-        return { response: egress.response, profile };
+        // Read once the firing's authority admitted this caller, which is
+        // what decides who may read a watch's instructions.
+        const watch = service.firingWatchContext(authority.watchId);
+        return { response: egress.response, profile, ...(watch ? { watch } : {}) };
       };
 
       if (answerAvailable && answerService) {
@@ -906,6 +909,8 @@ function createUnifiedHandler(
                   ...(input.purpose ? { purpose: input.purpose } : {}),
                   ...(input.thread ? { thread: input.thread } : {}),
                   ...(input.deliverTo ? { deliverTo: input.deliverTo } : {}),
+                  ...(input.instructions ? { instructions: input.instructions } : {}),
+                  ...(input.prefer ? { prefer: input.prefer } : {}),
                   ...(deliveryTickets ? { ticketFollows: true } : {}),
                   idempotencyKey: input.requestId,
                 }),
@@ -934,6 +939,12 @@ function createUnifiedHandler(
               "update_watch",
               () => watchService.setPaused(connectionCaller, watchId, paused),
               () => ({ watchId, paused }),
+            ),
+          changeInstructions: (watchId, patch) =>
+            watchCall(
+              "update_watch",
+              () => watchService.changeInstructions(connectionCaller, watchId, patch),
+              () => ({ watchId, instructionsChange: true }),
             ),
           delete: (watchId) =>
             watchCall(

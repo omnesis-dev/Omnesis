@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createWatchInputSchema,
+  updateWatchInputSchema,
   McpWatchToolError,
   registerWatchMcpTools,
   type McpWatchClient,
@@ -78,6 +79,9 @@ describe("create_watch's deliverTo", () => {
       route: { kind: "none" },
       deliverTo: { kind: "claude_task", triggerId: "trig_01ToolTask", confirmed: false },
       thread: null,
+      instructions: null,
+      prefer: null,
+      instructionsChange: null,
     };
     registerWatchMcpTools(server, {
       create: async (input) => {
@@ -88,6 +92,7 @@ describe("create_watch's deliverTo", () => {
       list: async () => [view],
       get: async () => view,
       setPaused: async () => view,
+      changeInstructions: async () => view,
       delete: async () => {},
     });
     const answer = await handlers.get("create_watch")!({
@@ -143,6 +148,9 @@ describe("get_watch_ticket", () => {
     route: { kind: "none" },
     deliverTo: null,
     thread: null,
+    instructions: null,
+    prefer: null,
+    instructionsChange: null,
   };
 
   function tools(client: Partial<McpWatchClient>) {
@@ -219,5 +227,134 @@ describe("get_watch_ticket", () => {
     const text = JSON.stringify((await handlers.get("create_watch")!(base))["content"]);
     expect(text).toContain("events/subscribe");
     expect(text).not.toContain("plugin");
+  });
+});
+
+describe("a watch's instructions and prefer", () => {
+  const view: ConnectionWatchView = {
+    watchId: "watch-1",
+    condition: base.condition,
+    label: "Invoices",
+    purpose: null,
+    status: "active",
+    createdAt: new Date(0).toISOString(),
+    lastFiredAt: null,
+    firingCount: 0,
+    route: { kind: "none" },
+    deliverTo: null,
+    thread: null,
+    instructions: "File the invoice under Bills and post a summary.",
+    prefer: "fresh_run",
+    instructionsChange: null,
+  };
+
+  function tools(client: Partial<McpWatchClient>) {
+    const handlers = new Map<string, (args: unknown) => Promise<Record<string, unknown>>>();
+    const server = {
+      registerTool: (
+        name: string,
+        _config: unknown,
+        handler: (args: unknown) => Promise<Record<string, unknown>>,
+      ) => handlers.set(name, handler),
+    } as unknown as McpServer;
+    registerWatchMcpTools(server, client as McpWatchClient);
+    return handlers;
+  }
+
+  it("are optional on create_watch, capped, and prefer is one of two values", () => {
+    const parsed = createWatchInputSchema.parse({
+      ...base,
+      instructions: "Draft a reply.",
+      prefer: "same_conversation",
+    });
+    expect(parsed).toMatchObject({ instructions: "Draft a reply.", prefer: "same_conversation" });
+    expect(createWatchInputSchema.parse(base)).not.toHaveProperty("instructions");
+    for (const extra of [
+      { instructions: "" },
+      { instructions: "   " },
+      { instructions: "x".repeat(2_001) },
+      { prefer: "whenever" },
+    ]) {
+      expect(createWatchInputSchema.safeParse({ ...base, ...extra }).success).toBe(false);
+    }
+    expect(
+      createWatchInputSchema.safeParse({ ...base, instructions: "x".repeat(2_000) }).success,
+    ).toBe(true);
+  });
+
+  it("are passed to the gateway trimmed when a watch is created", async () => {
+    const created: Array<Parameters<McpWatchClient["create"]>[0]> = [];
+    const handlers = tools({
+      create: async (input) => {
+        created.push(input);
+        return { status: "ready", watch: view };
+      },
+    });
+    await handlers.get("create_watch")!({
+      ...base,
+      instructions: "  Draft a reply.  ",
+      prefer: "fresh_run",
+    });
+    expect(created[0]).toMatchObject({ instructions: "Draft a reply.", prefer: "fresh_run" });
+  });
+
+  it("update_watch takes paused, instructions or prefer, and needs one of them", () => {
+    expect(updateWatchInputSchema.safeParse({ watchId: "watch-1" }).success).toBe(false);
+    expect(updateWatchInputSchema.safeParse({ watchId: "watch-1", paused: true }).success).toBe(
+      true,
+    );
+    expect(
+      updateWatchInputSchema.safeParse({ watchId: "watch-1", instructions: null }).success,
+    ).toBe(true);
+    expect(
+      updateWatchInputSchema.safeParse({ watchId: "watch-1", prefer: "fresh_run" }).success,
+    ).toBe(true);
+    expect(updateWatchInputSchema.safeParse({ watchId: "watch-1", instructions: "" }).success).toBe(
+      false,
+    );
+  });
+
+  it("update_watch asks for a change and says the approved version keeps serving", async () => {
+    const changes: unknown[] = [];
+    const paused: boolean[] = [];
+    const handlers = tools({
+      changeInstructions: async (_id, patch) => {
+        changes.push(patch);
+        return {
+          ...view,
+          instructionsChange: {
+            instructions: "Archive it.",
+            prefer: "fresh_run",
+            requestedAt: new Date(0).toISOString(),
+          },
+        };
+      },
+      setPaused: async (_id, value) => {
+        paused.push(value);
+        return view;
+      },
+    });
+    const answer = await handlers.get("update_watch")!({
+      watchId: "watch-1",
+      instructions: " Archive it. ",
+    });
+    expect(changes).toEqual([{ instructions: "Archive it." }]);
+    expect(paused).toEqual([]);
+    expect(JSON.stringify(answer["content"])).toContain("waits for the user's approval");
+
+    await handlers.get("update_watch")!({ watchId: "watch-1", instructions: null, paused: true });
+    expect(changes[1]).toEqual({ instructions: null });
+    expect(paused).toEqual([true]);
+  });
+
+  it("are read back by get_watch and list_watches", async () => {
+    const handlers = tools({ get: async () => view, list: async () => [view] });
+    const got = await handlers.get("get_watch")!({ watchId: "watch-1" });
+    expect(got["structuredContent"]).toMatchObject({
+      instructions: view.instructions,
+      prefer: "fresh_run",
+    });
+    const listed = await handlers.get("list_watches")!({});
+    expect(listed["structuredContent"]).toEqual({ watches: [view] });
   });
 });

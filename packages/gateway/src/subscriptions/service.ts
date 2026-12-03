@@ -7,6 +7,7 @@ import {
   type CreateSubscriptionRequest,
   type SubscriptionApprovalDestination,
   type SubscriptionApprovalDetail,
+  type SubscriptionApprovalInstructions,
   type SubscriptionApprovalSummary,
   type SubscriptionDetail,
   type SubscriptionFiringSummary,
@@ -142,6 +143,11 @@ export interface SubscriptionServiceDeps {
   watchDestinationAwaitsOwner?: (watchId: string) => boolean;
   /** The destination an agent supplied for a watch, for its approval to show. */
   watchDestination?: (watchId: string) => SubscriptionApprovalDestination | null;
+  /**
+   * What a connection's watch says to do when it fires, for its approval to
+   * show and its privacy review to read; null when it says nothing.
+   */
+  watchInstructions?: (watchId: string) => SubscriptionApprovalInstructions | null;
   /** Whether a connection may be named as the one allowed to ask about a watch's firings. */
   isAskConnection?: (grantId: string) => boolean;
   /**
@@ -575,9 +581,11 @@ export class SubscriptionService {
     );
     let result: Awaited<ReturnType<WatchExistenceReviewer>>;
     try {
+      const instructions = this.instructionsOf(subscription.id, subscription.revision);
       result = await reviewer({
         condition: subscription.condition,
         interpretation: subscription.interpretation,
+        ...(instructions ? { instructions } : {}),
         categories: subscription.categories,
         expiresAt: subscription.expiresAt,
         policy: policy.policy,
@@ -1205,7 +1213,24 @@ export class SubscriptionService {
       throw new SubscriptionServiceError("not_found", "Watch approval not found.");
     }
     const deliverTo = this.destinationOf(approval);
-    return deliverTo ? { ...approval, deliverTo } : approval;
+    const instructions = this.instructionsOf(approval.subscriptionId, approval.revision);
+    return {
+      ...approval,
+      ...(deliverTo ? { deliverTo } : {}),
+      ...(instructions ? { instructions } : {}),
+    };
+  }
+
+  /** What a connection's watch says to do when it fires, read through its record's plan. */
+  private instructionsOf(
+    subscriptionId: string,
+    revision: number,
+  ): SubscriptionApprovalInstructions | null {
+    if (!this.deps.watchInstructions) return null;
+    const plan = getSubscriptionCompiledPlan(this.deps.db, subscriptionId, revision);
+    return plan !== null && isWatchV2Plan(plan)
+      ? this.deps.watchInstructions(plan.predicate.watchId)
+      : null;
   }
 
   private destinationOf(

@@ -832,8 +832,15 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
         userAgent,
       );
       closeables.push(client, transport);
+      const listed = (await client.listTools()).tools;
       return {
-        tools: (await client.listTools()).tools.map((tool) => tool.name),
+        tools: listed.map((tool) => tool.name),
+        inputProperties: Object.fromEntries(
+          listed.map((tool) => [
+            tool.name,
+            Object.keys((tool.inputSchema as { properties?: object }).properties ?? {}),
+          ]),
+        ),
         capabilities: client.getServerCapabilities() as Record<string, unknown> | undefined,
         instructions: client.getInstructions() ?? "",
       };
@@ -959,6 +966,24 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
         "2025-11-25",
       );
       expect(tools).not.toEqual(expect.arrayContaining(["create_watch"]));
+    });
+
+    it("offers instructions and prefer on create_watch and update_watch only with the Lab feature", async () => {
+      const on = await toolsAndCapabilities(watchesToken, { connectionWatches: anyWatchService });
+      expect(on.inputProperties["create_watch"]).toEqual(
+        expect.arrayContaining(["instructions", "prefer"]),
+      );
+      expect(on.inputProperties["update_watch"]).toEqual(
+        expect.arrayContaining(["paused", "instructions", "prefer"]),
+      );
+      const off = await toolsAndCapabilities(watchesToken, {
+        connectionWatches: anyWatchService,
+        watchesEnabled: false,
+      });
+      for (const properties of Object.values(off.inputProperties)) {
+        expect(properties).not.toContain("instructions");
+        expect(properties).not.toContain("prefer");
+      }
     });
 
     it("offers neither while the Lab feature is off, and says Watches is unavailable", async () => {
@@ -1271,6 +1296,13 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
           response: releasedFiringAnswer,
           responseJson: JSON.stringify(releasedFiringAnswer),
         })),
+        firingWatchContext: vi.fn((watchId: string) => ({
+          watchId,
+          label: "Readout",
+          purpose: "Keep the fictional ledger current.",
+          instructions: "Add the readout to the ledger and post a summary.",
+          prefer: "fresh_run" as const,
+        })),
         ...overrides,
       };
     }
@@ -1303,7 +1335,20 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
         arguments: { question: "What landed?", requestId: "client-key-2", firingId: "sf-mine" },
       });
 
-      expect(first.structuredContent).toMatchObject({ answer: "Fictional firing answer." });
+      expect(first.structuredContent).toMatchObject({
+        answer: "Fictional firing answer.",
+        // The watch's approved words come back with the answer, for a fresh run.
+        watch: {
+          watchId: "watch-fictional",
+          label: "Readout",
+          instructions: "Add the readout to the ledger and post a summary.",
+          prefer: "fresh_run",
+        },
+      });
+      expect(JSON.stringify(first.content)).toContain(
+        "Add the readout to the ledger and post a summary.",
+      );
+      expect(connection.firingWatchContext).toHaveBeenCalledWith("watch-fictional");
       expect(repeat.structuredContent).toMatchObject({ answer: "Fictional firing answer." });
       expect(answerWithProfile).toHaveBeenCalledTimes(2);
       const [request] = answerWithProfile.mock.calls[0] as unknown as [Record<string, unknown>];
@@ -1343,6 +1388,9 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
       expect(result.isError).toBe(true);
       expect(JSON.stringify(result)).toContain('"status":404');
       expect(answerWithProfile).not.toHaveBeenCalled();
+      // A caller the firing's authority refuses never reads the watch's instructions.
+      expect(connection.firingWatchContext).not.toHaveBeenCalled();
+      expect(JSON.stringify(result)).not.toContain("ledger");
     });
 
     it("refuses a workflow or conversation that is not the firing's own", async () => {

@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   FiringFollowUpService,
   notifyWatchHookSuspended,
+  notifyWatchInstructionsChange,
   notifyWatchWithoutRoute,
 } from "./firing-follow-up.js";
 import type { FiringFollowUp } from "./store-firing-delivery.js";
@@ -140,5 +141,24 @@ describe("a watch's hook suspended after a day of failures", () => {
     expect(message).toMatchObject({ kind: "watch", data: { watchId: "watch-1" } });
     expect(targets).toBeUndefined();
     expect(options).toEqual({ idempotencyKey: "watch-hook-suspended:whook_1:1800000000000" });
+  });
+});
+
+describe("an agent asking to change a watch's instructions", () => {
+  it("tells the owner once per change, naming only the watch", async () => {
+    const publish = vi.fn().mockResolvedValue(undefined);
+    await notifyWatchInstructionsChange({ publish } as never, {
+      watchId: "watch-1",
+      changeId: "wic_1",
+    });
+    const [message, targets, options] = publish.mock.calls[0]!;
+    expect(message).toMatchObject({
+      kind: "watch",
+      data: { watchId: "watch-1" },
+      collapseId: "watch-instructions:watch-1",
+    });
+    expect(JSON.stringify(message)).not.toContain("wic_1");
+    expect(targets).toBeUndefined();
+    expect(options).toEqual({ idempotencyKey: "watch-instructions:wic_1" });
   });
 });

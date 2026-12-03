@@ -473,6 +473,14 @@ import {
   type WatchHook,
 } from "./mcp/events/watch-hook.js";
 import {
+  decideWatchInstructionsChange,
+  removeWatchInstructions,
+  requestWatchInstructionsChange,
+  saveWatchInstructions,
+  type DecideWatchInstructionsChangeResult,
+  type RequestWatchInstructionsChangeResult,
+} from "./subscriptions/watch-instructions.js";
+import {
   claimWebhookDeliveries,
   pruneMcpEvents,
   settleWebhookDelivery,
@@ -2193,6 +2201,18 @@ export interface WriteGate extends KnowledgeWriteGate {
   confirmWatchHook(input: Parameters<typeof confirmWatchHook>[1]): Promise<WatchHook | null>;
   /** Remove a watch's own hook; whether there was one. */
   removeWatchHook(input: Parameters<typeof removeWatchHook>[1]): Promise<boolean>;
+  /** Keep the instructions a watch was created with; whether it saved them. */
+  saveWatchInstructions(input: Parameters<typeof saveWatchInstructions>[1]): Promise<boolean>;
+  /** Ask the owner to change a watch's instructions; the current version keeps serving. */
+  requestWatchInstructionsChange(
+    input: Parameters<typeof requestWatchInstructionsChange>[1],
+  ): Promise<RequestWatchInstructionsChangeResult>;
+  /** The owner approves the change that waits, or keeps the current instructions. */
+  decideWatchInstructionsChange(
+    input: Parameters<typeof decideWatchInstructionsChange>[1],
+  ): Promise<DecideWatchInstructionsChangeResult>;
+  /** Forget a watch's instructions; whether it had any. */
+  removeWatchInstructions(input: Parameters<typeof removeWatchInstructions>[1]): Promise<boolean>;
   /** Claim due webhook messages; bounded by `limit`. */
   claimWebhookDeliveries(input: { now: number; limit: number }): Promise<ClaimedWebhookDelivery[]>;
   settleWebhookDelivery(input: {
@@ -3237,6 +3257,10 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     proposeWatchHook: (input) => call("mcpEvents.proposeWatchHook", [input]),
     confirmWatchHook: (input) => call("mcpEvents.confirmWatchHook", [input]),
     removeWatchHook: (input) => call("mcpEvents.removeWatchHook", [input]),
+    saveWatchInstructions: (input) => call("watchInstructions.save", [input]),
+    requestWatchInstructionsChange: (input) => call("watchInstructions.requestChange", [input]),
+    decideWatchInstructionsChange: (input) => call("watchInstructions.decide", [input]),
+    removeWatchInstructions: (input) => call("watchInstructions.remove", [input]),
     claimWebhookDeliveries: (input) => call("mcpEvents.claim", [input]),
     settleWebhookDelivery: (input) => call("mcpEvents.settle", [input]),
     pruneMcpEvents: (input) => call("mcpEvents.prune", [input]),
@@ -4052,6 +4076,10 @@ export function directWriteGate(db: Db): WriteGate {
     proposeWatchHook: async (input) => proposeWatchHook(db, input),
     confirmWatchHook: async (input) => confirmWatchHook(db, input),
     removeWatchHook: async (input) => removeWatchHook(db, input),
+    saveWatchInstructions: async (input) => saveWatchInstructions(db, input),
+    requestWatchInstructionsChange: async (input) => requestWatchInstructionsChange(db, input),
+    decideWatchInstructionsChange: async (input) => decideWatchInstructionsChange(db, input),
+    removeWatchInstructions: async (input) => removeWatchInstructions(db, input),
     claimWebhookDeliveries: async (input) => claimWebhookDeliveries(db, input),
     settleWebhookDelivery: async (input) => settleWebhookDelivery(db, input),
     pruneMcpEvents: async (input) => pruneMcpEvents(db, input),

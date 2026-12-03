@@ -334,6 +334,16 @@ export interface SubscriptionApprovalDestination {
   askConnectionName: string | null;
 }
 
+/**
+ * What a connection's watch says to do when it fires, as its agent wrote it:
+ * the instructions a run woken by a firing reads, and whether a firing should
+ * continue the conversation that made the watch or start a new run.
+ */
+export interface SubscriptionApprovalInstructions {
+  instructions: string | null;
+  prefer: "same_conversation" | "fresh_run" | null;
+}
+
 /** Trusted approval detail. It still omits the private compiled plan. */
 export interface SubscriptionApprovalDetail extends SubscriptionApprovalSummary {
   condition: SubscriptionCondition;
@@ -357,6 +367,11 @@ export interface SubscriptionApprovalDetail extends SubscriptionApprovalSummary 
   privacyReview: PrivacyReviewRecord | null;
   /** Where an agent asked for the watch's firings to go, when it named a destination. */
   deliverTo?: SubscriptionApprovalDestination;
+  /**
+   * What the watch's agent says to do when it fires, as the watch has it now;
+   * absent when it said nothing. Approving the watch approves these.
+   */
+  instructions?: SubscriptionApprovalInstructions;
 }
 
 export interface SubscriptionFiringSummary {

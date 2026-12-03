@@ -222,6 +222,12 @@ import {
   setWatchHook,
 } from "../mcp/events/watch-hook.js";
 import {
+  decideWatchInstructionsChange,
+  removeWatchInstructions,
+  requestWatchInstructionsChange,
+  saveWatchInstructions,
+} from "../subscriptions/watch-instructions.js";
+import {
   claimWebhookDeliveries,
   pruneMcpEvents,
   settleWebhookDelivery,
@@ -1979,6 +1985,18 @@ export const writerHandlers = {
     confirmWatchHook(db, input),
   "mcpEvents.removeWatchHook": (db: Db, input: Parameters<typeof removeWatchHook>[1]) =>
     removeWatchHook(db, input),
+  "watchInstructions.save": (db: Db, input: Parameters<typeof saveWatchInstructions>[1]) =>
+    saveWatchInstructions(db, input),
+  "watchInstructions.requestChange": (
+    db: Db,
+    input: Parameters<typeof requestWatchInstructionsChange>[1],
+  ) => requestWatchInstructionsChange(db, input),
+  "watchInstructions.decide": (
+    db: Db,
+    input: Parameters<typeof decideWatchInstructionsChange>[1],
+  ) => decideWatchInstructionsChange(db, input),
+  "watchInstructions.remove": (db: Db, input: Parameters<typeof removeWatchInstructions>[1]) =>
+    removeWatchInstructions(db, input),
   "mcpEvents.claim": (db: Db, input: { now: number; limit: number }): ClaimedWebhookDelivery[] =>
     claimWebhookDeliveries(db, input),
   "mcpEvents.settle": (db: Db, input: Parameters<typeof settleWebhookDelivery>[1]) =>
