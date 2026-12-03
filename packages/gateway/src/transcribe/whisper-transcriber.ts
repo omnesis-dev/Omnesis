@@ -70,16 +70,9 @@ export type WhisperModuleLoader = () => Promise<{ Whisper: unknown }>;
 export const defaultWhisperLoader: WhisperModuleLoader = () =>
   import(SMART_WHISPER_SPECIFIER) as Promise<{ Whisper: unknown }>;
 
-/**
- * Why a local Whisper model cannot run when `whisperDepsAvailable` is false.
- * `smart-whisper` is an optional dependency that compiles whisper.cpp when
- * Omnesis is installed and is left out where that build fails: on a host
- * without a C/C++ toolchain, and on Linux with GCC 14 or later, whose compiler
- * rejects the whisper.cpp source it bundles (#891). Installing again does not
- * help there, so the message points at a transcription server instead.
- */
+/** A failed import can mean a missing build, permissions, or a native loader error. */
 export const LOCAL_WHISPER_UNAVAILABLE =
-  "Local Whisper models cannot run on this gateway: their whisper.cpp engine could not be built on this machine when Omnesis was installed. Assign the transcriber to a transcription server instead.";
+  "Local Whisper models cannot run on this gateway: their whisper.cpp runtime could not be loaded. Check the gateway logs for the import error, or assign the transcriber to a transcription server.";
 
 /** Whether the local-transcription native module is installed and loads. */
 export async function whisperDepsAvailable(
@@ -90,6 +83,9 @@ export async function whisperDepsAvailable(
     return typeof (mod as { Whisper?: unknown })?.Whisper === "function";
   } catch (error) {
     if (ownedProcessCleanupReceipt(error)) throw error;
+    log.warn(
+      `Local Whisper runtime import failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
     return false;
   }
 }
