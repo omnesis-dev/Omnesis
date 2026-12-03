@@ -198,9 +198,14 @@ class HostSession {
         return fetch(url, init);
       },
     });
+    // Watch tools are offered only to a client that declares MCP Events.
     this.client = new Client(
       { name: "fictional-agent-host", version: "1.0.0" },
-      { versionNegotiation: { mode: { pin: "2026-07-28" } }, defaultCacheTtlMs: 0 },
+      {
+        versionNegotiation: { mode: { pin: "2026-07-28" } },
+        defaultCacheTtlMs: 0,
+        capabilities: { extensions: { [EVENTS_EXTENSION]: {} } } as never,
+      },
     );
   }
 
