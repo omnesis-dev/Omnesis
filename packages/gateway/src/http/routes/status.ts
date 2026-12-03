@@ -180,7 +180,13 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
     vetAssignment,
   } = deps;
   const labStatus = (): LabFlags =>
-    deps.getLabStatus?.() ?? { brain: false, tasks: false, watches: false, recordings: false };
+    deps.getLabStatus?.() ?? {
+      brain: false,
+      tasks: false,
+      watches: false,
+      recordings: false,
+      realtimeCalling: false,
+    };
 
   /**
    * Refuse a config write whose capability assignments include one the

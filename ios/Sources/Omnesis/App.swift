@@ -190,7 +190,7 @@ public struct OmnesisApp: App {
     }
 
     static var cloudPairingDemoScenario: String? {
-        #if OMNESIS_REALTIME_VOICE && targetEnvironment(simulator)
+        #if OMNESIS_DEMO && targetEnvironment(simulator)
         CloudPairingDemoSurface.Scenario(rawValue: ProcessInfo.processInfo.environment["DEMO_CLOUD_PAIRING"] ?? "")?.rawValue
         #else
         nil
@@ -199,7 +199,7 @@ public struct OmnesisApp: App {
 
     @ViewBuilder
     private func cloudPairingDemoRoot(_ scenario: String) -> some View {
-        #if OMNESIS_REALTIME_VOICE && targetEnvironment(simulator)
+        #if OMNESIS_DEMO && targetEnvironment(simulator)
         if let mode = CloudPairingDemoSurface.Scenario(rawValue: scenario) { CloudPairingDemoSurface(scenario: mode) }
         #else
         EmptyView()
@@ -917,6 +917,10 @@ public final class AppStore {
         adminCoord.statusSnapshot
     }
 
+    public var gatewayCapabilityRevision: UUID {
+        adminCoord.gatewayCapabilityRevision
+    }
+
     /// One chip per source type for the Search tab's filter row, by the same
     /// rules as the portal: see `SearchSourceChip.build`.
     var searchSourceChips: [SearchSourceChip] {
@@ -947,6 +951,10 @@ public final class AppStore {
 
     public var brainEnabled: Bool {
         statusSnapshot?.brainEnabled == true
+    }
+
+    public var realtimeCallingEnabled: Bool {
+        experimentalEnabled && statusSnapshot?.lab?.realtimeCalling == true
     }
 
     public var watchesEnabled: Bool {

@@ -1,0 +1,228 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later
+ * Copyright (c) 2026 Adrien Conrath */
+
+/* Theme palettes and semantic roles shared by every portal surface. */
+:root {
+  color-scheme: dark;
+
+  /* The mark every key on the Watch debug page wears. A token because it is
+     used as a mask in several rules and the shape must not drift between
+     them. */
+  --key-glyph: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='%23000'%20stroke-width='1.8'%20stroke-linecap='round'%3E%3Ccircle%20cx='4.9'%20cy='8'%20r='3'/%3E%3Cpath%20d='M7.9%208H14.6'/%3E%3Cpath%20d='M11.6%208v2.7'/%3E%3Cpath%20d='M14.2%208v2'/%3E%3C/svg%3E");
+
+  --bg-primary: #0d1117;
+  --bg-secondary: #161b22;
+  --bg-tertiary: #21262d;
+  --bg-hover: #30363d;
+  --border: #30363d;
+  --border-light: #21262d;
+
+  --text-primary: #e6edf3;
+  --text-secondary: #aab6c5;
+  --text-muted: #96a0ab;
+  --text-link: #58a6ff;
+
+  --accent: #75b5ff;
+  --accent-hover: #a1ceff;
+  /* Text/icons that sit on top of an --accent fill (active tabs, pills). */
+  --on-accent: #0d1117;
+  --highlight: rgba(210, 153, 34, 0.3);
+  --highlight-border: rgba(210, 153, 34, 0.6);
+
+  --type-email: #f78166;
+  --type-note: #7ee787;
+  --type-event: #d2a8ff;
+  --type-conversation: #79c0ff;
+  --type-bookmark: #ffa657;
+  --type-task: #ff7b72;
+  --type-file: #8b949e;
+  --type-default: #58a6ff;
+
+  /* Semantic state colours — status pills, badges, model/sync state, the
+     editor diagnostic underline, debug SLA gauges. Solid (non-tinted) so
+     they read as text/borders on either background. */
+  --success: #65d98b;
+  --danger: #ff8b86;
+  --warning: #e7b75e;
+
+  /* Translucent surface washes that must invert between themes: a white
+     wash reads on dark, a black wash on light. Used for hover tints and
+     inline code chips that sit on already-tinted surfaces. */
+  --overlay-subtle: rgba(255, 255, 255, 0.06);
+  --overlay-hover: rgba(255, 255, 255, 0.04);
+  --overlay-strong: rgba(255, 255, 255, 0.08);
+
+  /* Syntax-highlight palette — the SQL CodeMirror editor + the static
+     `.cm-tok-*` highlighter both read these (GitHub-dark here). */
+  --cm-keyword: #ff7b72;
+  --cm-string: #a5d6ff;
+  --cm-number: #79c0ff;
+  --cm-atom: #79c0ff;
+  --cm-comment: #8b949e;
+  --cm-func: #d2a8ff;
+  --cm-type: #ffa657;
+  --cm-selection: rgba(88, 166, 255, 0.25);
+  --cm-active-line: rgba(88, 166, 255, 0.06);
+  --cm-active-line-gutter: rgba(88, 166, 255, 0.08);
+  --cm-search-match: rgba(210, 153, 34, 0.25);
+  --cm-search-match-border: rgba(210, 153, 34, 0.5);
+
+  /* Force-directed graph (debug + document graph) node/edge palette. The
+     renderer applies these via inline `style` so they resolve live. */
+  --graph-person-fill: #1f2d3a;
+  --graph-person-self-fill: #2a3e1f;
+  --graph-doc-fill: #161b22;
+  --graph-person-outline: #8b949e;
+  --graph-doc-outline: #30363d;
+  --graph-edge: #3a4350;
+  --graph-edge-near-dup: #6a8a4a;
+  --graph-edge-people: #5a4a78;
+  --graph-pill-text: #0d1117;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+/* Light palette: a quiet canvas, white content and distinct state surfaces.
+   Geometry and source semantics are shared with the dark palette. */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg-primary: #f4f6f8;
+  --bg-secondary: #ffffff;
+  --bg-tertiary: #edf1f5;
+  --bg-hover: #e8eef5;
+  --border: #d5dde6;
+  --border-light: #e5eaf0;
+
+  --text-primary: #202a38;
+  --text-secondary: #526174;
+  --text-muted: #5c6b7e;
+  --text-link: #075fc4;
+
+  --accent: #075fc4;
+  --accent-hover: #064fa5;
+  --on-accent: #ffffff;
+  --highlight: rgba(255, 223, 93, 0.55);
+  --highlight-border: rgba(154, 103, 0, 0.45);
+
+  --type-email: #bc4c00;
+  --type-note: #1a7f37;
+  --type-event: #8250df;
+  --type-conversation: #0969da;
+  --type-bookmark: #9a6700;
+  --type-task: #cf222e;
+  --type-file: #59636e;
+  --type-default: #0969da;
+
+  --success: #176c3b;
+  --danger: #b52b38;
+  --warning: #855600;
+
+  --overlay-subtle: rgba(27, 31, 35, 0.05);
+  --overlay-hover: rgba(27, 31, 35, 0.04);
+  --overlay-strong: rgba(27, 31, 35, 0.07);
+
+  --cm-keyword: #cf222e;
+  --cm-string: #0a3069;
+  --cm-number: #0550ae;
+  --cm-atom: #0550ae;
+  --cm-comment: #6e7781;
+  --cm-func: #8250df;
+  --cm-type: #953800;
+  --cm-selection: rgba(9, 105, 218, 0.18);
+  --cm-active-line: rgba(9, 105, 218, 0.06);
+  --cm-active-line-gutter: rgba(9, 105, 218, 0.08);
+  --cm-search-match: rgba(244, 201, 16, 0.45);
+  --cm-search-match-border: rgba(154, 103, 0, 0.5);
+
+  --graph-person-fill: #ddf4ff;
+  --graph-person-self-fill: #dafbe1;
+  --graph-doc-fill: #f6f8fa;
+  --graph-person-outline: #59636e;
+  --graph-doc-outline: #d0d7de;
+  --graph-edge: #afb8c1;
+  --graph-edge-near-dup: #2da44e;
+  --graph-edge-people: #8250df;
+  --graph-pill-text: #ffffff;
+
+  --shadow: 0 1px 3px rgba(31, 35, 40, 0.12);
+  --shadow-lg: 0 8px 24px rgba(31, 35, 40, 0.12);
+}
+
+:root {
+  --surface-canvas: var(--bg-primary);
+  --surface: var(--bg-secondary);
+  --surface-inset: #1c232d;
+  --surface-input: #10161f;
+  --surface-popup: var(--bg-secondary);
+  --surface-hover: #27323f;
+  --surface-selected: #1c3553;
+  --border-control: #697a8f;
+  --focus-ring: #75b5ff;
+  --action-primary: #2369c4;
+  --action-primary-hover: #2b75d0;
+  --on-action: #ffffff;
+  --action-danger: #b52b38;
+  --on-danger: #ffffff;
+  --on-success: #0d1117;
+  --success-soft: #142c21;
+  --success-border: #346f4a;
+  --warning-soft: #302716;
+  --warning-border: #796237;
+  --danger-soft: #341e23;
+  --danger-border: #94515b;
+  --accent-soft: #162d47;
+  --scrim: rgb(0 0 0 / 62%);
+  --radius-dialog: 12px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-title: 24px;
+  --control-height: 36px;
+  --control-height-compact: 28px;
+  --layer-popover: 100;
+  --layer-dialog: 200;
+  --motion-fast: 120ms;
+}
+:root[data-theme="light"] {
+  --surface-inset: #edf1f5;
+  --surface-input: #ffffff;
+  --surface-hover: #e8eef5;
+  --surface-selected: #e4efff;
+  --border-control: #7c8b9c;
+  --focus-ring: #075fc4;
+  --action-primary: #075fc4;
+  --action-primary-hover: #064fa5;
+  --on-success: #ffffff;
+  --success-soft: #eaf6ee;
+  --success-border: #b9d9c5;
+  --warning-soft: #fff5df;
+  --warning-border: #e6cf9a;
+  --danger-soft: #fff0f1;
+  --danger-border: #ebbdc3;
+  --accent-soft: #e4efff;
+  --scrim: rgb(20 31 48 / 42%);
+}
+
+:root {
+  --text-success: var(--success);
+  --text-warning: var(--warning);
+  --text-danger: var(--danger);
+  --on-warning: #0d1117;
+}
+:root[data-theme="light"] { --on-warning: #ffffff; }

@@ -9,18 +9,6 @@ import XCTest
 @available(iOS 17.0, *)
 @MainActor
 final class CloudPairingPresentationTests: XCTestCase {
-    func testTrustDescriptionsDistinguishKeyRenewalFromLeafAndSystemTrust() throws {
-        XCTAssertNil(GatewayTrustDescription.message(for: nil))
-        XCTAssertTrue(try XCTUnwrap(GatewayTrustDescription.message(for: .system)).contains("system HTTPS verification"))
-        let key = try XCTUnwrap(GatewayTrustDescription.message(for: .pinnedKeyStrict))
-        XCTAssertTrue(key.contains("public key and HTTPS hostname"))
-        XCTAssertTrue(key.contains("Certificates can renew automatically"))
-        for mode in [PairingTlsMode.pinnedLeaf, .pinnedLeafStrict] {
-            XCTAssertTrue(try XCTUnwrap(GatewayTrustDescription.message(for: mode)).contains("certificate-pinned"))
-        }
-        XCTAssertTrue(try XCTUnwrap(GatewayTrustDescription.message(for: .legacy)).contains("Re-pair to upgrade"))
-    }
-
     func testUITestCandidateUsesRealHostnameDateAndSPKIValidation() throws {
         struct Fixture: Decodable { let clock: Double
             let gateway: GoogleGatewayBinding

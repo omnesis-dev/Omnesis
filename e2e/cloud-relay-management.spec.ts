@@ -54,6 +54,7 @@ const CONNECTED = {
   enrollment: { state: "enrolled" },
   tunnel: { state: "online", lastConnectedAt: "2028-01-01T00:00:00Z" },
   certificate: { state: "valid", expiresAt: "2029-01-01T00:00:00Z" },
+  publicMcp: { ready: true, url: "https://g-fictional.relay.example.test/mcp" },
   can: { configure: false, enable: false, disable: true, reconnect: true, renew: true },
 };
 /** The relay's status, answered in memory, on the account page or (with `part` "relay") the relay's page. */
@@ -265,6 +266,9 @@ test("portal offers no manual setup form; connected the relay's page is one plai
     publicMcp: { ready: false, url: "https://g-fictional.relay.example.test/mcp" },
   });
   await page.reload();
+  await expect(page.getByRole("heading", { name: "Remote access isn't ready" })).toBeVisible();
+  await expect(view).not.toContainText("Your devices can reach this gateway from anywhere");
+  await expect(view.locator(".relay-dot-warning")).toBeVisible();
   await expect(
     page.getByText(
       "Checking that this address answers. This takes up to a minute after the gateway connects.",

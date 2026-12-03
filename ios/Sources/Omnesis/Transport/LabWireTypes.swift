@@ -8,20 +8,23 @@ public struct LabFlags: Decodable, Sendable {
     public let brain: Bool
     public let tasks: Bool
     public let watches: Bool
+    public let realtimeCalling: Bool
 
-    public init(brain: Bool = false, tasks: Bool = false, watches: Bool = false) {
+    public init(brain: Bool = false, tasks: Bool = false, watches: Bool = false, realtimeCalling: Bool = false) {
         self.brain = brain
         self.tasks = tasks
         self.watches = watches
+        self.realtimeCalling = realtimeCalling
     }
 
-    private enum CodingKeys: String, CodingKey { case brain, tasks, watches }
+    private enum CodingKeys: String, CodingKey { case brain, tasks, watches, realtimeCalling }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         brain = try values.decodeIfPresent(Bool.self, forKey: .brain) ?? false
         tasks = try values.decodeIfPresent(Bool.self, forKey: .tasks) ?? false
         watches = try values.decodeIfPresent(Bool.self, forKey: .watches) ?? false
+        realtimeCalling = try values.decodeIfPresent(Bool.self, forKey: .realtimeCalling) ?? false
     }
 }
 

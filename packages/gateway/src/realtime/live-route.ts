@@ -7,16 +7,14 @@ import { streamSSE } from "hono/streaming";
 import { scope } from "../http/scope.js";
 import { validateJson } from "../http/validate.js";
 import { callError, RealtimeAdmissionError, type RealtimeCallError } from "./call-error.js";
+import type { NodeWebSocket } from "@hono/node-ws";
 import type { Context } from "hono";
 import type { AppEnv, RouteApp } from "../http/routes/types.js";
 import type { LiveVoiceService } from "./live-service.js";
 
 const offer = z
   .object({
-    sdp: z
-      .string()
-      .min(1)
-      .max(64 * 1024),
+    transport: z.literal("websocket"),
     clientSessionId: z.string().uuid(),
     conversationId: z.string().min(1).max(256).optional(),
     timeZone: z.string().min(1).max(128).optional(),
@@ -50,7 +48,64 @@ function rejection(c: Context<AppEnv>, error: unknown) {
 }
 
 /** Native signaling only; the trusted service owns provider credentials and canonical agent work. */
-export function mountLiveVoiceRoutes(app: RouteApp, service: LiveVoiceService): void {
+export function mountLiveVoiceRoutes(
+  app: RouteApp,
+  service: LiveVoiceService,
+  upgrade?: NodeWebSocket["upgradeWebSocket"],
+): void {
+  if (upgrade)
+    app.get(
+      "/agent/realtime/sessions/:id/media",
+      scope.admin(),
+      (c, next) => {
+        try {
+          const { owner, token } = credentials(c);
+          const parsed = id.safeParse(c.req.param("id"));
+          if (!parsed.success) throw new RealtimeAdmissionError(callError("session_not_found"));
+          service.status(owner, token, parsed.data);
+          return next();
+        } catch (error) {
+          return rejection(c, error);
+        }
+      },
+      upgrade((c) => {
+        const { owner, token } = credentials(c);
+        const sessionId = id.parse(c.req.param("id"));
+        let connection: ReturnType<LiveVoiceService["attachMedia"]> | undefined;
+        return {
+          onOpen(_event, ws) {
+            try {
+              connection = service.attachMedia(owner, token, sessionId, {
+                send: (data) => ws.send(data),
+                close: (code, reason) => ws.close(code, reason),
+                get bufferedAmount() {
+                  return ws.raw?.bufferedAmount ?? 0;
+                },
+              });
+            } catch {
+              ws.close(1008, "Voice media unavailable");
+            }
+          },
+          onMessage(event, ws) {
+            try {
+              if (typeof event.data !== "string") {
+                ws.close(1008, "Invalid voice media");
+                return;
+              }
+              connection?.receive(event.data);
+            } catch {
+              ws.close(1008, "Voice media unavailable");
+            }
+          },
+          onClose() {
+            void connection?.close().catch(() => {});
+          },
+          onError() {
+            void connection?.close().catch(() => {});
+          },
+        };
+      }),
+    );
   app.get("/agent/realtime/sessions/:id/events", scope.admin(), (c) => {
     try {
       const { owner, token } = credentials(c);

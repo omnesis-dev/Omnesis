@@ -23,6 +23,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { addRealtimeCallingLabFeature } from "../lab/store.js";
 import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
 import type { Db } from "./types.js";
 
@@ -119,6 +120,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
         db.exec("ALTER TABLE sync_state ADD COLUMN cursor_compat_keys TEXT NOT NULL DEFAULT ''");
       }
     },
+  },
+  {
+    key: "2026-12-02-realtime-calling-lab",
+    description: "add the explicit real-time calling Lab opt-in",
+    invalidatesSourceCursors: false,
+    up: addRealtimeCallingLabFeature,
   },
 ];
 

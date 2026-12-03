@@ -104,11 +104,19 @@ function TipButton({ id, tip, children, ...button }) {
 function Hero({ status, phase, busy, run }) {
   const disabled = Boolean(busy) && busy !== "refresh";
   const hostname = status?.hostname;
+  const remoteReady =
+    status?.publicMcp?.ready === true &&
+    ["valid", "expiring"].includes(status?.certificate?.state);
   const copy = {
-    connected: {
-      title: html`Connected as <span class="relay-hostname">${hostname ?? "your gateway"}</span>`,
-      lede: "Your devices can reach this gateway from anywhere. Traffic is encrypted end to end, and the keys never leave this gateway.",
-    },
+    connected: remoteReady
+      ? {
+          title: html`Connected as <span class="relay-hostname">${hostname ?? "your gateway"}</span>`,
+          lede: "Your devices can reach this gateway from anywhere. Traffic is encrypted end to end, and the keys never leave this gateway.",
+        }
+      : {
+          title: "Remote access isn't ready",
+          lede: "Your gateway is connected to the relay, but its public address isn't ready. Devices on your home network keep working.",
+        },
     reconnecting: {
       title: "Reconnecting…",
       lede: "Devices on your home network keep working. Devices away from home reconnect when the connection returns.",
@@ -142,7 +150,7 @@ function Hero({ status, phase, busy, run }) {
     },
   }[phase];
   return html`<section class="relay-hero" aria-live="polite">
-    <${Dot} tone=${TONES[phase]} />
+    <${Dot} tone=${phase === "connected" && !remoteReady ? "warning" : TONES[phase]} />
     <div class="relay-hero-text">
       <h2 class="relay-headline">${copy.title}</h2>
       <p class="relay-lede">${copy.lede}</p>

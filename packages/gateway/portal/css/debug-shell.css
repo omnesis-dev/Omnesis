@@ -3,29 +3,64 @@
 .global-navigation-panel {
   display: contents;
 }
-.debug-mobile-navigation-toggle {
+.debug-mobile-navigation-toggle,
+.mobile-location {
   display: none;
 }
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 2000;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  transform: translateY(-200%);
+}
+.skip-link:focus {
+  transform: translateY(0);
+  outline: 2px solid var(--focus-ring, var(--accent));
+}
+.app-main:focus {
+  outline: none;
+}
 @media (max-width: 700px) {
-  .debug-mobile-shell .app-sidebar {
+  .portal-mobile-shell {
+    grid-template-rows: auto 1fr;
+  }
+  .portal-mobile-shell .app-sidebar {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     overflow: visible;
     padding: 0;
   }
-  .debug-mobile-shell .sidebar-brand {
+  .portal-mobile-shell .sidebar-brand {
     border: 0;
-    padding: 16px 20px;
+    padding: 16px;
   }
-  .debug-mobile-shell .sidebar-brand-sub {
+  .portal-mobile-shell .mobile-location {
+    display: block;
+    padding-right: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+    font-size: 14px;
+    color: var(--text-primary);
+  }
+  .portal-mobile-shell .sidebar-brand-text {
     display: none;
   }
-  .debug-mobile-shell .debug-mobile-navigation-toggle {
+  .portal-mobile-shell .sidebar-brand-sub {
+    display: none;
+  }
+  .portal-mobile-shell .debug-mobile-navigation-toggle {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    margin-right: 20px;
+    margin-right: 16px;
     padding: 10px 12px;
     min-height: 44px;
     border: 1px solid var(--border);
@@ -40,17 +75,23 @@
     outline: 2px solid var(--accent);
     outline-offset: 3px;
   }
-  .debug-mobile-shell .global-navigation-panel {
+  .portal-mobile-shell .global-navigation-panel {
     display: none;
   }
-  .debug-mobile-shell .global-navigation-panel.is-open {
+  .portal-mobile-shell .global-navigation-panel.is-open {
     display: block;
     grid-column: 1 / -1;
     border-top: 1px solid var(--border);
     max-height: 65dvh;
     overflow-y: auto;
   }
-  .debug-mobile-shell .app-main {
+  .portal-mobile-shell .app-main {
+    min-height: 0;
     padding: 20px 16px;
+  }
+  .portal-mobile-shell .agent-page-hero {
+    margin: -20px -16px;
+    padding: 20px 16px;
+    height: calc(100dvh - 65px);
   }
 }

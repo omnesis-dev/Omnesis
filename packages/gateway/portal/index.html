@@ -10,26 +10,26 @@
   <link rel="icon" type="image/png" href="/portal/img/favicon.png">
   <link rel="apple-touch-icon" href="/portal/img/apple-touch-icon.png">
   <!--
-    Apply the saved light/dark theme before the stylesheet paints so there's
-    no flash of the wrong palette. Runs synchronously (plain inline script,
-    not a module) so it executes before <body> renders. Mirrors
-    js/lib/theme.js (key "omnesis.theme", default "dark") and is kept
-    dependency-free on purpose — it must not wait on the import map.
+    Resolve the browser-local appearance preference before first paint.
+    Mirrors js/lib/theme.js without waiting for modules or the import map.
   -->
   <script>
     (function () {
+      var choice = "system";
       try {
-        var t = localStorage.getItem("omnesis.theme");
-        if (t !== "light" && t !== "dark") t = "dark";
-        document.documentElement.dataset.theme = t;
-        var m = document.querySelector('meta[name="theme-color"]');
-        if (m) m.setAttribute("content", t === "light" ? "#ffffff" : "#0d1117");
-      } catch (e) {
-        document.documentElement.dataset.theme = "dark";
-      }
+        var saved = localStorage.getItem("omnesis.theme");
+        if (saved === "light" || saved === "dark") choice = saved;
+      } catch (e) { /* The system preference still works without storage. */ }
+      var dark = !window.matchMedia || window.matchMedia("(prefers-color-scheme: dark)").matches;
+      var theme = choice === "system" ? (dark ? "dark" : "light") : choice;
+      document.documentElement.dataset.themePreference = choice;
+      document.documentElement.dataset.theme = theme;
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute("content", theme === "light" ? "#f4f6f8" : "#0d1117");
     })();
   </script>
   <link rel="stylesheet" href="/portal/css/style.css">
+  <link rel="stylesheet" href="/portal/css/workspace.css">
   <!--
     Every importmap entry below resolves to a locally vendored bundle under
     /portal/vendor/, produced by `npm run build:portal-vendor` (see

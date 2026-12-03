@@ -61,6 +61,19 @@ describe("models landing layout", () => {
     expect(onConfigureBackends).toHaveBeenCalledOnce();
   });
 
+  it("keeps advanced capabilities and their complete gateway descriptions in the same card grid", async () => {
+    const capabilities = [
+      { role: "agent", title: "Agent", description: "Chats and notes with the complete provider explanation.", icon: "bot", section: "cognition" },
+      { role: "decision", title: "Decision model", description: "Complete routing and scoring explanation with provider compatibility.", icon: "scale", section: "cognition" },
+    ];
+    await act(async () => { render(h(CapabilityGrid, {
+      overview: { capabilities, inference: { assignments: {} } },
+      onConfigureBackends: vi.fn(),
+    }), host); });
+    expect(host.querySelectorAll(".cap-grid .cap-card")).toHaveLength(2);
+    expect([...host.querySelectorAll(".cap-card-desc")].map((node) => node.textContent)).toEqual(capabilities.map((cap) => cap.description));
+  });
+
   it("shows the saved model-native behavior on a configured capability card", async () => {
     await act(async () => {
       render(h(CapabilityGrid, {

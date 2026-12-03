@@ -16,6 +16,8 @@
  */
 
 import { sourceIconUrl } from "./format.js";
+import { isPlainNavigation } from "./navigation.js";
+import { vertexHref, vertexLabel, vertexDescription } from "./graph-navigation.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -230,7 +232,8 @@ function layout(vertices, edges, width, height) {
 // ─── Drawing ────────────────────────────────────────────────────────────
 
 function drawNode(group, node, isSeed, onClick, onHover, svgEl) {
-  const g = svgNs("g");
+  const href = vertexHref(node);
+  const g = svgNs(href ? "a" : "g");
   const mergedCount = node.mergedDocuments ? node.mergedDocuments.length : 0;
   const isMerged = mergedCount > 1;
   g.setAttribute(
@@ -238,10 +241,28 @@ function drawNode(group, node, isSeed, onClick, onHover, svgEl) {
     `graph-node ${node.kind}${isSeed ? " seed" : ""}${isMerged ? " merged" : ""}`,
   );
   g.setAttribute("transform", `translate(${node.x}, ${node.y})`);
-  g.style.cursor = "pointer";
-  g.addEventListener("click", () => onClick(node));
+  const accessibleName = `${vertexLabel(node)}, ${vertexDescription(node)}${isMerged ? `, ${mergedCount} duplicate documents` : ""}`;
+  g.setAttribute("aria-label", accessibleName);
+  if (href) {
+    g.setAttribute("href", href);
+    g.setAttribute("tabindex", "0");
+    g.style.cursor = "pointer";
+    g.addEventListener("click", (event) => {
+      if (!isPlainNavigation(event)) return;
+      event.preventDefault();
+      onClick(node);
+    });
+    g.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.repeat) return;
+      event.preventDefault();
+      onClick(node);
+    });
+  } else {
+    g.setAttribute("role", "img");
+  }
   if (isMerged) {
-    g.addEventListener("mouseenter", () => {
+    const showDetail = () => {
       const rect = g.getBoundingClientRect();
       const svgRect = svgEl.getBoundingClientRect();
       // Report rect relative to the SVG element so the view can place
@@ -254,8 +275,16 @@ function drawNode(group, node, isSeed, onClick, onHover, svgEl) {
         width: rect.width,
         height: rect.height,
       });
+    };
+    g.addEventListener("mouseenter", showDetail);
+    g.addEventListener("focus", showDetail);
+    g.addEventListener("mouseleave", () => {
+      if (document.activeElement !== g) onHover(null, null);
     });
-    g.addEventListener("mouseleave", () => onHover(null, null));
+    g.addEventListener("blur", () => onHover(null, null));
+    g.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") onHover(null, null);
+    });
   }
 
   const isPerson = node.kind === "person";
@@ -302,13 +331,7 @@ function drawNode(group, node, isSeed, onClick, onHover, svgEl) {
     // this is just the one icon at full size.
     const sids = uniqueSourceIds(node);
     if (sids.length === 0) {
-      const text = svgNs("text");
-      text.textContent = "\uD83D\uDCC4"; // 📄
-      text.setAttribute("text-anchor", "middle");
-      text.setAttribute("dominant-baseline", "central");
-      text.setAttribute("font-size", "16");
-      text.setAttribute("pointer-events", "none");
-      g.appendChild(text);
+      appendDocumentIcon(g, 0, ICON_SIZE);
     } else {
       const count = Math.min(sids.length, 3);
       // Per-icon size + spacing tuned so a 2- or 3-icon row fits
@@ -337,14 +360,7 @@ function drawNode(group, node, isSeed, onClick, onHover, svgEl) {
         } else {
           // Generic fallback per slot — keeps the layout consistent
           // even when one of the sources lacks a registered icon.
-          const text = svgNs("text");
-          text.textContent = "\uD83D\uDCC4";
-          text.setAttribute("x", String(cx));
-          text.setAttribute("text-anchor", "middle");
-          text.setAttribute("dominant-baseline", "central");
-          text.setAttribute("font-size", String(layout.size - 2));
-          text.setAttribute("pointer-events", "none");
-          g.appendChild(text);
+          appendDocumentIcon(g, cx, layout.size);
         }
       }
     }
@@ -352,11 +368,7 @@ function drawNode(group, node, isSeed, onClick, onHover, svgEl) {
 
   // Title below the circle.
   const label = svgNs("text");
-  const labelText = isPerson
-    ? node.canonicalName ?? "(unknown)"
-    : isRow
-      ? node.tableDisplayName ?? node.tableName ?? "(row)"
-      : node.title ?? "(untitled)";
+  const labelText = vertexLabel(node);
   label.textContent = truncate(labelText, 28);
   label.setAttribute("y", String(NODE_RADIUS + 14));
   label.setAttribute("text-anchor", "middle");
@@ -400,6 +412,26 @@ function drawNode(group, node, isSeed, onClick, onHover, svgEl) {
   }
 
   group.appendChild(g);
+}
+
+// A source without an icon gets the same authored document glyph at each size.
+function appendDocumentIcon(parent, centerX, size) {
+  const icon = svgNs("svg");
+  icon.setAttribute("x", String(centerX - size / 2));
+  icon.setAttribute("y", String(-size / 2));
+  icon.setAttribute("width", String(size));
+  icon.setAttribute("height", String(size));
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("aria-hidden", "true");
+  icon.setAttribute("pointer-events", "none");
+  const path = svgNs("path");
+  path.setAttribute("d", "M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6");
+  path.setAttribute("fill", "none");
+  path.style.stroke = NODE_TEXT;
+  path.setAttribute("stroke-width", "1.5");
+  path.setAttribute("stroke-linejoin", "round");
+  icon.appendChild(path);
+  parent.appendChild(icon);
 }
 
 function drawEdgeGroup(group, edgeGroup, idToNode) {
