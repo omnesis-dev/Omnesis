@@ -1009,6 +1009,7 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
   describe("a delivery ticket", () => {
     let db: Db;
     let watchesOn: boolean;
+    let watchStands: boolean;
     let token: string;
 
     beforeEach(() => {
@@ -1026,6 +1027,7 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
          VALUES ('grant-t', 'answer', 'all', '[]', 'unreviewed', NULL, 'ask')`,
       ).run();
       watchesOn = true;
+      watchStands = true;
       token = issueEventTicket(db, {
         grantId: "grant-t",
         watchId: "watch-1",
@@ -1038,7 +1040,8 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
     function built() {
       const fixture = appFixture(service(), {
         connectionWatches: {
-          keepsStandingWatch: (_keeper: unknown, watchId: string) => watchId === "watch-1",
+          keepsStandingWatch: (_keeper: unknown, watchId: string) =>
+            watchStands && watchId === "watch-1",
         } as unknown as ConnectionWatchService,
         mcpEvents: {
           db,
@@ -1046,6 +1049,7 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
             openMcpEventStream: async (input) => openEventStream(db, input),
             closeMcpEventStream: async (input) => closeEventStream(db, input),
             recordMcpStreamDeliveries: async (input) => recordStreamDeliveries(db, input),
+            revokeMcpEventTickets: async (input) => revokeEventTickets(db, input),
           } as never,
           transport: {} as never,
           isEnabled: () => watchesOn,
@@ -1160,6 +1164,17 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
           )
         ).status,
       ).toBe(401);
+    });
+
+    it("answers not found once its watch has ended, and is then revoked", async () => {
+      const { app } = built();
+      watchStands = false;
+      const { first } = await send(app, "events/stream", { name: "omnesis.watch.fired" });
+      expect(first).toMatchObject({ error: { code: -32023 } });
+      expect(db.prepare("SELECT revoked_reason FROM mcp_event_tickets").all()).toEqual([
+        { revoked_reason: "watch_ended" },
+      ]);
+      expect((await send(app, "events/stream", { name: "omnesis.watch.fired" })).status).toBe(401);
     });
 
     it("is refused once its connection is revoked", async () => {

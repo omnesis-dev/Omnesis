@@ -9,10 +9,17 @@ import { eventsCapabilities } from "./server.js";
 import { decodeCursor, encodeCursor, WATCH_FIRED_EVENT } from "./protocol.js";
 import {
   registerEventStreamHandler,
+  type EventStreamAccess,
   type EventStreamDeps,
   type EventStreamScope,
 } from "./stream.js";
-import { closeEventStream, openEventStream, recordStreamDeliveries } from "./stream-store.js";
+import {
+  closeEventStream,
+  issueEventTicket,
+  openEventStream,
+  recordStreamDeliveries,
+  revokeEventTickets,
+} from "./stream-store.js";
 import type { Db } from "../../data/types.js";
 
 const TIMING = {
@@ -29,7 +36,7 @@ const MODERN_META = {
 };
 
 let db: Db;
-let allowed: boolean;
+let access: EventStreamAccess;
 const handlers: Array<{ close(): Promise<void> }> = [];
 
 beforeEach(() => {
@@ -42,7 +49,7 @@ beforeEach(() => {
     "INSERT INTO access_grants (id, principal_id, name, created_at, updated_at) VALUES ('grant-a', 'principal-a', 'Northstar', 0, 0)",
   ).run();
   db.pragma("foreign_keys = OFF");
-  allowed = true;
+  access = "receive";
 });
 
 afterEach(async () => {
@@ -91,9 +98,10 @@ function handler(scope: EventStreamScope, overrides: Partial<EventStreamDeps> = 
           openMcpEventStream: async (input) => openEventStream(db, input),
           closeMcpEventStream: async (input) => closeEventStream(db, input),
           recordMcpStreamDeliveries: async (input) => recordStreamDeliveries(db, input),
+          revokeMcpEventTickets: async (input) => revokeEventTickets(db, input),
         },
         scope,
-        allowed: () => allowed,
+        access: () => access,
         keepsWatch: (watchId) => watchId !== "watch-of-someone-else",
         timing: TIMING,
         ...overrides,
@@ -360,7 +368,7 @@ describe("events/stream", () => {
       arguments: { watchId: "watch-of-someone-else" },
     });
     expect((await notKept.next((m) => m.id === 7)).error).toMatchObject({ code: -32023 });
-    allowed = false;
+    access = "held";
     const refused = await open(built, { name: WATCH_FIRED_EVENT });
     expect((await refused.next((m) => m.id === 7)).error).toMatchObject({ code: -32024 });
   });
@@ -386,7 +394,7 @@ describe("events/stream", () => {
   it("ends with terminated and a complete result once it may no longer receive", async () => {
     const stream = await open(handler(ticketScope), { name: WATCH_FIRED_EVENT });
     await stream.next(method("notifications/events/active"));
-    allowed = false;
+    access = "held";
     const terminated = await stream.next(method("notifications/events/terminated"));
     expect(terminated.params).toMatchObject({
       error: { code: -32024 },
@@ -398,6 +406,56 @@ describe("events/stream", () => {
     expect(
       db.prepare("SELECT COUNT(*) AS open FROM mcp_event_streams WHERE closed_at IS NULL").get(),
     ).toEqual({ open: 0 });
+  });
+
+  it("answers not found to a ticket whose watch has ended, and revokes the watch's tickets", async () => {
+    const issued = issueEventTicket(db, {
+      grantId: "grant-a",
+      watchId: "watch-1",
+      agent: null,
+      now: Date.now(),
+    });
+    const scope: EventStreamScope = {
+      grantId: "grant-a",
+      agent: null,
+      ticket: { id: issued.ticketId, watchId: "watch-1" },
+    };
+    access = "ended";
+    const refused = await open(handler(scope), { name: WATCH_FIRED_EVENT });
+    expect((await refused.next((m) => m.id === 7)).error).toMatchObject({ code: -32023 });
+    expect(db.prepare("SELECT revoked_reason FROM mcp_event_tickets").all()).toEqual([
+      { revoked_reason: "watch_ended" },
+    ]);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM mcp_event_streams").get()).toEqual({ n: 0 });
+  });
+
+  it("ends an open ticket stream with not found once its watch has ended", async () => {
+    issueEventTicket(db, { grantId: "grant-a", watchId: "watch-1", agent: null, now: Date.now() });
+    const stream = await open(handler(ticketScope), { name: WATCH_FIRED_EVENT });
+    await stream.next(method("notifications/events/active"));
+    access = "ended";
+    const terminated = await stream.next(method("notifications/events/terminated"));
+    expect(terminated.params).toMatchObject({ error: { code: -32023 } });
+    expect((await stream.next((message) => message.id === 7)).result).toMatchObject({
+      resultType: "complete",
+    });
+    await stream.pump;
+    expect(db.prepare("SELECT revoked_reason FROM mcp_event_tickets").all()).toEqual([
+      { revoked_reason: "watch_ended" },
+    ]);
+  });
+
+  it("starts a cursor past the log's head at the head, so the next firings are sent", async () => {
+    fire("watch-1");
+    // A cursor kept across a restore from an older backup: ahead of the log.
+    const ahead = encodeCursor({ sequence: 50, issuedAt: Date.now() });
+    const stream = await open(handler(ticketScope), { name: WATCH_FIRED_EVENT, cursor: ahead });
+    const active = await stream.next(method("notifications/events/active"));
+    expect(decodeCursor(active.params!["cursor"] as string)?.sequence).toBe(1);
+    const next = fire("watch-1");
+    const sent = await stream.next(method("notifications/events/event"));
+    expect((sent.params!["data"] as { firingId: string }).firingId).toBe(next);
+    await stream.close();
   });
 
   it("ends every stream when the gateway shuts down", async () => {

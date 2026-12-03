@@ -192,11 +192,6 @@ export interface McpWatchClient {
   testRoute(watchId: string): Promise<WatchRouteTest>;
   list(): Promise<ConnectionWatchView[]>;
   get(watchId: string): Promise<ConnectionWatchView>;
-  /**
-   * A fresh delivery ticket for a watch the caller keeps, or null for one
-   * that has ended; absent for a client that is given none.
-   */
-  ticket?(watchId: string): Promise<DeliveryTicket | null>;
   setPaused(watchId: string, paused: boolean): Promise<ConnectionWatchView>;
   delete(watchId: string): Promise<void>;
 }
@@ -391,13 +386,10 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
     },
     async ({ watchId: id }) => {
       try {
-        // The ticket first, so the route the answer names is its stream.
-        const ticket = client.ticket ? await client.ticket(id) : null;
         const view = await client.get(id);
         return {
           content: [{ type: "text" as const, text: describe(view) }],
           structuredContent: view,
-          ...(ticket ? { _meta: deliveryTicketMeta(ticket) } : {}),
         };
       } catch (error) {
         return failure(error);

@@ -73,7 +73,7 @@ export function declaredEventsDialect(capabilities: unknown): EventsDialect | nu
  * only other extensions, so without this it would be treated as a client that
  * cannot be pushed to. Claude Code declares no Events support of its own; its
  * Omnesis plugin holds an `events/stream` open with the delivery tickets that
- * `create_watch` and `get_watch` hand it, so Claude Code is given tickets.
+ * `create_watch` hands it, so Claude Code is given tickets.
  */
 const KNOWN_EVENTS_CLIENTS: readonly {
   userAgentPrefix: string;

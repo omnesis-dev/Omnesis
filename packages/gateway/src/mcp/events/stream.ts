@@ -14,6 +14,7 @@ import {
 } from "./protocol.js";
 import { headSequence, keeperEventsAfter, resolveStart } from "./store.js";
 import type { HostWatchAgent } from "../../subscriptions/host-watch-agent.js";
+import type { TicketRevokedReason } from "./stream-store.js";
 import type { Db } from "../../data/types.js";
 
 /**
@@ -28,6 +29,12 @@ import type { Db } from "../../data/types.js";
  * `notifications/events/terminated` and a `complete` result once the stream
  * may no longer receive — its ticket revoked, its connection gone, Watches
  * turned off — or the gateway shuts down.
+ *
+ * A stream refused while its access is held answers `forbidden` (-32024):
+ * access can return, and the client tries again later. A ticket's stream
+ * whose watch has ended (deleted, expired or removed with its connection)
+ * answers `not found` (-32023) instead, and every ticket for that watch is
+ * revoked: nothing will ever arrive on it again.
  *
  * The stream reads the event log on a reader handle, polling for a new head;
  * it writes only through the writer, one short op each, to record that it is
@@ -54,7 +61,19 @@ export interface EventStreamWriter {
   }): Promise<void>;
   closeMcpEventStream(input: { id: string; now: number }): Promise<void>;
   recordMcpStreamDeliveries(input: { firingIds: readonly string[]; now: number }): Promise<void>;
+  revokeMcpEventTickets(input: {
+    scope: { kind: "watch"; watchId: string };
+    reason: TicketRevokedReason;
+    now: number;
+  }): Promise<number>;
 }
+
+/**
+ * Whether a stream may receive now: `receive`; `held` while Watches is off or
+ * the connection, its keeper or the ticket may not receive, which can change;
+ * `ended` once a ticket's watch no longer stands, which cannot.
+ */
+export type EventStreamAccess = "receive" | "held" | "ended";
 
 /** How often a stream looks at the log and rechecks its access; tests shorten them. */
 export interface EventStreamTiming {
@@ -94,10 +113,10 @@ export interface EventStreamDeps {
   scope: EventStreamScope;
   /**
    * Whether the stream may still receive: the connection, its keeper, the
-   * ticket and Watches are all live. Asked when it opens and every
-   * `recheckMs` after.
+   * ticket and Watches are all live, and a ticket's watch still stands.
+   * Asked when it opens and every `recheckMs` after.
    */
-  allowed(): boolean;
+  access(): EventStreamAccess;
   /** Whether the keeper keeps this watch, for a sign-in stream narrowed to one. */
   keepsWatch(watchId: string): boolean;
   /** Fires when the gateway shuts down, ending every stream. */
@@ -175,7 +194,12 @@ async function serveEventStream(
   } else if (watchId !== null && !deps.keepsWatch(watchId)) {
     throw new ProtocolError(EVENTS_ERROR.notFound, "No such watch.", { kind: "watch" });
   }
-  if (!deps.allowed()) {
+  const access = deps.access();
+  if (access === "ended") {
+    await endTicket(deps, now(), log);
+    throw new ProtocolError(EVENTS_ERROR.notFound, "This watch has ended.", { kind: "watch" });
+  }
+  if (access === "held") {
     throw new ProtocolError(EVENTS_ERROR.forbidden, "This stream may not receive firings now.");
   }
   let cursor: { sequence: number; issuedAt: number } | null = null;
@@ -228,7 +252,7 @@ async function serveEventStream(
   log.info(
     `Opened push stream ${streamId} for ${scope.ticket ? `ticket ${scope.ticket.id}` : `connection ${scope.grantId}`}`,
   );
-  let ended: "client" | "revoked" | "shutdown" = "client";
+  let ended: "client" | "revoked" | "watch ended" | "shutdown" = "client";
   try {
     if (
       !(await notify("notifications/events/active", {
@@ -281,7 +305,16 @@ async function serveEventStream(
       }
       if (now() - lastCheck >= timing.recheckMs) {
         lastCheck = now();
-        if (!deps.allowed()) {
+        const access = deps.access();
+        if (access === "ended") {
+          ended = "watch ended";
+          await endTicket(deps, now(), log);
+          await notify("notifications/events/terminated", {
+            error: { code: EVENTS_ERROR.notFound, message: "This watch has ended." },
+          });
+          break;
+        }
+        if (access === "held") {
           ended = "revoked";
           await notify("notifications/events/terminated", {
             error: {
@@ -322,6 +355,24 @@ async function serveEventStream(
       );
     }
     log.info(`Closed push stream ${streamId} (${ended})`);
+  }
+}
+
+/** Revoke every ticket of a ticket stream's watch, which has ended. */
+async function endTicket(deps: EventStreamDeps, at: number, log: Logger): Promise<void> {
+  const watchId = deps.scope.ticket?.watchId;
+  if (!watchId) return;
+  try {
+    const revoked = await deps.writer.revokeMcpEventTickets({
+      scope: { kind: "watch", watchId },
+      reason: "watch_ended",
+      now: at,
+    });
+    if (revoked > 0) log.info(`Revoked ${revoked} delivery tickets of ended watch ${watchId}`);
+  } catch (error) {
+    log.warn(
+      `Could not revoke the delivery tickets of ended watch ${watchId}: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
 }
 

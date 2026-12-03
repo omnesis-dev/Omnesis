@@ -60,17 +60,19 @@ import {
 } from "../../mcp/events/protocol.js";
 import {
   registerEventStreamHandler,
+  type EventStreamAccess,
   type EventStreamScope,
   type EventStreamTiming,
   type EventStreamWriter,
 } from "../../mcp/events/stream.js";
 import {
+  eventTicketById,
   eventTicketUnrevoked,
   findEventTicket,
   TICKET_PREFIX,
 } from "../../mcp/events/stream-store.js";
 import { connectionGrantLive } from "../../subscriptions/connection-owner.js";
-import { hostWatchAgentOfColumns, watchKeeperLive } from "../../subscriptions/host-watch-agent.js";
+import { watchKeeperLive } from "../../subscriptions/host-watch-agent.js";
 import {
   McpWatchToolError,
   registerWatchMcpTools,
@@ -342,23 +344,25 @@ function ticketBearer(header: string | undefined): string | null {
 
 /**
  * Whether a push stream may still receive: Watches on, the connection and
- * its keeper live, and for a ticket's stream, the ticket unrevoked and its
- * watch still standing. A reader-side check, asked at open and periodically.
+ * its keeper live with Watches in their access, and for a ticket's stream,
+ * the ticket unrevoked and its watch still standing. A watch that no longer
+ * stands is `ended`; everything else that fails is `held`. A reader-side
+ * check, asked at open and periodically.
  */
-function streamAllowed(
+function streamAccess(
   deps: McpStreamableRoutesDeps,
   events: McpEventsRouteDeps,
   scope: EventStreamScope,
-): boolean {
+): EventStreamAccess {
   const now = Date.now();
-  if (!events.isEnabled()) return false;
-  if (!connectionGrantLive(events.db, scope.grantId, now)) return false;
-  if (!watchKeeperLive(events.db, scope.grantId, scope.agent, now)) return false;
-  if (scope.ticket === null) return true;
-  return (
-    eventTicketUnrevoked(events.db, scope.ticket.id) &&
-    deps.connectionWatches?.()?.keepsStandingWatch(scope, scope.ticket.watchId) === true
-  );
+  if (!events.isEnabled()) return "held";
+  if (!connectionGrantLive(events.db, scope.grantId, now)) return "held";
+  if (!watchKeeperLive(events.db, scope.grantId, scope.agent, now)) return "held";
+  if (scope.ticket === null) return "receive";
+  if (!eventTicketUnrevoked(events.db, scope.ticket.id)) return "held";
+  const watches = deps.connectionWatches?.();
+  if (!watches) return "held";
+  return watches.keepsStandingWatch(scope, scope.ticket.watchId) ? "receive" : "ended";
 }
 
 /**
@@ -373,24 +377,8 @@ function createTicketStreamHandler(
   return createMcpHandler(
     async ({ authInfo: auth }) => {
       const ticketId = auth ? optionalStringExtra(auth, "ticketId") : null;
-      const ticket = ticketId
-        ? events.db
-            .prepare<
-              [string],
-              {
-                access_grant_id: string;
-                watch_id: string;
-                host_issuer: string | null;
-                host_person: string | null;
-                host_agent: string | null;
-              }
-            >(
-              `SELECT access_grant_id, watch_id, host_issuer, host_person, host_agent
-                 FROM mcp_event_tickets WHERE id = ?`,
-            )
-            .get(ticketId)
-        : undefined;
-      if (!ticketId || !ticket) throw new ForbiddenError("A delivery ticket is required.");
+      const ticket = ticketId ? eventTicketById(events.db, ticketId) : null;
+      if (!ticket) throw new ForbiddenError("A delivery ticket is required.");
       const server = new McpServer(
         { name: "omnesis", version: GATEWAY_VERSION },
         {
@@ -399,16 +387,16 @@ function createTicketStreamHandler(
         },
       );
       const scope: EventStreamScope = {
-        grantId: ticket.access_grant_id,
-        agent: hostWatchAgentOfColumns(ticket),
-        ticket: { id: ticketId, watchId: ticket.watch_id },
+        grantId: ticket.grantId,
+        agent: ticket.agent,
+        ticket: { id: ticket.id, watchId: ticket.watchId },
       };
       registerEventStreamHandler(server, {
         db: events.db,
         writer: events.writer,
         scope,
-        allowed: () => streamAllowed(deps, events, scope),
-        keepsWatch: (watchId) => watchId === ticket.watch_id,
+        access: () => streamAccess(deps, events, scope),
+        keepsWatch: (watchId) => watchId === ticket.watchId,
         shutdown,
         ...(events.streamTiming ? { timing: events.streamTiming } : {}),
       });
@@ -935,14 +923,6 @@ function createUnifiedHandler(
               async () => watchService.get(connectionCaller, watchId),
               () => ({ watchId }),
             ),
-          ...(deliveryTickets
-            ? {
-                // A watch the caller cannot read has no ticket; get_watch then
-                // says why.
-                ticket: (watchId: string) =>
-                  watchService.issueTicket(connectionCaller, watchId).catch(() => null),
-              }
-            : {}),
           testRoute: (watchId) =>
             watchCall(
               "test_watch_route",
@@ -974,9 +954,10 @@ function createUnifiedHandler(
           scope: streamScope,
           // A bound connection's call without its host's identity reaches no
           // agent's firings, and none of the connection's own either.
-          allowed: () =>
-            optionalStringExtra(auth, "hostIdentity") !== "missing" &&
-            streamAllowed(deps, events, streamScope),
+          access: () =>
+            optionalStringExtra(auth, "hostIdentity") === "missing"
+              ? "held"
+              : streamAccess(deps, events, streamScope),
           keepsWatch: (watchId) => watchService.keepsStandingWatch(streamScope, watchId),
           shutdown,
           ...(events.streamTiming ? { timing: events.streamTiming } : {}),

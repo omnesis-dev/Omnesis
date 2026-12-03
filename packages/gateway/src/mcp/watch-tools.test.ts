@@ -175,25 +175,10 @@ describe("a delivery ticket in a watch tool's result", () => {
     expect(JSON.stringify(answer["content"])).toContain("push stream");
   });
 
-  it("is issued with get_watch before the watch is read, and absent when there is none", async () => {
-    const order: string[] = [];
-    const handlers = tools({
-      ticket: async () => {
-        order.push("ticket");
-        return TICKET;
-      },
-      get: async () => {
-        order.push("get");
-        return view;
-      },
-    });
+  it("is never sent with get_watch: only the session that created the watch gets one", async () => {
+    const handlers = tools({ get: async () => view });
     const answer = await handlers.get("get_watch")!({ watchId: "watch-1" });
-    expect(order).toEqual(["ticket", "get"]);
-    expect(answer["_meta"]).toBeDefined();
-    const none = tools({ ticket: async () => null, get: async () => view });
-    expect((await none.get("get_watch")!({ watchId: "watch-1" }))["_meta"]).toBeUndefined();
-    const notOffered = tools({ get: async () => view });
-    expect((await notOffered.get("get_watch")!({ watchId: "watch-1" }))["_meta"]).toBeUndefined();
+    expect(answer["_meta"]).toBeUndefined();
   });
 
   it("is not sent with a create that has no ticket", async () => {

@@ -16,11 +16,12 @@ import type { Db } from "../../data/types.js";
  * and the delivery tickets that open one for a single watch.
  *
  * A ticket is a receive-only bearer for one watch's firings, handed to the
- * connection that keeps the watch in a tool result's `_meta`, for a helper
- * that cannot hold the connection's own sign-in. Only its SHA-256 is stored.
- * It opens `events/stream` for that watch and nothing else, and is refused
- * whenever its watch, its connection, its keeper or the Watches Lab feature
- * is not live.
+ * connection that creates the watch in the tool result's `_meta`, for a
+ * helper that cannot hold the connection's own sign-in. Only its SHA-256 is
+ * stored. It opens `events/stream` for that watch and nothing else, and is
+ * refused whenever its connection, its keeper or the Watches Lab feature is
+ * not live. It is revoked when its watch is deleted or ends, its connection
+ * is gone, or Watches is turned off.
  *
  * The writers run on the writer and touch one row, or a bounded batch; the
  * readers run on reader handles.
@@ -33,7 +34,8 @@ export const TICKET_PREFIX = "omtk_";
 export const MAX_TICKETS_PER_WATCH = 4;
 
 /** Why a ticket stopped working, as its row records it. */
-export type TicketRevokedReason = "rotated" | "watch_removed" | "watches_off" | "connection_gone";
+export type TicketRevokedReason =
+  "rotated" | "watch_removed" | "watch_ended" | "watches_off" | "connection_gone";
 
 export function hashTicket(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("hex");
@@ -54,8 +56,8 @@ export interface IssuedEventTicket {
 
 /**
  * Issue a ticket for one watch a keeper keeps. A watch that already holds
- * {@link MAX_TICKETS_PER_WATCH} live tickets loses its oldest, so a client
- * that asks for a ticket on every read never piles them up.
+ * {@link MAX_TICKETS_PER_WATCH} live tickets loses its oldest, so a create
+ * the client retries never piles them up.
  */
 export function issueEventTicket(
   db: Db,
@@ -184,31 +186,39 @@ export interface EventTicket {
   revoked: boolean;
 }
 
+interface TicketRow {
+  id: string;
+  access_grant_id: string;
+  principal_id: string;
+  watch_id: string;
+  host_issuer: string | null;
+  host_person: string | null;
+  host_agent: string | null;
+  revoked_at: number | null;
+}
+
+const TICKET_SELECT = `
+  SELECT t.id, t.access_grant_id, g.principal_id, t.watch_id,
+         t.host_issuer, t.host_person, t.host_agent, t.revoked_at
+    FROM mcp_event_tickets t
+    JOIN access_grants g ON g.id = t.access_grant_id`;
+
 /** The ticket a bearer names, revoked or not; null for one nobody issued. */
 export function findEventTicket(db: Db, token: string): EventTicket | null {
   if (!isTicketToken(token)) return null;
   const row = db
-    .prepare<
-      [string],
-      {
-        id: string;
-        access_grant_id: string;
-        principal_id: string;
-        watch_id: string;
-        host_issuer: string | null;
-        host_person: string | null;
-        host_agent: string | null;
-        revoked_at: number | null;
-      }
-    >(
-      `SELECT t.id, t.access_grant_id, g.principal_id, t.watch_id,
-              t.host_issuer, t.host_person, t.host_agent, t.revoked_at
-         FROM mcp_event_tickets t
-         JOIN access_grants g ON g.id = t.access_grant_id
-        WHERE t.token_hash = ?`,
-    )
+    .prepare<[string], TicketRow>(`${TICKET_SELECT} WHERE t.token_hash = ?`)
     .get(hashTicket(token));
-  if (!row) return null;
+  return row ? ticketOf(row) : null;
+}
+
+/** A ticket by its id, revoked or not; null for one that is not stored. */
+export function eventTicketById(db: Db, ticketId: string): EventTicket | null {
+  const row = db.prepare<[string], TicketRow>(`${TICKET_SELECT} WHERE t.id = ?`).get(ticketId);
+  return row ? ticketOf(row) : null;
+}
+
+function ticketOf(row: TicketRow): EventTicket {
   return {
     id: row.id,
     grantId: row.access_grant_id,
@@ -228,4 +238,40 @@ export function eventTicketUnrevoked(db: Db, ticketId: string): boolean {
       )
       .get(ticketId) !== undefined
   );
+}
+
+/** A watch that holds live tickets, and the keeper they were issued to. */
+export interface TicketHolder {
+  watchId: string;
+  grantId: string;
+  agent: HostWatchAgent | null;
+}
+
+/**
+ * Every watch that holds a live ticket, with its keeper: what the reconcile
+ * pass checks for tickets whose watch has ended. A watch holds at most
+ * {@link MAX_TICKETS_PER_WATCH} live tickets, so this is bounded by the
+ * number of watches.
+ */
+export function liveTicketHolders(db: Db): TicketHolder[] {
+  return db
+    .prepare<
+      [],
+      {
+        watch_id: string;
+        access_grant_id: string;
+        host_issuer: string | null;
+        host_person: string | null;
+        host_agent: string | null;
+      }
+    >(
+      `SELECT DISTINCT watch_id, access_grant_id, host_issuer, host_person, host_agent
+         FROM mcp_event_tickets WHERE revoked_at IS NULL`,
+    )
+    .all()
+    .map((row) => ({
+      watchId: row.watch_id,
+      grantId: row.access_grant_id,
+      agent: hostWatchAgentOfColumns(row),
+    }));
 }

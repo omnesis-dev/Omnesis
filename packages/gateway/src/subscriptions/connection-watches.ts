@@ -26,6 +26,7 @@ import { isSpentAnchorStatus, isStandingAnchorStatus } from "../watch/anchor-ord
 import { ANCHOR_CONNECTION_GONE_NOTE, isUnarmedNote, stoppedCause } from "../watch/health.js";
 import { claudeTaskAllowsAsk, getWatchHook, type WatchHook } from "../mcp/events/watch-hook.js";
 import { encodeCursor } from "../mcp/events/protocol.js";
+import { liveTicketHolders, type TicketRevokedReason } from "../mcp/events/stream-store.js";
 import {
   CLAUDE_TASK_TRIGGER_ORIGIN,
   claudeTaskTriggerId,
@@ -52,7 +53,6 @@ import {
 import { getSubscriptionCompiledPlan, subscriptionOwnerIdForGrant } from "./store-queries.js";
 import { isWatchV2Plan } from "./watch-v2-plan.js";
 import { SubscriptionServiceError } from "./service.js";
-import type { TicketRevokedReason } from "../mcp/events/stream-store.js";
 import type { SubscriptionService, ConnectionSubscriptionCaller } from "./service.js";
 import type { AuthorWatchRequest, AuthorWatchResult } from "../watch/authoring.js";
 import type { StoredWatch, WatchDefinitionStore } from "../watch/definitions.js";
@@ -283,7 +283,8 @@ export interface ConnectionWatchCreateInput {
   deliverTo?: ClaudeTaskDestination;
   /**
    * Issue a delivery ticket for the watch, for a client whose plugin opens a
-   * push stream with one (see {@link ConnectionWatchService.issueTicket}).
+   * push stream with one. Only creating a watch issues one, so its firings
+   * reach the session that created it and no other.
    */
   deliveryTicket?: boolean;
   idempotencyKey: string;
@@ -659,8 +660,8 @@ export class ConnectionWatchService {
         throw new ConnectionWatchError("conflict", result.because);
       case "unarmed":
       case "installed": {
-        // Issued before the watch is read, so the route it reports is the
-        // ticket's push stream.
+        // Issued before the watch is read, so the route it reports counts
+        // the ticket.
         const ticket =
           input.deliveryTicket === true && this.standing(keeper, result.watch)
             ? await this.mintTicket(keeper, result.watch.id)
@@ -821,18 +822,6 @@ export class ConnectionWatchService {
       }
     }
     return this.viewOne(keeper, watch);
-  }
-
-  /**
-   * Issue a delivery ticket for one watch this caller keeps that has not
-   * ended; null for one that has. Each call issues a fresh ticket, and the
-   * watch's oldest is revoked once it holds four.
-   */
-  async issueTicket(caller: ConnectionCaller, watchId: string): Promise<DeliveryTicket | null> {
-    this.requireAvailable(caller);
-    const keeper = keeperOfCaller(caller);
-    const watch = this.owned(keeper, watchId);
-    return this.standing(keeper, watch) ? this.mintTicket(keeper, watch.id) : null;
   }
 
   /**
@@ -1144,14 +1133,37 @@ export class ConnectionWatchService {
       }
     }
     const orphanedHooks = await this.retireOrphanedHooks(now);
+    const endedTickets = await this.retireEndedTickets(now);
     const retired =
-      result.revokedSubscriptionIds.length + result.terminatedEndpoints + orphanedHooks;
+      result.revokedSubscriptionIds.length +
+      result.terminatedEndpoints +
+      orphanedHooks +
+      endedTickets;
     if (retired > 0 || removals.size > 0 || holds.length > 0 || resumed > 0) {
       log.info(
         `retired ${result.revokedSubscriptionIds.length} record(s), ${result.terminatedEndpoints} event endpoint(s) and ${removals.size} watch(es) of connections that are gone; held ${holds.length} and resumed ${resumed} watch(es) of connections whose watches were turned off or on`,
       );
     }
     return retired;
+  }
+
+  /**
+   * Revoke the delivery tickets of watches that no longer stand — deleted by
+   * the owner, expired, or ended any other way — so a helper holding one is
+   * told the watch is gone instead of waiting for it to come back. Returns
+   * how many it revoked.
+   */
+  private async retireEndedTickets(now: number): Promise<number> {
+    let revoked = 0;
+    for (const holder of liveTicketHolders(this.deps.db)) {
+      if (this.keepsStandingWatch(holder, holder.watchId)) continue;
+      revoked += await this.deps.writeGate.revokeMcpEventTickets({
+        scope: { kind: "watch", watchId: holder.watchId },
+        reason: "watch_ended",
+        now,
+      });
+    }
+    return revoked;
   }
 
   /**

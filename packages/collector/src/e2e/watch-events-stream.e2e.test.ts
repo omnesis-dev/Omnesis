@@ -9,7 +9,9 @@
  * A connection signs in and asks for a watch with the claude-code client's
  * User-Agent; the tool result's `_meta` carries a ticket for that watch, and
  * the watch's route is the stream. The ticket opens `events/stream` for that
- * watch and nothing else. A firing arrives on the open stream and is recorded
+ * watch and nothing else; reading the watch hands out none, and a watch the
+ * owner removes answers its ticket's stream not found and revokes the
+ * ticket. A firing arrives on the open stream and is recorded
  * as delivered. A stream dropped while a firing is on its way resumes from
  * the client's cursor and brings it. A stream that stays closed past the
  * gateway's wait leaves the firing to the owner, who is told on the phone.
@@ -41,6 +43,7 @@ const MODERN_VERSION = "2026-07-28";
 
 const STREAMED = "Tell me whenever a new email arrives in my Gmail inbox";
 const OTHER = "Tell me whenever a new email from a fictional bookshop arrives";
+const THIRD = "Tell me whenever a new email from a fictional bakery arrives";
 
 /** How long a closed stream waits before the owner is told, on this gateway. */
 const STREAM_CLOSED_MS = 8_000;
@@ -374,7 +377,9 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
           ? "new-gmail-email"
           : prompt.includes(OTHER)
             ? "bookshop-email"
-            : null;
+            : prompt.includes(THIRD)
+              ? "bakery-email"
+              : null;
         if (name === null) return { kind: "text", text: "Nothing to do." };
         return {
           kind: "text",
@@ -464,8 +469,6 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
     });
     ticket = issued!;
 
-    // Read on the admin route: every get_watch hands out a ticket, and a
-    // watch keeps only a few, so polling it would revoke the first.
     await waitFor(
       "the watch to start",
       async () => {
@@ -476,10 +479,11 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
       },
       60_000,
     );
-    // A read hands out a ticket too, for a client that lost the first.
+    // Only creating the watch hands out a ticket: a read, from this session
+    // or any other, gets none, so the creating session's stays its own.
     const read = await callTool("get_watch", { watchId });
-    expect(ticketOf(read.reply)?.watchId).toBe(watchId);
-    expect(ticketOf(read.reply)?.ticket).not.toBe(ticket.ticket);
+    expect(read.reply.error, JSON.stringify(read.reply)).toBeUndefined();
+    expect(ticketOf(read.reply)).toBeUndefined();
 
     // Nothing receives the watch yet, but the ticket is its route: no
     // no-route notice is waiting for the owner.
@@ -633,7 +637,27 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
     const revoked = await open(otherTicket!.ticket, { name: EVENT, cursor: otherTicket!.cursor });
     await revoked.ended;
     expect(revoked.status).toBe(401);
-  }, 180_000);
+
+    // A watch the owner removes is gone for its ticket too: its stream is
+    // answered not found, once, and the ticket is then refused.
+    const third = await callTool("create_watch", {
+      condition: THIRD,
+      requestId: `fictional-third-${randomUUID()}`,
+    });
+    expect(third.reply.error, JSON.stringify(third.reply)).toBeUndefined();
+    const thirdId = (third.reply.result?.["structuredContent"] as WatchView).watchId;
+    const thirdTicket = ticketOf(third.reply);
+    expect(thirdTicket?.watchId).toBe(thirdId);
+    await harness.gatewayJson(`/admin/watch/watches/${encodeURIComponent(thirdId)}`, {
+      method: "DELETE",
+    });
+    const gone = await open(thirdTicket!.ticket, { name: EVENT, cursor: thirdTicket!.cursor });
+    await gone.ended;
+    expect(gone.messages.find((m) => m.id === 1)?.error?.code).toBe(-32023);
+    const after = await open(thirdTicket!.ticket, { name: EVENT, cursor: thirdTicket!.cursor });
+    await after.ended;
+    expect(after.status).toBe(401);
+  }, 240_000);
 
   test("a stream closed past the gateway's wait leaves the firing to the owner", async () => {
     const seen = await knownFiringIds();

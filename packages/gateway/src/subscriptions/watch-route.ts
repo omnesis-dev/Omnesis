@@ -23,16 +23,23 @@ import type { Db } from "../data/types.js";
  *   registered. `host` is the receiver's host name, enough for the owner to
  *   recognise it; `suspended` when deliveries to it stopped after a day of
  *   failures, until it is subscribed again.
- * - `stream`: an MCP Events push stream (`events/stream`) the keeper reads.
- *   A live delivery ticket for the watch is a route whether its stream is
- *   open or not: the app that holds it reconnects and resumes, and the
- *   firing waits in the log until it does. A stream opened with the
- *   connection's own sign-in is a route only while it is open. `open` says
- *   whether a stream that receives the watch is open now.
+ * - `stream`, opened with the connection's sign-in: an MCP Events push
+ *   stream (`events/stream`) the keeper holds open now. Like a webhook, it is
+ *   the keeper's own choice, and a route only while it is open.
  * - `hook`: the hook the owner set on the connection, which takes every
- *   firing of the connection that no webhook of its keeper takes; `suspended`
- *   as for a webhook, until the owner saves the hook again.
+ *   firing of the connection that no webhook or open sign-in stream of its
+ *   keeper takes; `suspended` as for a webhook, until the owner saves the
+ *   hook again.
+ * - `stream`, with a delivery ticket: a live ticket for the watch is a route
+ *   whether its stream is open or not, since the app that holds it reconnects
+ *   and resumes, and the firing waits in the log until it does. It ranks
+ *   below the owner's hook: a ticket goes to every client of a kind that
+ *   could use one, whether or not this one does, and must never take firings
+ *   from a hook the owner chose.
  * - `none`: nothing receives the firing. The owner is told instead.
+ *
+ * `open` on a stream route says whether a stream that receives the watch is
+ * open now.
  */
 export type WatchRoute =
   | {
@@ -99,10 +106,10 @@ const ENDPOINT_COLUMNS = "e.id, e.url, e.dialect, e.suspended_at, e.active, e.ho
  * watch, a working one before a suspended one. A connection's webhook only
  * ever receives its own keeper's firings — an agent's webhook its agent's, a
  * webhook registered without an agent only the firings of watches no agent
- * keeps. Then the keeper's push streams: a live ticket for the watch, or an
- * open stream that receives it. When the keeper has none of these, the
- * connection's hook takes the firing; when there is no hook either, nothing
- * does.
+ * keeps. Then a push stream the keeper opened with its sign-in and holds
+ * open. When the keeper has none of these, the connection's hook takes the
+ * firing; without a hook, a live delivery ticket for the watch does, its
+ * stream open or not; with neither, nothing does.
  */
 export function connectionWatchReceivers(
   db: Db,
@@ -143,9 +150,7 @@ export function connectionWatchReceivers(
     );
   if (own.length > 0) return { kind: "webhook", endpoints: own.map(endpointOf) };
   const stream = streamReceivers(db, input);
-  if (stream.ticket || stream.open) {
-    return { kind: "stream", endpoints: [], streamOpen: stream.open };
-  }
+  if (stream.signInOpen) return { kind: "stream", endpoints: [], streamOpen: true };
   const hook = db
     .prepare<[string, string, number], EndpointRow>(
       `SELECT ${ENDPOINT_COLUMNS} ${LIVE_ENDPOINTS}
@@ -155,18 +160,20 @@ export function connectionWatchReceivers(
     )
     .get(input.grantId, WATCH_FIRED_EVENT, input.now);
   if (hook) return { kind: "hook", endpoints: [endpointOf(hook)] };
+  if (stream.ticket) return { kind: "stream", endpoints: [], streamOpen: stream.ticketOpen };
   return { kind: "none", endpoints: [] };
 }
 
 /**
- * Whether the keeper holds a live delivery ticket for the watch, and whether
- * a push stream that receives the watch is open: one opened with a ticket for
- * it, or with the connection's sign-in for this watch or for all the keeper's.
+ * The keeper's push streams for the watch: whether one opened with the
+ * connection's sign-in, for this watch or all the keeper's, is open; whether
+ * the keeper holds a live delivery ticket for it; and whether a stream opened
+ * with one of its tickets is open.
  */
 function streamReceivers(
   db: Db,
   input: { grantId: string; watchId: string; agent: HostWatchAgent | null | undefined },
-): { ticket: boolean; open: boolean } {
+): { signInOpen: boolean; ticket: boolean; ticketOpen: boolean } {
   const keeper = hostWatchAgentColumns(input.agent);
   const ticket =
     db
@@ -177,17 +184,16 @@ function streamReceivers(
           LIMIT 1`,
       )
       .get(input.grantId, input.watchId, ...keeper) !== undefined;
-  const open =
-    db
-      .prepare<Array<string | null>, { present: number }>(
-        `SELECT 1 AS present FROM mcp_event_streams st
-          WHERE st.access_grant_id = ? AND st.closed_at IS NULL
-            AND (st.watch_id IS NULL OR st.watch_id = ?)
-            AND ${hostWatchAgentSql("st")}
-          LIMIT 1`,
-      )
-      .get(input.grantId, input.watchId, ...keeper) !== undefined;
-  return { ticket, open };
+  const open = db
+    .prepare<Array<string | null>, { signIn: number | null; ticket: number | null }>(
+      `SELECT MAX(st.ticket_id IS NULL) AS signIn, MAX(st.ticket_id IS NOT NULL) AS ticket
+         FROM mcp_event_streams st
+        WHERE st.access_grant_id = ? AND st.closed_at IS NULL
+          AND (st.watch_id IS NULL OR st.watch_id = ?)
+          AND ${hostWatchAgentSql("st")}`,
+    )
+    .get(input.grantId, input.watchId, ...keeper);
+  return { signInOpen: open?.signIn === 1, ticket, ticketOpen: open?.ticket === 1 };
 }
 
 function endpointOf(row: EndpointRow): WatchRouteEndpoint {

@@ -8,11 +8,13 @@ import { createMcpEventStreamTables } from "../../data/migration-mcp-event-strea
 import {
   closeAllEventStreams,
   closeEventStream,
+  eventTicketById,
   eventTicketUnrevoked,
   findEventTicket,
   hashTicket,
   isTicketToken,
   issueEventTicket,
+  liveTicketHolders,
   MAX_TICKETS_PER_WATCH,
   openEventStream,
   recordStreamDeliveries,
@@ -80,6 +82,33 @@ describe("delivery tickets", () => {
       agent: AGENT,
       revoked: false,
     });
+  });
+
+  it("finds a ticket by its id, and nothing for an id it does not store", () => {
+    const issued = issueEventTicket(db, {
+      grantId: "grant-a",
+      watchId: "watch-1",
+      agent: AGENT,
+      now: NOW,
+    });
+    expect(eventTicketById(db, issued.ticketId)).toEqual(findEventTicket(db, issued.token));
+    expect(eventTicketById(db, "mcptk_missing")).toBeNull();
+  });
+
+  it("lists each watch holding a live ticket once, with its keeper", () => {
+    issueEventTicket(db, { grantId: "grant-a", watchId: "watch-1", agent: AGENT, now: NOW });
+    issueEventTicket(db, { grantId: "grant-a", watchId: "watch-1", agent: AGENT, now: NOW + 1 });
+    issueEventTicket(db, { grantId: "grant-b", watchId: "watch-2", agent: null, now: NOW });
+    issueEventTicket(db, { grantId: "grant-b", watchId: "watch-3", agent: null, now: NOW });
+    revokeEventTickets(db, {
+      scope: { kind: "watch", watchId: "watch-3" },
+      reason: "watch_removed",
+      now: NOW,
+    });
+    expect(liveTicketHolders(db).sort((x, y) => x.watchId.localeCompare(y.watchId))).toEqual([
+      { watchId: "watch-1", grantId: "grant-a", agent: AGENT },
+      { watchId: "watch-2", grantId: "grant-b", agent: null },
+    ]);
   });
 
   it("finds nothing for a token nobody issued or one of the wrong shape", () => {
