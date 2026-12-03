@@ -67,6 +67,22 @@ describe("direct search graph diagnostics", () => {
     });
     expect(JSON.parse(sessionStorage.getItem("omnesis_search_cache"))).toMatchObject({ query: "agreement", scrollY: 240 });
   });
+  it("cancels cached scroll restoration when the search leaves before the next frame", async () => {
+    sessionStorage.setItem("omnesis_search_cache", JSON.stringify({ query: "agreement", results: normal().results, response: normal(), scrollY: 240 }));
+    const frames = new Map();
+    vi.stubGlobal("requestAnimationFrame", (callback) => { frames.set(17, callback); return 17; });
+    const cancelFrame = vi.fn((id) => frames.delete(id));
+    vi.stubGlobal("cancelAnimationFrame", cancelFrame);
+    window.scrollTo = vi.fn();
+    await mount();
+    expect(frames.size).toBe(1);
+    await act(async () => {
+      render(null, host);
+      expect(cancelFrame).toHaveBeenCalledExactlyOnceWith(17);
+      for (const callback of frames.values()) callback();
+      expect(window.scrollTo).not.toHaveBeenCalled();
+    });
+  });
   it("preserves ordinary snippets and displays only additional human connections", async () => {
     await mount(); await submit("agreement");
     expect(api.search).toHaveBeenCalledWith("agreement", { verbose: false });

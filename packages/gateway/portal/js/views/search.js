@@ -159,8 +159,9 @@ export function SearchView({ initialQuery = "" } = {}) {
   // Save scroll position + state to sessionStorage on unmount
   useLayoutEffect(() => {
     inputRef.current?.focus();
+    let restoreScrollFrame;
     if (cached?.scrollY != null && (!initialQuery || initialQuery === cached?.query)) {
-      requestAnimationFrame(() => window.scrollTo(0, cached.scrollY));
+      restoreScrollFrame = requestAnimationFrame(() => window.scrollTo(0, cached.scrollY));
     }
     // Backfill people-bubbles when restoring from cache (the bubble
     // map isn't persisted). Fire-and-forget; bubbles are optional.
@@ -173,6 +174,7 @@ export function SearchView({ initialQuery = "" } = {}) {
       }
     }
     return () => {
+      if (restoreScrollFrame !== undefined) cancelAnimationFrame(restoreScrollFrame);
       searchSequence.current++;
       const s = stateRef.current;
       if (s.results) {
