@@ -7,9 +7,11 @@
  * tool result's `_meta` is found, how the helper's lines change that record,
  * and the prompt a firing becomes.
  *
- * Omnesis hands a delivery ticket in the `_meta` of `create_watch` and
- * `get_watch` results, under `"claude/plugins"` → `omnesis` → `eventsTicket`:
- * a receive-only bearer that opens the MCP `events/stream` for that one watch.
+ * Omnesis hands a delivery ticket in the `_meta` of a `create_watch` result,
+ * under `"claude/plugins"` → `omnesis` → `eventsTicket`: a receive-only
+ * bearer that opens the MCP `events/stream` for that one watch. Only creating
+ * a watch hands one out, and only this plugin's own Omnesis server is read,
+ * so a watch's firings reach the session that created it.
  * The plugin keeps each session's tickets and stream positions in its store,
  * keyed by the session id, so a resumed session reopens its streams where they
  * stopped. Firings are queued until they have been put to the session as a
@@ -22,6 +24,19 @@
 /** The key the gateway's `_meta` uses for this plugin, under `"claude/plugins"`. */
 export const PLUGIN_META_KEY = "claude/plugins";
 export const PLUGIN_NAME = "omnesis";
+
+/** The MCP server the plugin's `.mcp.json` declares. */
+export const MCP_SERVER_NAME = "omnesis";
+
+/**
+ * How Claude Code names the tools of this plugin's MCP server:
+ * `mcp__plugin_<plugin>_<server>__<tool>`. Another server's tools, whatever
+ * they are called, never carry a ticket the plugin keeps.
+ */
+export const OMNESIS_TOOL_PREFIX = `mcp__plugin_${PLUGIN_NAME}_${MCP_SERVER_NAME}__`;
+
+/** The one tool whose result carries a delivery ticket. */
+export const TICKET_TOOL = `${OMNESIS_TOOL_PREFIX}create_watch`;
 
 /** The event a watch's stream carries. */
 export const WATCH_EVENT = "omnesis.watch.fired";
@@ -135,9 +150,9 @@ export function staleSessionKeys(
     .map(({ key }) => key);
 }
 
-/** Whether a tool is one whose results may carry a ticket: an MCP server's `create_watch` or `get_watch`. */
-export function isWatchTool(tool: string): boolean {
-  return /^mcp__.+__(?:create_watch|get_watch)$/.test(tool);
+/** Whether a tool's result may carry a ticket: the plugin's own Omnesis server's `create_watch`. */
+export function isTicketTool(tool: string): boolean {
+  return tool === TICKET_TOOL;
 }
 
 /** The ticket a result's plugin `_meta` carries, if any. */
@@ -164,7 +179,7 @@ export interface ToolUseView {
 }
 
 /**
- * The tickets in a stretch of transcript: each watch tool use's plugin
+ * The tickets in a stretch of transcript: each ticket tool use's plugin
  * `_meta`, oldest first. With `toolUseId`, only that call's.
  */
 export function ticketsFromToolUses(
@@ -172,7 +187,7 @@ export function ticketsFromToolUses(
   toolUseId?: string,
 ): DeliveryTicket[] {
   return uses
-    .filter((use) => isWatchTool(use.tool))
+    .filter((use) => isTicketTool(use.tool))
     .filter((use) => toolUseId === undefined || use.tool_use_id === toolUseId)
     .flatMap((use) => {
       const ticket = ticketFromMeta(use.meta);
@@ -181,10 +196,12 @@ export function ticketsFromToolUses(
 }
 
 /**
- * Keep a ticket. A watch the session already streams keeps its position, so
- * a later ticket never skips the firings the first one had not read; the new
- * ticket replaces the old one, which the gateway may have rotated out.
- * Returns whether anything the helper uses changed.
+ * Keep a ticket. A ticket the session already holds changes nothing, and one
+ * the gateway refused stays stopped however often the transcript shows it
+ * again. A new ticket for a watch the session already streams replaces the
+ * old one and starts its stream again, keeping its position, so it never
+ * skips the firings the first one had not read. Returns whether anything the
+ * helper uses changed.
  */
 export function withTicket(
   state: SessionDelivery,
@@ -192,9 +209,7 @@ export function withTicket(
   now: number,
 ): { state: SessionDelivery; changed: boolean } {
   const known = state.streams[ticket.watchId];
-  if (known && known.ticket === ticket.ticket && known.stopped === null) {
-    return { state, changed: false };
-  }
+  if (known && known.ticket === ticket.ticket) return { state, changed: false };
   const stream: WatchStream = {
     watchId: ticket.watchId,
     ticket: ticket.ticket,

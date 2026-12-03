@@ -163,6 +163,32 @@ describe("the push stream helper", () => {
     expect(refused.sleeps).toEqual([]);
   });
 
+  it("stops for good when the gateway says the watch has ended, on opening or in the stream", async () => {
+    const atOpen = run([
+      () => sse([frame({ jsonrpc: "2.0", id: 1, error: { code: -32023, message: "Ended." } })]),
+    ]);
+    expect(await atOpen.done).toBe("watch_not_found");
+    expect(atOpen.sleeps).toEqual([]);
+    const inStream = run([
+      () =>
+        sse([
+          active("c1_1_0"),
+          frame({
+            jsonrpc: "2.0",
+            method: "notifications/events/terminated",
+            params: { error: { code: -32023, message: "This watch has ended." } },
+          }),
+        ]),
+    ]);
+    expect(await inStream.done).toBe("watch_not_found");
+    expect(inStream.requests).toHaveLength(1);
+    expect(inStream.lines).toContainEqual({
+      type: "stopped",
+      watchId: "watch-1",
+      reason: "watch_not_found",
+    });
+  });
+
   it("waits out a refusal while access is held, then reopens the stream", async () => {
     const { done, sleeps, requests, lines } = run([
       () => sse([frame({ jsonrpc: "2.0", id: 1, error: { code: -32024, message: "Not now." } })]),

@@ -5,7 +5,7 @@ import type { EngineInterface, Register } from "claude-code";
 import {
   applyHelperLine,
   helperConfig,
-  isWatchTool,
+  isTicketTool,
   markAnnounced,
   mcpUrlFrom,
   parseHelperLine,
@@ -24,9 +24,10 @@ import {
 /**
  * Wakes a Claude Code session when one of its Omnesis watches fires.
  *
- * When `create_watch` or `get_watch` answers, the gateway puts a delivery
- * ticket for that watch in the result's `_meta`; this module keeps it, with
- * the stream's position, in the plugin's store under the session's id. A
+ * When the plugin's Omnesis server answers `create_watch`, the gateway puts
+ * a delivery ticket for the new watch in the result's `_meta`; this module
+ * keeps it, with the stream's position, in the plugin's store under the
+ * session's id. A
  * helper process (`helper/omnesis-events.mjs`, run with Node or Bun) holds
  * each watch's `events/stream` open at the plugin's configured MCP URL and
  * reports every firing. Once the session is idle, the module submits one
@@ -91,7 +92,7 @@ async function keepTickets($: EngineInterface, tickets: readonly DeliveryTicket[
   if (changed) wake?.();
 }
 
-/** Find the ticket a watch tool's answer carried: on the result, else in the transcript. */
+/** Find the ticket a `create_watch` answer carried: on the result, else in the transcript. */
 async function captureTickets(
   $: EngineInterface,
   toolUseId: string,
@@ -262,7 +263,7 @@ export const register: Register = (on, options) => {
 
   on("tool.call", async ($, e, next) => {
     const ran = await next(e);
-    if (!mcpUrl || !e.tool_use_id || !("result" in ran) || !isWatchTool(e.tool)) return ran;
+    if (!mcpUrl || !e.tool_use_id || !("result" in ran) || !isTicketTool(e.tool)) return ran;
     void captureTickets($, e.tool_use_id, e.agentId, ran.result).catch((error: unknown) =>
       debug($, `could not read a ticket: ${String(error)}`),
     );

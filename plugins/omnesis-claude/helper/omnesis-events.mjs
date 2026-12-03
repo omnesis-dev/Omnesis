@@ -17,8 +17,9 @@
  * - `{"type":"cursor","watchId","cursor"}` when the position to resume from
  *   moved without a firing (null: start again at the log's head);
  * - `{"type":"stopped","watchId","reason"}` when the gateway refuses the
- *   ticket for good, which ends that stream (a refusal while access is held
- *   is waited out instead);
+ *   ticket for good or says its watch has ended (`not found`, on opening or
+ *   in the stream's end), which ends that stream; a refusal while access is
+ *   held (`forbidden`) is waited out instead;
  * - `{"type":"log","message"}` for what is worth a debug line.
  *
  * A stream that drops, ends or stays silent for three heartbeats is reopened
@@ -221,6 +222,10 @@ function handleMessage({ message, stream, emit, now }) {
       if (typeof params.cursor === "string") moveCursor(stream, params.cursor, emit, now, false);
       return undefined;
     case "notifications/events/terminated":
+      // The watch has ended: its ticket is revoked and nothing will come.
+      if (params.error?.code === NOT_FOUND) {
+        return { outcome: "stopped", reason: "watch_not_found" };
+      }
       emit({ type: "log", message: `${stream.watchId}: the gateway ended the stream` });
       return { outcome: "retry" };
     default:

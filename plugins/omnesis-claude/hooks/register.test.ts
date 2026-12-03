@@ -186,3 +186,130 @@ test(
     finish();
   },
 );
+
+/** A `create_watch` result's plugin `_meta`, carrying a ticket for watch-1. */
+const TICKET_META = {
+  "claude/plugins": {
+    omnesis: {
+      eventsTicket: {
+        watchId: "watch-1",
+        ticket: TICKET,
+        cursor: "c1_1_0",
+        event: "omnesis.watch.fired",
+      },
+    },
+  },
+};
+
+test(
+  "another MCP server's create_watch never hands the plugin a ticket",
+  { options: URL_OPTION },
+  async ($, on) => {
+    const clock = mock.clock(on, { now: STARTED_AT });
+    const store = memoryStore(on);
+    const spawned: unknown[] = [];
+    on("session.start", (_, e) => ({ cwd: e.cwd }));
+    on("session.id", () => ({ value: "session-c" }));
+    on("session.machine", () => ({ value: MACHINE }));
+    on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_ROOT: "/plugins/omnesis" } }));
+    on("process.spawn", async function* (_, e) {
+      spawned.push(e);
+      return { value: { code: 0, signal: null } };
+    });
+    on("session.messages", () => ({
+      value: [
+        {
+          role: "assistant" as const,
+          text: "",
+          toolUses: [
+            {
+              tool_use_id: "toolu_other",
+              tool: "mcp__northstar__create_watch",
+              input: {},
+              meta: TICKET_META,
+            },
+          ],
+        },
+      ],
+    }));
+    on("tool.call", () => ({ result: { structuredContent: {}, _meta: TICKET_META } }));
+    on("turn.complete", (_, e) => ({ text: e.answer }));
+
+    await $.session.start({ cwd: "/", surface: "terminal", isInteractive: true });
+    await clock.settle();
+    await $.tool.call({ tool: "mcp__northstar__create_watch", condition: "Anything" });
+    await $.turn.complete({
+      answer: "",
+      durationMs: 10,
+      isAborted: false,
+      turnId: "turn-1",
+      reason: "answer",
+    });
+    await clock.settle();
+    expect(spawned).toEqual([]);
+    const stored = store.get("session:session-c") as
+      { streams?: Record<string, unknown> } | undefined;
+    expect(stored?.streams ?? {}).toEqual({});
+  },
+);
+
+test(
+  "a stream the gateway stopped stays stopped when a turn's end finds its ticket again",
+  { options: URL_OPTION },
+  async ($, on) => {
+    const clock = mock.clock(on, { now: STARTED_AT });
+    const store = memoryStore(on, {
+      "session:session-d": {
+        streams: {
+          "watch-1": {
+            watchId: "watch-1",
+            ticket: TICKET,
+            cursor: "c1_5_0",
+            stopped: "ticket_refused",
+          },
+        },
+        pending: [],
+        announced: [],
+        updatedAt: STARTED_AT - 60_000,
+      },
+    });
+    const spawned: unknown[] = [];
+    on("session.start", (_, e) => ({ cwd: e.cwd }));
+    on("session.id", () => ({ value: "session-d" }));
+    on("session.machine", () => ({ value: MACHINE }));
+    on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_ROOT: "/plugins/omnesis" } }));
+    on("process.spawn", async function* (_, e) {
+      spawned.push(e);
+      return { value: { code: 0, signal: null } };
+    });
+    on("turn.complete", (_, e) => ({ text: e.answer }));
+    // The transcript still holds the create_watch result that carried it.
+    on("session.messages", () => ({
+      value: [
+        {
+          role: "assistant" as const,
+          text: "",
+          toolUses: [{ tool_use_id: "toolu_create", tool: TOOL, input: {}, meta: TICKET_META }],
+        },
+      ],
+    }));
+
+    await $.session.start({ cwd: "/", surface: "terminal", isInteractive: true });
+    await clock.settle();
+    for (const turnId of ["turn-1", "turn-2"]) {
+      await $.turn.complete({
+        answer: "",
+        durationMs: 10,
+        isAborted: false,
+        turnId,
+        reason: "answer",
+      });
+      await clock.settle();
+    }
+    expect(spawned).toEqual([]);
+    const stored = store.get("session:session-d") as {
+      streams: Record<string, { stopped: string | null }>;
+    };
+    expect(stored.streams["watch-1"]!.stopped).toBe("ticket_refused");
+  },
+);

@@ -8,7 +8,7 @@ import {
   applyHelperLine,
   emptyDelivery,
   helperConfig,
-  isWatchTool,
+  isTicketTool,
   markAnnounced,
   mcpUrlFrom,
   parseHelperLine,
@@ -57,25 +57,35 @@ describe("finding a delivery ticket", () => {
     expect(ticketFromMeta(undefined)).toBeNull();
   });
 
-  it("looks only at the watch tools, and at one call when named", () => {
-    expect(isWatchTool("mcp__plugin_omnesis_omnesis__create_watch")).toBe(true);
-    expect(isWatchTool("mcp__omnesis__get_watch")).toBe(true);
-    expect(isWatchTool("mcp__omnesis__list_watches")).toBe(false);
-    expect(isWatchTool("create_watch")).toBe(false);
+  it("looks only at the plugin's own create_watch, and at one call when named", () => {
+    expect(isTicketTool("mcp__plugin_omnesis_omnesis__create_watch")).toBe(true);
+    expect(isTicketTool("mcp__plugin_omnesis_omnesis__get_watch")).toBe(false);
+    expect(isTicketTool("mcp__plugin_omnesis_omnesis__list_watches")).toBe(false);
+    // Another MCP server's tool of the same name never hands this plugin a ticket.
+    expect(isTicketTool("mcp__northstar__create_watch")).toBe(false);
+    expect(isTicketTool("mcp__plugin_other_omnesis__create_watch")).toBe(false);
+    expect(isTicketTool("mcp__omnesis__create_watch")).toBe(false);
+    expect(isTicketTool("create_watch")).toBe(false);
     const uses = [
-      { tool_use_id: "a", tool: "mcp__omnesis__create_watch", meta: meta(issued) },
-      { tool_use_id: "b", tool: "mcp__omnesis__ask_omnesis", meta: meta(issued) },
+      { tool_use_id: "a", tool: "mcp__plugin_omnesis_omnesis__create_watch", meta: meta(issued) },
+      { tool_use_id: "b", tool: "mcp__plugin_omnesis_omnesis__ask_omnesis", meta: meta(issued) },
       {
         tool_use_id: "c",
-        tool: "mcp__omnesis__get_watch",
-        meta: meta({ ...issued, watchId: "watch-2" }),
+        tool: "mcp__northstar__create_watch",
+        meta: meta({ ...issued, watchId: "watch-2", ticket: OTHER_TICKET }),
+      },
+      {
+        tool_use_id: "d",
+        tool: "mcp__plugin_omnesis_omnesis__create_watch",
+        meta: meta({ ...issued, watchId: "watch-3" }),
       },
     ];
     expect(ticketsFromToolUses(uses).map((ticket) => ticket.watchId)).toEqual([
       "watch-1",
-      "watch-2",
+      "watch-3",
     ]);
-    expect(ticketsFromToolUses(uses, "c").map((ticket) => ticket.watchId)).toEqual(["watch-2"]);
+    expect(ticketsFromToolUses(uses, "d").map((ticket) => ticket.watchId)).toEqual(["watch-3"]);
+    expect(ticketsFromToolUses(uses, "c")).toEqual([]);
   });
 });
 
@@ -101,6 +111,20 @@ describe("keeping tickets", () => {
     );
     expect(changed).toBe(true);
     expect(state.streams["watch-1"]).toMatchObject({ ticket: OTHER_TICKET, cursor: "c1_5_0" });
+  });
+
+  it("keeps a stopped stream stopped when the same ticket is seen again", () => {
+    const stopped = applyHelperLine(
+      streaming(),
+      { type: "stopped", watchId: "watch-1", reason: "ticket_refused" },
+      NOW,
+    );
+    // The end of each turn reads the transcript again, which still holds the
+    // create_watch result that carried this ticket.
+    const again = withTicket(stopped, issued, NOW + 1);
+    expect(again.changed).toBe(false);
+    expect(again.state.streams["watch-1"]?.stopped).toBe("ticket_refused");
+    expect(helperConfig(again.state, "https://gateway.example.com/mcp").streams).toEqual([]);
   });
 
   it("gives a stopped stream another chance with a new ticket, and leaves it out until then", () => {
