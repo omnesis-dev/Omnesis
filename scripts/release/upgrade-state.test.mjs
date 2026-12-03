@@ -17,6 +17,14 @@ afterEach(() => vi.unstubAllEnvs());
 
 const before = {
   documents: [{ id: "doc-a", content: "An invented upgrade sentinel", content_hash: "hash-a" }],
+  removed_documents: [
+    {
+      provider_id: "maildir",
+      source_id: "maildir:upgrade",
+      external_id: "forgotten-sentinel",
+      stream_id: "",
+    },
+  ],
   sync_state: [
     {
       source_id: "maildir:upgrade",
@@ -36,6 +44,18 @@ test("preserves old values while admitting new columns and the declared cursor-s
 });
 
 for (const [label, mutate] of [
+  [
+    "lost permanent deletion",
+    (state) => {
+      state.removed_documents = [];
+    },
+  ],
+  [
+    "changed permanent-deletion key",
+    (state) => {
+      state.removed_documents[0].external_id = "another-item";
+    },
+  ],
   [
     "deleted document",
     (state) => {
