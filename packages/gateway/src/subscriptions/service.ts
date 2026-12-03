@@ -142,6 +142,17 @@ export interface SubscriptionServiceDeps {
   watchDestinationAwaitsOwner?: (watchId: string) => boolean;
   /** The destination an agent supplied for a watch, for its approval to show. */
   watchDestination?: (watchId: string) => SubscriptionApprovalDestination | null;
+  /** Whether a connection may be named as the one allowed to ask about a watch's firings. */
+  isAskConnection?: (grantId: string) => boolean;
+  /**
+   * Confirm the destination an agent supplied for a watch, naming the
+   * connection allowed to ask about its firings. False when none waits.
+   */
+  confirmWatchDestination?: (input: {
+    watchId: string;
+    askGrantId: string;
+    actorTokenId: string | null;
+  }) => Promise<boolean>;
   now?: () => number;
   id?: () => string;
 }
@@ -149,6 +160,16 @@ export interface SubscriptionServiceDeps {
 export interface SubscriptionApprovalResolver {
   deviceId: string | null;
   tokenId: string | null;
+}
+
+/**
+ * Approving a watch together with the destination its agent supplied: the
+ * owner saw the task on the request and confirms it in the same decision.
+ * Without it the task keeps waiting for the owner on the watch's page.
+ */
+export interface SubscriptionApprovalTaskConfirmation {
+  /** The connection allowed to ask; the one the request shows when absent. */
+  askGrantId?: string;
 }
 
 /** A paired agent device, calling with the token it authenticated with. */
@@ -1201,19 +1222,54 @@ export class SubscriptionService {
       : null;
   }
 
-  resolveApproval(
+  async resolveApproval(
     resolver: SubscriptionApprovalResolver,
     approvalId: string,
     decision: "approve" | "deny",
+    task?: SubscriptionApprovalTaskConfirmation,
   ): Promise<SubscriptionApprovalDetail> {
     // Reads through the decidable projection first: a device tap may only
     // resolve something that was actually asked of the operator.
-    this.getDecidableApproval(approvalId);
-    return this.resolve(
+    const approval = this.getDecidableApproval(approvalId);
+    const confirm = task ? this.taskToConfirm(approval, decision, task) : null;
+    const resolved = await this.resolve(
       { kind: "device", deviceId: resolver.deviceId, tokenId: resolver.tokenId },
       approvalId,
       decision,
     );
+    if (!confirm) return resolved;
+    // The approval is committed first, so a task that can no longer be
+    // confirmed leaves an approved watch whose task waits on its page.
+    await this.deps.confirmWatchDestination!({ ...confirm, actorTokenId: resolver.tokenId });
+    return this.getApproval(approvalId);
+  }
+
+  /**
+   * The task an approval confirms, checked before the approval is written: a
+   * request that shows a waiting task, approved, naming a live connection.
+   * Null when the task was already confirmed.
+   */
+  private taskToConfirm(
+    approval: SubscriptionApprovalDetail,
+    decision: "approve" | "deny",
+    task: SubscriptionApprovalTaskConfirmation,
+  ): { watchId: string; askGrantId: string } | null {
+    const destination = approval.deliverTo;
+    if (decision !== "approve" || !destination || !this.deps.confirmWatchDestination) {
+      throw new SubscriptionServiceError(
+        "invalid_update",
+        "Only approving a watch whose agent supplied a task confirms one.",
+      );
+    }
+    if (!destination.awaitingOwner) return null;
+    const askGrantId = task.askGrantId ?? destination.askGrantId ?? approval.connection?.grantId;
+    if (!askGrantId || !(this.deps.isAskConnection?.(askGrantId) ?? false)) {
+      throw new SubscriptionServiceError(
+        "invalid_update",
+        "Choose a connection that is still connected.",
+      );
+    }
+    return { watchId: destination.watchId, askGrantId };
   }
 
   private async resolve(

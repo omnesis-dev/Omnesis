@@ -1560,15 +1560,19 @@ export const getSubscriptionApproval = (approvalId) =>
     `/admin/privacy/subscription-approvals/${encodeURIComponent(approvalId)}`,
   );
 
-export const resolveSubscriptionApproval = (approvalId, decision) =>
+export const resolveSubscriptionApproval = (approvalId, decision, confirmTask) =>
   privacyRequest(
     "POST",
     `/admin/privacy/subscription-approvals/${encodeURIComponent(approvalId)}/resolve`,
-    { body: { decision } },
+    { body: confirmTask ? { decision, confirmTask } : { decision } },
   );
 
-export const approveSubscriptionApproval = (approvalId) =>
-  resolveSubscriptionApproval(approvalId, "approve");
+/**
+ * Approve a watch request. `confirmTask` approves the Claude task its agent
+ * supplied in the same decision, naming the connection allowed to ask.
+ */
+export const approveSubscriptionApproval = (approvalId, confirmTask) =>
+  resolveSubscriptionApproval(approvalId, "approve", confirmTask);
 
 export const denySubscriptionApproval = (approvalId) =>
   resolveSubscriptionApproval(approvalId, "deny");

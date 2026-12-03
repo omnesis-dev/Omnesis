@@ -308,7 +308,7 @@ const CURRENT_SUBSCRIPTION_SELECT = `
          r.condition_json, r.reaction_json, r.interpretation_json,
          cr.id AS compile_run_id, r.privacy_categories_json, r.policy_revision,
          d.name AS integration_name, d.kind AS integration_kind,
-         ag.name AS connection_name, s.host_issuer, s.host_person, s.host_agent,
+         COALESCE(ap.name, ag.name) AS connection_name, s.host_issuer, s.host_person, s.host_agent,
          w.name AS workflow_name, w.purpose AS workflow_purpose,
          (SELECT COUNT(*) FROM subscription_firings f WHERE f.subscription_id = s.id)
            AS firing_count,
@@ -320,6 +320,7 @@ const CURRENT_SUBSCRIPTION_SELECT = `
     -- Exactly one owner is set, so exactly one of these finds a row.
     LEFT JOIN devices d ON d.id = s.integration_device_id
     LEFT JOIN access_grants ag ON ag.id = s.access_grant_id
+    LEFT JOIN access_principals ap ON ap.id = ag.principal_id
     JOIN answer_workflows w ON w.id = s.workflow_id
     -- The compile run is projected through the ledger rather than read off the
     -- revision, so the id resolves to null once the run ages out of a
@@ -692,7 +693,7 @@ const APPROVAL_SELECT = `
          r.condition_json, r.reaction_json, r.interpretation_json, r.grounding_json,
          r.privacy_categories_json, r.policy_revision,
          d.name AS integration_name, d.kind AS integration_kind,
-         ag.name AS connection_name, s.host_issuer, s.host_person, s.host_agent,
+         COALESCE(ap.name, ag.name) AS connection_name, s.host_issuer, s.host_person, s.host_agent,
          w.name AS workflow_name, w.purpose AS workflow_purpose,
          ${approvalDecisionColumns("a")}
     FROM subscription_approvals a
@@ -701,6 +702,7 @@ const APPROVAL_SELECT = `
       ON r.subscription_id = a.subscription_id AND r.revision = a.revision
     LEFT JOIN devices d ON d.id = s.integration_device_id
     LEFT JOIN access_grants ag ON ag.id = s.access_grant_id
+    LEFT JOIN access_principals ap ON ap.id = ag.principal_id
     JOIN answer_workflows w ON w.id = r.workflow_id
 `;
 

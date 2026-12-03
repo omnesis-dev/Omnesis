@@ -342,6 +342,7 @@ describe("a watch's hook", () => {
       triggerId: "trig_01ExampleTask",
       awaitingOwner: true,
       askGrantId: "grant-a",
+      askConnectionName: "Northstar",
     });
     // Waiting, it is no route and lets nobody ask.
     expect(

@@ -602,11 +602,13 @@ export function mountSubscriptionRoutes(app: RouteApp, deps: SubscriptionRoutesD
     validateJson(subscriptionApprovalDecisionSchema),
     async (c) => {
       try {
+        const body = c.req.valid("json");
         return c.json({
           approval: await requireService().resolveApproval(
             c.get("auth"),
             c.req.param("id"),
-            c.req.valid("json").decision,
+            body.decision,
+            body.confirmTask,
           ),
         });
       } catch (err) {

@@ -11,7 +11,6 @@ import { useEffect, useRef, useState } from "preact/hooks";
 
 import {
   approveSubscriptionApproval,
-  confirmWatchHook,
   denySubscriptionApproval,
   getSubscriptionApproval,
   getWatchHook,
@@ -41,11 +40,11 @@ import {
  * authoritative read proves otherwise: a decision that may have committed is
  * worse to misreport than a decision that plainly failed.
  */
-export async function resolveSubscriptionApprovalRequest(approvalId, action) {
+export async function resolveSubscriptionApprovalRequest(approvalId, action, confirmTask) {
   let actionError;
   try {
     const payload = action === "approve"
-      ? await approveSubscriptionApproval(approvalId)
+      ? await approveSubscriptionApproval(approvalId, confirmTask)
       : await denySubscriptionApproval(approvalId);
     const approval = subscriptionApprovalDocument(payload);
     if (!approval) throw new Error("Subscription approval response was incomplete.");
@@ -86,8 +85,10 @@ export function ApprovalDestination({ task, askConnections = [], askGrantId = ""
       ? html`<label class="watch-hook-field">
           <span>Connection that may ask Omnesis about each firing</span>
           <select value=${askGrantId} disabled=${busy} onChange=${(event) => onAskGrantId(event.currentTarget.value)}>
-            <option value="">This watch's connection</option>
-            ${askConnections.map((choice) => html`<option key=${choice.grantId} value=${choice.grantId}>${choice.name}</option>`)}
+            <option value="">${task.askConnectionName ?? "This watch's connection"}</option>
+            ${askConnections
+              .filter((choice) => choice.grantId !== task.askGrantId)
+              .map((choice) => html`<option key=${choice.grantId} value=${choice.grantId}>${choice.name}</option>`)}
           </select>
         </label>`
       : html`<p class="watch-hook-facts">
@@ -247,21 +248,19 @@ export function SubscriptionApprovalRoute({
     setBusy(action);
     setError(null);
     try {
-      const resolvedApproval = await resolveSubscriptionApprovalRequest(approvalId, action);
-      if (generation.current !== current) return;
       // Approving the watch confirms the task the agent supplied with it, with
       // the connection the owner chose to ask about its firings.
       const task = approvalClaudeTask(approval);
-      if (action === "approve" && resolvedApproval.status === "approved" && task?.awaitingOwner) {
-        try {
-          await confirmWatchHook(task.watchId, askGrantId);
-        } catch (err) {
-          if (generation.current !== current) return;
-          setApproval(resolvedApproval);
-          setError(`The watch is approved, but its Claude task is not confirmed (${errorMessage(err)}). Confirm it on the watch's page.`);
-          return;
-        }
-        if (generation.current !== current) return;
+      const confirmTask = action === "approve" && task?.awaitingOwner
+        ? (askGrantId ? { askGrantId } : {})
+        : undefined;
+      const resolvedApproval = await resolveSubscriptionApprovalRequest(approvalId, action, confirmTask);
+      if (generation.current !== current) return;
+      const confirmed = approvalClaudeTask(resolvedApproval);
+      if (confirmTask && resolvedApproval.status === "approved" && confirmed?.awaitingOwner) {
+        setApproval(resolvedApproval);
+        setError("The watch is approved, but its Claude task is not confirmed. Confirm it on the watch's page.");
+        return;
       }
       const next = pathAfterResolve(resolvedApproval);
       if (next) navigate(next);

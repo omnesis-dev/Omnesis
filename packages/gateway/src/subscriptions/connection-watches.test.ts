@@ -27,6 +27,7 @@ import {
   getWatchHook,
   setWatchHook,
   watchHookApprovalDestination,
+  isAskConnection,
 } from "../mcp/events/watch-hook.js";
 import { directWriteGate } from "../write-gate.js";
 import { authorWatch, retireAuthoredWatch, type AuthorWatchDeps } from "../watch/authoring.js";
@@ -223,6 +224,11 @@ function setup(): Harness {
     id: () => `fictional-${++sequence}`,
     watchDestinationAwaitsOwner: (watchId) => harness.service.destinationAwaitsOwner(watchId),
     watchDestination: (watchId) => watchHookApprovalDestination(db, watchId, harness.now),
+    isAskConnection: (grantId) => isAskConnection(db, grantId, harness.now),
+    confirmWatchDestination: ({ watchId, askGrantId, actorTokenId }) =>
+      Promise.resolve(
+        confirmWatchHook(db, { watchId, askGrantId, actorTokenId, now: harness.now }) !== null,
+      ),
     reviewWatchExistence: () =>
       Promise.resolve({
         decision: harness.verdict,
@@ -1512,8 +1518,65 @@ describe("a watch delivered to a Claude task", () => {
       triggerId: "trig_01ConnTask",
       awaitingOwner: true,
       askGrantId: "grant-maya",
+      askConnectionName: "Maya's assistant",
     });
     expect(JSON.stringify(detail)).not.toContain(TOKEN);
+  });
+
+  it("names the connection allowed to ask as Access lists it, and the watch's owner the same way", async () => {
+    h.db.prepare("UPDATE access_grants SET name = 'Mail watches' WHERE id = 'grant-maya'").run();
+    await h.service.create(maya, {
+      condition: "A fictional invoice arrives.",
+      idempotencyKey: "task",
+      deliverTo: { kind: "claude_task", url: TRIGGER, token: TOKEN },
+    });
+    const [approval] = h.subscriptions.listApprovals().filter((a) => a.status === "pending");
+    const detail = h.subscriptions.getApproval(approval!.id);
+    expect(detail.connection?.name).toBe("Maya's assistant");
+    expect(detail.deliverTo?.askConnectionName).toBe("Maya's assistant");
+  });
+
+  it("approves the watch and its task in one decision, with the connection the owner picks", async () => {
+    const view = await h.service.create(maya, {
+      condition: "A fictional invoice arrives.",
+      idempotencyKey: "task",
+      deliverTo: { kind: "claude_task", url: TRIGGER, token: TOKEN },
+    });
+    const owner = { deviceId: null, tokenId: null };
+    const [approval] = h.subscriptions.listApprovals().filter((a) => a.status === "pending");
+
+    await expect(
+      h.subscriptions.resolveApproval(owner, approval!.id, "deny", {}),
+    ).rejects.toMatchObject({ code: "invalid_update" });
+    await expect(
+      h.subscriptions.resolveApproval(owner, approval!.id, "approve", { askGrantId: "grant-gone" }),
+    ).rejects.toMatchObject({ code: "invalid_update" });
+    // A refused confirmation leaves the request undecided.
+    expect(h.subscriptions.getApproval(approval!.id).status).toBe("pending");
+
+    const resolved = await h.subscriptions.resolveApproval(owner, approval!.id, "approve", {
+      askGrantId: "grant-jamie",
+    });
+    expect(resolved.status).toBe("approved");
+    expect(resolved.deliverTo).toMatchObject({
+      awaitingOwner: false,
+      askGrantId: "grant-jamie",
+      askConnectionName: "Jamie's assistant",
+    });
+    expect(h.service.get(maya, view.watchId)).toMatchObject({
+      route: { kind: "watch_hook", format: "claude_task" },
+      deliverTo: { confirmed: true },
+    });
+  });
+
+  it("leaves the task waiting when the watch is approved without it", async () => {
+    const view = await createApproved(h, maya, {
+      condition: "A fictional invoice arrives.",
+      idempotencyKey: "task",
+      deliverTo: { kind: "claude_task", url: TRIGGER, token: TOKEN },
+    });
+    expect(view.deliverTo).toMatchObject({ confirmed: false });
+    expect(getWatchHook(h.db, view.watchId, h.now)).toMatchObject({ awaitingOwner: true });
   });
 
   it("lets the connection the owner chose ask about its firings, and only that one beside the watch's own", async () => {

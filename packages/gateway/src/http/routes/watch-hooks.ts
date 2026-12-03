@@ -19,6 +19,7 @@ import { z } from "zod";
 import {
   askConnectionChoices,
   getWatchHook,
+  isAskConnection,
   newWatchHookSecret,
 } from "../../mcp/events/watch-hook.js";
 import { claudeTaskTriggerId, isClaudeTaskToken } from "../../mcp/events/claude-task.js";
@@ -96,7 +97,7 @@ export function mountWatchHookRoutes(app: RouteApp, deps: WatchHookRoutesDeps): 
   /** A connection the owner names as the one allowed to ask: a live one. */
   const askGrantOf = (requested: string | undefined, fallback: string): string => {
     const chosen = requested ?? fallback;
-    if (!askConnectionChoices(deps.db, now()).some((choice) => choice.grantId === chosen)) {
+    if (!isAskConnection(deps.db, chosen, now())) {
       throw new BadRequestError("Choose a connection that is still connected.");
     }
     return chosen;

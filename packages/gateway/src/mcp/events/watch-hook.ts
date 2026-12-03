@@ -520,5 +520,15 @@ export function watchHookApprovalDestination(
     triggerId: hook.triggerId,
     awaitingOwner: hook.awaitingOwner,
     askGrantId: hook.askGrantId,
+    askConnectionName:
+      hook.askGrantId === null
+        ? null
+        : (askConnectionChoices(db, now).find((choice) => choice.grantId === hook.askGrantId)
+            ?.name ?? null),
   };
+}
+
+/** Whether a connection may be named as the one allowed to ask: a live one. */
+export function isAskConnection(db: Db, grantId: string, now: number): boolean {
+  return askConnectionChoices(db, now).some((choice) => choice.grantId === grantId);
 }

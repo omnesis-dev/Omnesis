@@ -743,14 +743,18 @@ describe("subscription routes", () => {
       deviceId: null,
       tokenId: null,
     });
-    const resolve = await portal.request(
-      `/admin/privacy/subscription-approvals/${created.subscription.approval.id}/resolve`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ decision: "approve" }),
-      },
-    );
+    const resolveWith = (body: unknown) =>
+      portal.request(
+        `/admin/privacy/subscription-approvals/${created.subscription.approval.id}/resolve`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      );
+    // A request that shows no Claude task has none to confirm, and stays undecided.
+    expect((await resolveWith({ decision: "approve", confirmTask: {} })).status).toBe(400);
+    const resolve = await resolveWith({ decision: "approve" });
 
     expect(resolve.status).toBe(200);
     expect((await resolve.json()) as object).toMatchObject({

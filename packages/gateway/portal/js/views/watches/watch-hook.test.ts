@@ -61,10 +61,10 @@ describe("a watch's hook", () => {
 
   test("tells a test's result in words", () => {
     expect(watchHookTestMessage(TASK, { delivered: true, host: "api.anthropic.com" })).toBe(
-      "The Claude task trig_example01 accepted the test.",
+      "Test accepted by the Claude task trig_example01.",
     );
     expect(watchHookTestMessage(SIGNED, { delivered: false, status: 500, host: "hooks.example.com" })).toBe(
-      "The webhook at hooks.example.com did not accept the test: it answered HTTP 500.",
+      "Test not accepted by the webhook at hooks.example.com: it answered HTTP 500.",
     );
   });
 

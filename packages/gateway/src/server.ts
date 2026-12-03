@@ -204,7 +204,7 @@ import { DirectMcpExecutionBoundary } from "./mcp/direct-execution-boundary.js";
 import { mountMcpWatchActivityRoutes } from "./http/routes/mcp-watch-activity.js";
 import { mountConnectionHookRoutes } from "./http/routes/connection-hooks.js";
 import { mountWatchHookRoutes } from "./http/routes/watch-hooks.js";
-import { watchHookApprovalDestination } from "./mcp/events/watch-hook.js";
+import { watchHookApprovalDestination, isAskConnection } from "./mcp/events/watch-hook.js";
 import { mountMcpStreamableRoutes, type McpHttpRuntime } from "./http/routes/mcp-streamable.js";
 import { mountOAuthAccessRoutes } from "./http/routes/oauth-access.js";
 import { mountLegacyMcpCutoverRoute } from "./http/routes/legacy-mcp-cutover.js";
@@ -2267,6 +2267,10 @@ export function createServer(
           watchDestinationAwaitsOwner: (watchId) =>
             opts.connectionWatches?.()?.destinationAwaitsOwner(watchId) ?? false,
           watchDestination: (watchId) => watchHookApprovalDestination(db, watchId, Date.now()),
+          isAskConnection: (grantId) => isAskConnection(db, grantId, Date.now()),
+          confirmWatchDestination: async ({ watchId, askGrantId, actorTokenId }) =>
+            (await w.confirmWatchHook({ watchId, askGrantId, actorTokenId, now: Date.now() })) !==
+            null,
         })
       : undefined);
   if (subscriptionService) opts?.onSubscriptionService?.(subscriptionService);

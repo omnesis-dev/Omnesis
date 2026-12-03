@@ -271,6 +271,19 @@ describe("subscription privacy surfaces", () => {
     expect(getSubscriptionApproval).toHaveBeenCalledWith(SUBSCRIPTION_APPROVAL.id);
   });
 
+  test("approves the Claude task an agent supplied in the same decision", async () => {
+    vi.mocked(approveSubscriptionApproval).mockClear();
+    vi.mocked(approveSubscriptionApproval).mockResolvedValueOnce({
+      approval: { ...SUBSCRIPTION_APPROVAL, status: "approved" },
+    });
+    await resolveSubscriptionApprovalRequest(SUBSCRIPTION_APPROVAL.id, "approve", {
+      askGrantId: "grant-research",
+    });
+    expect(approveSubscriptionApproval).toHaveBeenCalledWith(SUBSCRIPTION_APPROVAL.id, {
+      askGrantId: "grant-research",
+    });
+  });
+
   test("accepts an approval a connected app owns, and no owner that is half of each", () => {
     const connectionOwned = {
       ...SUBSCRIPTION_APPROVAL,
@@ -474,19 +487,25 @@ describe("subscription privacy surfaces", () => {
           watchId: "watch-example",
           triggerId: "trig_example01",
           awaitingOwner: true,
-          askGrantId: null,
+          askGrantId: "grant-example",
+          askConnectionName: "Northstar assistant",
         },
       },
       busy: null,
       error: null,
       onApprove: vi.fn(),
       onDeny: vi.fn(),
-      askConnections: [{ grantId: "grant-research", name: "Research assistant" }],
+      askConnections: [
+        { grantId: "grant-example", name: "Northstar assistant" },
+        { grantId: "grant-research", name: "Research assistant" },
+      ],
       onAskGrantId: vi.fn(),
     }));
     const text = nodes.map((node) => node.text).join(" ").replace(/\s+/g, " ");
     expect(text).toContain("trig_example01");
     expect(text).toContain("Research assistant");
+    // The default is the connection the request names, listed once.
+    expect(nodes.filter((node) => node.tag === "option" && node.text === "Northstar assistant")).toHaveLength(1);
     expect(nodes.some((node) => node.tag === "button" && node.text === "Approve watch and task")).toBe(true);
   });
 

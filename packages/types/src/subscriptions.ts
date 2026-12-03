@@ -330,6 +330,8 @@ export interface SubscriptionApprovalDestination {
   awaitingOwner: boolean;
   /** The connection allowed to ask Omnesis about the watch's firings. */
   askGrantId: string | null;
+  /** That connection's name, as Access lists it; null when it is gone. */
+  askConnectionName: string | null;
 }
 
 /** Trusted approval detail. It still omits the private compiled plan. */

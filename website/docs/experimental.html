@@ -3422,9 +3422,11 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           An agent may name a Claude task itself, with <code>deliverTo</code> in
           <code>create_watch</code>. Such a watch always waits for your approval, whatever the
           access level's watch setting: the approval names the task by its trigger id, never its
-          token, and approving the watch confirms the task with the connection you chose there. A
-          watch approved from a phone keeps its task waiting until you confirm it on the watch's
-          page; until then the task receives nothing.
+          token, and <strong>Approve watch and task</strong> confirms the task with the connection
+          that may ask about its firings: the one you choose in the portal, or on a phone the
+          watch's own connection. An app that does not show the task approves the watch alone and
+          leaves the task waiting until you confirm it on the watch's page; until then the task
+          receives nothing.
         </p>
         <p>
           <strong>Send test</strong> under the hook sends one test at once and says whether it was

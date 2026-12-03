@@ -13640,11 +13640,6 @@
       "value": "Open Kondo",
       "paths": ["packages/collector/src/e2e/kondo-sync.e2e.test.ts"],
       "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
-    },
-    {
-      "value": "The Claude",
-      "paths": ["packages/gateway/portal/js/views/watches/watch-hook.test.ts"],
-      "reason": "portal copy naming a Claude scheduled task, not a person"
     }
   ],
   "secretFixtures": [

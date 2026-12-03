@@ -538,19 +538,29 @@ describe("a watch's own hook: a signed webhook, and a Claude scheduled task", ()
     });
     expect(JSON.stringify(approval)).not.toContain(TOKEN);
 
-    await portalJson(
+    // One decision approves the watch and its task, as the portal and the
+    // phone apps send it, naming the connection allowed to ask.
+    const resolved = await portalJson<{
+      approval: { status: string; deliverTo?: Record<string, unknown> };
+    }>(
       harness.gatewayUrl,
       connection.portal,
-      `/admin/privacy/subscription-approvals/${encodeURIComponent(approval.id)}/approve`,
-      {},
+      `/admin/privacy/subscription-approvals/${encodeURIComponent(approval.id)}/resolve`,
+      { decision: "approve", confirmTask: { askGrantId: taskConnection.grantId } },
       "POST",
     );
-    const confirmed = await portalJson<{ hook: HookView }>(
+    expect(resolved.approval.status).toBe("approved");
+    expect(resolved.approval.deliverTo).toMatchObject({
+      triggerId: TRIGGER_ID,
+      awaitingOwner: false,
+      askGrantId: taskConnection.grantId,
+    });
+    const confirmed = await portalJson<{ hook: HookView | null }>(
       harness.gatewayUrl,
       connection.portal,
-      `/admin/watch/watches/${encodeURIComponent(taskId)}/hook/confirm`,
-      { askGrantId: taskConnection.grantId },
-      "POST",
+      `/admin/watch/watches/${encodeURIComponent(taskId)}/hook`,
+      undefined,
+      "GET",
     );
     expect(confirmed.hook).toMatchObject({
       format: "claude_task",

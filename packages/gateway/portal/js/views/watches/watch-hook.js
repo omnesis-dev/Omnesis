@@ -60,9 +60,9 @@ export function watchHookName(hook) {
 export function watchHookTestMessage(hook, result) {
   if (!result) return "";
   const name = watchHookName(hook);
-  if (result.delivered) return `${name[0].toUpperCase()}${name.slice(1)} accepted the test.`;
+  if (result.delivered) return `Test accepted by ${name}.`;
   const why = result.status ? `it answered HTTP ${result.status}` : (result.failure ?? "it could not be reached").replaceAll("_", " ");
-  return `${name[0].toUpperCase()}${name.slice(1)} did not accept the test: ${why}.`;
+  return `Test not accepted by ${name}: ${why}.`;
 }
 
 /** The name of the connection allowed to ask, or of the watch's own when the hook names none. */
@@ -115,7 +115,10 @@ export function WatchHookPanel({ watchId, onChanged = () => {} }) {
     load();
   }, [watchId]);
 
-  /** Runs one change, says what it did, and reloads the hook either way. */
+  /**
+   * Runs one change and reloads the hook either way. A change says nothing
+   * of its own when the Delivery summary above already shows its result.
+   */
   async function run(action, failure) {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
@@ -145,7 +148,7 @@ export function WatchHookPanel({ watchId, onChanged = () => {} }) {
       setEditing(false);
       setToken("");
       if (saved?.secret) setSecret(saved.secret);
-      return `Firings now go to ${watchHookName(saved?.hook)}.`;
+      return "";
     }, "The hook could not be saved.");
 
   const rotate = () =>
@@ -157,8 +160,8 @@ export function WatchHookPanel({ watchId, onChanged = () => {} }) {
 
   const confirm = () =>
     run(async () => {
-      const confirmed = await confirmWatchHook(watchId, askGrantId);
-      return `Firings now go to ${watchHookName(confirmed?.hook)}.`;
+      await confirmWatchHook(watchId, askGrantId);
+      return "";
     }, "The task could not be confirmed.");
 
   const sendTest = (hook) =>
