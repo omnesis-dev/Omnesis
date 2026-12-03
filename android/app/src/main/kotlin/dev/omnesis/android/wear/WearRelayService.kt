@@ -53,7 +53,7 @@ class WearRelayService : WearableListenerService() {
     private val relay: WearRelay get() = relayForTest ?: deps.wearRelayForService()
 
     override fun onRequest(nodeId: String, path: String, request: ByteArray): Task<ByteArray>? {
-        if (path != WearDataLayer.ASK_PATH && path != WearDataLayer.NOTE_PATH) return null
+        if (!WearDataLayer.isRequestPath(path)) return null
         val relay = relay
         return scope.async { relay.onRequest(nodeId, path, request) ?: ByteArray(0) }.asTask()
     }

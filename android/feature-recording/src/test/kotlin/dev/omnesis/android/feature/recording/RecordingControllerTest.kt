@@ -22,10 +22,12 @@ class RecordingControllerTest {
     /** What the speech check answers per chunk file name; files it does not name hold speech, not at their end. */
     private val verdicts = mutableMapOf<String, ChunkSpeech>()
     private val scanned = mutableListOf<String>()
+    private var currentOwner: String? = "test-owner"
     private val controller = RecordingController(
         outbox = outbox,
         files = RecordingFiles(root),
         onWorkQueued = { queued++ },
+        ownerKey = { currentOwner },
         speechCheck = { file ->
             scanned += file.name
             verdicts[file.name] ?: ChunkSpeech(SpeechVerdict.Speech, speechAtEnd = false)
@@ -46,6 +48,21 @@ class RecordingControllerTest {
         assertEquals(3600, session.startedUtcOffsetSeconds)
         assertEquals("en-GB", session.language)
         assertEquals(1, queued)
+    }
+
+    @Test fun captureOwnerIsImmutableWhenPairingChanges() = runTest {
+        val active = controller.begin(null)!!
+        currentOwner = "another-gateway"
+        controller.chunkClosed(active.sessionId, RecordedChunk(0, now, 60_000, chunkFile("chunk-00000.m4a"), interrupted = false))
+        controller.flush()
+        assertEquals("test-owner", outbox.sessionsById[active.sessionId]!!.ownerKey)
+    }
+
+    @Test fun cannotStartAnUnownedRecording() = runTest {
+        currentOwner = null
+        assertNull(controller.begin(null))
+        assertTrue(outbox.sessionsById.isEmpty())
+        assertEquals(0, queued)
     }
 
     @Test fun filesChunksAndDropsTheAudioOfOnesWithoutSpeech() = runTest {

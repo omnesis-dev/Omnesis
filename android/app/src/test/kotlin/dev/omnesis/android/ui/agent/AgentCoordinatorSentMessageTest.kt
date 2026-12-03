@@ -142,6 +142,27 @@ class AgentCoordinatorSentMessageTest {
     private fun AgentCoordinator.UiState.queuedCard(id: String) = controls.queuedMessages.any { it.id == id && it.status == "queued" }
 
     @Test
+    fun deferred_capture_cannot_enter_a_replacement_gateway_client() {
+        val original = client()
+        val replacement = client()
+        val coord = AgentCoordinator().also { coordinators += it }
+        coord.attachForTesting(replacement, eventSource(), AgentCoordinator.UiState(hasClient = true))
+        assertFalse(coord.sendFromCapture("An invented captured question", original) { true })
+        assertEquals(0, server.requestCount)
+        assertTrue(coord.state.value.chat.turns.isEmpty())
+    }
+
+    @Test
+    fun deferred_capture_refuses_a_retired_pairing_even_when_client_has_not_rebuilt_yet() {
+        val original = client()
+        val coord = AgentCoordinator().also { coordinators += it }
+        coord.attachForTesting(original, eventSource(), AgentCoordinator.UiState(hasClient = true))
+        assertFalse(coord.sendFromCapture("An invented captured question", original) { false })
+        assertEquals(0, server.requestCount)
+        assertTrue(coord.state.value.chat.turns.isEmpty())
+    }
+
+    @Test
     fun a_turn_starting_send_is_a_transcript_bubble_before_the_gateway_answers() {
         val (coord, observed) = coordinator(AgentChatState())
         coord.submitFollowUp("hi")

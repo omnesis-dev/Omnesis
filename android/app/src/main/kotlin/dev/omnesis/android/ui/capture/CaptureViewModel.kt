@@ -112,6 +112,21 @@ class CaptureViewModel @Inject constructor(
     /** Finished external capture stays owned here until Ask succeeds or Tell takes it. */
     private var pendingAudio: VoiceNoteAudio? = null
 
+    /** A captured unknown owner is distinct from a fresh draft: it must never be adopted. */
+    private data class DraftOwner(val key: String?)
+    private var draftOwner: DraftOwner? = null
+
+    /** Called before the permission prompt or asynchronous speech warm-up. */
+    fun prepareMicrophoneCapture() {
+        if (draftOwner == null) draftOwner = DraftOwner(repository.currentOwnerKey())
+    }
+
+    private fun ownerForCapture(audio: VoiceNoteAudio? = null): String? = when {
+        draftOwner != null -> draftOwner?.key
+        audio != null -> audio.ownerKey
+        else -> repository.currentOwnerKey()
+    }
+
     /** The recognizer's transcript of the voice note: sent with it, never shown. */
     private var hiddenTranscript = ""
     private var hiddenPartial = ""
@@ -135,6 +150,7 @@ class CaptureViewModel @Inject constructor(
 
     fun beginTaskNote(context: TaskNoteContext) {
         release()
+        prepareMicrophoneCapture()
         taskContext = context
         voiceNotesUnusable = true
         _state.value = CaptureUiState(text = context.initialText, taskContext = context)
@@ -150,6 +166,7 @@ class CaptureViewModel @Inject constructor(
     /** Start afresh as the note of a task's completion. */
     fun beginTaskCompletion() {
         release()
+        prepareMicrophoneCapture()
         completingTask = true
         voiceNotesUnusable = true
         consecutiveFaults = 0
@@ -185,6 +202,13 @@ class CaptureViewModel @Inject constructor(
     }
 
     fun startListening() {
+        prepareMicrophoneCapture()
+        if (draftOwner?.key != repository.currentOwnerKey()) {
+            _state.update { it.copy(speech = SpeechState.IDLE, save = SaveState.Failed(
+                "Pairing changed. Save these words for the original pairing or discard them to start again.",
+            )) }
+            return
+        }
         transcriber.setPurpose("dictation")
         if (_state.value.save !is SaveState.Idle) return
         if (pendingAudio != null) return
@@ -261,6 +285,7 @@ class CaptureViewModel @Inject constructor(
         if (pending != null) {
             pending.file.delete()
             pendingAudio = null
+            draftOwner = null
             _state.update { it.copy(text = "", partialText = "", speech = SpeechState.IDLE, voiceNote = null) }
             return
         }
@@ -268,6 +293,7 @@ class CaptureViewModel @Inject constructor(
         wantListening = false
         transcriber.cancel()
         recording.discard()
+        draftOwner = null
         voiceNote = null
         resetHiddenTranscript()
         _state.update { it.copy(text = "", partialText = "", speech = SpeechState.IDLE, voiceNote = null) }
@@ -277,6 +303,7 @@ class CaptureViewModel @Inject constructor(
     fun onTextEdited(text: String) {
         // A voice note has no editable text; the screen offers no field while one exists.
         if (voiceNote != null) return
+        if (text.isBlank()) draftOwner = null else prepareMicrophoneCapture()
         if (wantListening) {
             wantListening = false
             transcriber.cancel()
@@ -313,7 +340,7 @@ class CaptureViewModel @Inject constructor(
                 partialText = "",
                 speech = it.speech.demotedToIdle(),
                 save = SaveState.Saving,
-                completionNote = text.takeIf { completingTask },
+                completionNote = CaptureQuestion(text, ownerForCapture()).takeIf { completingTask },
             )
         }
         if (!completingTask) send(text, null)
@@ -326,9 +353,13 @@ class CaptureViewModel @Inject constructor(
         if (voiceNote == null && pendingAudio == null) {
             val text = current.textWithPartial().trim()
             if (text.isEmpty()) return
+            if (draftOwner != null && draftOwner?.key != repository.currentOwnerKey()) {
+                _state.update { it.copy(save = SaveState.Failed("Pairing changed. Choose Tell to keep these words for their original pairing.")) }
+                return
+            }
             wantListening = false
             transcriber.cancel()
-            _state.update { it.copy(text = text, partialText = "", speech = SpeechState.IDLE, questionToAsk = text) }
+            _state.update { it.copy(text = text, partialText = "", speech = SpeechState.IDLE, questionToAsk = CaptureQuestion(text, ownerForCapture())) }
         } else routeOrAsk(automatic = false)
     }
 
@@ -361,10 +392,12 @@ class CaptureViewModel @Inject constructor(
         _state.update {
             it.copy(text = it.textWithPartial(), partialText = "", speech = SpeechState.IDLE, save = SaveState.Saving)
         }
+        val captureOwner = ownerForCapture(pendingAudio)
         viewModelScope.launch {
             try {
                 val audio = pendingAudio
                 val transcript = if (audio != null) {
+                    check(captureOwner != null && audio.ownerKey == captureOwner) { "Capture owner changed" }
                     try {
                         routing?.transcribe?.invoke(audio)?.trim()
                     } catch (cancelled: CancellationException) {
@@ -378,18 +411,17 @@ class CaptureViewModel @Inject constructor(
                 val text = (transcript?.takeIf { it.isNotBlank() } ?: _state.value.text).trim()
                 check(text.isNotBlank()) { "No transcript available" }
                 _state.update { it.copy(text = text) }
-                when (if (automatic) routing?.route?.invoke(text) else "ask") {
+                when (if (automatic) routing?.routeForOwner?.invoke(text, captureOwner) else "ask") {
                     "ask" -> {
-                        pendingAudio?.file?.delete()
-                        pendingAudio = null
-                        _state.update { it.copy(save = SaveState.Idle, voiceNote = null, questionToAsk = text) }
+                        check(captureOwner != null && repository.currentOwnerKey() == captureOwner) { "Pairing changed" }
+                        _state.update { it.copy(save = SaveState.Idle, questionToAsk = CaptureQuestion(text, captureOwner)) }
                     }
                     "note" -> {
                         // The gateway already transcribed this recording; save that text once.
                         pendingAudio?.file?.delete()
                         pendingAudio = null
                         _state.update { it.copy(save = SaveState.Idle, voiceNote = null) }
-                        save()
+                        send(text, null, captureOwner)
                     }
                     else -> error("Unknown capture route")
                 }
@@ -402,6 +434,27 @@ class CaptureViewModel @Inject constructor(
                     ))
                 }
             }
+        }
+    }
+
+    /** Check deferred completion at invocation; its adapter binds the actual operation too. */
+    suspend fun saveCompletion(question: CaptureQuestion, completion: TaskCompletionCapture): String? {
+        if (question.ownerKey == null || question.ownerKey != repository.currentOwnerKey())
+            return "Pairing changed. Your words remain here; restore their original pairing to save them."
+        return completion.saveForOwner(question.text, question.ownerKey)
+    }
+
+    /** Navigation admits the exact capture owner before any audio can be released. */
+    fun completeAskHandoff(question: CaptureQuestion, accepted: Boolean) {
+        if (_state.value.questionToAsk != question) return
+        if (accepted) {
+            pendingAudio?.file?.delete()
+            pendingAudio = null
+            _state.update { it.copy(questionToAsk = null, voiceNote = null) }
+        } else {
+            _state.update { it.copy(questionToAsk = null, save = SaveState.Failed(
+                "Pairing changed. Choose Tell to keep these words and audio for their original pairing.",
+            )) }
         }
     }
 
@@ -419,6 +472,7 @@ class CaptureViewModel @Inject constructor(
         voiceNote = null
         pendingAudio?.file?.delete()
         pendingAudio = null
+        draftOwner = null
         resetHiddenTranscript()
     }
 
@@ -482,13 +536,13 @@ class CaptureViewModel @Inject constructor(
         send(fallback, audio)
     }
 
-    private fun send(text: String, audio: VoiceNoteAudio?) {
+    private fun send(text: String, audio: VoiceNoteAudio?, ownerKey: String? = ownerForCapture(audio)) {
         val taskId = taskContext?.id
         viewModelScope.launch {
             try {
                 // The repository queues unreachable-gateway and feature-off (404)
                 // saves itself; only deterministic per-note rejections throw.
-                val outcome = repository.capture(text, surface, audio, taskId)
+                val outcome = repository.capture(text, surface, audio, taskId, ownerKey = ownerKey)
                 _state.update { it.copy(save = SaveState.Done(queued = (outcome as? CaptureOutcome.Queued)?.reason)) }
             } catch (e: Exception) {
                 _state.update { it.copy(voiceNote = null, save = SaveState.Failed(classifyGatewayError(e))) }

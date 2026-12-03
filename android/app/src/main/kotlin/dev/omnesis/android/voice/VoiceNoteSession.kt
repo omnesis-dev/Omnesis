@@ -68,12 +68,14 @@ class GatewayVoiceNoteSessions(
     private val context: Context,
     private val gatewayStatus: StateFlow<DictationStatusDto?>,
     private val files: VoiceNoteFiles,
+    private val ownerKey: () -> String?,
 ) : VoiceNoteSessions {
 
     override fun begin(): VoiceNoteSession? {
+        val owner = ownerKey() ?: return null
         val status = gatewayStatus.value?.takeIf { it.active } ?: return null
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
-        val session = RecordingVoiceNoteSession(context, files.newRecording("wav"), status.maxAudioBytes)
+        val session = RecordingVoiceNoteSession(context, files.newRecording("wav"), status.maxAudioBytes, owner)
         return session.takeIf { it.start() }
     }
 }
@@ -82,6 +84,7 @@ private class RecordingVoiceNoteSession(
     context: Context,
     private val file: java.io.File,
     maxAudioBytes: Long,
+    private val ownerKey: String,
 ) : VoiceNoteSession {
 
     private val main = Handler(Looper.getMainLooper())
@@ -114,7 +117,7 @@ private class RecordingVoiceNoteSession(
         if (lost) return null
         lost = true
         return if (recorder.finish()) {
-            VoiceNoteAudio(file, WavWriter.MIME_TYPE)
+            VoiceNoteAudio(file, WavWriter.MIME_TYPE, ownerKey)
         } else {
             file.delete()
             null

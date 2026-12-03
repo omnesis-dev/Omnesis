@@ -13,6 +13,7 @@ class FakeVoiceNoteSession(
     private val file: File,
     private val writtenAtMs: Long,
     private val captured: Boolean = true,
+    private val ownerKey: String? = null,
 ) : VoiceNoteSession {
     override var listener: VoiceNoteSession.Listener? = null
     var inputs = 0
@@ -45,7 +46,7 @@ class FakeVoiceNoteSession(
         }
         file.writeText("RIFF-invented")
         check(file.setLastModified(writtenAtMs)) { "Could not set recording timestamp" }
-        return VoiceNoteAudio(file, WavWriter.MIME_TYPE)
+        return VoiceNoteAudio(file, WavWriter.MIME_TYPE, ownerKey = ownerKey)
     }
 
     override fun discard() {

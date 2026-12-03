@@ -134,6 +134,15 @@ class WatchScreensScreenshotTest {
     fun ask_queued_for_the_phone() = capture("ask_queued", answered(AskOutcome.QueuedForPhone))
 
     @Test
+    fun ask_unsaved_question_remains_visible_for_recovery() = capture(
+        "ask_unsaved_question_recovery",
+        answered(AskOutcome.Failed("Could not keep the question. Its original text remains below.")).let { state ->
+            val answer = state.ask as AskState.Answered
+            state.copy(ask = answer.copy(text = answer.text + "\n\nYour original question:\nWhen does the fictional ferry leave?"))
+        },
+    )
+
+    @Test
     fun ask_failed() = capture("ask_failed", answered(AskOutcome.PhoneUnreachable))
 
     // The unified recorder.
@@ -240,6 +249,18 @@ class WatchScreensScreenshotTest {
     fun voice_note_sent_for_the_gateway_to_transcribe() = capture(
         "voice_note_sent_recorded",
         WatchUiState(screen = WatchScreen.NOTE, voiceNote = VoiceNoteState.Sent(recorded = true)),
+    )
+
+    @Test
+    fun voice_note_kept_until_phone_update() = capture(
+        "voice_note_held_phone_update",
+        WatchUiState(screen = WatchScreen.NOTE, voiceNote = VoiceNoteState.Sent(recorded = true, heldForPhoneUpdate = true)),
+    )
+
+    @Test
+    fun capture_kept_until_phone_update() = capture(
+        "capture_held_phone_update",
+        WatchUiState(capture = CaptureState(phase = CapturePhase.Sent(CaptureRoute.NOTE), heldForPhoneUpdate = true)),
     )
 
     @Test

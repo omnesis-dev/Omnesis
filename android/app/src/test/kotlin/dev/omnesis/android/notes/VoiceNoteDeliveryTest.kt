@@ -18,7 +18,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,7 +53,7 @@ class VoiceNoteDeliveryTest {
         store = store,
         gateway = {
             if (paired) {
-                NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")), "dev-1")
+                NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")), "dev-1", ownerKey = "test-owner")
             } else {
                 null
             }
@@ -69,7 +68,7 @@ class VoiceNoteDeliveryTest {
         VoiceNoteAudio(files.newRecording("wav").apply {
             writeText(AUDIO)
             assertTrue(setLastModified(NOW.toEpochMilli() + 1))
-        }, "audio/wav")
+        }, "audio/wav", ownerKey = "test-owner")
 
     private fun accepted() = MockResponse().setResponseCode(202).setBody("""{"id":"n1","transcription":"pending"}""")
 
@@ -118,17 +117,72 @@ class VoiceNoteDeliveryTest {
     }
 
     @Test
-    fun a_refused_voice_note_without_a_transcript_is_not_saved_empty() = runTest {
+    fun a_temporarily_refused_voice_note_without_transcript_keeps_its_only_audio_and_retries() = runTest {
         server.enqueue(refusal(503, "TRANSCRIBER_UNAVAILABLE"))
-        try {
-            repo().capture("", "android-app", recording())
-            fail("expected VoiceNoteNotSavedException")
-        } catch (e: VoiceNoteNotSavedException) {
-            assertEquals("Couldn't save your voice note.", e.message)
-        }
-        assertEquals(1, server.requestCount)
+        assertEquals(CaptureOutcome.Queued(QueueReason.UNREACHABLE), repo().capture("", "android-app", recording()))
+        val queued = store.readAll().single()
+        assertEquals("test-owner", queued.ownerKey)
+        assertEquals(AUDIO, queued.audio!!.file.readText())
+        server.enqueue(refusal(503, "TRANSCRIBER_UNAVAILABLE"))
+        assertEquals(DrainOutcome.RETRY_LATER, repo().drain())
+        assertTrue(queued.audio!!.file.exists())
+        server.enqueue(accepted())
+        assertEquals(DrainOutcome.SETTLED, repo().drain())
         assertTrue(store.readAll().isEmpty())
-        assertTrue(folder.listFiles().orEmpty().isEmpty())
+        assertFalse(queued.audio!!.file.exists())
+    }
+
+    @Test
+    fun missing_or_disabled_transcription_holds_audio_until_original_gateway_accepts_it() = runTest {
+        for (status in listOf(404, 409)) {
+            server.enqueue(refusal(status, "DICTATION_UNAVAILABLE"))
+            assertEquals(CaptureOutcome.Queued(QueueReason.FEATURE_OFF), repo().capture("", "android-app", recording()))
+            val queued = store.readAll().single()
+            assertEquals(AUDIO, queued.audio!!.file.readText())
+            assertFalse(queued.recoveryOnly)
+            server.enqueue(accepted())
+            assertEquals(DrainOutcome.SETTLED, repo().drain())
+            assertTrue(store.readAll().isEmpty())
+            assertFalse(queued.audio!!.file.exists())
+        }
+    }
+
+    @Test
+    fun oversized_sole_audio_is_explicit_recovery_only_even_on_its_original_gateway() = runTest {
+        server.enqueue(refusal(413, "PAYLOAD_TOO_LARGE"))
+        assertEquals(CaptureOutcome.Queued(QueueReason.RECOVERY_ONLY), repo().capture("", "android-app", recording()))
+        val queued = store.readAll().single()
+        assertTrue(queued.recoveryOnly)
+        assertEquals(AUDIO, queued.audio!!.file.readText())
+        repo().drain()
+        assertEquals(1, server.requestCount)
+        assertTrue(queued.audio!!.file.exists())
+    }
+
+    @Test
+    fun queued_oversized_sole_audio_becomes_recovery_only_without_losing_bytes() = runTest {
+        repo(paired = false).capture("", "android-app", recording())
+        val audio = store.readAll().single().audio!!.file
+        server.enqueue(refusal(413, "PAYLOAD_TOO_LARGE"))
+        repo().drain()
+        assertTrue(store.readAll().single().recoveryOnly)
+        assertEquals(AUDIO, audio.readText())
+        repo().drain()
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun failed_text_fallback_keeps_original_audio_until_a_delivery_is_acknowledged() = runTest {
+        server.enqueue(refusal(409, "DICTATION_DISABLED"))
+        server.enqueue(refusal(503, "UNAVAILABLE"))
+        assertEquals(CaptureOutcome.Queued(QueueReason.UNREACHABLE), repo().capture("A phone transcript", "android-app", recording()))
+        val queued = store.readAll().single()
+        assertEquals(AUDIO, queued.audio!!.file.readText())
+        server.enqueue(refusal(409, "DICTATION_DISABLED"))
+        server.enqueue(entry())
+        repo().drain()
+        assertTrue(store.readAll().isEmpty())
+        assertFalse(queued.audio!!.file.exists())
     }
 
     @Test
@@ -143,7 +197,8 @@ class VoiceNoteDeliveryTest {
         assertEquals("fr-FR", queued.language)
         val audio = queued.audio!!
         // The file belongs to the note now, under its id.
-        assertEquals("note-${queued.noteId}.wav", audio.file.name)
+        assertTrue(audio.file.name.startsWith("note-${queued.noteId}-"))
+        assertEquals("wav", audio.file.extension)
         assertEquals(AUDIO, audio.file.readText())
     }
 
@@ -166,7 +221,7 @@ class VoiceNoteDeliveryTest {
     @Test
     fun the_drain_keeps_a_voice_note_without_transcript_the_gateway_cannot_take_yet() = runTest {
         repo(paired = false).capture("", "android-tile", recording())
-        store.insert("typed", "Typed afterwards", "2026-07-13T10:00:00.000Z", "android-app")
+        store.insert("typed", "Typed afterwards", "2026-07-13T10:00:00.000Z", "android-app", ownerKey = "test-owner")
         server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":"Not found"}"""))
         server.enqueue(entry())
 
@@ -208,7 +263,7 @@ class VoiceNoteDeliveryTest {
     }
 
     @Test
-    fun orphan_sweep_preserves_a_recording_written_at_repository_start() = runTest {
+    fun held_capture_preserves_audio_without_draining_unrelated_files() = runTest {
         val repo = repo(paired = false)
         val audio = recording().apply { assertTrue(file.setLastModified(NOW.toEpochMilli())) }
         val orphan = files.newRecording("wav").apply {
@@ -216,9 +271,11 @@ class VoiceNoteDeliveryTest {
             assertTrue(setLastModified(NOW.toEpochMilli() - 1))
         }
 
-        assertEquals(CaptureOutcome.Queued(QueueReason.UNPAIRED), repo.capture("", "android-app", audio))
+        assertEquals(CaptureOutcome.Queued(QueueReason.PAIRING_CHANGED), repo.capture("", "android-app", audio))
 
         assertEquals(AUDIO, store.readAll().single().audio!!.file.readText())
+        assertTrue(orphan.exists())
+        repo.drain()
         assertFalse(orphan.exists())
     }
 

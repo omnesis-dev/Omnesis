@@ -17,7 +17,7 @@ data class RelayGatewayStatus(
 )
 
 /** What the phone knows that the watch's gate depends on. [status] is null until one was read. */
-data class GateKnowledge(val paired: Boolean, val status: RelayGatewayStatus?)
+data class GateKnowledge(val paired: Boolean, val status: RelayGatewayStatus?, val ownerKey: String? = null)
 
 /**
  * Tells the watch what it may do with a recording, as one DataItem. The rules
@@ -50,6 +50,8 @@ class GatePublisher(
             decisionGate = knowledge.status?.decisionGate == true,
             // The phone app processes recordings from the unified recorder whenever it is paired.
             captureSupported = true,
+            captureOwnershipSupported = true,
+            ownerKey = knowledge.ownerKey,
         ) ?: return@withLock false
         if (!force && !GatePublishing.shouldPublish(gate, store.loadGate(), current)) return@withLock false
         // Saved only once written, so a write that failed is tried again at the next update.

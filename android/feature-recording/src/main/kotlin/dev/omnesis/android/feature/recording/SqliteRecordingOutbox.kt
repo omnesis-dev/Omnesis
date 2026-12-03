@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
  */
 class SqliteRecordingOutbox(context: Context, name: String? = DB_NAME) : RecordingOutbox {
 
-    private val helper: SQLiteOpenHelper = object : SQLiteOpenHelper(context, name, null, 2) {
+    private val helper: SQLiteOpenHelper = object : SQLiteOpenHelper(context, name, null, 3) {
         override fun onConfigure(db: SQLiteDatabase) {
             db.setForeignKeyConstraintsEnabled(true)
         }
@@ -45,7 +45,8 @@ class SqliteRecordingOutbox(context: Context, name: String? = DB_NAME) : Recordi
                     refusal TEXT,
                     chunks_filed INTEGER NOT NULL DEFAULT 0,
                     filed_until TEXT,
-                    ambient INTEGER NOT NULL DEFAULT 0
+                    ambient INTEGER NOT NULL DEFAULT 0,
+                    owner_key TEXT
                 )""",
             )
             db.execSQL(
@@ -65,6 +66,8 @@ class SqliteRecordingOutbox(context: Context, name: String? = DB_NAME) : Recordi
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             if (oldVersion < 2) db.execSQL("ALTER TABLE sessions ADD COLUMN ambient INTEGER NOT NULL DEFAULT 0")
+            // No backfill: an existing row does not prove which gateway owns its audio.
+            if (oldVersion < 3) db.execSQL("ALTER TABLE sessions ADD COLUMN owner_key TEXT")
         }
     }
 
@@ -86,6 +89,7 @@ class SqliteRecordingOutbox(context: Context, name: String? = DB_NAME) : Recordi
                 put("refusal", session.refusal)
                 put("chunks_filed", session.chunksFiled)
                 put("filed_until", session.filedUntil)
+                put("owner_key", session.ownerKey)
             },
             SQLiteDatabase.CONFLICT_IGNORE,
         )
@@ -202,6 +206,7 @@ class SqliteRecordingOutbox(context: Context, name: String? = DB_NAME) : Recordi
         refusal = str("refusal"),
         chunksFiled = int("chunks_filed") ?: 0,
         filedUntil = str("filed_until"),
+        ownerKey = str("owner_key"),
     )
 
     private fun Cursor.toChunk() = OutboxChunk(

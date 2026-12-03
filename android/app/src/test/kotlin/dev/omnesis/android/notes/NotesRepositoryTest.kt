@@ -60,6 +60,7 @@ class NotesRepositoryTest {
             NotesGateway(
                 client = NotesClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")),
                 deviceId = deviceId,
+                ownerKey = "test-owner",
             )
         },
     )
@@ -72,7 +73,7 @@ class NotesRepositoryTest {
         server.shutdown()
         return NotesRepository(
             store = store,
-            gateway = { NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), deadUrl, "tok")), "dev-1") },
+            gateway = { NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), deadUrl, "tok")), "dev-1", ownerKey = "test-owner") },
         )
     }
 
@@ -83,11 +84,13 @@ class NotesRepositoryTest {
 
     @Test
     fun task_context_survives_offline_queue_and_redelivery() = runTest {
-        val outcome = unpairedRepo().capture("About this task: Repair the telescope", "android-app", taskId = "task_example")
+        server.enqueue(MockResponse().setResponseCode(503))
+        val outcome = reachableRepo().capture("About this task: Repair the telescope", "android-app", taskId = "task_example")
         assertTrue(outcome is CaptureOutcome.Queued)
         assertEquals("task_example", store.readAll().single().taskId)
         server.enqueue(entryResponse())
         reachableRepo().drain()
+        server.takeRequest()
         val body = OmnesisJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
         assertEquals("task_example", body["taskId"]?.jsonPrimitive?.content)
         assertTrue(store.readAll().isEmpty())
@@ -110,7 +113,7 @@ class NotesRepositoryTest {
 
     @Test
     fun capture_rejects_overlong_text_before_drain_or_network_side_effects() = runTest {
-        store.insert("key-backlog", "older backlog note", "2026-07-13T07:00:00.000Z", "android-app")
+        store.insert("key-backlog", "older backlog note", "2026-07-13T07:00:00.000Z", "android-app", ownerKey = "test-owner")
 
         try {
             reachableRepo().capture("a".repeat(NotesRepository.MAX_TEXT_LENGTH + 1), "android-assistant")
@@ -151,7 +154,7 @@ class NotesRepositoryTest {
 
     @Test
     fun cancellation_during_backlog_drain_aborts_the_new_capture() = runTest {
-        store.insert("backlog-key", "older note", "2026-07-13T08:00:00.000Z", "android-app")
+        store.insert("backlog-key", "older note", "2026-07-13T08:00:00.000Z", "android-app", ownerKey = "test-owner")
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
         val job = launch(Dispatchers.Default) {
             reachableRepo().capture("new note", "android-assistant")
@@ -194,7 +197,7 @@ class NotesRepositoryTest {
 
         assertEquals(CaptureOutcome.Queued(QueueReason.UNPAIRED), outcome)
         assertEquals(1, store.readAll().size)
-        assertEquals("Not paired with a gateway", store.readAll().single().lastFailure)
+        assertEquals(NotesRepository.UNOWNED_NOTE, store.readAll().single().lastFailure)
         assertEquals(null, store.readAll().single().lastAttemptAt)
     }
 
@@ -264,8 +267,8 @@ class NotesRepositoryTest {
 
     @Test
     fun drain_posts_queued_notes_oldest_first_with_original_captured_at() = runTest {
-        store.insert("key-first", "first", "2026-07-13T08:00:00.000Z", "android-tile")
-        store.insert("key-second", "second", "2026-07-13T08:05:00.000Z", "android-app")
+        store.insert("key-first", "first", "2026-07-13T08:00:00.000Z", "android-tile", ownerKey = "test-owner")
+        store.insert("key-second", "second", "2026-07-13T08:05:00.000Z", "android-app", ownerKey = "test-owner")
         server.enqueue(entryResponse("n1"))
         server.enqueue(entryResponse("n2"))
 
@@ -288,8 +291,8 @@ class NotesRepositoryTest {
     fun drain_skips_a_rejected_row_and_keeps_draining_the_rest() = runTest {
         // A 400-rejected row must not block the rows behind it — it stays
         // queued (swipe-delete is the manual escape) while the rest drain.
-        store.insert("key-rejected", "rejected", "2026-07-13T08:00:00.000Z", "android-app")
-        store.insert("key-accepted", "accepted", "2026-07-13T08:05:00.000Z", "android-app")
+        store.insert("key-rejected", "rejected", "2026-07-13T08:00:00.000Z", "android-app", ownerKey = "test-owner")
+        store.insert("key-accepted", "accepted", "2026-07-13T08:05:00.000Z", "android-app", ownerKey = "test-owner")
         server.enqueue(MockResponse().setResponseCode(400).setBody("bad request"))
         server.enqueue(entryResponse("n1"))
 
@@ -305,8 +308,8 @@ class NotesRepositoryTest {
 
     @Test
     fun drain_stops_on_a_network_failure_and_keeps_everything() = runTest {
-        store.insert("key-first", "first", "2026-07-13T08:00:00.000Z", "android-app")
-        store.insert("key-second", "second", "2026-07-13T08:05:00.000Z", "android-app")
+        store.insert("key-first", "first", "2026-07-13T08:00:00.000Z", "android-app", ownerKey = "test-owner")
+        store.insert("key-second", "second", "2026-07-13T08:05:00.000Z", "android-app", ownerKey = "test-owner")
 
         unreachableRepo().drain()
 
@@ -321,8 +324,8 @@ class NotesRepositoryTest {
     fun drain_stops_on_a_feature_off_404_and_keeps_everything() = runTest {
         // A 404 means the whole /notes surface is off — hammering the rest of
         // the queue is pointless, so the drain stops after the first row.
-        store.insert("key-first", "first", "2026-07-13T08:00:00.000Z", "android-app")
-        store.insert("key-second", "second", "2026-07-13T08:05:00.000Z", "android-app")
+        store.insert("key-first", "first", "2026-07-13T08:00:00.000Z", "android-app", ownerKey = "test-owner")
+        store.insert("key-second", "second", "2026-07-13T08:05:00.000Z", "android-app", ownerKey = "test-owner")
         server.enqueue(MockResponse().setResponseCode(404).setBody("Not found"))
 
         reachableRepo().drain()
@@ -336,8 +339,8 @@ class NotesRepositoryTest {
 
     @Test
     fun drain_stops_on_auth_failure() = runTest {
-        store.insert("key-first", "first", "2026-07-13T08:00:00.000Z", "android-assistant")
-        store.insert("key-second", "second", "2026-07-13T08:05:00.000Z", "android-assistant")
+        store.insert("key-first", "first", "2026-07-13T08:00:00.000Z", "android-assistant", ownerKey = "test-owner")
+        store.insert("key-second", "second", "2026-07-13T08:05:00.000Z", "android-assistant", ownerKey = "test-owner")
         server.enqueue(MockResponse().setResponseCode(401).setBody("unauthorized"))
 
         reachableRepo().drain()
@@ -349,8 +352,8 @@ class NotesRepositoryTest {
 
     @Test
     fun drain_stops_on_retryable_server_failure() = runTest {
-        store.insert("key-first", "first", "2026-07-13T08:00:00.000Z", "android-assistant")
-        store.insert("key-second", "second", "2026-07-13T08:05:00.000Z", "android-assistant")
+        store.insert("key-first", "first", "2026-07-13T08:00:00.000Z", "android-assistant", ownerKey = "test-owner")
+        store.insert("key-second", "second", "2026-07-13T08:05:00.000Z", "android-assistant", ownerKey = "test-owner")
         server.enqueue(MockResponse().setResponseCode(503).setBody("unavailable"))
 
         reachableRepo().drain()
@@ -378,7 +381,7 @@ class NotesRepositoryTest {
 
     @Test
     fun drain_is_a_noop_while_unpaired() = runTest {
-        store.insert("key-kept", "kept", "2026-07-13T08:00:00.000Z", "android-app")
+        store.insert("key-kept", "kept", "2026-07-13T08:00:00.000Z", "android-app", ownerKey = "test-owner")
 
         unpairedRepo().drain()
 
@@ -387,7 +390,7 @@ class NotesRepositoryTest {
 
     @Test
     fun capture_drains_the_backlog_before_posting_the_new_note() = runTest {
-        store.insert("key-backlog", "older backlog note", "2026-07-13T07:00:00.000Z", "android-app")
+        store.insert("key-backlog", "older backlog note", "2026-07-13T07:00:00.000Z", "android-app", ownerKey = "test-owner")
         server.enqueue(entryResponse("n1"))
         server.enqueue(entryResponse("n2"))
 
@@ -402,7 +405,7 @@ class NotesRepositoryTest {
 
     @Test
     fun delete_pending_discards_a_queued_note_and_updates_the_pending_flow() = runTest {
-        store.insert("key-discard", "discard me", "2026-07-13T08:00:00.000Z", "android-app")
+        store.insert("key-discard", "discard me", "2026-07-13T08:00:00.000Z", "android-app", ownerKey = "test-owner")
         val repo = unpairedRepo()
         repo.refreshPending()
         assertEquals(1, repo.pending.value.size)
@@ -418,7 +421,7 @@ class NotesRepositoryTest {
         // deletePending shares drain()'s mutex: while a drain is mid-POST, the
         // swipe-delete must block until the drain releases the lock instead of
         // mutating the queue the drain already snapshotted.
-        store.insert("key-inflight", "in flight", "2026-07-13T08:00:00.000Z", "android-app")
+        store.insert("key-inflight", "in flight", "2026-07-13T08:00:00.000Z", "android-app", ownerKey = "test-owner")
         val id = store.readAll().single().id
         server.enqueue(entryResponse("n1").setHeadersDelay(600, TimeUnit.MILLISECONDS))
         val repo = reachableRepo()
@@ -439,7 +442,7 @@ class NotesRepositoryTest {
 
     @Test
     fun refresh_pending_cannot_republish_a_row_deleted_by_an_inflight_drain() = runTest {
-        store.insert("key-inflight", "in flight", "2026-07-13T08:00:00.000Z", "android-app")
+        store.insert("key-inflight", "in flight", "2026-07-13T08:00:00.000Z", "android-app", ownerKey = "test-owner")
         server.enqueue(entryResponse("n1").setHeadersDelay(600, TimeUnit.MILLISECONDS))
         val repo = reachableRepo()
 
@@ -461,7 +464,7 @@ class NotesRepositoryTest {
 
     private fun zonedRepo(zone: String) = NotesRepository(
         store = store,
-        gateway = { NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")), "dev-1") },
+        gateway = { NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")), "dev-1", ownerKey = "test-owner") },
         now = { capturedAt },
         timeZone = { ZoneId.of(zone) },
     )
@@ -491,11 +494,13 @@ class NotesRepositoryTest {
 
     @Test
     fun a_queued_note_is_delivered_with_the_zone_it_was_captured_in_not_the_current_one() = runTest {
-        NotesRepository(store = store, gateway = { null }, now = { capturedAt }, timeZone = { ZoneId.of("Asia/Tokyo") })
+        server.enqueue(MockResponse().setResponseCode(503))
+        NotesRepository(store = store, gateway = { NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")), "dev-1", ownerKey = "test-owner") }, now = { capturedAt }, timeZone = { ZoneId.of("Asia/Tokyo") })
             .capture("Buy a rail pass", CaptureSurface.TILE)
         assertEquals(CaptureZone("Asia/Tokyo", 32400), store.readAll().single().zone)
         server.enqueue(entryResponse())
 
+        server.takeRequest()
         // The phone has since travelled: the drain runs in another zone.
         assertEquals(DrainOutcome.SETTLED, zonedRepo("America/Halifax").drain())
 
@@ -507,7 +512,7 @@ class NotesRepositoryTest {
 
     @Test
     fun a_note_queued_without_a_zone_is_delivered_without_one() = runTest {
-        store.insert("key-old", "Queued before zones", "2026-07-13T08:00:00.000Z", "android-app")
+        store.insert("key-old", "Queued before zones", "2026-07-13T08:00:00.000Z", "android-app", ownerKey = "test-owner")
         server.enqueue(entryResponse())
 
         zonedRepo("America/Halifax").drain()
@@ -520,7 +525,7 @@ class NotesRepositoryTest {
     private fun countingRepo(requests: AtomicInteger, paired: Boolean = true, url: String = server.url("/").toString()) =
         NotesRepository(
             store = store,
-            gateway = { if (paired) NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), url, "tok")), "dev-1") else null },
+            gateway = { if (paired) NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), url, "tok")), "dev-1", ownerKey = "test-owner") else null },
             requestBackgroundDrain = { requests.incrementAndGet() },
         )
 
@@ -553,7 +558,7 @@ class NotesRepositoryTest {
 
     @Test
     fun a_drain_stopped_by_a_transient_failure_reports_retry_later_and_asks_again() = runTest {
-        store.insert("key-a", "first", "2026-07-13T08:00:00.000Z", "android-app")
+        store.insert("key-a", "first", "2026-07-13T08:00:00.000Z", "android-app", ownerKey = "test-owner")
         val requests = AtomicInteger()
         server.enqueue(MockResponse().setResponseCode(503))
 
@@ -571,7 +576,7 @@ class NotesRepositoryTest {
         val requests = AtomicInteger()
         assertEquals(DrainOutcome.SETTLED, countingRepo(requests).drain())
 
-        store.insert("key-a", "first", "2026-07-13T08:00:00.000Z", "android-app")
+        store.insert("key-a", "first", "2026-07-13T08:00:00.000Z", "android-app", ownerKey = "test-owner")
         assertEquals(DrainOutcome.SETTLED, countingRepo(requests, paired = false).drain())
         server.enqueue(MockResponse().setResponseCode(404))
         assertEquals(DrainOutcome.SETTLED, countingRepo(requests).drain())
@@ -588,8 +593,8 @@ class NotesRepositoryTest {
     fun two_drains_racing_post_each_note_once_and_count_no_failure() = runTest {
         // A background drain and a foreground one share the repository: the second waits
         // for the mutex, then finds the queue already delivered.
-        store.insert("key-a", "first", "2026-07-13T08:00:00.000Z", "android-app")
-        store.insert("key-b", "second", "2026-07-13T08:01:00.000Z", "android-app")
+        store.insert("key-a", "first", "2026-07-13T08:00:00.000Z", "android-app", ownerKey = "test-owner")
+        store.insert("key-b", "second", "2026-07-13T08:01:00.000Z", "android-app", ownerKey = "test-owner")
         server.enqueue(entryResponse("n1").setHeadersDelay(400, TimeUnit.MILLISECONDS))
         server.enqueue(entryResponse("n2"))
         val repo = reachableRepo()
@@ -606,7 +611,7 @@ class NotesRepositoryTest {
 
     @Test
     fun two_drains_racing_a_failing_gateway_record_one_failure_each_not_two_per_attempt() = runTest {
-        store.insert("key-a", "first", "2026-07-13T08:00:00.000Z", "android-app")
+        store.insert("key-a", "first", "2026-07-13T08:00:00.000Z", "android-app", ownerKey = "test-owner")
         server.enqueue(MockResponse().setResponseCode(503).setHeadersDelay(300, TimeUnit.MILLISECONDS))
         server.enqueue(MockResponse().setResponseCode(503))
         val repo = reachableRepo()

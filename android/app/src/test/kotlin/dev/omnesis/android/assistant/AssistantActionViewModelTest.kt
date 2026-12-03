@@ -377,6 +377,32 @@ class AssistantActionViewModelTest {
         assertTrueWorking(vm.state.value)
     }
 
+    @Test
+    fun phone_transcribed_capture_keeps_the_owner_from_action_start() = runTest {
+        val store = PendingNotesStore(context)
+        var owner = "original-owner"
+        val http = dev.omnesis.android.transport.http.GatewayHttp(
+            okhttp3.OkHttpClient.Builder().addInterceptor { error("Unexpected HTTP after pairing switch") }.build(),
+            "https://127.0.0.1:19601", "fictional-token",
+        )
+        val notes = NotesRepository(store, gateway = {
+            dev.omnesis.android.notes.NotesGateway(
+                dev.omnesis.android.transport.client.NotesClient(http), "fixture-device", ownerKey = owner,
+            )
+        })
+        val transcriber = FakeTranscriber(context)
+        val vm = viewModel(FakeGateway(CompletableDeferred()), transcriber = transcriber, notes = notes)
+        vm.handle(Intent(AssistantActionActivity.ACTION_CAPTURE), freshDelivery = true, trustedDelivery = true)
+        vm.startListening()
+        transcriber.listeners.last().onFinal("Remember the invented project notes")
+        owner = "replacement-owner"
+        transcriber.listeners.last().onEnded(SpeechTranscriber.EndReason.NORMAL)
+        awaitFinished(vm)
+        val pending = store.readAll().single()
+        assertEquals("original-owner", pending.ownerKey)
+        assertEquals("Remember the invented project notes", pending.text)
+    }
+
     private fun voiceNotesRepo(store: PendingNotesStore) = NotesRepository(
         store,
         gateway = { null },
@@ -482,7 +508,7 @@ class AssistantActionViewModelTest {
     @Test
     fun unpaired_capture_copy_requires_pairing_instead_of_promising_reachability_retry() {
         assertEquals(
-            "Saved on this phone. Pair Omnesis with your gateway to sync it.",
+            "Saved on this phone without a gateway owner. Open unsent notes to recover or discard this local copy.",
             queuedCaptureMessage(dev.omnesis.android.notes.QueueReason.UNPAIRED),
         )
     }
