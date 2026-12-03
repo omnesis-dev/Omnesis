@@ -133,6 +133,52 @@ const launchers: Array<[string, () => ProcessLauncher]> = [
   ["hosted", hosted],
 ];
 
+it("the launcher host rejects an out-of-sequence acknowledgement and joins the owned child", async () => {
+  const entry = resolveWorkerEntry(
+    "../workers/process-launcher-host.ts",
+    import.meta.url,
+    "../workers/register-tsx.mjs",
+  );
+  const child = fork(fileURLToPath(entry.url), [], {
+    execArgv: entry.execArgv,
+    serialization: "advanced",
+    stdio: ["ignore", "ignore", "ignore", "ipc"],
+  });
+  const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+  let pid = 0;
+  try {
+    const result = await new Promise<import("./index.js").ProcessResult>((resolve, reject) => {
+      child.once("error", reject);
+      child.on("message", (reply: import("../workers/process-launcher-host.js").LauncherReply) => {
+        if (reply.type === "ready")
+          child.send({
+            type: "run",
+            id: 1,
+            command: process.execPath,
+            args: ["-e", "process.stdout.write(Buffer.alloc(1024*1024));setInterval(()=>{},1000)"],
+            opts: { timeoutMs: processBudget },
+            streamStdout: true,
+          } satisfies LauncherRequest);
+        else if (reply.type === "started") pid = reply.pid;
+        else if (reply.type === "stdout")
+          child.send({
+            type: "stdout-ack",
+            id: 1,
+            sequence: reply.sequence + 1,
+          } satisfies LauncherRequest);
+        else if (reply.type === "result") resolve(reply.result);
+      });
+    });
+    expect(pid).toBeGreaterThan(0);
+    expect(result.failure).toBe("aborted");
+    expect(result.cleanupFailure).toBeUndefined();
+    expect(await eventually(() => !running(pid))).toBe(true);
+  } finally {
+    if (child.connected) child.disconnect();
+    await exited;
+  }
+}, 30_000);
+
 describe.each(launchers)("%s launcher", (_name, make) => {
   it("returns a program's exit code, stdout bytes and stderr", async () => {
     const run = await make().run(
@@ -166,6 +212,79 @@ describe.each(launchers)("%s launcher", (_name, make) => {
     });
     expect(run.exitCode).toBe(0);
     expect(run.stdout.byteLength).toBe(0);
+  });
+
+  it("delivers bounded ordered stdout without retaining a full result", async () => {
+    const parts: Buffer[] = [];
+    let consuming = false;
+    const run = await make().run(
+      process.execPath,
+      ["-e", "process.stdout.write(Buffer.alloc(1024*1024+3, 37))"],
+      {
+        timeoutMs: processBudget,
+        onStdout: async (bytes) => {
+          expect(consuming).toBe(false);
+          consuming = true;
+          expect(bytes.byteLength).toBeLessThanOrEqual(64 * 1024);
+          parts.push(Buffer.from(bytes));
+          await Promise.resolve();
+          consuming = false;
+        },
+      },
+    );
+    expect(consuming).toBe(false);
+    expect(run.failure).toBeUndefined();
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toHaveLength(0);
+    expect(Buffer.concat(parts)).toEqual(Buffer.alloc(1024 * 1024 + 3, 37));
+  });
+
+  it("kills and joins while a stdout acknowledgement is pending, then accepts another run", async () => {
+    const launcher = make(),
+      abort = new AbortController();
+    let received = false;
+    const run = await launcher.run(
+      process.execPath,
+      ["-e", "process.stdout.write(Buffer.alloc(1024*1024));setInterval(()=>{},1000)"],
+      {
+        timeoutMs: processBudget,
+        signal: abort.signal,
+        onStdout: async () => {
+          received = true;
+          abort.abort();
+          await new Promise<void>(() => {});
+        },
+      },
+    );
+    expect(received).toBe(true);
+    expect(run.failure).toBe("aborted");
+    expect(run.cleanupFailure).toBeUndefined();
+    const next = await launcher.run(process.execPath, ["-e", "process.stdout.write('next')"], {
+      timeoutMs: processBudget,
+    });
+    expect(text(next.stdout)).toBe("next");
+    expect(next.exitCode).toBe(0);
+  });
+
+  it("stops a rejected stdout consumer and keeps the launcher usable", async () => {
+    const launcher = make();
+    const run = await launcher.run(
+      process.execPath,
+      ["-e", "process.stdout.write(Buffer.alloc(1024*1024));setInterval(()=>{},1000)"],
+      {
+        timeoutMs: processBudget,
+        onStdout: async () => {
+          throw new Error("consumer refused output");
+        },
+      },
+    );
+    expect(run.failure).toBe("output");
+    expect(run.failureMessage).toContain("consumer refused output");
+    expect(run.cleanupFailure).toBeUndefined();
+    const next = await launcher.run(process.execPath, ["-e", "process.stdout.write('next')"], {
+      timeoutMs: processBudget,
+    });
+    expect(next.exitCode).toBe(0);
   });
 
   it("caps captured stderr", async () => {

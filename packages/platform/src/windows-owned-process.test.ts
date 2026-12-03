@@ -54,6 +54,59 @@ function invocation(control: WindowsJobControl, crash = false) {
 }
 
 describe("owned process control at the Node boundary", () => {
+  it("delivers bounded acknowledged stdout and preserves the authenticated join result", async () => {
+    const control = new WindowsJobControl("123456789"),
+      spec = invocation(control);
+    const input = Buffer.alloc(1024 * 1024 + 3, 71),
+      chunks: Buffer[] = [];
+    const result = await runWindowsOwnedProcess(
+      spec,
+      frame(control),
+      {
+        env: spec.env,
+        input,
+        onStdout: async (bytes) => {
+          expect(bytes.byteLength).toBeLessThanOrEqual(64 * 1024);
+          chunks.push(Buffer.from(bytes));
+          await Promise.resolve();
+        },
+      },
+      undefined,
+      control,
+    );
+    expect(result.exitCode).toBe(7);
+    expect(result.failure).toBeUndefined();
+    expect(result.cleanupFailure).toBeUndefined();
+    expect(result.stdout).toHaveLength(0);
+    expect(Buffer.concat(chunks)).toEqual(input);
+    await expect(control.closed).resolves.toBeUndefined();
+  });
+
+  it("retains missing join evidence when cancellation interrupts an output acknowledgement", async () => {
+    const control = new WindowsJobControl("123456789"),
+      spec = invocation(control);
+    const abort = new AbortController();
+    const result = await runWindowsOwnedProcess(
+      spec,
+      frame(control),
+      {
+        env: spec.env,
+        input: Buffer.alloc(2 * 1024 * 1024),
+        signal: abort.signal,
+        onStdout: async () => {
+          abort.abort();
+          await new Promise<void>(() => {});
+        },
+      },
+      undefined,
+      control,
+    );
+    expect(result.failure).toBe("aborted");
+    // This wire fixture is not a native job: killing it cannot certify JOINED.
+    expect(result.cleanupFailure).toBeInstanceOf(Error);
+    await expect(control.closed).rejects.toBeInstanceOf(Error);
+  });
+
   it.each(["abort", "input"] as const)(
     "joins unused control resources after early %s refusal",
     async (reason) => {

@@ -1351,10 +1351,14 @@ omnesis storage cancel JOB_ID --yes</pre>
           recording is sent in parts, ten minutes for Whisper and the transcription endpoint and a
           minute for an audio language model, and each part gets its own time limit sized from its
           length, up to 30 minutes. A long recording therefore gets more time the longer it is, up
-          to six hours in all: about two hours of audio from Whisper on a CPU, or about half an hour
-          from an audio language model on a CPU. A server that stops answering is given up within
-          one part's time, and the gateway stops the work when the collector that asked stops
-          waiting.
+          to six hours of processing in all, including decoding: about two hours of audio from
+          Whisper on a CPU, or about half an hour from an audio language model on a CPU. Decoding
+          streams bounded chunks instead of expanding the entire recording in memory. Its two-minute
+          active-work budget pauses while an engine processes a chunk; the overall six-hour budget
+          keeps running. A server that stops answering is given up within one part's time, and the
+          gateway stops decoding and transcription when the collector that asked stops waiting. A
+          processing timeout returns no partial transcript and leaves the recording available to
+          retry without disabling the decoder for other recordings.
         </p>
         <p>
           A backend serves the <code>transcriber</code> role only if it implements that endpoint: a

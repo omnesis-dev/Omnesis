@@ -182,12 +182,39 @@ describe("transcriber model health", () => {
     expect(health.snapshot().warnings).toEqual([]);
   });
 
+  test("per-recording decode timeouts do not disable a healthy model and the next clip progresses", async () => {
+    const health = healthFor();
+    let timedOut = true;
+    const fetchFn = vi.fn(async () => Response.json({ text: "next clip" }));
+    const provider = await loadTranscriberFromResolved(backend, {
+      health,
+      decodeAudio: async () => {
+        if (timedOut)
+          throw new AudioDecodeError("active decode budget exhausted", { runtimeFailure: false });
+        return new Float32Array(16000);
+      },
+      fetchFn: fetchFn as typeof fetch,
+    });
+    for (let i = 0; i < 5; i++)
+      await expect(provider!.transcribe(audio, "audio/ogg")).rejects.toMatchObject({
+        unreadable: false,
+        runtimeFailure: false,
+      });
+    expect(health.snapshot().warnings).toEqual([]);
+    expect(fetchFn).not.toHaveBeenCalled();
+    timedOut = false;
+    await expect(provider!.transcribe(audio, "audio/ogg")).resolves.toMatchObject({
+      text: "next clip",
+    });
+    expect(health.snapshot().warnings).toEqual([]);
+  });
+
   test("a decoder that cannot run still counts toward the warning", async () => {
     const health = healthFor();
     const provider = await loadTranscriberFromResolved(backend, {
       health,
       decodeAudio: async () => {
-        throw new AudioDecodeError("ffmpeg timed out after 120000ms");
+        throw new AudioDecodeError("ffmpeg could not start: ENOENT");
       },
       fetchFn: (async () => Response.json({ text: "words" })) as typeof fetch,
     });
