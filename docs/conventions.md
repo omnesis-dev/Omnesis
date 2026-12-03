@@ -56,6 +56,16 @@ service; never add product events or correlate rotation periods.
 - Lifecycle: `packages/gateway/src/telemetry/service.ts`
 - Independent ingestion: `packages/telemetry/src/`
 
+### External approval integrations share canonical approval state
+
+`privacy/approval-hook.ts` owns a generic review-and-decision protocol. Approval
+adapters provide complete literal review text and an opaque decision context;
+receivers never dispatch on approval kinds. Each adapter reads the existing
+pending record and resolves through its canonical writer, with atomic guards
+covering the exact reviewed authority. Do not create a second pending ledger or
+make an integration implement a new UI when adding an approval kind. See
+`docs/approval-hook.md` for the transport and adapter contract.
+
 ### Nx selects logical work; host dispatchers admit physical work
 
 Nx is the repository authority for workspace dependencies, affected projects,

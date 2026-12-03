@@ -6,6 +6,7 @@ import {
   createSubscriptionOwnerIndexes,
   subscriptionTableColumns,
 } from "../data/migration-mcp-watch-events.js";
+import { addApprovalHookAttribution } from "../data/migration-approval-hook.js";
 import { addFiringDeliveryColumns } from "../data/migration-watch-firing-delivery.js";
 import { addWatchAgentHostColumns } from "../data/migration-watch-agent-hosts.js";
 import { addWatchHookColumns } from "../data/migration-watch-hooks.js";
@@ -282,6 +283,7 @@ export function createSubscriptionTables(db: Db): void {
   createSubscriptionOwnerIndexes(db);
   createMcpEventTables(db);
   addFiringDeliveryColumns(db);
+  addApprovalHookAttribution(db);
   addWatchAgentHostColumns(db);
   addWatchHookColumns(db);
   createMcpEventStreamTables(db);

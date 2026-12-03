@@ -24,6 +24,7 @@
 
 import { createHash } from "node:crypto";
 import { addRealtimeCallingLabFeature } from "../lab/store.js";
+import { addApprovalHookAttribution } from "./migration-approval-hook.js";
 import { migrateMcpWatchEvents } from "./migration-mcp-watch-events.js";
 import { migrateWatchFiringDelivery } from "./migration-watch-firing-delivery.js";
 import { addWatchAgentHostColumns } from "./migration-watch-agent-hosts.js";
@@ -174,6 +175,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
       "keep what a connection's watch says to do when it fires, and a change waiting for the owner",
     invalidatesSourceCursors: false,
     up: createWatchInstructionsTable,
+  },
+  {
+    key: "2026-12-03-approval-hook-attribution",
+    description: "attribute watch privacy decisions to the configured approval service",
+    invalidatesSourceCursors: false,
+    up: addApprovalHookAttribution,
   },
 ];
 

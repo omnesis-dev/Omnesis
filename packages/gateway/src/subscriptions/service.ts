@@ -61,6 +61,7 @@ import type { WriteGate } from "../write-gate.js";
 import type { Db } from "../data/types.js";
 import type {
   SubscriptionApprovalResolvedBy,
+  SubscriptionApprovalHookSnapshot,
   SubscriptionFiringAnswerAuthority,
   SubscriptionOwner,
   WorkflowOutcomeStatus,
@@ -1247,6 +1248,62 @@ export class SubscriptionService {
       : null;
   }
 
+  /** Read the presentation and writer guard from one SQLite read snapshot. */
+  getApprovalHookState(approvalId: string): {
+    approval: SubscriptionApprovalDetail;
+    snapshot: SubscriptionApprovalHookSnapshot;
+  } {
+    return this.deps.db
+      .transaction(() => ({
+        approval: this.getDecidableApproval(approvalId),
+        snapshot: this.getApprovalHookSnapshot(approvalId),
+      }))
+      .deferred();
+  }
+
+  getApprovalHookSnapshot(approvalId: string): SubscriptionApprovalHookSnapshot {
+    const approval = this.getDecidableApproval(approvalId);
+    const row = this.deps.db
+      .prepare<
+        [string],
+        {
+          disclosure_categories_json: string;
+          privacy_review_json: string | null;
+          subscription_expires_at: number | null;
+        }
+      >(
+        "SELECT a.disclosure_categories_json, a.privacy_review_json, s.expires_at AS subscription_expires_at FROM subscription_approvals a JOIN subscriptions s ON s.id = a.subscription_id WHERE a.id = ?",
+      )
+      .get(approvalId)!;
+    const cumulative = loadWorkflowCumulativeDisclosure(this.deps.db, approval.workflowId);
+    const plan = getSubscriptionCompiledPlan(
+      this.deps.db,
+      approval.subscriptionId,
+      approval.revision,
+    );
+    return {
+      subscriptionExpiresAt: row.subscription_expires_at,
+      grantMaxLifetimeMs: DEFAULT_LIFETIME_MS,
+      watchId: plan && isWatchV2Plan(plan) ? plan.predicate.watchId : null,
+      instructions: approval.instructions ?? null,
+      destination: approval.deliverTo ?? null,
+      revision: approval.revision,
+      disclosureCategoriesJson: row.disclosure_categories_json,
+      privacyReviewJson: row.privacy_review_json,
+      answerDisclosureRevision: cumulative.revision,
+      existenceDisclosureRevision: cumulative.existenceRevision,
+    };
+  }
+
+  resolveApprovalFromHook(
+    approvalId: string,
+    decision: "approve" | "deny",
+    snapshot: SubscriptionApprovalHookSnapshot,
+  ): Promise<SubscriptionApprovalDetail> {
+    this.getDecidableApproval(approvalId);
+    return this.resolve({ kind: "hook" }, approvalId, decision, undefined, undefined, snapshot);
+  }
+
   async resolveApproval(
     resolver: SubscriptionApprovalResolver,
     approvalId: string,
@@ -1303,6 +1360,7 @@ export class SubscriptionService {
     decision: "approve" | "deny",
     reviewedPolicy?: PrivacyPolicyDocument,
     reviewedDisclosure?: PrivacyCumulativeDisclosure,
+    hookSnapshot?: SubscriptionApprovalHookSnapshot,
   ): Promise<SubscriptionApprovalDetail> {
     const approval = this.getApproval(approvalId);
     const now = this.now();
@@ -1333,6 +1391,7 @@ export class SubscriptionService {
         decision,
         resolvedBy,
         policyRevision,
+        ...(hookSnapshot ? { hookSnapshot } : {}),
         ...(reviewedDisclosure
           ? {
               expectedAnswerDisclosureRevision: reviewedDisclosure.revision,
