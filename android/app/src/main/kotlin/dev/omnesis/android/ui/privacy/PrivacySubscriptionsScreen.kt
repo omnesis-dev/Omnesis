@@ -179,13 +179,15 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
     fun resolve(approve: Boolean) {
         if (_state.value.resolving || _state.value.detail?.status != "pending") return
         val request = ++generation
+        // A request showing a task waiting for the owner approves the watch and the task together.
+        val confirmTask = approve && _state.value.detail?.approvesTask() == true
         _state.value = _state.value.copy(resolving = true, error = null)
         viewModelScope.launch {
             val outcome = resolveSubscriptionApprovalAndReconcile(
                 resolve = {
                     val admin = session.requireSession().admin
                     if (approve) {
-                        admin.approvePrivacySubscription(approvalId)
+                        admin.approvePrivacySubscription(approvalId, confirmTask = confirmTask)
                     } else {
                         admin.denyPrivacySubscription(approvalId)
                     }
@@ -334,6 +336,9 @@ private fun SubscriptionApprovalBody(
                 }
             }
         }
+        detail.deliverTo?.let { task ->
+            item { PrivacyWatchTaskCard(task) }
+        }
         item { TrustedTextCard("What to watch for", detail.condition.description) }
         detail.workflow.purpose.trim().takeIf { it.isNotEmpty() }?.let { purpose ->
             item { TrustedTextCard("What the agent says it is for", purpose) }
@@ -386,7 +391,7 @@ private fun SubscriptionApprovalBody(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (resolving) OmSpinner()
-                    Text("Approve watch")
+                    Text(if (detail.approvesTask()) "Approve watch and task" else "Approve watch")
                 }
             }
             item {

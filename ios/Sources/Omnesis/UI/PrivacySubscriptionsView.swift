@@ -98,6 +98,9 @@ struct PrivacySubscriptionApprovalDetailView: View {
                         if detail.status == "pending" {
                             privacyBanner
                         }
+                        if let task = detail.deliverTo {
+                            PrivacyWatchTaskSection(task: task)
+                        }
                         trustedTextSection(
                             title: "What to watch for",
                             text: detail.condition.description
@@ -130,7 +133,7 @@ struct PrivacySubscriptionApprovalDetailView: View {
                             .foregroundStyle(Theme.warning)
                         }
                         if detail.status == "pending" {
-                            actionButtons
+                            actionButtons(confirmsTask: detail.deliverTo?.awaitingOwner == true)
                         }
                     }
                     .padding(Theme.Spacing.lg)
@@ -227,16 +230,18 @@ struct PrivacySubscriptionApprovalDetailView: View {
         .scaledFont(size: 12)
     }
 
-    private var actionButtons: some View {
+    /// Approve and deny. A request showing a task waiting for the owner
+    /// approves the watch and the task together.
+    private func actionButtons(confirmsTask: Bool) -> some View {
         VStack(spacing: Theme.Spacing.sm) {
             Button {
-                Task { await resolve(approve: true) }
+                Task { await resolve(approve: true, confirmTask: confirmsTask) }
             } label: {
                 Group {
                     if busy == "approve" {
                         ProgressView()
                     } else {
-                        Text("Approve watch")
+                        Text(confirmsTask ? "Approve watch and task" : "Approve watch")
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -273,7 +278,7 @@ struct PrivacySubscriptionApprovalDetailView: View {
         }
     }
 
-    private func resolve(approve: Bool) async {
+    private func resolve(approve: Bool, confirmTask: Bool = false) async {
         guard busy == nil else { return }
         guard let client = store.privacy else {
             actionError = URLError(.cannotConnectToHost)
@@ -287,7 +292,7 @@ struct PrivacySubscriptionApprovalDetailView: View {
             let outcome = try await resolveSubscriptionApprovalAndReconcile(
                 resolve: {
                     if approve {
-                        try await client.approveSubscription(id: approvalId)
+                        try await client.approveSubscription(id: approvalId, confirmTask: confirmTask)
                     } else {
                         try await client.denySubscription(id: approvalId)
                     }
@@ -373,6 +378,16 @@ private func subscriptionRelativeDate(_ millis: Int64) -> String {
     NavigationStack {
         PrivacySubscriptionApprovalDetailView(
             previewDetail: PreviewMocks.subscriptionApprovalPolicyRefusedDetail
+        )
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
+#Preview("Subscription approval - Claude task") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(
+            previewDetail: PreviewMocks.subscriptionApprovalClaudeTaskDetail
         )
     }
     .environment(AppStore.preview())

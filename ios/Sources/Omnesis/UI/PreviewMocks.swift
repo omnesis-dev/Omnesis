@@ -5834,6 +5834,42 @@ extension PreviewMocks {
         policyRevision: "policy-revision-example-002"
     )
 
+    /// A connected app's watch whose agent supplied a Claude scheduled task as
+    /// its destination, waiting for the owner to approve both.
+    static let subscriptionApprovalClaudeTaskDetail: PrivacySubscriptionApprovalDetail = {
+        let base = subscriptionApprovalConnectionDetail
+        return PrivacySubscriptionApprovalDetail(
+            id: "subscription-approval-juniper-task",
+            subscriptionId: base.subscriptionId,
+            workflowHandle: base.workflowHandle,
+            integration: base.integration,
+            status: "pending",
+            interpretedCondition: base.interpretedCondition,
+            interpretation: base.interpretation,
+            workflowId: base.workflowId,
+            integrationDeviceId: nil,
+            integrationDevice: nil,
+            connection: base.connection,
+            workflow: base.workflow,
+            revisionId: base.revisionId,
+            revision: base.revision,
+            createdAt: base.createdAt,
+            expiresAt: base.expiresAt,
+            resolvedAt: nil,
+            condition: base.condition,
+            reaction: base.reaction,
+            categories: base.categories,
+            policyRevision: base.policyRevision,
+            deliverTo: PrivacyWatchTaskDestination(
+                watchId: "watch-juniper-invoices",
+                triggerId: "trig_01ExampleInvoices",
+                awaitingOwner: true,
+                askGrantId: "grant-juniper-example",
+                askConnectionName: "Juniper Notes on the studio laptop"
+            )
+        )
+    }()
+
     /// The privacy policy's review of a watch request: whether the bare signal
     /// that an invented condition occurred may leave Omnesis.
     static let subscriptionWatchReview = PrivacyReviewRecord(

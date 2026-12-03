@@ -11,10 +11,16 @@ import dev.omnesis.android.transport.dto.PrivacySubscriptionConnectionOwner
 import dev.omnesis.android.transport.dto.PrivacySubscriptionIntegrationDevice
 import dev.omnesis.android.transport.dto.PrivacySubscriptionReaction
 import dev.omnesis.android.transport.dto.PrivacySubscriptionWorkflow
+import dev.omnesis.android.transport.dto.PrivacyWatchTaskDestination
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The approval's owner row names the paired agent device, or the connected app that owns it. */
+/**
+ * The approval's owner row names the paired agent device, or the connected app that owns it, and
+ * a request showing a waiting Claude task approves the task with the watch.
+ */
 class PrivacySubscriptionOwnerRowTest {
 
     @Test
@@ -36,6 +42,20 @@ class PrivacySubscriptionOwnerRowTest {
             connection = PrivacySubscriptionConnectionOwner(grantId = "grant-example", name = "Example MCP client"),
         )
         assertEquals("Connected app" to "Example MCP client", subscriptionApprovalOwnerRow(detail))
+    }
+
+    @Test
+    fun approvingARequestShowingAWaitingTaskApprovesTheTaskToo() {
+        val task = PrivacyWatchTaskDestination(
+            watchId = "watch-example",
+            triggerId = "trig_01Example",
+            awaitingOwner = true,
+            askGrantId = "grant-example",
+        )
+        assertTrue(approval().copy(deliverTo = task).approvesTask())
+        assertFalse(approval().approvesTask())
+        assertFalse(approval().copy(deliverTo = task.copy(awaitingOwner = false)).approvesTask())
+        assertFalse(approval().copy(status = "approved", deliverTo = task).approvesTask())
     }
 
     private fun approval() = PrivacySubscriptionApprovalDetail(

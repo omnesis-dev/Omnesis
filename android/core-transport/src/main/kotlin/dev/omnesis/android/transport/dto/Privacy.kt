@@ -642,6 +642,12 @@ data class PrivacySubscriptionApprovalDetail(
      */
     @Serializable(with = PrivacySubscriptionResolverSerializer::class)
     val resolvedBy: PrivacySubscriptionResolver? = null,
+    /**
+     * The Claude task the agent named as the watch's destination. Null when it named none, from a
+     * gateway that predates it, and for a destination this build cannot read.
+     */
+    @Serializable(with = PrivacyWatchTaskDestinationSerializer::class)
+    val deliverTo: PrivacyWatchTaskDestination? = null,
 )
 
 /**
@@ -737,6 +743,7 @@ data class PrivacySubscriptionFiringPage(
 @Serializable
 data class SubscriptionApprovalDecisionBody(
     val decision: String,
+    val confirmTask: SubscriptionTaskConfirmation? = null,
 )
 
 /* ── The Direct transcript boundary: raw corpus reads, grouped into sessions ── */

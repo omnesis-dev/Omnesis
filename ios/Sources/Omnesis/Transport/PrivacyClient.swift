@@ -102,8 +102,12 @@ public final class PrivacyClient: Sendable {
         return try requireTrustedSubscriptionApproval(approval)
     }
 
-    public func approveSubscription(id: String) async throws {
-        try await resolveSubscriptionApproval(id: id, decision: "approve")
+    /// Approve a watch request. `confirmTask` approves the Claude task its
+    /// agent supplied in the same decision, with the connection the request
+    /// names as the one allowed to ask; send it only for a request that shows
+    /// a task waiting, which only a gateway that understands it shows.
+    public func approveSubscription(id: String, confirmTask: Bool = false) async throws {
+        try await resolveSubscriptionApproval(id: id, decision: "approve", confirmTask: confirmTask)
     }
 
     public func denySubscription(id: String) async throws {
@@ -242,10 +246,20 @@ public final class PrivacyClient: Sendable {
         return try decodeOrThrow(PrivacyApprovalResolution.self, from: data)
     }
 
-    private func resolveSubscriptionApproval(id: String, decision: String) async throws {
-        struct Body: Encodable { let decision: String }
+    private func resolveSubscriptionApproval(
+        id: String,
+        decision: String,
+        confirmTask: Bool = false
+    ) async throws {
+        struct TaskConfirmation: Encodable {}
+        struct Body: Encodable {
+            let decision: String
+            let confirmTask: TaskConfirmation?
+        }
         let path = "/admin/privacy/subscription-approvals/\(percentEncode(id))/resolve"
-        let body = try encoder.encode(Body(decision: decision))
+        let body = try encoder.encode(
+            Body(decision: decision, confirmTask: confirmTask ? TaskConfirmation() : nil)
+        )
         _ = try await dispatch(method: "POST", path: path, body: body)
     }
 

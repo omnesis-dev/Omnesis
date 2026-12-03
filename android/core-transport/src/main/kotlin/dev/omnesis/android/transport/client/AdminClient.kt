@@ -114,6 +114,7 @@ import dev.omnesis.android.transport.dto.SourceSyncStatus
 import dev.omnesis.android.transport.dto.SystemInfo
 import dev.omnesis.android.transport.dto.TokenRecord
 import dev.omnesis.android.transport.dto.SubscriptionApprovalDecisionBody
+import dev.omnesis.android.transport.dto.SubscriptionTaskConfirmation
 import dev.omnesis.android.transport.dto.VerifyBackendBody
 import dev.omnesis.android.transport.http.putJsonSegments
 import dev.omnesis.android.transport.http.GatewayHttp
@@ -571,10 +572,17 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
             listOf("admin", "privacy", "subscription-approvals", id),
         ).approval.requireTrustedSubscriptionApproval()
 
-    suspend fun approvePrivacySubscription(id: String) {
+    /**
+     * Approve a watch request. [confirmTask] approves the Claude task its agent supplied in the
+     * same decision; send it only for a request that shows a task waiting.
+     */
+    suspend fun approvePrivacySubscription(id: String, confirmTask: Boolean = false) {
         http.postJsonSegments<SubscriptionApprovalDecisionBody, JsonElement>(
             listOf("admin", "privacy", "subscription-approvals", id, "resolve"),
-            SubscriptionApprovalDecisionBody("approve"),
+            SubscriptionApprovalDecisionBody(
+                "approve",
+                confirmTask = if (confirmTask) SubscriptionTaskConfirmation() else null,
+            ),
         )
     }
 

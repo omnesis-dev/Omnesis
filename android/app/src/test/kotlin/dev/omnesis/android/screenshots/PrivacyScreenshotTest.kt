@@ -50,9 +50,11 @@ import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalDetail
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalSummary
 import dev.omnesis.android.transport.dto.PrivacySubscriptionResolver
 import dev.omnesis.android.transport.dto.PrivacySubscriptionCondition
+import dev.omnesis.android.transport.dto.PrivacySubscriptionConnectionOwner
 import dev.omnesis.android.transport.dto.PrivacySubscriptionIntegrationDevice
 import dev.omnesis.android.transport.dto.PrivacySubscriptionReaction
 import dev.omnesis.android.transport.dto.PrivacySubscriptionWorkflow
+import dev.omnesis.android.transport.dto.PrivacyWatchTaskDestination
 import dev.omnesis.android.ui.common.CursorPagingState
 import dev.omnesis.android.ui.privacy.PRIVACY_CITATIONS_SHARED_HEADING
 import dev.omnesis.android.ui.privacy.PrivacyAnswerBlock
@@ -1026,6 +1028,33 @@ class PrivacyScreenshotTest {
             ),
         )
     }
+
+    /** An agent supplied a Claude task: shown by its trigger id, approved with the watch. */
+    @Test
+    @Config(qualifiers = "w411dp-h1700dp-xxhdpi")
+    fun privacy_subscription_claude_task_dark() =
+        capture("privacy_subscription_claude_task_dark", true) {
+            subscriptionApprovalContent(
+                PrivacySubscriptionApprovalUiState(
+                    loading = false,
+                    detail = subscriptionApprovalDetail.copy(
+                        integrationDeviceId = null,
+                        integrationDevice = null,
+                        connection = PrivacySubscriptionConnectionOwner(
+                            grantId = "grant-northstar-example",
+                            name = "Northstar desktop assistant",
+                        ),
+                        deliverTo = PrivacyWatchTaskDestination(
+                            watchId = "watch-northstar-updates",
+                            triggerId = "trig_01ExampleUpdates",
+                            awaitingOwner = true,
+                            askGrantId = "grant-northstar-example",
+                            askConnectionName = "Northstar desktop assistant",
+                        ),
+                    ),
+                ),
+            )
+        }
 
     /** The privacy policy allowed the watch: its check, and no actions. */
     @Test

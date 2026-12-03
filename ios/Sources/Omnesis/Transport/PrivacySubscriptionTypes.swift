@@ -212,6 +212,9 @@ public struct PrivacySubscriptionApprovalDetail: Decodable, Equatable, Identifia
     /// undecided, from a gateway that predates it, and for a decider this
     /// build does not know.
     public let resolvedBy: PrivacySubscriptionResolver?
+    /// The Claude task the agent named as the watch's destination. Nil when
+    /// it named none, and from a gateway that predates it.
+    public let deliverTo: PrivacyWatchTaskDestination?
 
     public init(
         id: String,
@@ -236,7 +239,8 @@ public struct PrivacySubscriptionApprovalDetail: Decodable, Equatable, Identifia
         categories: [String],
         policyRevision: String,
         privacyReview: PrivacyReviewRecord? = nil,
-        resolvedBy: PrivacySubscriptionResolver? = nil
+        resolvedBy: PrivacySubscriptionResolver? = nil,
+        deliverTo: PrivacyWatchTaskDestination? = nil
     ) {
         self.id = id
         self.subscriptionId = subscriptionId
@@ -261,6 +265,7 @@ public struct PrivacySubscriptionApprovalDetail: Decodable, Equatable, Identifia
         self.policyRevision = policyRevision
         self.privacyReview = privacyReview
         self.resolvedBy = resolvedBy
+        self.deliverTo = deliverTo
     }
 }
 
