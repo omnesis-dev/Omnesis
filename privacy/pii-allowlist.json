@@ -7955,7 +7955,8 @@
         "packages/collector/src/e2e/restart-durability.e2e.test.ts",
         "packages/collector/src/e2e/watch-agent-host.e2e.test.ts",
         "packages/collector/src/e2e/watch-connection-delivery.e2e.test.ts",
-        "packages/collector/src/e2e/watch-hooks.e2e.test.ts"
+        "packages/collector/src/e2e/watch-hooks.e2e.test.ts",
+        "packages/collector/src/e2e/watch-instructions.e2e.test.ts"
       ],
       "reason": "reviewed: invented organisation in the synthetic privacy fixtures"
     },
