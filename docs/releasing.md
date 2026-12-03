@@ -328,7 +328,9 @@ and main's commits that are not in the release; neither is a refusal) and, for
 a version below the highest release, the npm dist-tag it publishes under; rerun
 the version guard, refuse a schema change on a commit main lacks (§ [Patch
 releases](#patch-releases); `--allow-schema-change` overrides it), refuse an
-existing local or remote tag, refuse a commit with no green `full-validation`
+existing local or remote tag, require the [historical upgrade cohort](upgrade-compatibility.md)
+to pass on the exact commit with every currently pinned baseline, refuse a commit
+with no green `full-validation`
 run from the twice-daily schedule or an all-lanes manual dispatch at that exact
 commit (the local enforcement of step 7 below: an unvalidated commit would fail
 release verification and burn the version number; a full run of a branch's
@@ -338,8 +340,8 @@ or full dispatch of `install-e2e.yml`, or a push run newer than it; see
 `docs/install-e2e.md` § Release gate) — and then creates the annotated tag on the verified commit.
 `--allow-failed-install-e2e` overrides only the install/update refusal, for an
 emergency release, and prints the red run it overrode; nothing overrides the
-full-validation refusal, because release verification would refuse the tag
-anyway. Pass
+full-validation or historical-upgrade refusal, because release verification
+would refuse the tag anyway. Pass
 `--sign` to sign it with your configured release key. **It never pushes.** The
 push is what arms every downstream publication, so it stays one deliberate,
 separately typed command:
@@ -484,6 +486,8 @@ instead; both paths use the same versioning, validation and publication gates.
 6. Commit, then `npm run release -- pr`. It pushes the branch, then opens the
    pull request or, when one is open, refreshes its title and body.
 7. Merge the release commit to `main` and wait for its main-branch CI verdict.
+   Dispatch `gh workflow run upgrade-compatibility.yml --ref main` and require a
+   green full historical cohort at that exact commit too.
 8. On a clean checkout of the release commit (`git checkout --detach <sha>`
    when main has moved on since), `npm run release -- tag` — preflight, then the
    annotated tag on the verified commit.
@@ -599,12 +603,16 @@ values; ask the operator before changing the release scope or selected base.
    If the branch advances while validation runs, validate the new tip or check
    out the recorded validated SHA explicitly; never tag a newly resolved tip
    using an older run's evidence.
-5. Present the exact SHA, version, audit findings, upgrade evidence, check
+5. Dispatch `gh workflow run upgrade-compatibility.yml --ref release/0.9` and
+   require its full historical cohort to pass at the same final SHA. See
+   [Historical upgrade compatibility](upgrade-compatibility.md) for the cohort,
+   mixed-version journeys and limits.
+6. Present the exact SHA, version, audit findings, upgrade evidence, check
    results and remaining blockers for the operator's release decision. Once
    tagging is authorized, on a clean checkout of that SHA run
    `npm run release -- tag 0.9.0`. Pushing `git push origin v0.9.0` publishes;
    do so only when publication is authorized. Never move an existing tag.
-6. In a separate worktree based on current `origin/main`, using main's current
+7. In a separate worktree based on current `origin/main`, using main's current
    tooling, record the release with `npm run release -- sync-main 0.9.0`
    and review its generated branch through a PR. Do not run it in the primary
    checkout or switch the candidate worktree to main. This command also works for
@@ -649,7 +657,9 @@ patches, and nothing requires its commits to come from `main`:
    pass at that commit. A pull request against a release branch runs the
    affected lanes once the branch's `full-validation.yml` lists `release/**`
    among its pull-request branches; one cut from a release older than that
-   needs the dispatch alone.
+   needs the dispatch alone. Also dispatch
+   `gh workflow run upgrade-compatibility.yml --ref release/0.8` and require
+   its historical cohort on the same SHA.
 5. On a clean checkout of the merged commit, `npm run release -- tag`, then
    `git push origin v0.8.2`.
 6. Optionally, `npm run release -- sync-main 0.8.2` from a checkout of `main`.
@@ -663,7 +673,10 @@ files and no others: `main`'s other release scripts and their tests describe
 `main`'s installer and CLI, and fail against the older tree.
 
 ```bash
-git checkout origin/main -- .github/workflows/release.yml .prettierignore \
+git checkout origin/main -- .github/workflows/release.yml \
+  .github/workflows/upgrade-compatibility.yml .prettierignore \
+  scripts/upgrade-compat/ scripts/lib/is-entry-script.mjs \
+  scripts/release/upgrade-compat-gate.mjs scripts/release/upgrade-*.test.mjs \
   scripts/install-e2e/release-skew.mjs scripts/install-e2e/release-skew.test.mjs \
   scripts/release/ci-verdict.mjs scripts/release/ci-verdict.test.mjs \
   scripts/release/conductor.mjs scripts/release/conductor.test.mjs \

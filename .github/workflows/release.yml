@@ -102,6 +102,15 @@ jobs:
       - name: The published installer mirrors the canonical one
         run: cmp scripts/install.sh website/install.sh
 
+      - name: Historical upgrades passed at the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ steps.version.outputs.sha }}
+        run: |
+          set -o pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/upgrade-compatibility.yml/runs?head_sha=${TARGET_SHA}&per_page=100" \
+            | node scripts/release/upgrade-compat-gate.mjs "$TARGET_SHA"
+
       # The checkout fetched every tag. A lower version released after a
       # higher one publishes under its line's npm dist-tag, leaves the
       # repository's Latest release alone, and moves its images' major.minor

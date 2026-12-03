@@ -1,0 +1,290 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import assert from "node:assert/strict";
+import { isEntryScript } from "../lib/is-entry-script.mjs";
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { mkdtemp, mkdir, readFile, writeFile, rm, realpath } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, isAbsolute, resolve, relative, sep } from "node:path";
+import {
+  freePort,
+  installWireSignalCleanup,
+  launchProcess,
+  requestJson,
+  startGateway,
+} from "./wire-process.mjs";
+
+export function parseWireOptions(args) {
+  const options = {};
+  for (let index = 0; index < args.length; index += 2) {
+    const key = args[index];
+    if (
+      !["--baseline-checkout", "--candidate-checkout", "--output"].includes(key) ||
+      !args[index + 1] ||
+      options[key]
+    )
+      throw new Error("Expected --baseline-checkout, --candidate-checkout and --output, each once");
+    options[key] = args[index + 1];
+  }
+  for (const key of ["--baseline-checkout", "--candidate-checkout", "--output"]) {
+    if (!isAbsolute(options[key] ?? "")) throw new Error(`${key} must name an absolute directory`);
+  }
+  return {
+    baselineCheckout: options["--baseline-checkout"],
+    candidateCheckout: options["--candidate-checkout"],
+    output: options["--output"],
+  };
+}
+
+async function identity(checkout) {
+  const require = createRequire(join(checkout, "package.json"));
+  for (const name of ["core", "source-sdk", "gateway-client"]) {
+    const location = await realpath(require.resolve(`@omnesis/${name}`));
+    const own = relative(join(checkout, "packages", name), location);
+    assert.ok(
+      own !== ".." && !own.startsWith(`..${sep}`) && !isAbsolute(own),
+      "Upgrade wire checkouts must resolve their own workspace code, not another checkout's packages",
+    );
+  }
+  return {
+    sha: execFileSync("git", ["rev-parse", "HEAD"], { cwd: checkout, encoding: "utf8" }).trim(),
+    version: JSON.parse(await readFile(join(checkout, "packages/cli/package.json"), "utf8"))
+      .version,
+  };
+}
+
+async function runActor(checkout, input, directory) {
+  await mkdir(directory, { recursive: true });
+  const inputPath = join(directory, "input.json");
+  const outputPath = join(directory, "result.json");
+  await writeFile(inputPath, JSON.stringify(input), { mode: 0o600 });
+  const actor = await launchProcess(
+    checkout,
+    join(import.meta.dirname, "wire-actor.mjs"),
+    [checkout, inputPath, outputPath],
+    directory,
+  );
+  let timeout;
+  try {
+    const result = await Promise.race([
+      actor.closed,
+      new Promise((_, reject) => {
+        timeout = setTimeout(
+          () => reject(new Error("Historical/current wire actor exceeded its 120-second budget")),
+          120_000,
+        );
+      }),
+    ]);
+    assert.equal(
+      result.code,
+      0,
+      "Historical/current wire actor failed; inspect its private process log",
+    );
+    return JSON.parse(await readFile(outputPath, "utf8"));
+  } finally {
+    clearTimeout(timeout);
+    await actor.stop();
+  }
+}
+
+async function collector(gateway) {
+  const paired = await requestJson(gateway.base, gateway.token, "/admin/devices", {
+    name: "Upgrade compatibility collector",
+    kind: "collector",
+    scopes: ["read", "write:*", "admin"],
+    capabilities: {
+      hostname: "upgrade-collector.example.org",
+      platform: "linux",
+      hostableSourceTypes: ["upgrade-wire"],
+    },
+  });
+  assert.ok(
+    paired.device?.id && paired.token,
+    "Gateway must issue a real isolated collector credential",
+  );
+  return { id: paired.device.id, token: paired.token };
+}
+
+async function document(gateway, externalId, sourceId) {
+  const found = await requestJson(
+    gateway.base,
+    gateway.token,
+    `/documents/search?q=${encodeURIComponent(externalId)}&sources=${encodeURIComponent(sourceId)}&limit=20`,
+  );
+  const row = found.results.find(
+    (entry) =>
+      entry.externalId === externalId ||
+      entry.external_id === externalId ||
+      entry.title === `Upgrade compatibility ${externalId}`,
+  );
+  assert.ok(row?.id, "Document ingested through the historical/current source must be readable");
+  return row;
+}
+
+export async function runWireCompatibility(options) {
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+  const baselineCheckout = await realpath(options.baselineCheckout);
+  const candidateCheckout = await realpath(options.candidateCheckout);
+  const output = resolve(options.output);
+  const baseline = await identity(baselineCheckout);
+  const candidate = await identity(candidateCheckout);
+  assert.notEqual(
+    baseline.sha,
+    candidate.sha,
+    "Cross-version qualification requires distinct historical and candidate commits",
+  );
+  const scratch = await mkdtemp(join(tmpdir(), "omnesis-upgrade-wire-"));
+  const report = { schemaVersion: 1, baseline, candidate, checks: [], status: "running" };
+  await mkdir(output, { recursive: true });
+  let gateway;
+  let currentStep = "boot-historical-gateway";
+  const check = (name) => {
+    report.checks.push(name);
+    currentStep = name;
+  };
+  try {
+    const port = await freePort();
+    const state = join(scratch, "gateway");
+    gateway = await startGateway(baselineCheckout, state, port);
+    assert.equal(
+      gateway.health.version,
+      baseline.version,
+      "Gateway must actually run the historical code's product version",
+    );
+    check("historical-gateway-boot");
+    const peer = await collector(gateway);
+    const sync = async (checkout, suffix, bookmark, expectedBookmark, externalIds, extra = {}) =>
+      runActor(
+        checkout,
+        {
+          mode: "sync",
+          gatewayUrl: gateway.base,
+          token: peer.token,
+          clientVersion: checkout === baselineCheckout ? baseline.version : candidate.version,
+          externalIds,
+          bookmark,
+          ...(expectedBookmark === undefined ? {} : { expectedBookmark }),
+          ...extra,
+        },
+        join(scratch, suffix),
+      );
+    await sync(candidateCheckout, "current-collector-old-gateway", 1, undefined, ["wire-seed"]);
+    check("current-collector-historical-gateway-http-ws-source-sync");
+    const seed = await document(gateway, "wire-seed", "upgrade-wire:fixture");
+    await sync(baselineCheckout, "old-collector-old-gateway", 2, 1, [
+      "wire-seed",
+      "wire-before-upgrade",
+    ]);
+    check("historical-collector-source-cursor-resume");
+    await sync(baselineCheckout, "denied-source", 1, undefined, ["wire-private"], {
+      accountId: "denied",
+      content: "Secret fixture excluded from direct grant",
+    });
+    const denied = await document(gateway, "wire-private", "upgrade-wire:denied");
+    const credentialsFile = join(scratch, "mcp-credentials.json");
+    const mcpInput = {
+      gatewayUrl: gateway.base,
+      adminToken: gateway.token,
+      credentialsFile,
+      allowedDocumentId: seed.id,
+      deniedDocumentId: denied.id,
+    };
+    await runActor(
+      baselineCheckout,
+      { ...mcpInput, mode: "mcp-seed" },
+      join(scratch, "mcp-before"),
+    );
+    check("historical-mcp-oauth-source-allowlist-and-notes-denial");
+    const { clientProbes } = await import("./client-probes.mjs");
+    const clientOutput = join(scratch, "clients");
+    report.clientsBefore = await clientProbes({
+      gateway,
+      baselineCheckout,
+      candidateCheckout,
+      output: clientOutput,
+      phase: "before-gateway-upgrade",
+    });
+    check("historical-gateway-browser-client-probes");
+    await gateway.stop();
+    gateway = null;
+    gateway = await startGateway(candidateCheckout, state, port);
+    assert.equal(
+      gateway.health.version,
+      candidate.version,
+      "Upgraded gateway must run the candidate's product version",
+    );
+    const who = await requestJson(gateway.base, peer.token, "/whoami");
+    assert.ok(
+      JSON.stringify(who).includes(peer.id),
+      "Existing collector credential must retain its device identity",
+    );
+    assert.equal(
+      (await document(gateway, "wire-seed", "upgrade-wire:fixture")).id,
+      seed.id,
+      "Document identity must survive actual gateway migration",
+    );
+    check("gateway-upgrade-retains-device-credential-source-document");
+    await sync(baselineCheckout, "old-collector-new-gateway", 3, 2, [
+      "wire-seed",
+      "wire-before-upgrade",
+      "wire-after-upgrade",
+    ]);
+    check("historical-collector-current-gateway-post-upgrade-sync");
+    await sync(candidateCheckout, "current-collector-new-gateway", 4, 3, [
+      "wire-seed",
+      "wire-before-upgrade",
+      "wire-after-upgrade",
+      "wire-current",
+    ]);
+    check("collector-upgrade-retains-source-cursor-and-documents");
+    assert.equal(
+      (await document(gateway, "wire-seed", "upgrade-wire:fixture")).id,
+      seed.id,
+      "Collector upgrade must not replace the existing document",
+    );
+    await runActor(
+      baselineCheckout,
+      { ...mcpInput, mode: "mcp-check", adminToken: gateway.token },
+      join(scratch, "mcp-after-old-client"),
+    );
+    await runActor(
+      candidateCheckout,
+      { ...mcpInput, mode: "mcp-check", refresh: true, adminToken: gateway.token },
+      join(scratch, "mcp-after-current-client"),
+    );
+    check("existing-mcp-oauth-grant-reads-and-denials-after-upgrade");
+    report.clientsAfter = await clientProbes({
+      gateway,
+      baselineCheckout,
+      candidateCheckout,
+      output: clientOutput,
+      phase: "after-gateway-upgrade",
+    });
+    check("upgraded-gateway-browser-client-probes");
+    report.status = "passed";
+    return report;
+  } catch (error) {
+    report.status = "failed";
+    report.lastCompletedStep = currentStep;
+    error.message = `${error.message}; private diagnostics retained at ${scratch}`;
+    throw error;
+  } finally {
+    try {
+      await gateway?.stop();
+    } finally {
+      await writeFile(join(output, "wire-results.json"), `${JSON.stringify(report, null, 2)}\n`);
+      if (report.status === "passed") await rm(scratch, { recursive: true, force: true });
+    }
+  }
+}
+
+if (isEntryScript(import.meta.url)) {
+  const removeSignalCleanup = installWireSignalCleanup();
+  try {
+    await runWireCompatibility(parseWireOptions(process.argv.slice(2)));
+  } finally {
+    removeSignalCleanup();
+  }
+}
