@@ -1316,7 +1316,8 @@ function asWatchToolError(error: unknown): unknown {
         "This connection has reached its limit of watches. Delete one before creating another.",
       );
     case "invalid":
-      return new McpWatchToolError("The condition, label or requestId is empty or too long.");
+      // The watch service's own fixed sentences, naming the field to fix.
+      return new McpWatchToolError(error.message);
     case "not_found":
       return new McpWatchToolError("No watch with that id belongs to this connection.");
     case "unavailable":

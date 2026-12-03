@@ -363,9 +363,21 @@ export class ConnectionWatchService {
     waitMs: number = CREATE_WAIT_MS,
   ): Promise<ConnectionWatchStart> {
     this.forgetSettledCompiles();
+    // Checked before joining a compile already in flight, so a request that
+    // only shares its condition with an earlier one is refused on its own terms.
+    this.validateCreate(caller, input);
     const scope = keeperKey(keeperOfCaller(caller));
     const requestKey = `${scope}\u0000${input.idempotencyKey}`;
-    const conditionKey = `${scope}\u0000${input.condition.trim().toLowerCase()}`;
+    // A retry under a new requestId joins the compile of the same condition
+    // only when it names the same destination; a different task is a
+    // different request.
+    const destination =
+      input.deliverTo === undefined
+        ? ""
+        : createHash("sha256")
+            .update(`${input.deliverTo.url}\u0000${input.deliverTo.token}`)
+            .digest("hex");
+    const conditionKey = `${scope}\u0000${input.condition.trim().toLowerCase()}\u0000${destination}`;
     let entry =
       this.compiles.get(requestKey) ??
       this.compiles.get(this.compilesByCondition.get(conditionKey) ?? "");
@@ -452,11 +464,17 @@ export class ConnectionWatchService {
     }
   }
 
-  async create(
+  /** Refuse a create request that can never succeed, with the reason as the agent should read it. */
+  private validateCreate(
     caller: ConnectionCaller,
     input: ConnectionWatchCreateInput,
-  ): Promise<ConnectionWatchView> {
-    this.requireAvailable(caller);
+  ): {
+    keeper: ReturnType<typeof keeperOfCaller>;
+    condition: string;
+    label: string | undefined;
+    purpose: string | undefined;
+    thread: string | undefined;
+  } {
     const keeper = keeperOfCaller(caller);
     const condition = input.condition.trim();
     const label = input.label?.trim();
@@ -489,7 +507,7 @@ export class ConnectionWatchService {
       );
     }
     if (input.idempotencyKey.length === 0 || input.idempotencyKey.length > 200) {
-      throw new ConnectionWatchError("invalid", "An idempotency key is 1 to 200 characters.");
+      throw new ConnectionWatchError("invalid", "A requestId is 1 to 200 characters.");
     }
     const deliverTo = input.deliverTo;
     if (deliverTo !== undefined) {
@@ -507,6 +525,16 @@ export class ConnectionWatchService {
         );
       }
     }
+    return { keeper, condition, label, purpose, thread };
+  }
+
+  async create(
+    caller: ConnectionCaller,
+    input: ConnectionWatchCreateInput,
+  ): Promise<ConnectionWatchView> {
+    this.requireAvailable(caller);
+    const { keeper, condition, label, purpose, thread } = this.validateCreate(caller, input);
+    const deliverTo = input.deliverTo;
     // Scoped to the keeper, because the key is a name the client chose and two
     // connections, or two agents of one host, can choose the same one.
     const requestKey = `${keeperKey(keeper)}\u0000${input.idempotencyKey}`;

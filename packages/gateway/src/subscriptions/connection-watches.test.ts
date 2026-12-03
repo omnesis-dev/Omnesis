@@ -1487,6 +1487,33 @@ describe("a watch delivered to a Claude task", () => {
     expect(h.compileCalls).toBe(0);
   });
 
+  it("refuses a bad destination even when its condition is already being compiled for another request", async () => {
+    h.verdict = "allow";
+    const condition = "A fictional invoice arrives.";
+    const first = await h.service.start(maya, {
+      condition,
+      idempotencyKey: "first",
+      deliverTo: { kind: "claude_task", url: TRIGGER, token: TOKEN },
+    });
+    expect(first.status).toBe("ready");
+    await expect(
+      h.service.start(maya, {
+        condition,
+        idempotencyKey: "second",
+        deliverTo: { kind: "claude_task", url: "https://hooks.example.com/fire", token: TOKEN },
+      }),
+    ).rejects.toMatchObject({
+      code: "invalid",
+      message: expect.stringContaining("trigger address"),
+    });
+    // The same condition without the task is its own request, not the task's watch.
+    const plain = await h.service.start(maya, { condition, idempotencyKey: "third" });
+    expect(plain.status).toBe("ready");
+    if (first.status !== "ready" || plain.status !== "ready") throw new Error("not ready");
+    expect(plain.watch.watchId).not.toBe(first.watch.watchId);
+    expect(plain.watch.deliverTo).toBeNull();
+  });
+
   it("waits for the owner, though the policy would allow it, and names the task but never its token", async () => {
     h.verdict = "allow";
     const plain = await h.service.create(maya, {
