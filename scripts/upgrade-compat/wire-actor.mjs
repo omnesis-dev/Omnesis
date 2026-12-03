@@ -57,7 +57,7 @@ async function sync(checkout, input) {
         sourceId,
         externalId,
         title: `Upgrade compatibility ${externalId}`,
-        content: input.content ?? `Invented upgrade compatibility content for ${externalId}.`,
+        content: `${input.content ?? "Invented upgrade compatibility content"} ${externalId}.`,
         contentHash: `wire-${externalId}`,
         metadata: {},
         sourceCreatedAt: "2026-01-01T00:00:00Z",

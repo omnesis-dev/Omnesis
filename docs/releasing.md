@@ -676,7 +676,8 @@ files and no others: `main`'s other release scripts and their tests describe
 git checkout origin/main -- .github/workflows/release.yml \
   .github/workflows/upgrade-compatibility.yml .prettierignore \
   scripts/upgrade-compat/ scripts/lib/is-entry-script.mjs \
-  scripts/release/upgrade-compat-gate.mjs scripts/release/upgrade-*.test.mjs \
+  scripts/release/upgrade-compat-gate.mjs 'scripts/release/upgrade-*.test.mjs' \
+  packages/gateway/src/testing/schema-shape.ts \
   scripts/install-e2e/release-skew.mjs scripts/install-e2e/release-skew.test.mjs \
   scripts/release/ci-verdict.mjs scripts/release/ci-verdict.test.mjs \
   scripts/release/conductor.mjs scripts/release/conductor.test.mjs \

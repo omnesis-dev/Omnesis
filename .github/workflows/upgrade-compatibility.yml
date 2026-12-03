@@ -45,7 +45,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node scripts/upgrade-compat/cohort.mjs --output "$RUNNER_TEMP/cohort.json" > "$RUNNER_TEMP/matrix.json"
           echo "matrix=$(cat "$RUNNER_TEMP/matrix.json")" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: upgrade-cohort
           path: ${{ runner.temp }}/cohort.json
@@ -103,7 +103,7 @@ jobs:
         if: ${{ always() && steps.production-network.outcome == 'success' }}
         run: candidate/scripts/ci/production-network.sh verify
       # Never upload the live databases, credentials, actor input or raw logs.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: upgrade-${{ matrix.tag }}
