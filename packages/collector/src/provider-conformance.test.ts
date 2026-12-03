@@ -273,6 +273,11 @@ const current: Record<string, unknown> = {
     snapshot: { ids: { recordings: ["rec-1", "rec-2"] } },
   },
   "quo-messages": { ...quoCursor, v: 2 },
+  "quo-calls": {
+    v: 1,
+    watermark: { at: timestamp, ids: ["ACcall0001"] },
+    pending: [{ id: "ACcall0001", at: timestamp, hash: "hash" }],
+  },
   slack: slackCursor,
   "slack-session": slackCursor,
   "telegram-messages": { phase: "incremental", committedSeq: 42, storeId: "store-1" },
@@ -350,6 +355,23 @@ const installed: Record<string, Record<string, Record<string, unknown>>> = {
       lookups: { t1: "0a1b2c3d4e" },
       known: { "3": "" },
       lastSnapshotAt: timestamp,
+    },
+  },
+  "quo-calls": {
+    // Between walks, with one call still waiting for its summary.
+    settled: {
+      v: 1,
+      watermark: { at: timestamp, ids: ["ACcall0001"] },
+      pending: [{ id: "ACcall0001", at: timestamp, hash: "hash" }],
+    },
+    // Partway through the first walk, before any watermark exists.
+    bootstrap: {
+      v: 1,
+      walk: {
+        floor: "2025-07-06T00:00:00.000Z",
+        top: { at: timestamp, ids: ["ACcall0009"] },
+        below: { at: "2026-01-01T00:00:00.000Z", ids: ["ACcall0004"] },
+      },
     },
   },
   "quo-messages": {

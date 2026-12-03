@@ -3,8 +3,10 @@
 
 /**
  * An in-memory Quo API (version `2026-03-30`) for tests and the synthetic
- * twin: the endpoints the source reads, with the `createdAt` range filter,
- * newest-first order, cursor paging and the error envelope it relies on.
+ * twin: the endpoints both sources read, with the `createdAt` range filters
+ * (exclusive for messages, inclusive for calls), newest-first order, cursor
+ * paging, the call list's optional sections and the error envelope they rely
+ * on.
  * Every default value in it is invented, and every number is in the
  * fictional +1 (555) 010-0xxx range.
  */
@@ -60,10 +62,83 @@ export interface FakeMessage {
   media: Array<{ url: string; type: string | null }>;
 }
 
+/** A member of the workspace, as `/users` lists them. */
+export interface FakeUser {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+}
+
+/** The workspace owner every default call is answered or placed by. */
+export const OWNER: FakeUser = { id: "USowner001", firstName: "Robin", lastName: null };
+
+export interface FakeCallSummary {
+  status: "absent" | "in-progress" | "completed" | "failed";
+  type: "human" | "agent" | null;
+  summary: string[] | null;
+  nextSteps: string[] | null;
+  jobs: null;
+  title: string | null;
+}
+
+export interface FakeVoicemail {
+  id: string;
+  status: "completed" | "in-progress";
+  duration: number | null;
+  recordingUrl: string | null;
+  transcript: string | null;
+}
+
+export interface FakeCall {
+  id: string;
+  phoneNumberId: string | null;
+  actorId: string;
+  direction: "incoming" | "outgoing";
+  status: string;
+  participants: Array<{ phoneNumber: string; actorId: string | null }>;
+  answeredAt: string | null;
+  answeredBy: string | null;
+  initiatedBy: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string | null;
+  callRoute: string | null;
+  duration: number;
+  forwardedFrom: null;
+  forwardedTo: null;
+  aiHandled: string | null;
+  summary: FakeCallSummary;
+  /** Absent when no voicemail was left. */
+  voicemail?: FakeVoicemail;
+}
+
+export interface FakeTranscript {
+  recordingId: string;
+  status: "absent" | "in-progress" | "completed" | "failed";
+  startTime: string;
+  createdAt: string;
+  duration: number;
+  dialogue: Array<{
+    content: string;
+    start: number;
+    end: number;
+    identifier: string | null;
+    actorId: string | null;
+  }>;
+}
+
 export class FakeQuo {
   readonly messages: Array<FakeMessage | Record<string, unknown>> = [];
   readonly phoneNumbers: FakePhoneNumber[];
   readonly contacts: FakeContact[] = [];
+  readonly calls: Array<FakeCall | Record<string, unknown>> = [];
+  /** Each call's transcripts, oldest segment first; a call absent here lists none. */
+  readonly transcripts = new Map<string, FakeTranscript[]>();
+  readonly users: FakeUser[] = [OWNER];
+  /** Optional call sections the workspace's plan does not include: asking for one is a 403. */
+  readonly refusedSections = new Set<"summary" | "voicemail">();
+  /** While true, every transcript request is a 403, as on a plan without transcripts. */
+  refuseTranscripts = false;
   readonly apiKey: string;
   orgId: string;
   readonly orgName: string;
@@ -79,6 +154,7 @@ export class FakeQuo {
   /** While set, every request fails with this status. */
   outage: number | undefined;
   private seq = 0;
+  private callSeq = 0;
 
   constructor(opts: FakeQuoOptions = {}) {
     this.apiKey = opts.apiKey ?? FAKE_API_KEY;
@@ -129,6 +205,85 @@ export class FakeQuo {
     this.messages.push(record);
   }
 
+  /**
+   * Add a call: by default an incoming call from Maya to the main line,
+   * answered by the owner, two minutes long, with a completed summary and no
+   * voicemail. `createdAt` defaults to one minute after the previous call.
+   */
+  addCall(call: Partial<FakeCall> = {}): FakeCall {
+    this.callSeq += 1;
+    const createdAt =
+      call.createdAt ??
+      new Date(Date.UTC(2026, 9, 1, 9, 0, 0) + this.callSeq * 60_000).toISOString();
+    const start = Date.parse(createdAt);
+    const outgoing = call.direction === "outgoing";
+    const full: FakeCall = {
+      id: `ACcall${String(this.callSeq).padStart(4, "0")}`,
+      phoneNumberId: MAIN_LINE.id,
+      actorId: OWNER.id,
+      direction: "incoming",
+      status: "completed",
+      participants: [
+        { phoneNumber: MAYA, actorId: null },
+        { phoneNumber: MAIN_LINE.phoneNumber, actorId: OWNER.id },
+      ],
+      answeredAt: new Date(start + 5_000).toISOString(),
+      answeredBy: outgoing ? null : OWNER.id,
+      initiatedBy: outgoing ? OWNER.id : null,
+      completedAt: new Date(start + 125_000).toISOString(),
+      updatedAt: new Date(start + 125_000).toISOString(),
+      callRoute: outgoing ? null : "phone-number",
+      duration: 120,
+      forwardedFrom: null,
+      forwardedTo: null,
+      aiHandled: null,
+      summary: {
+        status: "completed",
+        type: "human",
+        summary: [`Call ${this.callSeq} covered the studio booking.`],
+        nextSteps: ["Send the booking form."],
+        jobs: null,
+        title: null,
+      },
+      ...call,
+      createdAt,
+    };
+    this.calls.push(full);
+    return full;
+  }
+
+  /** Put a call in the list as-is, whatever its shape. */
+  addRawCall(record: Record<string, unknown>): void {
+    this.calls.push(record);
+  }
+
+  /** Give a call one completed transcript segment with these lines. */
+  setTranscript(
+    callId: string,
+    dialogue: Array<{ speaker: string | null; actorId?: string | null; text: string }>,
+    status: FakeTranscript["status"] = "completed",
+  ): FakeTranscript {
+    const transcript: FakeTranscript = {
+      recordingId: `CR${callId.slice(2)}`,
+      status,
+      startTime: "2026-10-01T09:00:05.000Z",
+      createdAt: "2026-10-01T09:05:00.000Z",
+      duration: 120,
+      dialogue:
+        status === "completed"
+          ? dialogue.map((d, i) => ({
+              content: d.text,
+              start: i * 10,
+              end: i * 10 + 8,
+              identifier: d.speaker,
+              actorId: d.actorId ?? null,
+            }))
+          : [],
+    };
+    this.transcripts.set(callId, [transcript]);
+    return transcript;
+  }
+
   readonly fetch: typeof fetch = (input, init) => Promise.resolve(this.respond(input, init));
 
   private respond(input: Parameters<typeof fetch>[0], init: Parameters<typeof fetch>[1]): Response {
@@ -166,9 +321,73 @@ export class FakeQuo {
         return json(page(this.listMessages(q), q));
       case "/contacts/search":
         return this.searchContacts(q);
+      case "/users":
+        return json(
+          page(
+            this.users.map((u) => ({ ...u, email: null, role: "owner" })),
+            q,
+          ),
+        );
+      case "/calls":
+        return this.listCalls(q);
       default:
-        return error(404, "Not Found");
+        return this.callResource(url.pathname, q);
     }
+  }
+
+  private includes(q: URLSearchParams): Set<string> | Response {
+    const include = new Set((q.get("include") ?? "").split(",").filter(Boolean));
+    for (const part of include) {
+      if (this.refusedSections.has(part as "summary" | "voicemail")) {
+        return error(403, "Forbidden");
+      }
+    }
+    return include;
+  }
+
+  /** A call as Quo serves it with these optional sections. */
+  private present(call: FakeCall | Record<string, unknown>, include: Set<string>) {
+    const { summary, voicemail, ...rest } = call as Record<string, unknown>;
+    return {
+      ...rest,
+      ...(include.has("summary") && summary !== undefined ? { summary } : {}),
+      ...(include.has("voicemail") && voicemail ? { voicemail } : {}),
+    };
+  }
+
+  private listCalls(q: URLSearchParams): Response {
+    const include = this.includes(q);
+    if (include instanceof Response) return include;
+    const gte = q.get("createdAt[gte]");
+    const lte = q.get("createdAt[lte]");
+    const listed = this.calls
+      .filter((c) => {
+        const at = Date.parse(String(c.createdAt));
+        if (gte && !(at >= Date.parse(gte))) return false;
+        if (lte && !(at <= Date.parse(lte))) return false;
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          Date.parse(String(b.createdAt)) - Date.parse(String(a.createdAt)) ||
+          String(b.id).localeCompare(String(a.id)),
+      )
+      .map((c) => this.present(c, include));
+    return json(page(listed, q));
+  }
+
+  private callResource(path: string, q: URLSearchParams): Response {
+    const match = /^\/calls\/([^/]+)(\/transcripts)?$/.exec(path);
+    if (!match) return error(404, "Not Found");
+    const call = this.calls.find((c) => c.id === decodeURIComponent(match[1]!));
+    if (!call) return error(404, "Not Found");
+    if (match[2]) {
+      if (this.refuseTranscripts) return error(403, "Forbidden");
+      return json(page(this.transcripts.get(String(call.id)) ?? [], q));
+    }
+    const include = this.includes(q);
+    if (include instanceof Response) return include;
+    return json({ data: this.present(call, include) });
   }
 
   private searchContacts(q: URLSearchParams): Response {
