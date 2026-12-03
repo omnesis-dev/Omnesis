@@ -91,7 +91,21 @@ class WatchCore(device: WatchDevice, private val scope: CoroutineScope) {
     }) {
         voiceNote.showDroppedIfNeeded()
     }
-    private val relay = AskRelay(link, environment, log, gates::current, { request -> store.add(request); outbox.flush(OutboxPolicy.Trigger.LINK_MAY_HAVE_CHANGED) })
+    private val relay = AskRelay(
+        link, environment, log, captureGate = gates::current,
+        holdAsk = { request -> store.add(request); outbox.flush(OutboxPolicy.Trigger.LINK_MAY_HAVE_CHANGED) },
+        stageAsk = { request ->
+            outbox.beginLiveAsk(request.ref)
+            try { store.add(request) } catch (failure: java.io.IOException) {
+                outbox.endLiveAsk(request.ref)
+                throw failure
+            }
+        },
+        finishAsk = { ref ->
+            outbox.endLiveAsk(ref)
+            scope.launch { outbox.flush(OutboxPolicy.Trigger.RETRY) }
+        },
+    )
 
     val speaker = Speaker(device.speech) { capture.holdsMicrophone || voiceNote.isRecording }
     val ask = AskRouter(relay, speaker, haptics, device.screen, environment, scope) { capture.cancel() }

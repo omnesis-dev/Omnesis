@@ -21,8 +21,9 @@ sealed interface AskState {
     data class Asking(val question: String, val ref: String) : AskState
 
     /**
-     * The settled ask. The question is not carried into this state: a screen
-     * showing an answer shows only the answer.
+     * The settled ask normally shows only the answer. If local recovery
+     * storage fails, its text also keeps the unsaved original question visible;
+     * speech still uses only the outcome explanation.
      */
     data class Answered(val text: String, val kind: AskOutcome.Kind, val statusTitle: String) : AskState
 }
@@ -95,6 +96,10 @@ class AskRouter(
                 report(AskActivitySnapshot(AskActivity.wakingPhoneLabel), ref)
             }
             answered(settlement.outcome, settlement.conversationId, ownerKey)
+            settlement.unsavedQuestion?.let { original ->
+                val answer = _state.value as? AskState.Answered
+                if (answer != null) _state.value = answer.copy(text = answer.text + "\n\nYour original question:\n" + original)
+            }
             // The wrist is often down through a long wait, so the result
             // announces itself through the one channel that reaches it.
             haptics.play(hapticFor(settlement.outcome.kind))

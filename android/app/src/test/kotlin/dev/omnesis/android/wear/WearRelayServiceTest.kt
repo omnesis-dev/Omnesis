@@ -108,6 +108,20 @@ class WearRelayServiceTest {
     }
 
     @Test
+    fun legacy_request_paths_are_admitted_only_as_unowned_recovery() {
+        val ask = AskRequest("Original question", "legacy-ask", ownerKey = "test-owner")
+        val answer = WearCodec.decode(reply(service.onRequest(WATCH, WearDataLayer.LEGACY_ASK_PATH, WearCodec.encode(ask))))
+        assertTrue(answer is AskResult)
+        assertTrue(harness.asker.asked.isEmpty())
+        assertEquals(listOf<String?>(null), harness.notes.ownerKeys)
+        assertEquals(listOf(true), harness.notes.recoveryOnly)
+        val note = TextNote.of("Original note", CAPTURE_TIME, "legacy-note", ownerKey = "test-owner")
+        val ack = WearCodec.decode(reply(service.onRequest(WATCH, WearDataLayer.LEGACY_NOTE_PATH, WearCodec.encode(note))))
+        assertTrue(ack is NoteAck)
+        assertEquals(listOf<String?>(null, null), harness.notes.ownerKeys)
+    }
+
+    @Test
     fun a_request_on_any_other_path_is_not_the_relay_to_answer() {
         assertNull(service.onRequest(WATCH, WearDataLayer.CAPTURE_UPDATE_PATH, ByteArray(0)))
         assertNull(service.onRequest(WATCH, "/other-app/ask", WearCodec.encode(AskRequest("Question", "ref-1", ownerKey = "test-owner"))))

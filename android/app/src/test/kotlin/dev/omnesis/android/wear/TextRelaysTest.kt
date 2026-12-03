@@ -33,7 +33,8 @@ class TextAskRelayTest {
     private val gateway = FakeWearGateway()
     private val asker = FakeAsker()
     private val store = FakeStateStore()
-    private fun relay() = TextAskRelay(gateway, asker, HandledRefs(store))
+    private val recovery = FakeNotes()
+    private fun relay() = TextAskRelay(gateway, asker, HandledRefs(store), recovery)
 
     @Test
     fun an_answer_is_the_reply_and_is_also_sent_on_its_own_after_the_progress() = runTest {
@@ -51,6 +52,8 @@ class TextAskRelayTest {
 
         val expected = AskResult("answered", "Tuesday at ten", "ref-1", "conversation-1", "message-1")
         assertEquals(expected, result)
+        assertTrue("accepted gateway turn needs no extra local recovery copy", recovery.saved.isEmpty())
+        assertTrue(HandledRefs(store).isCaptureKept("ref-1"))
         assertEquals(listOf(Asked("ask", "When is the budget review?", null)), asker.asked)
         assertEquals(
             listOf(
@@ -63,6 +66,7 @@ class TextAskRelayTest {
                     WearDataLayer.PROGRESS_PATH,
                     AskProgress(WearLine.SEARCHING.text, "12 found", "ref-1"),
                 ),
+                Sent.Message(WATCH, WearDataLayer.NOTE_ACK_PATH, NoteAck.of(NoteOutcome.QUEUED_ON_PHONE, "ref-1")),
                 Sent.Message(WATCH, WearDataLayer.RESULT_PATH, expected),
             ),
             gateway.sent,
@@ -87,6 +91,26 @@ class TextAskRelayTest {
         assertEquals(AskResult("failed", "The agent model is not assigned", "ref-1"), result)
         asker.run = AskRun(AskOutcome.NotPaired)
         assertEquals(AskResult("notPaired", null, "ref-2"), relay().onRequest(WATCH, AskRequest("Question", "ref-2", ownerKey = "test-owner")))
+    }
+
+    @Test
+    fun a_failed_turn_and_failed_local_recovery_never_claim_custody_then_retry_only_recovers_text() = runTest {
+        asker.run = AskRun(AskOutcome.NotPaired)
+        recovery.outcome = NoteOutcome.CAPTURE_FAILED
+        val request = AskRequest("Original rejected question", "ref-recover", ownerKey = "test-owner")
+        relay().onRequest(WATCH, request)
+        assertTrue(gateway.messagesOn(WearDataLayer.NOTE_ACK_PATH).isEmpty())
+        assertFalse(HandledRefs(store).isCaptureKept(request.ref))
+        assertEquals(1, asker.asked.size)
+        recovery.outcome = NoteOutcome.QUEUED_ON_PHONE
+        relay().onRequest(WATCH, request.copy(recoveryOnly = true))
+        assertTrue(HandledRefs(store).isCaptureKept(request.ref))
+        assertEquals(1, asker.asked.size)
+        assertEquals(listOf(true, true), recovery.recoveryOnly)
+        assertEquals(request.question, recovery.saved.last().text)
+        val ack = gateway.messagesOn(WearDataLayer.NOTE_ACK_PATH).single() as NoteAck
+        assertEquals(1, ack.captureOwnershipVersion)
+        assertEquals(NoteOutcome.QUEUED_ON_PHONE, ack.toOutcome())
     }
 
     @Test
@@ -262,7 +286,7 @@ class QueuedRelayHandlerTest {
         assertEquals(RelayInbox.Action.Ask("ref-1", "When is the budget review?", "conversation-0"), action)
         assertEquals(listOf(Asked("handOff", "When is the budget review?", "conversation-0")), asker.asked)
         assertEquals(listOf(RelayNotice("Answer ready", "Tuesday at ten", "conversation-1")), notifier.posted)
-        assertEquals(listOf<Sent>(deleted), gateway.sent)
+        assertEquals(listOf<Sent>(Sent.Message(WATCH, WearDataLayer.NOTE_ACK_PATH, NoteAck.of(NoteOutcome.QUEUED_ON_PHONE, "ref-1")), deleted), gateway.sent)
     }
 
     @Test
@@ -270,7 +294,7 @@ class QueuedRelayHandlerTest {
         asker.run = AskRun(AskOutcome.StillWorking, "conversation-1")
         handler().handle(item(queuedAsk()))
         assertTrue(notifier.posted.isEmpty())
-        assertEquals(listOf<Sent>(deleted), gateway.sent)
+        assertEquals(listOf<Sent>(Sent.Message(WATCH, WearDataLayer.NOTE_ACK_PATH, NoteAck.of(NoteOutcome.QUEUED_ON_PHONE, "ref-1")), deleted), gateway.sent)
     }
 
     @Test
@@ -321,10 +345,10 @@ class QueuedRelayHandlerTest {
 
         val action = handler().handle(item(queuedAsk()))
 
-        assertEquals(RelayInbox.Action.Drop(RelayInbox.DropReason.DUPLICATE), action)
+        assertNull(action)
         assertEquals(1, asker.asked.size)
         assertTrue(notifier.posted.isEmpty())
-        assertEquals(listOf<Sent>(deleted), gateway.sent)
+        assertEquals(listOf<Sent>(Sent.Message(WATCH, WearDataLayer.NOTE_ACK_PATH, NoteAck.of(NoteOutcome.REACHED_PHONE, "ref-1")), deleted), gateway.sent)
     }
 
     @Test
@@ -408,6 +432,16 @@ class QueuedRelayHandlerTest {
         first.await()
         assertEquals(1, notes.saved.size)
         assertEquals(listOf("capture-v1:ref-1"), store.refs)
+    }
+
+    @Test
+    fun an_uncertain_live_question_is_kept_by_the_new_phone_even_for_the_same_owner() = runTest {
+        val request = AskRequest("Original uncertain question", "uncertain", ownerKey = "test-owner", recoveryOnly = true)
+        handler().handle(item(QueuedRelay(request, now), ref = request.ref))
+        assertTrue(asker.asked.isEmpty())
+        assertEquals(listOf("test-owner"), notes.ownerKeys)
+        assertEquals(listOf(true), notes.recoveryOnly)
+        assertEquals(request.question, notes.saved.single().text)
     }
 
     @Test

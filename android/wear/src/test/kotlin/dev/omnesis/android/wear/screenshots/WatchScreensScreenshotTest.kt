@@ -134,6 +134,15 @@ class WatchScreensScreenshotTest {
     fun ask_queued_for_the_phone() = capture("ask_queued", answered(AskOutcome.QueuedForPhone))
 
     @Test
+    fun ask_unsaved_question_remains_visible_for_recovery() = capture(
+        "ask_unsaved_question_recovery",
+        answered(AskOutcome.Failed("Could not keep the question. Its original text remains below.")).let { state ->
+            val answer = state.ask as AskState.Answered
+            state.copy(ask = answer.copy(text = answer.text + "\n\nYour original question:\nWhen does the fictional ferry leave?"))
+        },
+    )
+
+    @Test
     fun ask_failed() = capture("ask_failed", answered(AskOutcome.PhoneUnreachable))
 
     // The unified recorder.

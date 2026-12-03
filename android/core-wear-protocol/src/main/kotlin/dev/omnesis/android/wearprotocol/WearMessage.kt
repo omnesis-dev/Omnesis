@@ -43,6 +43,8 @@ data class AskRequest(
     /** The conversation this question follows up, when it follows an answer on screen. */
     val conversationId: String? = null,
     val ownerKey: String? = null,
+    /** An uncertain live handoff may be recovered but never automatically asked again. */
+    val recoveryOnly: Boolean = false,
 ) : OutboxContent {
     /** The question to ask, or null when there is nothing to ask. */
     val trimmedQuestion: String? get() = question.trim().ifEmpty { null }

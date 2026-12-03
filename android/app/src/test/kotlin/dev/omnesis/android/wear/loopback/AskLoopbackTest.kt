@@ -138,8 +138,9 @@ class AskLoopbackTest {
         typeQuestion(question)
         pass(5.seconds)
 
-        assertEquals(status(AskOutcome.PhoneUnreachable), asked)
-        assertNothingLeft()
+        assertEquals(status(AskOutcome.Failed(dev.omnesis.android.wear.core.AskRelay.RECOVERY_REASON)), asked)
+        assertEquals(listOf(ref(1)), outbox())
+        assertTrue((watch.core.store.entries().single().content as AskRequest).recoveryOnly)
     }
 
     @Test
@@ -238,9 +239,10 @@ class AskLoopbackTest {
         typeQuestion(question)
         pass(RelayPatience.SEND_TIMEOUT + 5.seconds)
 
-        assertEquals(status(AskOutcome.AnswerOnPhone), asked)
+        assertEquals(status(AskOutcome.Failed(dev.omnesis.android.wear.core.AskRelay.RECOVERY_REASON)), asked)
         assertEquals(1, asker.asked.size)
-        assertNothingLeft()
+        assertEquals(listOf(ref(1)), outbox())
+        assertTrue("the existing accepted gateway turn needs no extra recovery row", notes.saved.isEmpty())
     }
 
     @Test
@@ -252,7 +254,7 @@ class AskLoopbackTest {
         typeQuestion(question)
         pass(40.seconds)
 
-        assertEquals(status(AskOutcome.StillWorking), asked)
+        assertEquals(status(AskOutcome.Failed(dev.omnesis.android.wear.core.AskRelay.RECOVERY_REASON)), asked)
         assertEquals(1, asker.asked.size)
     }
 

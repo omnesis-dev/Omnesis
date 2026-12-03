@@ -155,6 +155,26 @@ class WearRelayTest {
     }
 
     @Test
+    fun owner_bearing_legacy_data_items_are_quarantined_without_gateway_calls() = runTest {
+        val relay = relay()
+        val legacyRecording = WearItem(
+            WearDataLayer.LEGACY_RECORDING_PATH_PREFIX + ref, WATCH,
+            VoiceRecording(ref, CAPTURE_TIME, "en-GB", CaptureRoute.ASK, ownerKey = "test-owner").toMetadata(),
+        ) { file -> file.writeBytes(byteArrayOf(4, 5, 6)); true }
+        relay.onItem(WearItem(legacyRecording.path, WATCH, legacyRecording.payload) { false })
+        relay.awaitIdle()
+        assertTrue("a failed local audio copy cannot delete or acknowledge the legacy original", gateway.sent.isEmpty())
+        relay.onItem(legacyRecording)
+        relay.onItem(WearItem(WearDataLayer.LEGACY_QUEUED_PATH_PREFIX + "legacy-ask", WATCH,
+            QueuedRelay(AskRequest("Original question", "legacy-ask", ownerKey = "test-owner"), CAPTURED_AT)))
+        relay.awaitIdle()
+        assertTrue(asker.asked.isEmpty())
+        assertEquals(0, backend.statusCalls)
+        assertEquals(listOf<String?>(null, null), notes.ownerKeys)
+        assertEquals(listOf(true, true), notes.recoveryOnly)
+    }
+
+    @Test
     fun a_recording_item_is_processed_and_a_queued_item_handled() = runTest {
         val relay = relay()
         backend.gatewayDictation = true

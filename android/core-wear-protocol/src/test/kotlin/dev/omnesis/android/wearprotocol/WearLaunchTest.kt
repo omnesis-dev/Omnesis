@@ -91,9 +91,11 @@ class WearLaunchTest {
     fun paths_and_capabilities_are_stable() {
         assertEquals("omnesis_phone_relay", WearDataLayer.PHONE_CAPABILITY)
         assertEquals("omnesis_watch", WearDataLayer.WATCH_CAPABILITY)
-        assertEquals("/omnesis/ask", WearDataLayer.ASK_PATH)
-        assertEquals("/omnesis/note", WearDataLayer.NOTE_PATH)
-        assertEquals("/omnesis/voice-nudge", WearDataLayer.VOICE_NUDGE_PATH)
+        assertEquals("/omnesis/capture-v1/ask", WearDataLayer.ASK_PATH)
+        assertEquals("/omnesis/ask", WearDataLayer.LEGACY_ASK_PATH)
+        assertEquals("/omnesis/capture-v1/note", WearDataLayer.NOTE_PATH)
+        assertEquals("/omnesis/note", WearDataLayer.LEGACY_NOTE_PATH)
+        assertEquals("/omnesis/capture-v1/voice-nudge", WearDataLayer.VOICE_NUDGE_PATH)
         assertEquals("/omnesis/progress", WearDataLayer.PROGRESS_PATH)
         assertEquals("/omnesis/result", WearDataLayer.RESULT_PATH)
         assertEquals("/omnesis/capture-update", WearDataLayer.CAPTURE_UPDATE_PATH)
@@ -119,10 +121,25 @@ class WearLaunchTest {
     }
 
     @Test
+    fun new_capture_paths_are_outside_every_released_phone_dispatch_path() {
+        val oldRequests = setOf("/omnesis/ask", "/omnesis/note")
+        assertTrue(WearDataLayer.ASK_PATH !in oldRequests)
+        assertTrue(WearDataLayer.NOTE_PATH !in oldRequests)
+        for (path in listOf(WearDataLayer.recordingPath("r"), WearDataLayer.queuedPath("q"))) {
+            assertFalse(path.startsWith("/omnesis/recording/"))
+            assertFalse(path.startsWith("/omnesis/queued/"))
+        }
+        assertTrue(WearDataLayer.isRequestPath(WearDataLayer.ASK_PATH))
+        assertTrue(WearDataLayer.isRequestPath("/omnesis/ask"))
+    }
+
+    @Test
     fun item_paths_carry_their_ref() {
         val ref = "5b0c7a52-0d6f-4a57-9a53-7f2f4f1f0c11"
-        assertEquals("/omnesis/recording/$ref", WearDataLayer.recordingPath(ref))
-        assertEquals("/omnesis/queued/$ref", WearDataLayer.queuedPath(ref))
+        assertEquals("/omnesis/capture-v1/recording/$ref", WearDataLayer.recordingPath(ref))
+        assertEquals(ref, WearDataLayer.recordingRef("/omnesis/recording/$ref"))
+        assertEquals("/omnesis/capture-v1/queued/$ref", WearDataLayer.queuedPath(ref))
+        assertEquals(ref, WearDataLayer.queuedRef("/omnesis/queued/$ref"))
         assertEquals(ref, WearDataLayer.recordingRef(WearDataLayer.recordingPath(ref)))
         assertEquals(ref, WearDataLayer.queuedRef(WearDataLayer.queuedPath(ref)))
         assertNull(WearDataLayer.recordingRef(WearDataLayer.queuedPath(ref)))

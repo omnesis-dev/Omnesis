@@ -114,7 +114,7 @@ class TextAskRelay(
         val ref = request.ref.takeIf { it.isNotEmpty() }
         val question = request.trimmedQuestion ?: return AskResult.of(AskOutcome.Failed(), ref)
         val original = asker.forOwner(request.ownerKey)
-        if (original == null) return retainQuestion(request, question, ref)
+        if (original == null || request.recoveryOnly) return retainQuestion(nodeId, request, question, ref)
         if (ref != null) {
             val waiter = CompletableDeferred<AskResult>()
             when (val claim = synchronized(ledger) { ledger.claim(ref, handled.claim(ref), waiter) }) {
@@ -132,13 +132,22 @@ class TextAskRelay(
                 original.ask(question, request.resumedConversationId, report)
             }
         } ?: AskRun(AskOutcome.Failed())
-        val result = if (asker.forOwner(request.ownerKey) == null) retainQuestion(request, question, ref)
-            else AskResult.of(run.outcome, ref, run.conversationId, run.messageId)
+        val result = if (asker.forOwner(request.ownerKey) == null) retainQuestion(nodeId, request, question, ref)
+            else if (!acceptedTurn(run.outcome)) {
+                val recovered = retainQuestion(nodeId, request, question, ref)
+                if (handled.isCaptureKept(request.ref)) AskResult.of(run.outcome, ref, run.conversationId, run.messageId) else recovered
+            } else {
+                if (ref != null) {
+                    handled.settleCapture(ref)
+                    attempt { gateway.sendMessage(nodeId, WearDataLayer.NOTE_ACK_PATH, NoteAck.of(NoteOutcome.QUEUED_ON_PHONE, ref)) }
+                }
+                AskResult.of(run.outcome, ref, run.conversationId, run.messageId)
+            }
         attempt { gateway.sendMessage(nodeId, WearDataLayer.RESULT_PATH, result) }
         if (ref != null) synchronized(ledger) { ledger.settle(ref, result) }.forEach { it.complete(result) }
         return result
     }
-    private suspend fun retainQuestion(request: AskRequest, question: String, ref: String?): AskResult {
+    private suspend fun retainQuestion(nodeId: String, request: AskRequest, question: String, ref: String?): AskResult {
         val retained = "Kept on your phone for local recovery. Open Unsent notes."
         val recoveryRef = "recovery:${request.ref}"
         if (handled.isHandled(recoveryRef)) return AskResult.of(AskOutcome.Failed(retained), ref)
@@ -146,7 +155,12 @@ class TextAskRelay(
         val saved = attempt { recovery?.save(question, NoteCaptureTime.at(now(), ZoneOffset.UTC), request.ref,
             audio = null, locale = null, ownerKey = request.ownerKey, holdForRecovery = true) }
         val kept = saved == NoteOutcome.SAVED || saved == NoteOutcome.QUEUED_ON_PHONE
-        if (kept) { handled.settle(request.ref); handled.settle(recoveryRef) } else handled.release(recoveryRef)
+        if (kept) {
+            handled.settle(request.ref)
+            handled.settleCapture(request.ref)
+            handled.settle(recoveryRef)
+            attempt { gateway.sendMessage(nodeId, WearDataLayer.NOTE_ACK_PATH, NoteAck.of(NoteOutcome.QUEUED_ON_PHONE, request.ref)) }
+        } else handled.release(recoveryRef)
         return AskResult.of(AskOutcome.Failed(if (kept) retained else "The original pairing is unavailable. Keep this question and try again."), ref)
     }
 
@@ -214,8 +228,13 @@ class QueuedRelayHandler(
         val queuedAt = queued?.queuedAt ?: now()
         val question = queued?.message as? AskRequest
         val originalAsker = question?.let { asker.forOwner(it.ownerKey) }
+        if (question != null && handled.isCaptureKept(question.ref)) {
+            acknowledge(item, NoteAck.of(NoteOutcome.REACHED_PHONE, question.ref))
+            attempt { gateway.deleteItem(item.path, item.sourceNodeId) }
+            return null
+        }
         if (question != null &&
-            (originalAsker == null || dev.omnesis.android.wearprotocol.RelayQueue.askIsAbandoned(queuedAt, now()))) {
+            (handled.isHandled(question.ref) || question.recoveryOnly || originalAsker == null || dev.omnesis.android.wearprotocol.RelayQueue.askIsAbandoned(queuedAt, now()))) {
             retainQuestion(item, question, queuedAt)
             return null
         }
@@ -228,10 +247,13 @@ class QueuedRelayHandler(
             }
             is RelayInbox.Action.Ask -> {
                 val run = originalAsker?.handOff(action.question, action.conversationId) ?: return null
-                if (question != null && asker.forOwner(question.ownerKey) == null) {
+                if (question != null && (asker.forOwner(question.ownerKey) == null || !acceptedTurn(run.outcome))) {
+                    if (!acceptedTurn(run.outcome)) RelayNotice.queuedAsk(run.outcome, run.conversationId)?.let(notifier::post)
                     retainQuestion(item, question, queuedAt)
                     return action
                 }
+                handled.settleCapture(action.ref)
+                acknowledge(item, NoteAck.of(NoteOutcome.QUEUED_ON_PHONE, action.ref))
                 RelayNotice.queuedAsk(run.outcome, run.conversationId)?.let(notifier::post)
             }
             is RelayInbox.Action.Drop -> when (action.reason) {
@@ -283,3 +305,7 @@ class QueuedRelayHandler(
         attempt { gateway.sendMessage(node, WearDataLayer.NOTE_ACK_PATH, ack) }
     }
 }
+
+/** These outcomes follow an accepted gateway turn, so its original question is durable. */
+private fun acceptedTurn(outcome: AskOutcome): Boolean = outcome is AskOutcome.Answered ||
+    outcome == AskOutcome.EmptyAnswer || outcome == AskOutcome.StillWorking

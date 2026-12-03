@@ -21,7 +21,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
 /** How a relayed question ended, and the conversation it ran in when the phone named one. */
-data class AskSettlement(val outcome: AskOutcome, val conversationId: String? = null)
+data class AskSettlement(val outcome: AskOutcome, val conversationId: String? = null, val unsavedQuestion: String? = null)
 
 /**
  * Relays one question to the phone and waits for how it ended.
@@ -39,8 +39,12 @@ class AskRelay(
     private val log: WatchLog,
     private val captureGate: suspend () -> DictationGate? = { link.gate() },
     private val holdAsk: suspend (AskRequest) -> Unit = { throw java.io.IOException("capture storage unavailable") },
+    private val stageAsk: suspend (AskRequest) -> Unit = {},
+    private val finishAsk: (String) -> Unit = {},
 ) {
-    private class Pending(val ref: String, val settled: CompletableDeferred<AskSettlement>)
+    private class Pending(val ref: String, val settled: CompletableDeferred<AskSettlement>) {
+        var verifiedResult = false
+    }
 
     /**
      * The send in flight, settled by whichever of the phone's reply, its
@@ -55,11 +59,19 @@ class AskRelay(
      * answer to a question the person replaced would arrive unprompted.
      */
     suspend fun relay(request: AskRequest, onWaking: () -> Unit): AskSettlement {
+        try { stageAsk(request.copy(recoveryOnly = true)) }
+        catch (_: java.io.IOException) {
+            return AskSettlement(AskOutcome.Failed("Could not keep the question. Its original text remains below."), unsavedQuestion = request.question)
+        }
+        return try { deliver(request, onWaking) } finally { finishAsk(request.ref) }
+    }
+
+    private suspend fun deliver(request: AskRequest, onWaking: () -> Unit): AskSettlement {
         if (captureGate()?.captureOwnershipSupported != true) {
             return try {
-                holdAsk(request)
+                holdAsk(request.copy(recoveryOnly = true))
                 AskSettlement(AskOutcome.Failed("Kept on your Watch. Update Omnesis on your phone to send."))
-            } catch (_: java.io.IOException) { AskSettlement(AskOutcome.Failed("Could not keep this question. Try again.")) }
+            } catch (_: java.io.IOException) { AskSettlement(AskOutcome.Failed("Could not keep this question. Its original text remains below."), unsavedQuestion = request.question) }
         }
         val started = environment.now()
         var attempts = 0
@@ -71,22 +83,37 @@ class AskRelay(
             val elapsed = (environment.now() - started).milliseconds
             if (attempt.settlement.outcome != AskOutcome.PhoneUnreachable) {
                 log.info("Relay reached the phone on attempt $attempts after ${elapsed.inWholeMilliseconds} ms")
-                return attempt.settlement
+                return if (attempt.uncertain) keepUncertain(request) else attempt.settlement
             }
             lastCode = attempt.code
             log.info("Relay attempt $attempts found the phone unreachable after ${elapsed.inWholeMilliseconds} ms (code $lastCode)")
-            if (attempt.phoneCannotReceive) return attempt.settlement
+            if (attempt.phoneCannotReceive) {
+                return keepUncertain(request)
+            }
             val pause = RelayPatience.pause(attempts, elapsed) ?: break
             onWaking()
             delay(pause)
         }
         val queued = QueuedRelay(request, environment.now(), relayAttempts = attempts, relayLastError = lastCode)
         if (!link.putItem(WearDataLayer.queuedPath(request.ref), WearCodec.encode(queued))) {
-            return AskSettlement(AskOutcome.PhoneUnreachable)
+            return keepUncertain(request)
         }
         link.send(WearDataLayer.VOICE_NUDGE_PATH, WearCodec.encode(VoiceNudge))
         log.info("Relay queued for the phone after $attempts live attempts")
         return AskSettlement(AskOutcome.QueuedForPhone)
+    }
+
+    private suspend fun keepUncertain(request: AskRequest): AskSettlement {
+        // A listener on an older/wrong peer may refuse the new path, while
+        // an ambiguous timeout may already have taken the question. Keep
+        // its original text without automatically replaying it anywhere.
+        return try {
+            holdAsk(request.copy(recoveryOnly = true))
+            AskSettlement(AskOutcome.Failed(RECOVERY_REASON))
+        } catch (_: java.io.IOException) {
+            log.error("Could not retain the original question for recovery")
+            AskSettlement(AskOutcome.Failed("Could not keep the question. Check your phone before asking again."), unsavedQuestion = request.question)
+        }
     }
 
     /**
@@ -96,10 +123,11 @@ class AskRelay(
      */
     fun resolve(ref: String, result: AskResult) {
         val waiting = pending?.takeIf { it.ref == ref } ?: return
+        waiting.verifiedResult = true
         waiting.settled.complete(AskSettlement(result.toOutcome(), result.conversationId))
     }
 
-    private class Attempt(val settlement: AskSettlement, val phoneCannotReceive: Boolean = false, val code: Int? = null)
+    private class Attempt(val settlement: AskSettlement, val phoneCannotReceive: Boolean = false, val code: Int? = null, val uncertain: Boolean = false)
 
     private suspend fun sendOnce(request: AskRequest): Attempt = coroutineScope {
         val settled = CompletableDeferred<AskSettlement>()
@@ -109,13 +137,15 @@ class AskRelay(
         val send = launch {
             val reply = link.request(WearDataLayer.ASK_PATH, WearCodec.encode(request))
             unreachable = reply as? LinkReply.Unreachable
+            waiting.verifiedResult = reply is LinkReply.Reply && (WearCodec.decode(reply.payload) as? AskResult)?.ref == request.ref
             settled.complete(settlement(reply, request.ref))
         }
         try {
             // Without this cap a reply the Data Layer lost would leave the watch waiting forever.
             val settlement = withTimeoutOrNull(RelayPatience.SEND_TIMEOUT) { settled.await() }
                 ?: AskSettlement(AskOutcome.AnswerOnPhone)
-            Attempt(settlement, unreachable?.phoneCannotReceive == true, unreachable?.code)
+            Attempt(settlement, unreachable?.phoneCannotReceive == true, unreachable?.code,
+                uncertain = !waiting.verifiedResult && settlement.outcome != AskOutcome.PhoneUnreachable)
         } finally {
             send.cancel()
             if (pending === waiting) pending = null
@@ -150,8 +180,10 @@ class AskRelay(
         }
     }
 
-    private companion object {
-        const val REACHABILITY_POLLS = 20
-        val REACHABILITY_POLL_INTERVAL: Duration = 150.milliseconds
+    companion object {
+        private const val REACHABILITY_POLLS = 20
+        private val REACHABILITY_POLL_INTERVAL: Duration = 150.milliseconds
+        const val RECOVERY_REASON = "Kept on your Watch for recovery. Check your phone before asking again."
     }
+
 }

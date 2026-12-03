@@ -83,8 +83,10 @@ request and acknowledgement to that pairing. Legacy unowned captures and uncerta
 or permanently refused relay deliveries are held in Unsent notes for local text/audio
 recovery; they are never adopted by a new pairing. New watches require the phone's
 ownership capability and versioned custody acknowledgement before releasing a copy,
-so update both apps. An older phone leaves new captures on the watch without an age
-discard. Ordinary owned retries resume only with their original pairing.
+so update both apps. Capture-specific versioned transport routes keep an older phone
+from forwarding a new capture even when capability discovery is stale. Legacy ingress
+is retained only for unowned local recovery. An older phone leaves new captures on the
+watch without an age discard. Ordinary owned retries resume only with their original pairing.
 
 The relay needs Google Play services' Wearable API. Without it nothing is
 started and the Watch section is hidden.

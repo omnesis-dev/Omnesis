@@ -270,7 +270,7 @@ internal class RelayHarness(scope: CoroutineScope, directory: File) {
         scope = scope,
         gateway = gateway,
         gate = GatePublisher(gateway, store, clock),
-        asks = TextAskRelay(gateway, asker, handled),
+        asks = TextAskRelay(gateway, asker, handled, notes),
         notes = textNotes,
         queued = QueuedRelayHandler(gateway, asker, textNotes, handled, notifier, clock),
         recordings = RecordingPipeline(
