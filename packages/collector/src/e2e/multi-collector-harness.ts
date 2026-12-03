@@ -40,6 +40,11 @@ import { execE2EBufferedCommand } from "./e2e-buffered-command.js";
 import { e2eGatewayEnv, e2eTsxCommand, gatewayBootBudgetMs } from "./gateway-env.js";
 import { killSubprocessGroup, registerSubprocessGroup } from "./subprocess-reaper.js";
 import {
+  gatewayProcessExit,
+  observeCollectorSocket,
+  waitForCollectorSocket,
+} from "./collector-socket-wait.js";
+import {
   spawnE2ESubprocess,
   e2eApplicationStatus,
   e2eApplicationPid,
@@ -375,15 +380,7 @@ export class MultiCollectorHarness {
       handedOver: false,
       selfUpdate: opts.selfUpdate !== false,
     };
-    const ws = new GatewayWsClient(this.gatewayUrl, body.token, { capabilities: wsCaps });
-    collector.ws = ws;
-    attachCommandHandler(collector, ws);
-    ws.connect();
-    await waitForCondition(
-      async () => ws.isAuthenticated() && (await isCollectorOnline(this, collector.deviceId)),
-      10_000,
-      `WS hello for ${opts.name}`,
-    );
+    await this.openCollectorSocket(collector);
 
     this.collectors.push(collector);
     return collector;
@@ -430,17 +427,40 @@ export class MultiCollectorHarness {
     // A real collector that handed over to its supervisor comes back as a new
     // process, holding none of what the old one recorded about itself.
     collector.handedOver = false;
+    await this.openCollectorSocket(collector);
+  }
+
+  /**
+   * Open a pseudo-collector's command socket and wait for its handshake; see
+   * `collector-socket-wait.ts`. A socket that never gets there is closed, so
+   * its reconnect loop does not outlive the failed step.
+   */
+  private async openCollectorSocket(collector: PairedCollector): Promise<void> {
+    const observer = observeCollectorSocket();
     const ws = new GatewayWsClient(collector.gatewayBase, collector.token, {
       capabilities: collector.capabilities,
+      ...observer.clientOptions,
     });
     collector.ws = ws;
     attachCommandHandler(collector, ws);
     ws.connect();
-    await waitForCondition(
-      async () => ws.isAuthenticated() && (await isCollectorOnline(this, collector.deviceId)),
-      10_000,
-      `WS reconnect for ${collector.name}`,
-    );
+    try {
+      await waitForCollectorSocket({
+        label: `"${collector.name}" (${collector.deviceId})`,
+        authenticated: () => ws.isAuthenticated(),
+        online: () => isCollectorOnline(this, collector.deviceId),
+        observer,
+        gatewayExit: () => gatewayProcessExit(this.gatewayProcess),
+        budgetMs: gatewayBootBudgetMs(),
+        diagnostics: () => {
+          const output = this.gatewayOutput.trim();
+          return output ? `\nGateway output:\n${output}` : "";
+        },
+      });
+    } catch (error) {
+      ws.disconnect();
+      throw error;
+    }
   }
 
   /** Admin-scoped JSON request using the bootstrap token. */

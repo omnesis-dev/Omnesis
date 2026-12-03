@@ -104,7 +104,10 @@ describe("Gmail legacy draft migration and staged membership", () => {
       );
       const store = retainedStore(RAW_ID);
       try {
-        let cursor: GmailSyncCursor = { phase: "incremental", historyId: "100" };
+        let cursor: GmailSyncCursor = {
+          phase: "incremental",
+          historyId: "100",
+        };
         let context: MembershipInventoryContext = { supported: true, generation: "initial-scope" };
         const seals: string[] = [];
         for (let tick = 0; tick < 12; tick++) {
@@ -143,48 +146,60 @@ describe("Gmail legacy draft migration and staged membership", () => {
     },
   );
 
-  test("an admitted canonical replacement retires its raw identity and permits a seal", async () => {
-    const gmail = mailbox();
-    const store = retainedStore(EDITED_ID);
-    try {
-      let cursor: GmailSyncCursor = { phase: "incremental", historyId: "100" };
-      let context: MembershipInventoryContext = { supported: true, generation: "initial-scope" };
-      let sealed = false;
-      for (let tick = 0; tick < 8 && !sealed; tick++) {
-        const result = await createGmailSource(gmail, {
-          importPolicy: { maxAge: null },
-          checkExistingExternalIds: async (ids) => ids.filter((id) => store.ids().includes(id)),
-          checkExistingDocumentVersions: async (expected) => store.matching(expected),
-        }).sync(cursor, {
-          membershipInventory: context,
-        });
-        store.apply(result);
-        const page = result.inventoryPage;
-        if (page) {
-          context = {
-            supported: true,
-            generation: page.sequence === 0 ? `scope-${page.id}` : context.generation,
-            current: { id: page.id, nextSequence: page.sequence + 1, sealed: page.seal === true },
-          };
-          sealed = page.seal === true;
+  test.each(["namespaced", "raw"] as const)(
+    "an admitted %s anchor retires a distinct raw revision and permits a seal",
+    async (mode) => {
+      const gmail = mailbox();
+      const anchor = mode === "namespaced" ? CANONICAL_ID : RAW_ID;
+      if (mode === "raw")
+        gmail.users.messages.get.mockRejectedValue(
+          Object.assign(new Error("Fictional prior raw revision is gone"), { code: 404 }),
+        );
+      const store = retainedStore(EDITED_ID);
+      try {
+        let cursor: GmailSyncCursor = {
+          phase: "incremental",
+          historyId: "100",
+          draftExternalIds: { [DRAFT_ID]: anchor },
+        };
+        let context: MembershipInventoryContext = { supported: true, generation: "initial-scope" };
+        let sealed = false;
+        for (let tick = 0; tick < 8 && !sealed; tick++) {
+          const result = await createGmailSource(gmail, {
+            importPolicy: { maxAge: null },
+            checkExistingExternalIds: async (ids) => ids.filter((id) => store.ids().includes(id)),
+            checkExistingDocumentVersions: async (expected) => store.matching(expected),
+          }).sync(cursor, {
+            membershipInventory: context,
+          });
+          store.apply(result);
+          const page = result.inventoryPage;
+          if (page) {
+            context = {
+              supported: true,
+              generation: page.sequence === 0 ? `scope-${page.id}` : context.generation,
+              current: { id: page.id, nextSequence: page.sequence + 1, sealed: page.seal === true },
+            };
+            sealed = page.seal === true;
+          }
+          cursor = JSON.parse(JSON.stringify(result.cursor)) as GmailSyncCursor;
         }
-        cursor = JSON.parse(JSON.stringify(result.cursor)) as GmailSyncCursor;
+        expect(store.ids()).toEqual([anchor]);
+        expect(cursor.drafts).toEqual({ [DRAFT_ID]: EDITED_ID });
+        expect(sealed).toBe(true);
+        expect(
+          gmail.users.drafts.get.mock.calls.filter(
+            ([params]: [{ format?: string }]) => params.format === "full",
+          ),
+        ).toHaveLength(1);
+      } finally {
+        store.close();
       }
-      expect(store.ids()).toEqual([CANONICAL_ID]);
-      expect(cursor.drafts).toEqual({ [DRAFT_ID]: EDITED_ID });
-      expect(sealed).toBe(true);
-      expect(
-        gmail.users.drafts.get.mock.calls.filter(
-          ([params]: [{ format?: string }]) => params.format === "full",
-        ),
-      ).toHaveLength(1);
-    } finally {
-      store.close();
-    }
-  });
+    },
+  );
 
   test.each(["quiet", "draft-history"] as const)(
-    "an age-filtered canonical replacement cannot retire the only retained raw record (%s)",
+    "an age-filtered bare legacy draft cannot retire the only retained raw record (%s)",
     async (mode) => {
       const gmail = mailbox(RAW_ID, "2020-01-01T00:00:00.000Z");
       if (mode === "draft-history") {
@@ -207,7 +222,10 @@ describe("Gmail legacy draft migration and staged membership", () => {
           checkExistingExternalIds: async (ids) => ids.filter((id) => store.ids().includes(id)),
           checkExistingDocumentVersions: async (expected) => store.matching(expected),
         }).sync(
-          { phase: "incremental", historyId: "100" },
+          {
+            phase: "incremental",
+            historyId: "100",
+          },
           { membershipInventory: { supported: true, generation: "initial-scope" } },
         );
         store.apply(result, CUTOFF);
@@ -442,7 +460,10 @@ describe("Gmail legacy draft migration and staged membership", () => {
               ? async () => undefined
               : async (expected) => store.matching(expected),
         });
-        let cursor: GmailSyncCursor = { phase: "incremental", historyId: "100" };
+        let cursor: GmailSyncCursor = {
+          phase: "incremental",
+          historyId: "100",
+        };
         let context: MembershipInventoryContext = { supported: true, generation: "scope" };
         for (let tick = 0; tick < 8; tick++) {
           vi.setSystemTime(NOW + tick * 3_600_000);
@@ -459,7 +480,7 @@ describe("Gmail legacy draft migration and staged membership", () => {
             };
           cursor = JSON.parse(JSON.stringify(result.cursor)) as GmailSyncCursor;
         }
-        expect(store.ids()).toEqual([CANONICAL_ID, RAW_ID].sort());
+        expect(store.ids()).toEqual([RAW_ID]);
         expect(
           gmail.users.drafts.get.mock.calls.filter(
             ([params]: [{ format?: string }]) => params.format === "full",

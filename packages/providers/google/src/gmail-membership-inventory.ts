@@ -30,6 +30,8 @@ interface Listing {
   nextPageToken?: string;
 }
 export interface GmailMembershipApi {
+  /** Stable draft anchors survive a disappearing or relabelled raw message revision. */
+  isActiveDraftIdentity?(id: string): boolean;
   pinHistory(): Promise<string>;
   listMessages(pageToken?: string): Promise<Listing>;
   listDrafts(pageToken?: string): Promise<Listing>;
@@ -95,7 +97,7 @@ function continued(state: GmailMembershipCursor, nextPageToken: string | undefin
 /**
  * Metadata enumeration has its own bounded checkpoint beside content backfill.
  * Draft IDs are enumerated separately: a draft's message ID changes on edit,
- * while the canonical document ID names its stable draft container.
+ * while the source retains each draft's established external identity.
  */
 export async function appendGmailMembership(
   previous: GmailSyncCursor,
@@ -192,15 +194,19 @@ export async function appendGmailMembership(
       for (const id of new Set(page.changedIds)) {
         options?.signal?.throwIfAborted();
         const labels = await api.messageLabels(id);
+        const keepAnchor = api.isActiveDraftIdentity?.(id) === true;
         if (labels === null) {
-          removals.push(id);
+          if (keepAnchor) additions.push(id);
+          else removals.push(id);
           // A deleted message may have been a draft replacement. Re-read the
           // raw draft listing before asserting complete canonical membership.
           next.draftRefresh = true;
         } else if (labels.includes("SPAM") || labels.includes("TRASH")) {
-          removals.push(id);
+          if (keepAnchor) additions.push(id);
+          else removals.push(id);
         } else if (labels.includes("DRAFT")) {
-          removals.push(id);
+          if (keepAnchor) additions.push(id);
+          else removals.push(id);
           next.draftRefresh = true;
         } else {
           additions.push(id);
@@ -301,7 +307,7 @@ export async function appendGmailMembership(
           subject: "Deletion detection",
           message:
             error instanceof GmailDraftAdmissionIncomplete
-              ? "Legacy draft migration is not confirmed. Existing draft bodies are retained; deletion confirmation waits for readable, admitted canonical drafts."
+              ? "Draft representation is not confirmed. Existing copies are retained; deletion confirmation waits for known stable identities and admitted replacement versions."
               : "Complete Gmail membership could not be read. New and changed mail continues syncing; deletion confirmation will retry separately.",
         },
       ],

@@ -164,9 +164,9 @@ through the registry. Verify:
   another package.
 
 - **Representation migrations.** A complete raw API inventory cannot retire a retained legacy
-  document identity until its canonical replacement is durably admitted. Verify both tombstone
-  and snapshot paths when reads fail, the replacement is age-filtered, or a historical canonical
-  copy/map exists without confirming the current replacement. Neither path may erase the last
+  document identity until its replacement at the stable anchor is durably admitted. Verify both tombstone
+  and snapshot paths when reads fail, the replacement is age-filtered, or a historical
+  identity mirror or copy exists without confirming the current replacement. Neither path may erase the last
   retained copy. Confirm the expected stored source content hash: ID presence or an emitted
   checkpoint does not prove that replacement version was admitted. Missing older-host version
   support stays conservative. Parameter-dependent tombstones also need the immutable factory binding, including effective

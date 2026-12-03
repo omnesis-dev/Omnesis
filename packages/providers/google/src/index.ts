@@ -235,6 +235,8 @@ export default defineProvider<GoogleContext>({
           importPolicy: host?.importPolicy,
           checkExistingDocumentVersions: host?.checkExistingDocumentVersions,
           now: host ? () => host.now().getTime() : undefined,
+          draftIdentityPath: host ? join(host.stateDir, "gmail-draft-identities.json") : undefined,
+          configDir: host?.configDir,
         });
         return {
           supportsMembershipInventory: true,

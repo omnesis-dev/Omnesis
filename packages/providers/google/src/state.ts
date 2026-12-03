@@ -26,6 +26,11 @@ import type { CalendarSyncCursor } from "./calendar.js";
  * drafts the corpus holds (`draftId → message id`), capped at
  * `GMAIL_MAX_DRAFTS` (500) entries. Nothing in it grows with the size of the
  * mailbox; the drafts map grows with the number of open drafts, up to its cap.
+ * Stable external identities travel beside the revision map and are mirrored
+ * in source-local state so an in-place cursor reset cannot rekey a draft past
+ * a permanent deletion. Released cursors retain raw message identities;
+ * existing namespaced cursors retain their proven namespace. Missing older
+ * revisions cannot be reconstructed from Gmail's current draft listing.
  *
  * Optional live checkpoints let old bootstrap cursors resume their listing
  * while catching up with new mail. Expired history starts a bounded recent

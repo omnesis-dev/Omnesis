@@ -18,6 +18,7 @@ import {
 } from "./state-snapshot.mjs";
 
 const RESOURCE = "https://gateway.example.org/mcp";
+const FORGOTTEN_EXTERNAL_ID = "upgrade-forgotten-sentinel";
 const PRESERVED = [
   "devices",
   "tokens",
@@ -26,6 +27,7 @@ const PRESERVED = [
   "source_wipe_epoch",
   "sync_state",
   "documents",
+  "removed_documents",
   "people",
   "person_aliases",
   "person_alias_assertions",
@@ -144,6 +146,25 @@ async function seed(checkout, output, { encrypted = false } = {}) {
       );
     }
     m.upsertDocuments(db, m.prepareDocumentsForWrite([document(source.id)]));
+    const forgotten = {
+      ...document(source.id, "An invented archive item the owner chose to forget."),
+      externalId: FORGOTTEN_EXTERNAL_ID,
+      title: "Forgotten upgrade sentinel",
+    };
+    m.upsertDocuments(db, m.prepareDocumentsForWrite([forgotten]));
+    assert.equal(
+      m.deleteDocumentForUser(db, forgotten.providerId, source.id, forgotten.externalId).length,
+      1,
+      "Released code did not delete the privacy fixture",
+    );
+    m.upsertDocuments(db, m.prepareDocumentsForWrite([forgotten]));
+    assert.equal(
+      db
+        .prepare("SELECT COUNT(*) AS n FROM documents WHERE external_id = ?")
+        .get(FORGOTTEN_EXTERNAL_ID).n,
+      0,
+      "Released code did not suppress the owner's permanent deletion",
+    );
     const docId = db
       .prepare("SELECT id FROM documents WHERE source_id = ? AND external_id = ?")
       .get(source.id, "upgrade-sentinel").id;
@@ -335,7 +356,18 @@ async function upgrade(checkout, output, state) {
       db,
       m.prepareDocumentsForWrite([
         document(state.sourceId, "The same invented archive entry after an incremental update."),
+        {
+          ...document(state.sourceId, "A changed version of the deliberately forgotten item."),
+          externalId: FORGOTTEN_EXTERNAL_ID,
+        },
       ]),
+    );
+    assert.equal(
+      db
+        .prepare("SELECT COUNT(*) AS n FROM documents WHERE external_id = ?")
+        .get(FORGOTTEN_EXTERNAL_ID).n,
+      0,
+      "Upgrade ingestion resurrected a user-forgotten document",
     );
     assert.equal(
       db
@@ -387,6 +419,7 @@ async function upgrade(checkout, output, state) {
       checks: [
         ...auxiliaryChecks,
         "historical-row-preservation",
+        "permanent-document-deletion",
         "collector-credential",
         "oauth-existing-authority",
         "revoked-grant-remains-revoked",

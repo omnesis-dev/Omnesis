@@ -160,7 +160,7 @@ test("real Gmail confirms canonical draft versions and old omissions through sta
     const originalId = read().document?.id;
     expect(originalId).toBeTypeOf("string");
     expect(gmail.users.messages.get).toHaveBeenCalledTimes(1);
-    // Install a bare bookmark from an older collector without rewriting its corpus.
+    // Retain a proven namespaced identity beside an older raw copy without rewriting the corpus.
     await client.upsertWithCursor({
       providerId: PROVIDER,
       sourceId: SOURCE,
@@ -178,7 +178,11 @@ test("real Gmail confirms canonical draft versions and old omissions through sta
         },
       ],
       hasMore: false,
-      cursor: { phase: "incremental", historyId: "100" },
+      cursor: {
+        phase: "incremental",
+        historyId: "100",
+        draftExternalIds: { [DRAFT_ID]: CANONICAL_DRAFT },
+      },
       wipeEpoch: await client.beginSyncAttempt(SOURCE),
     });
     await harness.json("/admin/config", {

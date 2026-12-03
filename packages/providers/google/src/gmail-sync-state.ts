@@ -87,13 +87,15 @@ export interface GmailSyncCursor extends GmailPageCursor {
   membershipFailures?: number;
   /** Draft id to current message id, capped by GMAIL_MAX_DRAFTS; carried globally on every page. */
   drafts?: Record<string, string>;
-  /** Admission dates and expected canonical hashes for current draft versions; never bodies. */
+  /** Admission dates and expected stable-anchor hashes for current draft versions; never bodies. */
   draftDates?: Record<
     string,
     { messageId: string; sourceCreatedAt?: string; contentHash?: string }
   >;
-  /** Raw message identities already retired after canonical presence was confirmed. */
+  /** Distinct raw revisions already retired after their stable-anchor body was confirmed. */
   draftsRetired?: Record<string, string>;
+  /** Stable document identities; unlike message revisions, these survive draft edits/resync. */
+  draftExternalIds?: Record<string, string>;
   /** Optional on installed cursors; initialized from the walk's pinned history. */
   bootstrapLive?: GmailBootstrapLiveState;
 }

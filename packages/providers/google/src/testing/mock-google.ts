@@ -130,6 +130,8 @@ export function createGmailSource(
     checkExistingExternalIds?: (ids: readonly string[]) => Promise<readonly string[]>;
     importPolicy?: import("@omnesis/source-sdk").SourceHost["importPolicy"];
     checkExistingDocumentVersions?: import("@omnesis/source-sdk").SourceHost["checkExistingDocumentVersions"];
+    draftIdentityPath?: string;
+    configDir?: string;
   },
 ): GmailSource {
   const accountId = opts?.accountId ?? "test@example.com";
@@ -143,6 +145,8 @@ export function createGmailSource(
     checkExistingExternalIds: opts?.checkExistingExternalIds,
     importPolicy: opts?.importPolicy,
     checkExistingDocumentVersions: opts?.checkExistingDocumentVersions,
+    draftIdentityPath: opts?.draftIdentityPath,
+    configDir: opts?.configDir,
   });
   Object.defineProperty(source, "gmail", {
     value: mockGmail,

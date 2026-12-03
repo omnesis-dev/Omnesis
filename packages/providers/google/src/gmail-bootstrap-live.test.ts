@@ -570,19 +570,32 @@ describe("Gmail drafts alongside live bootstrap", () => {
     expect(box.gmail.users.drafts.list).toHaveBeenCalledTimes(2);
   });
 
-  test("a message becoming a draft retains its raw copy until canonical admission", async () => {
+  test("history leaves raw draft identities for the draft lane to reconcile", async () => {
     const box = mailbox();
     const host = collector(box);
     await host.page();
     box.label("old-0", ["DRAFT"]);
     box.label("old-3", ["DRAFT"]);
+    box.gmail.users.drafts.list = vi.fn(async () => ({
+      data: {
+        drafts: [
+          { id: "draft-0", message: { id: "old-0" } },
+          { id: "draft-3", message: { id: "old-3" } },
+        ],
+      },
+    }));
+    box.gmail.users.drafts.get = vi.fn(async ({ id }: { id: string }) => ({
+      data: {
+        message: { ...makeGmailMessage(id === "draft-0" ? "old-0" : "old-3"), labelIds: ["DRAFT"] },
+      },
+    }));
     const live = await host.page();
     expect(live.deletedExternalIds).toEqual([]);
     const historical = await host.page();
     expect(historical.deletedExternalIds).not.toContain("old-3");
     await host.finish();
-    expect(host.documents.has("old-0")).toBe(true);
-    expect(host.documents.has("old-3")).toBe(false);
+    expect(host.documents.get("old-0")?.metadata.extra?.isDraft).toBe(true);
+    expect(host.documents.get("old-3")?.metadata.extra?.isDraft).toBe(true);
   });
 });
 

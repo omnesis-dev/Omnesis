@@ -20,7 +20,12 @@
  */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
-import { makeResponseOk, websocketAuthProtocol, type WsCorrelationId } from "@omnesis/core";
+import {
+  makeResponseErr,
+  makeResponseOk,
+  websocketAuthProtocol,
+  type WsCorrelationId,
+} from "@omnesis/core";
 import { GatewayWsClient } from "./gateway-ws-client.js";
 
 const HELLO_RESPONSE = {
@@ -257,5 +262,74 @@ describe("GatewayWsClient.sendCommand reject paths", () => {
     // Close to clear the command timer and settle the pending promise.
     ws.onclose!();
     expect(await settled).toMatch(/WebSocket closed/);
+  });
+});
+
+describe("GatewayWsClient hello handshake", () => {
+  test("an unanswered hello starts over on a fresh socket", async () => {
+    // A late answer to a timed-out hello finds no pending entry, so the old
+    // socket could never authenticate while heartbeats kept it open.
+    vi.useFakeTimers();
+    const client = new GatewayWsClient("http://gw.example", "key", { reconnectDelay: 10 });
+    client.connect();
+    const first = FakeWebSocket.last!;
+    first.onopen!();
+
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(first.readyState).toBe(FakeWebSocket.OPEN);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(first.readyState).toBe(FakeWebSocket.CLOSED);
+
+    await vi.advanceTimersByTimeAsync(10);
+    const second = FakeWebSocket.last!;
+    expect(second).not.toBe(first);
+    second.onopen!();
+    second.deliver(makeResponseOk(second.lastSentId() as WsCorrelationId, HELLO_RESPONSE));
+    expect(client.isAuthenticated()).toBe(true);
+    client.disconnect();
+  });
+
+  test("tells its caller when the gateway refuses the hello", () => {
+    const rejected: Array<[string, string]> = [];
+    const client = new GatewayWsClient("http://gw.example", "key", {
+      onHelloRejected: (code, message) => rejected.push([code, message]),
+    });
+    client.connect();
+    const ws = FakeWebSocket.last!;
+    ws.onopen!();
+    ws.deliver(makeResponseErr(ws.lastSentId() as WsCorrelationId, "invalid_token", "bad token"));
+
+    expect(rejected).toEqual([["invalid_token", "invalid_token: bad token"]]);
+    expect(client.isAuthenticated()).toBe(false);
+    client.disconnect();
+  });
+
+  test("tells its caller when the hello answer is not an identity", () => {
+    const rejected: string[] = [];
+    const client = new GatewayWsClient("http://gw.example", "key", {
+      onHelloRejected: (code) => rejected.push(code),
+    });
+    client.connect();
+    const ws = FakeWebSocket.last!;
+    ws.onopen!();
+    ws.deliver(makeResponseOk(ws.lastSentId() as WsCorrelationId, { deviceId: 7 }));
+
+    expect(rejected).toEqual(["invalid_identity"]);
+    expect(ws.readyState).toBe(FakeWebSocket.CLOSED);
+    client.disconnect();
+  });
+
+  test("a socket that closes before the hello answer is not a refusal", () => {
+    const rejected: string[] = [];
+    const client = new GatewayWsClient("http://gw.example", "key", {
+      onHelloRejected: (code) => rejected.push(code),
+    });
+    client.connect();
+    const ws = FakeWebSocket.last!;
+    ws.onopen!();
+    ws.close();
+
+    expect(rejected).toEqual([]);
+    client.disconnect();
   });
 });

@@ -613,17 +613,17 @@ export default defineSource({
           the snapshot is complete; a contract test fails the build without one.
         </p>
         <p>
-          When an upgrade changes document identity, complete raw metadata does not establish
-          complete representation: retain a legacy copy until its canonical replacement is durably
-          admitted. Confirm its expected source content hash, not just ID existence or an emitted
-          checkpoint. Failed reads or import-age filtering must not let tombstones or snapshot
-          omissions erase the last retained copy. The collector captures the factory parameters and
-          effective import policy for snapshots and explicit deletions. A refused stale-deletion
-          page keeps its content checkpoint for retry after the source reloads. Retirement decisions
-          use the captured <code>host.importPolicy</code> with <code>host.now()</code> instead of a
-          cached cutoff: null <code>maxAge</code> means unlimited, while absent metadata means an
-          older or unknown host. Missing policy or version-check support cannot supply negative
-          proof.
+          When an upgrade changes document representation, complete raw metadata does not establish
+          complete representation: preserve the stable document identity and retain a legacy copy
+          until its replacement at that anchor is durably admitted. Confirm its expected source
+          content hash, not just ID existence or an emitted checkpoint. Failed reads or import-age
+          filtering must not let tombstones or snapshot omissions erase the last retained copy. The
+          collector captures the factory parameters and effective import policy for snapshots and
+          explicit deletions. A refused stale-deletion page keeps its content checkpoint for retry
+          after the source reloads. Retirement decisions use the captured
+          <code>host.importPolicy</code> with <code>host.now()</code> instead of a cached cutoff:
+          null <code>maxAge</code> means unlimited, while absent metadata means an older or unknown
+          host. Missing policy or version-check support cannot supply negative proof.
         </p>
         <p>
           Repeated I/O failures never become evidence of deletion. Preserve known IDs under an
