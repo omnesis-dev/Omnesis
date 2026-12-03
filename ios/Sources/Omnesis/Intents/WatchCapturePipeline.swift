@@ -15,10 +15,11 @@ actor WatchCapturePipeline {
         let gatewayDictation: @Sendable () async throws -> Bool
         let transcribeGateway: @Sendable (URL, String?) async throws -> String?
         let transcribeLocal: @Sendable (URL, String?) async -> String?
-        let classify: @Sendable (String) async throws -> WatchCaptureRoute
+        var classify: @Sendable (String) async throws -> WatchCaptureRoute
         let saveNote: @Sendable (String, WatchVoiceRecording, NoteAudio?) async -> Bool
-        let ask: @Sendable (String) async -> Void
+        let ask: @Sendable (String) async -> Bool
         let notify: @Sendable (WatchCaptureNotice) async -> Void
+        var ownerIsCurrent: @Sendable (NotePairingOwner?) -> Bool = { $0 != nil }
         var resolved: @Sendable (WatchCaptureRoute) async -> Void = { _ in }
     }
 
@@ -31,17 +32,24 @@ actor WatchCapturePipeline {
         else { inbox.discard(item)
             return
         }
+        guard deps.ownerIsCurrent(item.state.owner) else { inbox.release(item)
+            return
+        }
         guard !active.contains(recording.ref) else { inbox.release(item)
             return
         }
         active.insert(recording.ref)
         defer { active.remove(recording.ref) }
-        if inbox.wasCompleted(recording.ref) { inbox.discard(item)
+        if inbox.hasDurableCustody(recording.ref) { inbox.discard(item)
+            return
+        }
+        if inbox.wasCompleted(recording.ref) {
+            inbox.release(item)
             return
         }
         if Date().timeIntervalSince(recording.captureTime.capturedAt) > WatchOutboxPolicy.retention {
             await deps.notify(.expired)
-            inbox.discard(item)
+            inbox.release(item)
             return
         }
         do {
@@ -49,14 +57,15 @@ actor WatchCapturePipeline {
             // Do not replay it and risk performing the same action twice.
             if item.state.askStarted == true {
                 await deps.notify(.interruptedAsk)
-                try inbox.complete(recording.ref)
-                inbox.discard(item)
+                inbox.release(item)
                 return
             }
             let audio = inbox.audioURL(item.id)
             let gateway = try await deps.gatewayDictation()
+            try requireOwner(item, deps: deps)
             if requested == .note, gateway {
                 await deps.resolved(.note)
+                try requireOwner(item, deps: deps)
                 guard await deps.saveNote("", recording, NoteAudio(file: audio, locale: recording.locale)) else {
                     throw CocoaError(.fileWriteUnknown)
                 }
@@ -68,20 +77,24 @@ actor WatchCapturePipeline {
                     inbox: inbox,
                     deps: deps
                 )
+                try requireOwner(item, deps: deps)
                 if item.state.captureRoute == nil {
                     item.state.captureRoute = requested == .automatic ? try await deps.classify(text) : requested
+                    try requireOwner(item, deps: deps)
                     try inbox.save(item)
                 }
                 await deps.resolved(item.state.captureRoute ?? .ask)
+                try requireOwner(item, deps: deps)
                 if item.state.captureRoute == .note {
                     guard await deps.saveNote(text, recording, nil) else { throw CocoaError(.fileWriteUnknown) }
                 } else {
                     item.state.askStarted = true
                     try inbox.save(item)
-                    await deps.ask(text)
+                    guard await deps.ask(text) else { throw CocoaError(.fileWriteUnknown) }
                 }
             }
-            try inbox.complete(recording.ref)
+            try requireOwner(item, deps: deps)
+            try inbox.recordDurableCustody(recording.ref)
             inbox.discard(item)
         } catch {
             // One delayed notice, while keeping the audio for a future retry.
@@ -92,6 +105,10 @@ actor WatchCapturePipeline {
             }
             inbox.release(item)
         }
+    }
+
+    private func requireOwner(_ item: WatchVoiceInbox.Item, deps: Dependencies) throws {
+        guard deps.ownerIsCurrent(item.state.owner) else { throw CocoaError(.userCancelled) }
     }
 
     private func prepareTranscript(
@@ -107,6 +124,7 @@ actor WatchCapturePipeline {
             let transcript = gateway
                 ? try await deps.transcribeGateway(audio, recording.locale)
                 : await deps.transcribeLocal(audio, recording.locale)
+            try requireOwner(item, deps: deps)
             guard let text = transcript?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
                 throw CocoaError(.fileReadUnknown)
             }

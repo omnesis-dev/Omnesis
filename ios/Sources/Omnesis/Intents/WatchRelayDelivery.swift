@@ -88,6 +88,13 @@ public enum WatchRelayQueue {
         )
     }
 
+    /// Protected live retries keep the original outbox timestamp too. An
+    /// unstamped or expired question belongs in manual recovery, never replay.
+    public static func captureIsFresh(_ payload: [String: Any], now: Date) -> Bool {
+        guard let envelope = envelope(from: payload) else { return false }
+        return !askIsExpired(envelope, now: now)
+    }
+
     /// Whether a queued question is too old to answer. A queued time in the
     /// future (the two clocks disagree) is treated as fresh: the question was
     /// just asked, and dropping it would lose it for a clock skew.

@@ -17,6 +17,7 @@ final class VoiceNoteTests: XCTestCase {
         var voiceStatus = 202
         var textStatus = 201
         var unreachable = false
+        var voiceReady = false
 
         var requests: [URLRequest] {
             lock.lock()
@@ -33,6 +34,10 @@ final class VoiceNoteTests: XCTestCase {
             log.append(request)
             lock.unlock()
             if unreachable { throw URLError(.notConnectedToInternet) }
+            if request.url?.path == "/status" {
+                let body = "{\"dictation\":{\"active\":\(voiceReady),\"maxAudioBytes\":1048576}}"
+                return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
             let voice = request.url?.path == "/notes/voice"
             let status = voice ? voiceStatus : textStatus
             let body: String = if voice {
@@ -100,6 +105,25 @@ final class VoiceNoteTests: XCTestCase {
 
     private func exists(_ url: URL) -> Bool {
         FileManager.default.fileExists(atPath: url.path)
+    }
+
+    func testFailedOfflinePersistenceReturnsOriginalRecordingToCallerForRetry() async throws {
+        let blockedDirectory = directory.appendingPathComponent("not-a-directory")
+        try Data([1]).write(to: blockedDirectory)
+        let blocked = PendingNoteStore(directory: blockedDirectory)
+        let audio = try recording()
+        let bytes = try Data(contentsOf: audio.file)
+        let session = ScriptedSession()
+        session.unreachable = true
+        let outcome = await capture("", audio: audio, session: session, store: blocked)
+        guard case .failed = outcome else { return XCTFail("failed persistence must not claim a saved note") }
+        XCTAssertEqual(try Data(contentsOf: audio.file), bytes)
+        let recovered = await capture("", audio: audio, session: session, store: store)
+        guard case .queued = recovered else { return XCTFail("the same original must remain retryable") }
+        let pending = await store.list()
+        let note = try XCTUnwrap(pending.first)
+        let path = await store.audioFile(for: note.id)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(path)), bytes)
     }
 
     // MARK: - Request
@@ -250,16 +274,85 @@ final class VoiceNoteTests: XCTestCase {
         }
     }
 
-    func testATextlessVoiceNoteThatCannotGoAsAudioIsRefused() async throws {
+    func testSoleRecordingIsPreservedForEveryUnavailableVoiceStatus() async throws {
+        for status in [404, 409, 413, 503] {
+            let session = ScriptedSession()
+            session.voiceStatus = status
+            let audio = try recording(bytes: 3000)
+            let queue = PendingNoteStore(directory: directory.appendingPathComponent("queue-\(status)"))
+            let outcome = await capture("", audio: audio, session: session, store: queue)
+            let expected: NoteCaptureService.QueueReason = status == 413 ? .recordingTooLarge : status == 503 ? .unreachable : .featureOff
+            XCTAssertEqual(outcome, .queued(expected), "status \(status)")
+            XCTAssertEqual(session.paths, ["/notes/voice"])
+            let reopened = PendingNoteStore(directory: directory.appendingPathComponent("queue-\(status)"))
+            let notes = await reopened.list()
+            let note = try XCTUnwrap(notes.first)
+            XCTAssertEqual(note.owner, NotePairingOwner(baseURL: base, deviceId: "dev_phone"))
+            XCTAssertEqual(note.noteId, noteId)
+            XCTAssertEqual(note.deliveryDiagnostics?.lastFailure.code, status)
+            let retained = await reopened.audioFile(for: note.id)
+            XCTAssertEqual(try Data(contentsOf: XCTUnwrap(retained)), Data(repeating: 0x2A, count: 3000))
+        }
+    }
+
+    func testTransientVoiceOutageRetriesSoleRecordingWithSameIdentity() async throws {
         let session = ScriptedSession()
-        session.voiceStatus = 409
-        let audio = try recording()
+        session.voiceStatus = 503
+        let queue = store
+        _ = try await capture("", audio: recording(), session: session, store: queue)
+        session.voiceStatus = 202
+        let coordinator = NotesCoordinator(store: queue)
+        coordinator.rebuild(baseURL: base, token: "omn_t", deviceId: "dev_phone", session: session)
+        await coordinator.drainPending()
+        XCTAssertEqual(session.paths, ["/notes/voice", "/notes/voice"])
+        let body = try XCTUnwrap(session.requests.last?.httpBody)
+        XCTAssertNotNil(body.range(of: Data(noteId.utf8)))
+        let remaining = await queue.count()
+        XCTAssertEqual(remaining, 0)
+    }
 
-        let outcome = await capture("", audio: audio, session: session, store: store)
+    func testCapabilityHeldSoleRecordingWaitsForActualGatewayReadiness() async throws {
+        for status in [404, 409] {
+            let session = ScriptedSession()
+            session.voiceStatus = status
+            let queue = PendingNoteStore(directory: directory.appendingPathComponent("capability-\(status)"))
+            _ = try await capture("", audio: recording(), session: session, store: queue)
+            let coordinator = NotesCoordinator(store: queue)
+            coordinator.rebuild(baseURL: base, token: "omn_t", deviceId: "dev_phone", session: session)
+            await coordinator.drainPending()
+            XCTAssertEqual(session.paths, ["/notes/voice", "/status"])
+            let held = await queue.list()
+            XCTAssertEqual(held.first?.deliveryDiagnostics?.lastFailure.kind, .featureOff)
+            session.voiceReady = true
+            session.voiceStatus = 202
+            await coordinator.drainPending()
+            XCTAssertEqual(Array(session.paths.suffix(2)), ["/status", "/notes/voice"])
+            let remaining = await queue.count()
+            XCTAssertEqual(remaining, 0)
+        }
+    }
 
-        XCTAssertEqual(outcome, .rejected(VoiceNoteDelivery.refusedMessage))
+    func testOversizedSoleRecordingStaysExportableWithoutAutomaticRetryAfterRePair() async throws {
+        let session = ScriptedSession()
+        session.voiceStatus = 413
+        let queue = store
+        _ = try await capture("", audio: recording(), session: session, store: queue)
+        let coordinator = NotesCoordinator(store: queue)
+        try coordinator.rebuild(
+            baseURL: XCTUnwrap(URL(string: "https://other.example.test")),
+            token: "other",
+            deviceId: "other-device",
+            session: session
+        )
+        await coordinator.drainPending()
+        coordinator.rebuild(baseURL: base, token: "omn_t", deviceId: "dev_phone", session: session)
+        await coordinator.drainPending()
         XCTAssertEqual(session.paths, ["/notes/voice"])
-        XCTAssertFalse(exists(audio.file))
+        let notes = await queue.list()
+        let note = try XCTUnwrap(notes.first)
+        XCTAssertEqual(note.deliveryDiagnostics?.lastFailure.kind, .recordingTooLarge)
+        let exported = await coordinator.pendingAudio(id: note.id)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(exported)).count, 2048)
     }
 
     func testATextNoteIsUnchanged() async {

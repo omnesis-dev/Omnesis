@@ -72,7 +72,8 @@ extension AppStore {
                 paired: pairing != nil,
                 now: Date(),
                 decisionGate: statusSnapshot?.captureDecisionGateActive == true,
-                captureSupported: true
+                captureSupported: true,
+                owner: pairing.flatMap { NotePairingOwner(baseURL: $0.url, deviceId: $0.deviceId) }
             )
         } onChange: { [weak self] in
             guard let self else { return }

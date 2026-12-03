@@ -47,9 +47,8 @@ public struct NoteCaptureTime: Codable, Equatable, Sendable {
 }
 
 /// What the iPhone answers a watch note's live message with. The watch
-/// takes any answer as the phone's confirmation that it has the note — its
-/// outbox then lets the note go — so the outcome is for the phone's own log
-/// and for watch builds that show it.
+/// retains its copy until a positive versioned custody acknowledgement;
+/// the ordinary outcome remains readable by older watch builds.
 ///
 /// Pure and platform-free so it compiles into both the iPhone app and the
 /// watch app targets.
@@ -107,8 +106,14 @@ public enum WatchNoteWire {
     static let refKey = "ref"
 
     /// Watch → iPhone: carry the dictated note text.
-    public static func request(text: String, captureTime: NoteCaptureTime, ref: String) -> [String: String] {
-        [
+    public static func request(
+        text: String,
+        captureTime: NoteCaptureTime,
+        ref: String,
+        owner: NotePairingOwner? = nil
+    )
+        -> [String: String] {
+        var message = [
             kindKey: noteKind,
             textKey: text,
             capturedAtKey: captureTime.isoString,
@@ -116,6 +121,8 @@ public enum WatchNoteWire {
             utcOffsetSecondsKey: String(captureTime.utcOffsetSeconds),
             refKey: ref,
         ]
+        if let owner { message.merge(owner.metadata) { _, value in value } }
+        return message
     }
 
     /// iPhone side: the ref carried by a note, when the watch sent one.
@@ -150,5 +157,71 @@ public enum WatchNoteWire {
     /// iPhone → watch: encode the outcome as the relay reply.
     public static func reply(for outcome: WatchNoteOutcome) -> [String: String] {
         [outcomeKey: outcome.tag]
+    }
+}
+
+/// App-level custody, independent of WatchConnectivity transport completion.
+/// Legacy replies never authorize deletion of an upgraded Watch's sole copy.
+public enum WatchCaptureCustodyWire {
+    public static func acknowledgement(ref: String) -> [String: String] {
+        guard let id = UUID(uuidString: ref) else { return [:] }
+        return ["captureOwnershipVersion": "1", "captureCustody": "accepted", "ref": id.uuidString.lowercased()]
+    }
+
+    public static func noteReply(
+        for outcome: WatchNoteOutcome,
+        ref: String?,
+        durablyAccepted: Bool
+    )
+        -> [String: String] {
+        var reply = WatchNoteWire.reply(for: outcome)
+        if durablyAccepted, positive(outcome), let ref {
+            reply.merge(acknowledgement(ref: ref)) { _, value in value }
+        }
+        return reply
+    }
+
+    public static func acceptedRef(from message: [String: Any], phoneGate: WatchDictationGate?) -> String? {
+        guard WatchOutboxPolicy.canTransferCaptures(to: phoneGate),
+              message["captureOwnershipVersion"] as? String == "1",
+              message["captureCustody"] as? String == "accepted",
+              let ref = message["ref"] as? String, let id = UUID(uuidString: ref) else { return nil }
+        if let raw = message[WatchNoteWire.outcomeKey] {
+            guard let tag = raw as? String, ["saved", "queuedOnPhone", "reachedPhone"].contains(tag) else { return nil }
+        }
+        return id.uuidString.lowercased()
+    }
+
+    public static func confirms(ref: String, message: [String: Any], phoneGate: WatchDictationGate?) -> Bool {
+        guard let id = UUID(uuidString: ref) else { return false }
+        return acceptedRef(from: message, phoneGate: phoneGate) == id.uuidString.lowercased()
+    }
+
+    public static func positive(_ outcome: WatchNoteOutcome) -> Bool {
+        outcome == .saved || outcome == .queuedOnPhone || outcome == .reachedPhone
+    }
+}
+
+/// Owner-aware captures never expose legacy dispatch fields at the transport
+/// boundary. An older phone cannot mistake a cached capability for permission
+/// to forward the payload through its current gateway.
+public enum WatchCaptureEnvelope {
+    static let key = "protectedCaptureV1"
+
+    public static func protect(_ message: [String: String]) -> [String: String] {
+        guard let data = try? JSONEncoder().encode(message), let json = String(data: data, encoding: .utf8) else { return [:] }
+        return [key: json]
+    }
+
+    public static func unwrap(_ message: [String: Any]) -> [String: Any] {
+        guard message[key] != nil else {
+            // Legacy ingress never promised a capture-time owner.
+            return message.filter { !["captureOwnerOrigin", "captureOwnerDeviceId"].contains($0.key) }
+        }
+        guard message.count == 1, let json = message[key] as? String,
+              let data = json.data(using: .utf8),
+              let payload = try? JSONDecoder().decode([String: String].self, from: data),
+              payload[key] == nil else { return [:] }
+        return payload
     }
 }
