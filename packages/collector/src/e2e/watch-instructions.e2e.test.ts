@@ -312,6 +312,13 @@ describe("a connection's watch keeps instructions the owner approves", () => {
       universe: "default",
       agentBackend: "replay",
       apnsBackend: "fake",
+      // The watch also fires on mail the corpus already holds, in one burst.
+      // Under the default wake allowance (10 a watch a day) that burst can
+      // spend it before the test's own mail arrives, and that firing is then
+      // suppressed rather than delivered.
+      extraGatewayConfig: {
+        gateway: { watch: { wake: { dailyCap: 10_000, perWatchDailyCap: 10_000 } } },
+      },
       extraInference: {
         backends: {
           "watch-compiler": { type: "http", url: compiler.url },
@@ -355,6 +362,9 @@ describe("a connection's watch keeps instructions the owner approves", () => {
       credentialLabel: "Fictional research laptop",
       capabilities: ["answer"],
       watches: "policy",
+      // It declares the events extension too, so it is offered the watch tools and its reads
+      // reach the scoping this suite checks, not a missing tool.
+      clientCapabilities: { extensions: { [EVENTS_EXTENSION]: {} } },
     });
   }, 300_000);
 
