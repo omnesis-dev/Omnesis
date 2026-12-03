@@ -8,10 +8,13 @@ import dev.omnesis.android.notes.VoiceNoteAudio
 import dev.omnesis.android.ui.capture.RecognizerAudioInput
 import java.io.File
 
-/** A scripted [VoiceNoteSession] over a real temp file, recording what the screen asked of it. */
+/**
+ * A scripted [VoiceNoteSession] over a real file, recording what the screen asked of it.
+ * Name [file] with the repository's [dev.omnesis.android.notes.VoiceNoteFiles.newRecording],
+ * as the app does, so the audio sweep knows the recording belongs to this process.
+ */
 class FakeVoiceNoteSession(
     private val file: File,
-    private val writtenAtMs: Long,
     private val captured: Boolean = true,
     private val ownerKey: String? = null,
 ) : VoiceNoteSession {
@@ -45,7 +48,6 @@ class FakeVoiceNoteSession(
             return null
         }
         file.writeText("RIFF-invented")
-        check(file.setLastModified(writtenAtMs)) { "Could not set recording timestamp" }
         return VoiceNoteAudio(file, WavWriter.MIME_TYPE, ownerKey = ownerKey)
     }
 
