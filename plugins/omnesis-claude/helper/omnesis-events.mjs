@@ -17,7 +17,8 @@
  * - `{"type":"cursor","watchId","cursor"}` when the position to resume from
  *   moved without a firing (null: start again at the log's head);
  * - `{"type":"stopped","watchId","reason"}` when the gateway refuses the
- *   ticket for good, which ends that stream;
+ *   ticket for good, which ends that stream (a refusal while access is held
+ *   is waited out instead);
  * - `{"type":"log","message"}` for what is worth a debug line.
  *
  * A stream that drops, ends or stays silent for three heartbeats is reopened
@@ -36,6 +37,8 @@ const USER_AGENT = "omnesis-claude-plugin/1";
 export const REQUESTED_HEARTBEAT_MS = 30_000;
 /** Silence for this many heartbeats reopens a stream. */
 const SILENT_HEARTBEATS = 3;
+/** How long to wait after the gateway refuses the stream while its access is held. */
+export const REFUSED_WAIT_MS = 5 * 60_000;
 /** A cursor a heartbeat carries is reported at most this often. */
 const HEARTBEAT_CURSOR_EVERY_MS = 10 * 60_000;
 
@@ -226,7 +229,9 @@ function handleMessage({ message, stream, emit, now }) {
   if (message.id !== 1) return undefined;
   if (message.error) {
     const code = message.error.code;
-    if (code === FORBIDDEN) return { outcome: "stopped", reason: "forbidden" };
+    // Refused while the connection, its agent or the watch is held: the
+    // ticket still stands and works again once access returns.
+    if (code === FORBIDDEN) return { outcome: "retry", refused: true };
     if (code === NOT_FOUND) return { outcome: "stopped", reason: "watch_not_found" };
     if (code === INVALID_PARAMS && stream.cursor) {
       // A cursor the gateway cannot read: start again at the log's head.
@@ -271,7 +276,7 @@ export async function holdStream({
     }
     failures = result.connected ? 1 : failures + 1;
     if (signal?.aborted) break;
-    await sleep(backoffMs(failures, random));
+    await sleep(result.refused ? REFUSED_WAIT_MS : backoffMs(failures, random));
   }
   return "aborted";
 }

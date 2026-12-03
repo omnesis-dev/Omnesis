@@ -3,7 +3,13 @@
 
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { SseReader, backoffMs, holdStream, main } from "../helper/omnesis-events.mjs";
+import {
+  REFUSED_WAIT_MS,
+  SseReader,
+  backoffMs,
+  holdStream,
+  main,
+} from "../helper/omnesis-events.mjs";
 
 const URL = "https://gateway.example.com/mcp";
 const TICKET = `omtk_${"A".repeat(43)}`;
@@ -148,21 +154,24 @@ describe("the push stream helper", () => {
     expect(requests).toHaveLength(2);
   });
 
-  it("stops for good when the gateway refuses the ticket or the watch", async () => {
+  it("stops for good when the gateway refuses the ticket", async () => {
     const refused = run([() => new Response("{}", { status: 401 })]);
     expect(await refused.done).toBe("ticket_refused");
     expect(refused.lines).toEqual([
       { type: "stopped", watchId: "watch-1", reason: "ticket_refused" },
     ]);
     expect(refused.sleeps).toEqual([]);
+  });
 
-    const forbidden = run([
-      () =>
-        sse([
-          frame({ jsonrpc: "2.0", id: 1, error: { code: -32024, message: "Not this watch." } }),
-        ]),
+  it("waits out a refusal while access is held, then reopens the stream", async () => {
+    const { done, sleeps, requests, lines } = run([
+      () => sse([frame({ jsonrpc: "2.0", id: 1, error: { code: -32024, message: "Not now." } })]),
+      () => sse([active("c1_1_0")]),
     ]);
-    expect(await forbidden.done).toBe("forbidden");
+    await done;
+    expect(sleeps[0]).toBe(REFUSED_WAIT_MS);
+    expect(requests).toHaveLength(2);
+    expect(lines.filter((line) => line.type === "stopped")).toEqual([]);
   });
 
   it("starts again at the log's head when the gateway cannot read the cursor", async () => {
