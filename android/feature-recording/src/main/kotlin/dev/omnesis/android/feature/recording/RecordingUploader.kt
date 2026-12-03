@@ -18,6 +18,10 @@ import dev.omnesis.android.transport.dto.SpeakerMapping
  * gateway, so a call whose reply was lost is simply repeated.
  */
 interface RecordingsGateway {
+    /** Immutable identity of this adapter’s captured pairing; absent means no upload authority. */
+    val ownerKey: String? get() = null
+    /** False as soon as the app replaces or retires the captured session. */
+    fun isCurrent(): Boolean = true
     /** Whether the gateway advertises the recordings capability right now. */
     suspend fun accepting(): Boolean
     suspend fun start(session: OutboxSession)
@@ -72,19 +76,28 @@ class RecordingUploader(
     }
 
     suspend fun drain(): Result {
+        if (!gateway.isCurrent()) return Result.Retry("the pairing changed")
         val accepting = try {
             gateway.accepting()
         } catch (e: GatewayException) {
             return Result.Retry(e.message ?: "gateway error")
         }
+        if (!gateway.isCurrent()) return Result.Retry("the pairing changed")
         if (!accepting) return Result.Retry("the gateway does not advertise recordings")
         var retry: String? = null
         var sent = 0
         for (session in outbox.sessions()) {
             if (session.finished || session.refusal != null) continue
+            if (session.heldForOwner(gateway.ownerKey) != null) {
+                retry = retry ?: "recordings are retained for their original gateway"
+                continue
+            }
             try {
                 send(session) { sent++ }
+            } catch (_: PairingChanged) {
+                return Result.Retry("the pairing changed")
             } catch (e: GatewayException) {
+                if (!gateway.isCurrent()) return Result.Retry("the pairing changed")
                 if (e is GatewayException.NotFound) outbox.setCreated(session.id, false)
                 val refusal = permanentRefusal(e)
                 if (refusal != null) {
@@ -98,14 +111,24 @@ class RecordingUploader(
     }
 
     /** Send what [session] still owes the gateway, calling [onSent] after each acknowledged call. */
+    private class PairingChanged : Exception()
+
+    private fun requireOwner(session: OutboxSession) {
+        if (!gateway.isCurrent() || session.heldForOwner(gateway.ownerKey) != null) throw PairingChanged()
+    }
+
     private suspend fun send(session: OutboxSession, onSent: () -> Unit) {
+        requireOwner(session)
         if (!session.created) {
             gateway.start(session)
+            requireOwner(session)
             outbox.setCreated(session.id, true)
             onSent()
         }
         for (chunk in outbox.pendingChunks(session.id).sortedBy { it.seq }) {
+            requireOwner(session)
             gateway.putChunk(withAudioOrGap(chunk))
+            requireOwner(session)
             outbox.ackChunk(chunk.sessionId, chunk.seq)
             onSent()
         }
@@ -113,7 +136,9 @@ class RecordingUploader(
         val endedAt = session.endedAt ?: return
         // A chunk recorded after `pendingChunks` was read is sent on the next drain.
         if (outbox.pendingChunks(session.id).isNotEmpty()) return
+        requireOwner(session)
         gateway.finish(session.id, chunkCount, endedAt)
+        requireOwner(session)
         outbox.markFinished(session.id)
         onSent()
     }

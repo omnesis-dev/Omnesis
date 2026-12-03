@@ -646,6 +646,14 @@
           app shows that recording as not sent.
         </p>
         <p>
+          Queued audio belongs to the gateway and device pairing that recorded it. Pairing with
+          another gateway keeps that audio on the phone; it is never uploaded to the new gateway.
+          Return to the original pairing to resume. Changing the saved gateway address also holds
+          queued audio, even when it reaches the same gateway; ordinary connection-route changes and
+          token renewal do not. Older queued recordings without an ownership identity stay local and
+          show a notice: delete their local copy or make a new recording.
+        </p>
+        <p>
           The gateway transcribes each chunk with the assigned transcriber as it arrives, behind
           dictation and voice notes, so most of a long meeting is transcribed by the time it ends.
           Hours of audio need a fast transcriber: a CPU-bound local Whisper model falls far behind,
