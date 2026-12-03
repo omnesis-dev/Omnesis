@@ -383,7 +383,12 @@
                   history a share at a time, about 5,000 messages per sync, so on a long history a
                   change to an older conversation that adds or removes no message, such as a file
                   downloaded from iCloud or an old message marked read, can take some hours to
-                  appear. A history within one share is checked in full at every sync.
+                  appear. A history within one share is checked in full at every sync. With a
+                  <code>maxAge</code> import limit, deletion detection from missing items is paused:
+                  messages and attachments already indexed remain when they disappear from Messages.
+                  New messages, edits and reactions within the import window continue to sync.
+                  Removing the limit restores deletion detection after complete inventories confirm
+                  an item's absence.
                 </td>
               </tr>
               <tr>
