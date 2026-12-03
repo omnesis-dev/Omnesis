@@ -171,14 +171,21 @@ transports only; see `TELEMETRY.md` and `docs/conventions.md`.
   `npm run checks:plan -- --base origin/main`, then
   `npm run checks:affected -- --base origin/main`. Nx selects package work
   through the dependency graph and adds declared behavioral E2E/native bundles.
-  **A confirmed unresolved regression on `main` stops unrelated merges.** Fix
-  it forward or revert the responsible merge; a pull request whose skipped
-  macOS lane failed on `main` is the first suspect. Inspect the failing job
-  before treating a red verdict as current: an older commit's failure can be
-  stale after a relevant fix, and a suspected flake needs supporting evidence.
-  Record the failed test, the relevant fix or transient cause, and current
-  validation before allowing unrelated merges. Queued runs are not failures,
-  but green pull-request checks alone do not dismiss a confirmed regression. Do not
+  **Red `main` is not a blanket merge freeze.** A pull request may merge with
+  green required checks on its current head and normal merge authorization when
+  failures on `main` are diagnosed and unrelated to that change, including flaky
+  tests and test or CI infrastructure defects. Inspect the failed job and record
+  the evidence that the candidate neither causes nor worsens the failure. Retain
+  the failed run/test and a named active owner with a tracked issue or repair PR;
+  the flake-monitoring workflow must keep converging `main` to green independently
+  of unrelated delivery. A green rerun unblocks delivery but does not fix a flake.
+  Fix regressions introduced by the candidate in that PR. Confirmed functional
+  regressions still need a prompt fix forward or revert by the appropriate owner;
+  block changes that cause or worsen them, or whose correctness cannot be
+  established because of them, rather than every unrelated PR. Do not bypass the
+  candidate's required checks or dismiss an unclassified failure that may affect
+  it. An older failure may be stale after a relevant fix; record current validation
+  and the fix or transient cause. Queued runs are not failures. Do not
   re-push a green pull request only to rebase it: `main` does not require a
   rebased branch to merge, and a new push cancels its finished run.
 - Establish a focused baseline before editing, then rerun the affected tests while iterating. Re-run `checks:affected` after relevant edits because queued evidence is bound to the planned tree and rejects changed inputs. Use `npm run checks:bundle -- <name>` to add a diagnosed bundle; a narrower manual bundle does not replace the affected gate. `npm run checks:full` remains available for CI, migration validation and manual diagnosis. `npm run test:unit` excludes the spawned-gateway suite; use `npm run test:e2e -- <path/to/file.e2e.test.ts>` for a focused gateway check.
