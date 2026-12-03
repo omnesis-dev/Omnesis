@@ -6,11 +6,15 @@ import {
   SUPPORTED_NODE_RANGE as STARTUP_NODE_RANGE,
 } from "@omnesis/core/runtime-node";
 import { describe, expect, test } from "vitest";
+import { createRequire } from "node:module";
 import {
   assertNodeRuntimeSupported,
   assertNativeRuntimeSupported,
   SUPPORTED_NODE_RANGE,
 } from "../native-runtime-preflight.mjs";
+
+const require = createRequire(new URL("../../packages/cli/package.json", import.meta.url));
+const { satisfies } = require("semver");
 
 describe("native runtime preflight", () => {
   test("rejects glibc below the native binding floor", () => {
@@ -62,7 +66,9 @@ describe("Node runtime preinstall", () => {
           return false;
         }
       };
-      expect(accepted(assertNodeRuntimeSupported)).toBe(accepted(assertStartupNode));
+      const expected = satisfies(version, SUPPORTED_NODE_RANGE);
+      expect(accepted(assertNodeRuntimeSupported)).toBe(expected);
+      expect(accepted(assertStartupNode)).toBe(expected);
     }
   });
   test.each(["24.0.0", "24.21.0", "24.22.0", "25.0.0", "26.12.0", "24.22.1-rc.1", "garbage"])(

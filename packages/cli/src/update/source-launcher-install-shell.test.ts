@@ -43,9 +43,15 @@ function prepareSourceRecoveryLauncher(
   return prepareRealSourceRecoveryLauncher(rootDir, configDir, homeDir);
 }
 
-/** The installer functions render_source_wrapper calls for the trust preload. */
+/** The installer helpers used by the source wrapper renderer. */
 function trustHelpers(installer: string): string {
-  return ["npm_trust_preload", "render_source_npm_trust", "render_source_daemon_recovery"]
+  return [
+    "npm_trust_preload",
+    "render_source_npm_trust",
+    "render_source_daemon_recovery",
+    "render_source_current_node_selection",
+    "render_source_legacy_node_selection",
+  ]
     .map((name) => {
       const start = installer.indexOf(`${name}() {`);
       expect(start).toBeGreaterThan(0);

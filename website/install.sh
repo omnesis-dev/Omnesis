@@ -2047,6 +2047,47 @@ daemon_recovery() {
 EOF
 }
 
+render_source_current_node_selection() {
+  cat <<'EOF'
+# Prefer a supported Node, including Homebrew's keg-only Node 24.
+omnesis_node_supported() {
+  "$1" -e 'const v=process.versions.node; const [a,b,c]=v.split(".").map(Number); process.exit(/^\d+\.\d+\.\d+$/.test(v) && ((a===24 && (b>22 || (b===22 && c>=1))) || (a===26 && (b>12 || (b===12 && c>=1))) || a>26) ? 0 : 1)' >/dev/null 2>&1
+}
+if ! omnesis_node_supported node; then
+  for HOMEBREW_NODE_PREFIX in "${HOMEBREW_PREFIX:-}" /opt/homebrew /usr/local /home/linuxbrew/.linuxbrew; do
+    if [ -n "$HOMEBREW_NODE_PREFIX" ] && omnesis_node_supported "$HOMEBREW_NODE_PREFIX/opt/node@24/bin/node"; then
+      PATH="$HOMEBREW_NODE_PREFIX/opt/node@24/bin:$PATH"
+      export PATH
+      break
+    fi
+  done
+fi
+if ! omnesis_node_supported node; then
+  printf '%s\n' "Omnesis requires Node >=24.22.1 <25 or >=26.12.1. Upgrade Node, select it on PATH, and retry. No update has been started." >&2
+  exit 1
+fi
+EOF
+}
+
+render_source_legacy_node_selection() {
+  cat <<'EOF'
+# Homebrew installs node@24 keg-only. When the caller's PATH has no Node 24 or
+# newer, run that keg instead.
+case "$(node --version 2>/dev/null)" in
+  v2[4-9].*|v[3-9][0-9].*|v[1-9][0-9][0-9].*) ;;
+  *)
+    for HOMEBREW_NODE_PREFIX in "${HOMEBREW_PREFIX:-}" /opt/homebrew /usr/local /home/linuxbrew/.linuxbrew; do
+      if [ -n "$HOMEBREW_NODE_PREFIX" ] && [ -x "$HOMEBREW_NODE_PREFIX/opt/node@24/bin/node" ]; then
+        PATH="$HOMEBREW_NODE_PREFIX/opt/node@24/bin:$PATH"
+        export PATH
+        break
+      fi
+    done
+    ;;
+esac
+EOF
+}
+
 render_source_wrapper() {
   SOURCE_ROOT="$1"
   SOURCE_DEPENDENCY_KIND=f
@@ -2067,46 +2108,11 @@ export OMNESIS_RUNTIME_MODE
 '
   # The legacy bootstrap must remain byte-identical to its released owner.
   # Installation selects a supported Node before either renderer is used.
-  SOURCE_NODE_SELECTION="$(cat <<'OMNESIS_CURRENT_NODE'
-# Prefer a supported Node, including Homebrew's keg-only Node 24.
-omnesis_node_supported() {
-  "$1" -e 'const v=process.versions.node; const [a,b,c]=v.split(".").map(Number); process.exit(/^\d+\.\d+\.\d+$/.test(v) && ((a===24 && (b>22 || (b===22 && c>=1))) || (a===26 && (b>12 || (b===12 && c>=1))) || a>26) ? 0 : 1)' >/dev/null 2>&1
-}
-if ! omnesis_node_supported node; then
-  for HOMEBREW_NODE_PREFIX in "${HOMEBREW_PREFIX:-}" /opt/homebrew /usr/local /home/linuxbrew/.linuxbrew; do
-    if [ -n "$HOMEBREW_NODE_PREFIX" ] && omnesis_node_supported "$HOMEBREW_NODE_PREFIX/opt/node@24/bin/node"; then
-      PATH="$HOMEBREW_NODE_PREFIX/opt/node@24/bin:$PATH"
-      export PATH
-      break
-    fi
-  done
-fi
-if ! omnesis_node_supported node; then
-  printf '%s\n' "Omnesis requires Node >=24.22.1 <25 or >=26.12.1. Upgrade Node, select it on PATH, and retry. No update has been started." >&2
-  exit 1
-fi
-OMNESIS_CURRENT_NODE
-)"
+  SOURCE_NODE_SELECTION="$(render_source_current_node_selection)"
   case "${2:-current}" in
     current) ;;
     legacy)
-      SOURCE_NODE_SELECTION="$(cat <<'OMNESIS_LEGACY_NODE'
-# Homebrew installs node@24 keg-only. When the caller's PATH has no Node 24 or
-# newer, run that keg instead.
-case "$(node --version 2>/dev/null)" in
-  v2[4-9].*|v[3-9][0-9].*|v[1-9][0-9][0-9].*) ;;
-  *)
-    for HOMEBREW_NODE_PREFIX in "${HOMEBREW_PREFIX:-}" /opt/homebrew /usr/local /home/linuxbrew/.linuxbrew; do
-      if [ -n "$HOMEBREW_NODE_PREFIX" ] && [ -x "$HOMEBREW_NODE_PREFIX/opt/node@24/bin/node" ]; then
-        PATH="$HOMEBREW_NODE_PREFIX/opt/node@24/bin:$PATH"
-        export PATH
-        break
-      fi
-    done
-    ;;
-esac
-OMNESIS_LEGACY_NODE
-)"
+      SOURCE_NODE_SELECTION="$(render_source_legacy_node_selection)"
       SOURCE_DEPENDENCY_KIND=x
       SOURCE_DEPENDENCY_PATH=node_modules/.bin/tsx
       SOURCE_CLI_COMMAND='"$SOURCE_ROOT/node_modules/.bin/tsx"'
