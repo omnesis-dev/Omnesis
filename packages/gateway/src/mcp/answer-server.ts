@@ -357,8 +357,27 @@ function safeAnswerErrorMeta(
   };
 }
 
+/**
+ * Why a question about a watch firing was refused, keyed by the error code the
+ * gateway gives it. Fixed sentences only, so they pass through to the agent
+ * as they are, where any other refusal is reduced to its status.
+ */
+export const FIRING_ERROR_MESSAGES = {
+  FIRING_NOT_FOUND: "No firing with that id belongs to this connection.",
+  FIRING_TEST:
+    "That firing was a delivery test Omnesis sent to check that firings reach you: nothing happened, so there is nothing to ask about it.",
+  FIRING_UNAVAILABLE: "That firing cannot be asked about right now.",
+} as const;
+
+export type FiringErrorCode = keyof typeof FIRING_ERROR_MESSAGES;
+
+function isFiringErrorCode(code: string | null | undefined): code is FiringErrorCode {
+  return typeof code === "string" && Object.hasOwn(FIRING_ERROR_MESSAGES, code);
+}
+
 export function safeAnswerErrorMessage(error: unknown): string {
   if (error instanceof AnswerMcpGatewayError) {
+    if (isFiringErrorCode(error.code)) return FIRING_ERROR_MESSAGES[error.code];
     if (error.status === 401)
       return "Omnesis rejected this MCP credential. Reauthorize the principal and try again.";
     if (error.status === 403) return "This principal grant does not allow Omnesis Answer.";

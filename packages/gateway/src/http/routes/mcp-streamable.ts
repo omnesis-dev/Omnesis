@@ -37,7 +37,9 @@ import {
   ANSWER_MCP_COMBINED_INSTRUCTIONS,
   ANSWER_MCP_INSTRUCTIONS,
   ANSWER_MCP_SUPPORTED_VERSIONS,
+  FIRING_ERROR_MESSAGES,
   registerAnswerMcpTools,
+  type FiringErrorCode,
 } from "../../mcp/answer-server.js";
 import {
   DIRECT_MCP_SUPPORTED_VERSIONS,
@@ -46,13 +48,7 @@ import {
   type DirectMcpServerManifest,
 } from "../../mcp/direct-server.js";
 import { getAnswerBoundary, submitAnswerBoundaryWithProfile } from "../answer-boundary.js";
-import {
-  BadRequestError,
-  ForbiddenError,
-  HttpError,
-  NotFoundError,
-  ServiceUnavailableError,
-} from "../errors.js";
+import { BadRequestError, ForbiddenError, HttpError } from "../errors.js";
 import { eventsCapabilities, registerMcpEventsHandlers } from "../../mcp/events/server.js";
 import {
   envelopeCapabilities,
@@ -443,10 +439,10 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
       /** A firing refusal as the agent reads it: whose it is, or that it is closed. */
       const firingRefusal = (error: unknown): never => {
         if (error instanceof ConnectionWatchError && error.code === "not_found") {
-          throw new NotFoundError("No firing with that id belongs to this connection.");
+          throw firingError(404, "FIRING_NOT_FOUND");
         }
         if (error instanceof ConnectionWatchError) {
-          throw new ServiceUnavailableError("That firing cannot be asked about right now.");
+          throw firingError(503, "FIRING_UNAVAILABLE");
         }
         throw error;
       };
@@ -492,9 +488,7 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
         egressAudit: McpToolInvocationAuditInput | undefined,
       ) => {
         if (firingId.startsWith(TEST_FIRING_PREFIX)) {
-          throw new NotFoundError(
-            "That firing was a delivery test Omnesis sent to check that firings reach you: nothing happened, so there is nothing to ask about it.",
-          );
+          throw firingError(404, "FIRING_TEST");
         }
         const service = firingWatches();
         if (!answerService || !answerAuthorization) {
@@ -1318,6 +1312,11 @@ function asWatchToolError(error: unknown): unknown {
     case "unavailable":
       return new McpWatchToolError("Watches are not available for this connection right now.");
   }
+}
+
+/** A refused question about a firing, carrying the code its fixed sentence is read by. */
+function firingError(status: number, code: FiringErrorCode): HttpError {
+  return new HttpError(status, code, FIRING_ERROR_MESSAGES[code]);
 }
 
 function asAnswerHttpError(error: unknown): AnswerMcpGatewayError {

@@ -13,6 +13,7 @@ import {
   answerStatusInputSchema,
   answerToolResult,
   askOmnesisInputSchema,
+  FIRING_ERROR_MESSAGES,
   safeAnswerErrorMessage,
 } from "./answer-server.js";
 
@@ -147,6 +148,22 @@ describe("Answer MCP privacy projection", () => {
     const message = safeAnswerErrorMessage(new AnswerMcpGatewayError(404, "NOT_FOUND"));
     expect(message).toContain("task is unavailable");
     expect(message).not.toContain("experimental");
+  });
+
+  it("says why a question about a firing was refused, and nothing more", () => {
+    expect(safeAnswerErrorMessage(new AnswerMcpGatewayError(404, "FIRING_NOT_FOUND"))).toBe(
+      FIRING_ERROR_MESSAGES.FIRING_NOT_FOUND,
+    );
+    expect(safeAnswerErrorMessage(new AnswerMcpGatewayError(404, "FIRING_TEST"))).toContain(
+      "delivery test",
+    );
+    expect(safeAnswerErrorMessage(new AnswerMcpGatewayError(503, "FIRING_UNAVAILABLE"))).toBe(
+      FIRING_ERROR_MESSAGES.FIRING_UNAVAILABLE,
+    );
+    // A code from anywhere else keeps the status's own sentence.
+    expect(safeAnswerErrorMessage(new AnswerMcpGatewayError(404, "toString"))).toContain(
+      "task is unavailable",
+    );
   });
 
   it("accepts an opt-in profiling flag on ask_omnesis input", () => {
