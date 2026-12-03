@@ -3,6 +3,7 @@
 
 import {
   assertManagedDesktopBackgroundOwner,
+  createLogger,
   managedDesktopBackgroundRequired,
   verifyManagedDesktopBackgroundOwner,
 } from "@omnesis/core";
@@ -10,6 +11,8 @@ import { runDesktopDaemon } from "./daemon.js";
 import type { Readable, Writable } from "node:stream";
 import type { DesktopProfile } from "./environment.js";
 import type { DesktopRestoreActivation } from "./restore-start-arguments.js";
+
+const log = createLogger("cli:desktop:daemon");
 
 interface Operations {
   required: typeof managedDesktopBackgroundRequired;
@@ -94,6 +97,13 @@ export async function runDesktopDaemonEntry(
           }
         : {}),
     });
+  } catch (error) {
+    // The native helper discards this process's output; the private log keeps the cause.
+    if (!signal.aborted)
+      log.error(
+        `Background service stopped: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+      );
+    throw error;
   } finally {
     process.off("SIGINT", abort);
     process.off("SIGTERM", abort);

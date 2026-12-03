@@ -497,14 +497,14 @@ test("real capacity admission blocks preflight and midstream reserve loss withou
   try {
     // Healthy volume, but the planned bytes would cross the configured quota.
     await f.usage(64 * 1024 ** 2 - bytes.length / 2);
-    await expect(f.state(true)).rejects.toThrow("The local gateway refused the request");
+    expect(await f.state(true)).toEqual({ state: "needs-download", reason: "storage" });
     expect(f.artifactRequests).toHaveLength(0);
     expect(f.events).toEqual([]);
     await f.absent();
     await f.usage(0);
     // Independently exercise the fresh per-volume reserve calculation.
     await f.capacity(512);
-    await expect(f.state(true)).rejects.toThrow("The local gateway refused the request");
+    expect(await f.state(true)).toEqual({ state: "needs-download", reason: "storage" });
     expect(f.artifactRequests).toHaveLength(0);
     expect(f.events).toEqual([]);
     await f.absent();

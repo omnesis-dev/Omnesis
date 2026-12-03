@@ -17,7 +17,7 @@ import {
   readSecretTextFile,
 } from "@omnesis/core";
 import { readDesktopInstall } from "./bootstrap.js";
-import { desktopEnvironment, type DesktopProfile } from "./environment.js";
+import { desktopComponentLog, desktopEnvironment, type DesktopProfile } from "./environment.js";
 import { requestDesktopGateway } from "./gateway-access.js";
 import { readDesktopRetirement } from "./retirement.js";
 import { desktopRestoreBlocked } from "./restore-intent.js";
@@ -135,7 +135,7 @@ const defaults: DaemonDependencies = {
       entry.command,
       [...entry.args, component, ...desktopRestoreActivationArguments(restoreActivation)],
       {
-        env,
+        env: { ...env, ...desktopComponentLog(component) },
         stdio: ["ignore", "ignore", "ignore", "ipc"],
       },
     );

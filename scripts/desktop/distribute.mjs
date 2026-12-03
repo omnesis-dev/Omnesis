@@ -67,6 +67,10 @@ export async function distribute({
     const args = ["--force", "--options", "runtime", "--timestamp", "--sign", identity];
     if (entry.path === "Contents/Resources/runtime/node")
       args.push("--entitlements", nodeEntitlements);
+    // A bare tool has no Info.plist to name it, so codesign would identify it by file
+    // name. The background helper only trusts the launcher under its bundle identifier.
+    if (basename(entry.path) === "runtime-exec")
+      args.push("--identifier", "dev.omnesis.desktop.runtime-exec");
     exec("codesign", [...args, join(app, entry.path)]);
   }
   for (const bundle of nestedCodeBundles(entries))

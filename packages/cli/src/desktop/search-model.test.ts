@@ -4,12 +4,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { desktopSearchModel } from "./search-model.js";
 import { desktopProfile } from "./environment.js";
+import { DesktopGatewayRefusal, type requestDesktopGateway } from "./gateway-access.js";
 import type { DesktopInstall, readDesktopInstall } from "./bootstrap.js";
-import type { requestDesktopGateway } from "./gateway-access.js";
 
 const profile = desktopProfile("/fictional/home");
 function fixture(
-  options: { assigned?: string | null; installed?: boolean; downloading?: boolean } = {},
+  options: {
+    assigned?: string | null;
+    installed?: boolean;
+    downloading?: boolean;
+    installStatus?: number;
+  } = {},
 ) {
   const install: DesktopInstall = {
     version: 1,
@@ -39,7 +44,11 @@ function fixture(
           ? [{ modelId: "fictional-model", progress: { downloadedBytes: 1234, totalBytes: 5678 } }]
           : [],
       };
-    if (path === "/admin/models/install") return { ok: true, downloadId: "fictional-download" };
+    if (path === "/admin/models/install") {
+      if (options.installStatus)
+        throw new DesktopGatewayRefusal("POST", path, options.installStatus, "FICTIONAL_CODE");
+      return { ok: true, downloadId: "fictional-download" };
+    }
     throw new Error("Unexpected request");
   });
   return { install: vi.fn<typeof readDesktopInstall>(async () => install), request };
@@ -58,6 +67,21 @@ describe("automatic local search setup", () => {
         method: "POST",
         body: { id: "fictional-model" },
       }),
+    );
+  });
+
+  it("reports a disk the gateway considers too full as a download the owner must make room for", async () => {
+    const deps = fixture({ installStatus: 507 });
+    expect(await desktopSearchModel(profile, { start: true }, deps)).toEqual({
+      state: "needs-download",
+      reason: "storage",
+    });
+  });
+
+  it("keeps any other refused download a failure", async () => {
+    const deps = fixture({ installStatus: 500 });
+    await expect(desktopSearchModel(profile, { start: true }, deps)).rejects.toThrow(
+      "POST /admin/models/install answered 500 (FICTIONAL_CODE)",
     );
   });
 

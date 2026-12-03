@@ -239,6 +239,25 @@ test("home preparation protects first, starts only owned runtime and waits for v
   expect(state.connection).toBeUndefined();
 });
 
+test("a disk too full for the search model finishes setup and says how to retry", async () => {
+  const unlinked = fixture();
+  unlinked.deps.searchModel.mockResolvedValueOnce({ state: "needs-download", reason: "storage" });
+  expect(await unlinked.run("prepare", { mode: "home", name: "fictional-mac" })).toMatchObject({
+    phase: "accountRequired",
+  });
+
+  const linked = fixture();
+  linked.setLinked(true);
+  linked.deps.searchModel
+    .mockResolvedValueOnce({ state: "needs-download", reason: "storage" })
+    .mockResolvedValueOnce({ state: "needs-download" });
+  expect(await linked.run("prepare", { mode: "home", name: "fictional-mac" })).toMatchObject({
+    phase: "error",
+    searchModel: { state: "needs-download" },
+    message: expect.stringContaining("too full to download its search model"),
+  });
+});
+
 test("an unavailable or unprotected home never claims readiness", async () => {
   const f = fixture("home");
   f.deps.protected.mockResolvedValue(false);

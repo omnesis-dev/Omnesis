@@ -576,6 +576,16 @@ describe("packaging command boundary", () => {
     expect(
       commands.some(([command, args]) => command === "codesign" && args.includes("--verify")),
     ).toBe(true);
+    // The helper's peer check requires the launcher's bundle identifier, which a bare
+    // tool only carries when the signing command names it.
+    const launcherSignatures = commands.filter(
+      ([command, args]) => command === "codesign" && args.at(-1).endsWith("/runtime-exec"),
+    );
+    expect(launcherSignatures.map(([, args]) => args.at(-1))).toContain(
+      join(options.output, "Contents/Resources/runtime/runtime-exec"),
+    );
+    for (const [, args] of launcherSignatures)
+      expect(args[args.indexOf("--identifier") + 1]).toBe("dev.omnesis.desktop.runtime-exec");
     expect(commands.some(([command]) => command === "hdiutil" || command === "xcrun")).toBe(false);
     await expect(access(installer)).rejects.toThrow();
   });

@@ -3,7 +3,7 @@
 
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { desktopProfileForGeneration, readDesktopGeneration } from "./generation.js";
 
 const inheritedCredentialKeys = new Set([
@@ -92,15 +92,46 @@ export function desktopEnvironment(
   };
 }
 
+const desktopLogNames = new Set(["bridge.log", "background.log", "gateway.log", "collector.log"]);
+
+/** The native app's private log directory, mirroring `DesktopRuntimeEnvironment.logDirectory`. */
+export function desktopLogDirectory(home: string = homedir()): string {
+  return resolve(home, "Library", "Logs", "Omnesis Desktop");
+}
+
+/** Mirrors `DesktopRuntimeEnvironment.isPrivateLog` in the native app. */
+export function isDesktopPrivateLog(path: string | undefined, home: string = homedir()): boolean {
+  return (
+    path !== undefined &&
+    dirname(path) === desktopLogDirectory(home) &&
+    desktopLogNames.has(basename(path))
+  );
+}
+
+/** A supervised component logs beside its supervisor, in its own file, when the supervisor has a private log. */
+export function desktopComponentLog(
+  component: "gateway" | "collector",
+  parent: NodeJS.ProcessEnv = process.env,
+  home: string = homedir(),
+): { OMNESIS_LOG_FILE?: string } {
+  const log = parent.OMNESIS_LOG_FILE;
+  return isDesktopPrivateLog(log, home)
+    ? { OMNESIS_LOG_FILE: join(dirname(log!), `${component}.log`) }
+    : {};
+}
+
 export function initializeDesktopEnvironment(
   env: NodeJS.ProcessEnv = process.env,
   home: string = homedir(),
 ): DesktopProfile {
   const profile = desktopProfile(home);
   const isolated = desktopEnvironment(profile, env);
+  // The native app names a private log; no other inherited Omnesis setting survives.
+  const log = isDesktopPrivateLog(env.OMNESIS_LOG_FILE, home) ? env.OMNESIS_LOG_FILE : undefined;
   for (const key of Object.keys(env)) {
     if (inheritedAuthority(key)) delete env[key];
   }
   Object.assign(env, isolated);
+  if (log) env.OMNESIS_LOG_FILE = log;
   return profile;
 }

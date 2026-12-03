@@ -25,6 +25,20 @@ export async function readDesktopConnection(profile: DesktopProfile): Promise<De
   };
 }
 
+/** A non-2xx answer; the private log gets the route, status and machine code, never the body. */
+export class DesktopGatewayRefusal extends Error {
+  constructor(
+    method: string,
+    path: string,
+    readonly status: number | undefined,
+    readonly code: string | undefined,
+  ) {
+    super(
+      `The local gateway refused the request: ${method} ${path.split("?")[0]} answered ${status ?? "no status"}${code ? ` (${code})` : ""}`,
+    );
+  }
+}
+
 /** Only the app-owned loopback endpoint receives this installation's credential. */
 export async function requestDesktopGateway(
   profile: DesktopProfile,
@@ -89,7 +103,14 @@ export async function requestDesktopGateway(
             response.statusCode < 200 ||
             response.statusCode >= 300
           ) {
-            reject(new Error("The local gateway refused the request"));
+            reject(
+              new DesktopGatewayRefusal(
+                options.method ?? "GET",
+                path,
+                response.statusCode,
+                gatewayErrorCode(chunks),
+              ),
+            );
             return;
           }
           try {
@@ -103,4 +124,22 @@ export async function requestDesktopGateway(
     req.on("error", reject);
     req.end(body);
   });
+}
+
+/** The gateway's machine-readable error code; never its message or other content. */
+function gatewayErrorCode(chunks: Buffer[]): string | undefined {
+  try {
+    const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (!parsed || typeof parsed !== "object") return undefined;
+    const nested = "error" in parsed ? (parsed as { error: unknown }).error : undefined;
+    const code =
+      "code" in parsed
+        ? (parsed as { code: unknown }).code
+        : nested && typeof nested === "object" && "code" in nested
+          ? (nested as { code: unknown }).code
+          : nested;
+    return typeof code === "string" && /^[A-Za-z0-9_.:-]{1,64}$/.test(code) ? code : undefined;
+  } catch {
+    return undefined;
+  }
 }

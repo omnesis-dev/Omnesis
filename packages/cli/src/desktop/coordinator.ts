@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { ManagedDesktopNearbyCleanupError, assertNever } from "@omnesis/core";
+import { ManagedDesktopNearbyCleanupError, assertNever, createLogger } from "@omnesis/core";
 import { desktopNearbyCleanupRetry } from "./nearby-hints.js";
 import { readDesktopRolePair, persistDesktopRolePair } from "./coordinator-credentials.js";
 import { DesktopProcessAuthorityFailure } from "./process-authority-errors.js";
@@ -66,6 +66,10 @@ import {
   healthSchema,
   desktopSecretOptions,
 } from "./coordinator-input.js";
+
+const log = createLogger("cli:desktop");
+const searchModelStorageMessage =
+  "Your library is ready, but this Mac is too full to download its search model safely. Free up some disk space, then choose Retry search model download.";
 
 /** Native views receive verified state; credentials stay on the private bridge and scoped files. */
 export class DesktopCoordinator {
@@ -232,6 +236,11 @@ export class DesktopCoordinator {
           return assertNever(request.command);
       }
     } catch (error) {
+      // The app shows a short message; the cause stays in the bridge's private log.
+      if (!context.signal.aborted)
+        log.error(
+          `Desktop command ${request.command} failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+        );
       if (
         error instanceof DesktopFreshInstallFailure ||
         error instanceof DesktopProcessAuthorityFailure
@@ -405,7 +414,14 @@ export class DesktopCoordinator {
     await this.deps.startDaemon(this.profile, undefined, context.signal);
     if (input.mode === "home") {
       await this.waitForHome(context.signal);
-      await this.deps.searchModel(this.profile, { start: true, signal: context.signal });
+      const model = await this.deps.searchModel(this.profile, {
+        start: true,
+        signal: context.signal,
+      });
+      const state = await this.status(context.signal);
+      if (model.state === "needs-download" && model.reason === "storage" && state.phase === "error")
+        return { ...state, message: searchModelStorageMessage };
+      return state;
     }
     return this.status(context.signal);
   }

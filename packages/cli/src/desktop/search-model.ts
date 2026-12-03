@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { readDesktopInstall } from "./bootstrap.js";
-import { requestDesktopGateway } from "./gateway-access.js";
+import { DesktopGatewayRefusal, requestDesktopGateway } from "./gateway-access.js";
 import type { DesktopProfile } from "./environment.js";
 
 const overviewSchema = z.object({
@@ -31,7 +31,7 @@ const configSchema = z.object({
 export type DesktopSearchModel =
   | { state: "ready" | "user-selected" }
   | { state: "downloading"; downloadedBytes: number; totalBytes: number }
-  | { state: "needs-download" };
+  | { state: "needs-download"; reason?: "storage" };
 
 /** The selected model is immutable desktop setup policy until the owner changes it. */
 export async function desktopSearchModel(
@@ -60,10 +60,17 @@ export async function desktopSearchModel(
   if (!options.start) return { state: "needs-download" };
   // The gateway owns capacity admission, verified download and indexer activation.
   // A failed job remains an explicit retry, rather than an automatic download loop.
-  await dependencies.request(profile, "/admin/models/install", {
-    method: "POST",
-    body: { id: install.embedder },
-    signal: options.signal,
-  });
+  try {
+    await dependencies.request(profile, "/admin/models/install", {
+      method: "POST",
+      body: { id: install.embedder },
+      signal: options.signal,
+    });
+  } catch (error) {
+    // The gateway keeps disk headroom; a full disk is the owner's to resolve, not a failed setup.
+    if (error instanceof DesktopGatewayRefusal && error.status === 507)
+      return { state: "needs-download", reason: "storage" };
+    throw error;
+  }
   return { state: "downloading", downloadedBytes: 0, totalBytes: 0 };
 }
