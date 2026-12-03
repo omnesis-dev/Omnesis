@@ -34,6 +34,11 @@
  * than leaving the gateway to infer one.
  */
 
+import {
+  inventoryIsSealed,
+  inventoryWasReconciled,
+  pruneMembershipInventories,
+} from "./MembershipInventoryRepository.js";
 import { randomUUID } from "node:crypto";
 import { createLogger } from "@omnesis/core";
 import {
@@ -48,6 +53,7 @@ import {
 } from "../../absence/import-window.js";
 import { getWipeEpoch, resetAllMemberCursors } from "./SyncStateRepository.js";
 import { listDisputedExternalIds, recordDeletionClaims } from "./ReplicaDeletionClaimRepository.js";
+import { snapshotParamsMatch, type SnapshotParamsBinding } from "../../absence/snapshot-binding.js";
 import type { Db } from "../types.js";
 
 const log = createLogger("gateway").child("absence");
@@ -98,6 +104,8 @@ export function observationSpacingMs(policy: SnapshotAbsencePolicy): number {
 
 /** Where a snapshot applies, and what the page carrying it is about to store. */
 export interface SnapshotAbsenceScope {
+  snapshotParamsBinding?: SnapshotParamsBinding;
+  inventory?: { id: string; generation: string };
   /** Independently certified partitions in a mixed snapshot. */
   allHistoryPartitions?: readonly string[];
   /** The completed inventory includes membership outside the content import window. */
@@ -151,6 +159,8 @@ export interface AbsenceMark {
  * handle; `applySnapshotAbsencePlan` is the writer half.
  */
 export interface SnapshotAbsencePlan {
+  snapshotParamsBinding?: SnapshotParamsBinding;
+  inventory?: { id: string; generation: string };
   importWindow?: AbsenceImportWindow;
   providerId: string;
   sourceId: string;
@@ -244,11 +254,32 @@ export function computeSnapshotAbsencePlan(
   const streamId = opts.streamId ?? "";
   const now = opts.now ?? Date.now();
   const arriving = opts.arrivingExternalIds;
+  if (!snapshotParamsMatch(db, sourceId, opts.snapshotParamsBinding))
+    return {
+      providerId,
+      sourceId,
+      streamId,
+      ...absenceScope(db, providerId, sourceId, streamId),
+      snapshotParamsBinding: opts.snapshotParamsBinding,
+      mark: [],
+      clearDocumentIds: [],
+      clearCount: 0,
+      invalidateGeneration: false,
+      absentCount: 0,
+      deferredCount: 0,
+      missingCount: 0,
+      storedCount: 0,
+      snapshotCount: 0,
+      observedAt: now,
+      observedBy: opts.observedBy ?? "",
+    };
   const importWindow = opts.importPolicy
     ? resolveAbsenceImportWindow(db, sourceId, opts.importPolicy, opts.observedBy)
     : undefined;
   const certifiedPartitions = new Set(opts.allHistoryPartitions ?? []);
-  const protectedIds = readImportProtectedIds(db, importWindow);
+  const protectedIds = opts.inventory
+    ? new Set<string>()
+    : readImportProtectedIds(db, importWindow);
   const { generation, revision } = absenceScope(db, providerId, sourceId, streamId);
   const presentSet = new Set(presentExternalIds);
   // Scoped to the claimed partitions when the snapshot is a claim, and to the
@@ -256,8 +287,35 @@ export function computeSnapshotAbsencePlan(
   // ask different questions, and a source with one backing store must not pay
   // for a column it never names.
   const claimed = opts.claimedPartitions;
-  const rows =
-    claimed === undefined
+  if (
+    opts.inventory &&
+    !inventoryIsSealed(db, sourceId, opts.inventory.id, opts.inventory.generation)
+  )
+    throw new Error("Membership inventory is missing or superseded");
+  const rows = opts.inventory
+    ? db
+        .prepare<
+          [string, number, string, string, string],
+          {
+            id: string;
+            external_id: string;
+            partition_key: string;
+            inventory_member: string | null;
+            source_created_at: string;
+            document_type: string | null;
+            prior_id: string | null;
+            prior_at: number | null;
+            prior_coverage: "all-history" | null;
+          }
+        >(
+          `SELECT d.id,d.external_id,d.partition_key,d.source_created_at,(SELECT json_extract(t.metadata, '$.documentType') FROM documents t INDEXED BY idx_documents_id_document_type WHERE t.id=d.id) AS document_type,m.external_id AS inventory_member,a.document_id AS prior_id,a.last_absent_at AS prior_at,a.membership_coverage AS prior_coverage
+       FROM documents d INDEXED BY idx_documents_provider_source_stream
+       LEFT JOIN membership_inventory_items m ON m.stage_id=? AND m.external_id=d.external_id
+       LEFT JOIN document_absences a ON a.document_id=d.id AND a.generation=?
+       WHERE d.provider_id=? AND d.source_id=? AND d.stream_id=? ORDER BY d.id`,
+        )
+        .iterate(opts.inventory.id, generation, providerId, sourceId, streamId)
+    : claimed === undefined
       ? db
           .prepare<
             [string, string, string],
@@ -278,13 +336,14 @@ export function computeSnapshotAbsencePlan(
             .all(providerId, sourceId, streamId, ...claimed);
 
   const pending = new Map<string, AbsenceRow>();
-  for (const row of db
-    .prepare<[string, string, string, number], AbsenceRow>(
-      "SELECT document_id, last_absent_at, membership_coverage FROM document_absences INDEXED BY idx_document_absences_scope WHERE provider_id = ? AND source_id = ? AND stream_id = ? AND generation = ?",
-    )
-    .all(providerId, sourceId, streamId, generation)) {
-    pending.set(row.document_id, row);
-  }
+  if (!opts.inventory)
+    for (const row of db
+      .prepare<[string, string, string, number], AbsenceRow>(
+        "SELECT document_id, last_absent_at, membership_coverage FROM document_absences INDEXED BY idx_document_absences_scope WHERE provider_id = ? AND source_id = ? AND stream_id = ? AND generation = ?",
+      )
+      .all(providerId, sourceId, streamId, generation)) {
+      pending.set(row.document_id, row);
+    }
 
   const spacingMs = observationSpacingMs(policy);
   const freshMarks: AbsenceMark[] = [];
@@ -293,28 +352,42 @@ export function computeSnapshotAbsencePlan(
   let clearCount = 0;
   const stored = new Set<string>();
   let absentCount = 0;
+  let storedCount = 0,
+    eligibleCount = 0;
+  const markLimit = Math.min(policy.maxMarksPerSnapshot, ABSENCE_WRITER_CHUNK);
 
   for (const row of rows) {
-    stored.add(row.external_id);
+    storedCount++;
+    if (!opts.inventory) stored.add(row.external_id);
+    const isPresent =
+      presentSet.has(row.external_id) ||
+      ("inventory_member" in row && row.inventory_member !== null);
     const certifiedSnapshot =
       opts.membershipCoverage === "all-history" || certifiedPartitions.has(row.partition_key);
-    const prior = pending.get(row.id);
-    if (
-      !certifiedSnapshot &&
-      !presentSet.has(row.external_id) &&
-      prior?.membership_coverage === "all-history"
-    )
-      continue;
+    const prior: AbsenceRow | undefined =
+      "prior_id" in row
+        ? row.prior_id === null
+          ? undefined
+          : {
+              document_id: row.prior_id,
+              last_absent_at: row.prior_at!,
+              membership_coverage: row.prior_coverage,
+            }
+        : pending.get(row.id);
+    if (!certifiedSnapshot && !isPresent && prior?.membership_coverage === "all-history") continue;
+    const importProtectedRow =
+      "source_created_at" in row
+        ? protectedByImportWindow(importWindow, row.source_created_at, row.document_type)
+        : protectedIds.has(row.id);
     const membershipCoverage =
-      certifiedSnapshot &&
-      (protectedIds.has(row.id) || prior?.membership_coverage === "all-history")
+      certifiedSnapshot && (importProtectedRow || prior?.membership_coverage === "all-history")
         ? ("all-history" as const)
         : undefined;
-    const importProtected = protectedIds.has(row.id) && membershipCoverage === undefined;
-    if (presentSet.has(row.external_id) || importProtected) {
+    const importProtected = importProtectedRow && membershipCoverage === undefined;
+    if (isPresent || importProtected) {
       // Presence or an import limit revokes the deadline outright. A later
       // observable omission starts a fresh clock rather than resuming.
-      if (pending.has(row.id)) {
+      if (prior !== undefined) {
         clearCount += 1;
         if (clearDocumentIds.length < ABSENCE_WRITER_CHUNK) clearDocumentIds.push(row.id);
       }
@@ -328,17 +401,21 @@ export function computeSnapshotAbsencePlan(
     // Already corroborated within the spacing window — this snapshot adds no
     // independent evidence, so it writes nothing.
     if (lastAbsentAt === undefined) {
-      freshMarks.push({
-        documentId: row.id,
-        externalId: row.external_id,
-        ...(membershipCoverage ? { membershipCoverage } : {}),
-      });
+      eligibleCount++;
+      if (freshMarks.length < markLimit)
+        freshMarks.push({
+          documentId: row.id,
+          externalId: row.external_id,
+          ...(membershipCoverage ? { membershipCoverage } : {}),
+        });
     } else if (now - lastAbsentAt >= spacingMs) {
-      corroborations.push({
-        documentId: row.id,
-        externalId: row.external_id,
-        ...(membershipCoverage ? { membershipCoverage } : {}),
-      });
+      eligibleCount++;
+      if (corroborations.length < markLimit)
+        corroborations.push({
+          documentId: row.id,
+          externalId: row.external_id,
+          ...(membershipCoverage ? { membershipCoverage } : {}),
+        });
     }
   }
 
@@ -346,9 +423,8 @@ export function computeSnapshotAbsencePlan(
   // First observations advance across the source before already-known rows are
   // corroborated; stable document order makes that progression deterministic.
   const eligibleMarks = [...freshMarks, ...corroborations];
-  const markLimit = Math.min(policy.maxMarksPerSnapshot, ABSENCE_WRITER_CHUNK);
   const mark = eligibleMarks.slice(0, markLimit);
-  const deferredCount = Math.max(0, eligibleMarks.length - mark.length);
+  const deferredCount = Math.max(0, eligibleCount - mark.length);
 
   // The page's own documents are counted as held: the plan is computed before
   // they are written, so without this every bootstrap page would read as the
@@ -361,7 +437,16 @@ export function computeSnapshotAbsencePlan(
     if (!stored.has(externalId)) missingCount += 1;
   }
 
+  const inventoryCounts = opts.inventory
+    ? db
+        .prepare<[string, string, string, string], { total: number; missing: number }>(
+          `SELECT count(*) AS total,coalesce(sum(NOT EXISTS(SELECT 1 FROM documents d WHERE d.provider_id=? AND d.source_id=? AND d.stream_id=? AND d.external_id=m.external_id)),0) AS missing FROM membership_inventory_items m WHERE stage_id=?`,
+        )
+        .get(providerId, sourceId, streamId, opts.inventory.id)!
+    : undefined;
   return {
+    ...(opts.inventory ? { inventory: opts.inventory } : {}),
+    ...(opts.snapshotParamsBinding ? { snapshotParamsBinding: opts.snapshotParamsBinding } : {}),
     providerId,
     sourceId,
     streamId,
@@ -375,9 +460,9 @@ export function computeSnapshotAbsencePlan(
     invalidateGeneration: clearCount > ABSENCE_WRITER_CHUNK,
     absentCount,
     deferredCount,
-    missingCount,
-    storedCount: rows.length,
-    snapshotCount: presentSet.size,
+    missingCount: inventoryCounts?.missing ?? missingCount,
+    storedCount,
+    snapshotCount: inventoryCounts?.total ?? presentSet.size,
     observedAt: now,
     observedBy: opts.observedBy ?? "",
   };
@@ -524,6 +609,14 @@ export function applySnapshotAbsencePlan(
   cursorRow = "",
 ): SnapshotAbsenceApplied {
   const apply = db.transaction((): SnapshotAbsenceApplied => {
+    if (!snapshotParamsMatch(db, plan.sourceId, plan.snapshotParamsBinding))
+      return { marked: 0, cleared: 0 };
+    pruneMembershipInventories(db);
+    if (
+      plan.inventory &&
+      !inventoryIsSealed(db, plan.sourceId, plan.inventory.id, plan.inventory.generation)
+    )
+      return { marked: 0, cleared: 0 };
     // A wipe between the diff and here replaced the source's corpus, so the
     // plan describes documents that no longer stand for anything. A re-bootstrap
     // re-derives the same document ids, so the foreign-key guard below would not
@@ -536,6 +629,12 @@ export function applySnapshotAbsencePlan(
     }
     if (plan.importWindow && !importWindowIsCurrent(db, plan.importWindow))
       return { marked: 0, cleared: 0 };
+    if (plan.inventory) {
+      if (inventoryWasReconciled(db, plan.inventory.id)) return { marked: 0, cleared: 0 };
+      db.prepare("UPDATE membership_inventory_stages SET reconciled=1 WHERE id=?").run(
+        plan.inventory.id,
+      );
+    }
     const currentScope = absenceScope(db, plan.providerId, plan.sourceId, plan.streamId);
     if (plan.observationId !== undefined) {
       const received = db

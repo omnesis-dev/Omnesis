@@ -86,3 +86,19 @@ describe("SyncLeaseRegistry", () => {
     expect(lease.holderOf("apple-notes:local")).toBeNull();
   });
 });
+
+test("grant generation survives renewal and changes after release or handover", () => {
+  const { lease, tick } = registry();
+  lease.claim(SOURCE, A);
+  const first = lease.generationOf(SOURCE);
+  lease.renew(SOURCE, A);
+  lease.claim(SOURCE, A);
+  expect(lease.generationOf(SOURCE)).toBe(first);
+  lease.release(SOURCE, A);
+  lease.claim(SOURCE, A);
+  expect(lease.generationOf(SOURCE)).not.toBe(first);
+  const second = lease.generationOf(SOURCE);
+  tick(180000);
+  lease.claim(SOURCE, B);
+  expect(lease.generationOf(SOURCE)).not.toBe(second);
+});

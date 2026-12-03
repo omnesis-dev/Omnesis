@@ -1531,3 +1531,5 @@ export {
   type TailscaleJoinPolicy,
   type TailscaleJoinRequest,
 } from "./tailscale-embed-wire.js";
+
+export { sourceParamsFingerprint } from "./source-params-fingerprint.js";

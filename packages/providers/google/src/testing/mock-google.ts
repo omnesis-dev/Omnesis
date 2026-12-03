@@ -126,6 +126,10 @@ export function createGmailSource(
     /** Paces the source's requests; unpaced unless a test is about pacing. */
     quota?: QuotaPacer;
     indexDrafts?: boolean;
+    now?: () => number;
+    checkExistingExternalIds?: (ids: readonly string[]) => Promise<readonly string[]>;
+    importPolicy?: import("@omnesis/source-sdk").SourceHost["importPolicy"];
+    checkExistingDocumentVersions?: import("@omnesis/source-sdk").SourceHost["checkExistingDocumentVersions"];
   },
 ): GmailSource {
   const accountId = opts?.accountId ?? "test@example.com";
@@ -135,6 +139,10 @@ export function createGmailSource(
     extractAttachment: opts?.extractAttachment,
     quota: opts?.quota ?? QuotaPacer.unlimited(),
     indexDrafts: opts?.indexDrafts,
+    now: opts?.now,
+    checkExistingExternalIds: opts?.checkExistingExternalIds,
+    importPolicy: opts?.importPolicy,
+    checkExistingDocumentVersions: opts?.checkExistingDocumentVersions,
   });
   Object.defineProperty(source, "gmail", {
     value: mockGmail,

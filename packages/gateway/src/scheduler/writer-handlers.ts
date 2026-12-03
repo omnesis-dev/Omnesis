@@ -2,6 +2,11 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import {
+  membershipInventoryContext,
+  pruneMembershipInventories,
+  type InventoryScope,
+} from "../data/repositories/MembershipInventoryRepository.js";
+import {
   type SyncIssue,
   type SyncIssueAssessment,
   DeviceId,
@@ -933,6 +938,9 @@ export const writerHandlers = {
     sourceId: string,
     externalId: string,
   ) => completeDocumentRetention(db, providerId, sourceId, externalId),
+  "db.membershipInventoryContext": (db: Db, args: InventoryScope) =>
+    db.transaction(() => membershipInventoryContext(db, args))(),
+  "db.pruneMembershipInventories": (db: Db) => pruneMembershipInventories(db),
   "db.applySnapshotAbsencePlan": (
     db: Db,
     plan: SnapshotAbsencePlan,

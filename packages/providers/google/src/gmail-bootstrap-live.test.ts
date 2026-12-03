@@ -156,7 +156,7 @@ describe("Gmail live mail during historical bootstrap", () => {
     expect([...host.documents.keys()].sort()).toEqual([...box.older, "new-1"].sort());
     expect(host.state).toMatchObject({ phase: "incremental", historyId: "101" });
     expect(host.state.bootstrapLive).toBeUndefined();
-    expect(host.checkpoint).toMatchObject({ v: 1, m: 1 });
+    expect(host.checkpoint).toMatchObject({ v: 1, m: 2 });
     expect((await host.page()).documents).toEqual([]);
   });
 
@@ -515,7 +515,12 @@ describe("Gmail drafts alongside live bootstrap", () => {
       ),
     ).toBe(true);
     expect(host.state.drafts).toEqual(known);
-    expect(box.gmail.users.drafts.get).not.toHaveBeenCalled();
+    // The legacy bookmark has no expected body hash: repair it once before
+    // using it as version admission evidence.
+    expect(box.gmail.users.drafts.get).toHaveBeenCalledTimes(1);
+    expect(box.gmail.users.drafts.get).toHaveBeenCalledWith(
+      expect.objectContaining({ format: "full" }),
+    );
     box.gmail.users.drafts.list.mockResolvedValue({ data: { drafts: [] } });
     expect((await host.page()).deletedExternalIds).toContain("gmail-draft:draft-1");
     expect(host.state.drafts).toBeUndefined();
@@ -565,18 +570,18 @@ describe("Gmail drafts alongside live bootstrap", () => {
     expect(box.gmail.users.drafts.list).toHaveBeenCalledTimes(2);
   });
 
-  test("a message becoming a draft is superseded on live and historical pages", async () => {
+  test("a message becoming a draft retains its raw copy until canonical admission", async () => {
     const box = mailbox();
     const host = collector(box);
     await host.page();
     box.label("old-0", ["DRAFT"]);
     box.label("old-3", ["DRAFT"]);
     const live = await host.page();
-    expect(live.deletedExternalIds.sort()).toEqual(["old-0", "old-3"]);
+    expect(live.deletedExternalIds).toEqual([]);
     const historical = await host.page();
-    expect(historical.deletedExternalIds).toContain("old-3");
+    expect(historical.deletedExternalIds).not.toContain("old-3");
     await host.finish();
-    expect(host.documents.has("old-0")).toBe(false);
+    expect(host.documents.has("old-0")).toBe(true);
     expect(host.documents.has("old-3")).toBe(false);
   });
 });

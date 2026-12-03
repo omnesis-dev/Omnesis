@@ -592,9 +592,38 @@ export default defineSource({
           on every cycle strands them silently.
         </p>
         <p>
+          Large whole-source inventories can opt in with
+          <code>SourceInstance.supportsMembershipInventory: true</code>. After the gateway
+          positively negotiates support, <code>SyncOptions.membershipInventory</code> supplies a
+          source-scoped generation and checkpoint. Return bounded
+          <code>inventoryPage</code> additions and removals, at most 500 IDs each, under a fresh
+          enumeration UUID and consecutive sequence numbers. Keep only pagination checkpoints in the
+          source cursor. Seal only after the entire raw inventory and its change bridge complete
+          across all history, on a terminal source page; a date-filtered listing cannot certify this
+          membership. Never combine a staged page with flat snapshots or partition claims. The
+          durable page journal commits each append with its cursor, then reconciles a sealed
+          inventory before acknowledging it. Replaying a seal never counts as a fresh observation.
+          This form supports exclusive and handoff sources. An older gateway supplies no negotiated
+          context: ordinary content sync continues without staged absence authority. A missing stage
+          restarts only metadata enumeration, never content history.
+        </p>
+        <p>
           Every source that emits a snapshot, of documents or of analytics rows, also has an entry
           in <code>packages/source-sdk/src/snapshot-emitters.json</code> stating how it guarantees
           the snapshot is complete; a contract test fails the build without one.
+        </p>
+        <p>
+          When an upgrade changes document identity, complete raw metadata does not establish
+          complete representation: retain a legacy copy until its canonical replacement is durably
+          admitted. Confirm its expected source content hash, not just ID existence or an emitted
+          checkpoint. Failed reads or import-age filtering must not let tombstones or snapshot
+          omissions erase the last retained copy. The collector captures the factory parameters and
+          effective import policy for snapshots and explicit deletions. A refused stale-deletion
+          page keeps its content checkpoint for retry after the source reloads. Retirement decisions
+          use the captured <code>host.importPolicy</code> with <code>host.now()</code> instead of a
+          cached cutoff: null <code>maxAge</code> means unlimited, while absent metadata means an
+          older or unknown host. Missing policy or version-check support cannot supply negative
+          proof.
         </p>
         <p>
           Repeated I/O failures never become evidence of deletion. Preserve known IDs under an

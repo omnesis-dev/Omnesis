@@ -3,6 +3,7 @@
 
 import {
   ensureAnalyticsPageReceipts,
+  readAnalyticsPageReceipt,
   type AnalyticsPageReceipt,
 } from "./analytics/page-receipt-store.js";
 
@@ -198,7 +199,15 @@ export class AnalyticsDb {
     return this.tables.pageRowKeys(page);
   }
 
+  async committedPageReceipt(sourceId: string, streamId: string, receipt: AnalyticsPageReceipt) {
+    return this.pool.withConn(({ conn }) =>
+      readAnalyticsPageReceipt(conn, sourceId, streamId, receipt),
+    );
+  }
+
   async ingestPage(input: {
+    snapshotParamsValid?: () => boolean;
+    negativeParamsValid?: () => boolean;
     receipt?: AnalyticsPageReceipt;
     tableName: string;
     records: Record<string, unknown>[];
@@ -218,9 +227,22 @@ export class AnalyticsDb {
     replica?: AnalyticsReplicaHooks;
     /** The member whose snapshot `presentIds` is, recorded on the absences it marks. */
     observedBy?: string;
-  }): Promise<{ ingested: number; deleted: number; absence?: AnalyticsAbsenceOutcome }> {
-    const { presentIds, presentKeys, absencePolicy, observationId, observedBy, ...dataInput } =
-      input;
+  }): Promise<{
+    ingested: number;
+    deleted: number;
+    absence?: AnalyticsAbsenceOutcome;
+    rejected?: true;
+    reason?: "parameters";
+  }> {
+    const {
+      presentIds,
+      presentKeys,
+      absencePolicy,
+      observationId,
+      observedBy,
+      snapshotParamsValid,
+      ...dataInput
+    } = input;
     const hasDataWork =
       dataInput.receipt !== undefined ||
       dataInput.schema !== undefined ||
@@ -236,9 +258,11 @@ export class AnalyticsDb {
       ? await this.noticingProjectionMoves(this.tables.ingestPage({ ...dataInput, watchCapture }))
       : { ingested: 0, deleted: 0, streamRekeyed: false };
     const { streamRekeyed, ...result } = dataResult;
+    if (result.rejected) return result;
     const absence =
       (presentIds !== undefined || presentKeys !== undefined) && absencePolicy !== undefined
         ? await this.tables.reconcileSnapshot({
+            snapshotParamsValid,
             tableName: input.tableName,
             sourceId: input.sourceId,
             deleteKeyColumn: input.deleteKeyColumn,

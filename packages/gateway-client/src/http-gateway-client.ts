@@ -16,6 +16,7 @@ import {
   toErrorMessage,
 } from "@omnesis/core";
 import { SyncError } from "@omnesis/types";
+import { isMembershipInventoryContext } from "@omnesis/source-sdk";
 import { DEFAULT_OCR_REQUEST_TIMEOUT_SECONDS, type OmnesisConfig } from "@omnesis/config";
 import {
   DEFAULT_MAX_BACKPRESSURE_WAITS,
@@ -30,6 +31,8 @@ import type {
   AnalyticsPageIngest,
   AccountDescriptor,
   GatewayClient,
+  MembershipInventoryContext,
+  MembershipInventoryPage,
   SourceWatermark,
   InitialSourceInventory,
   SyncCursor,
@@ -50,6 +53,7 @@ import type {
   SnapshotClaim,
   DocumentCountResponse,
   DocumentExistsResponse,
+  DocumentVersionExpectation,
   DeleteAllResponse,
   DocumentIdsResponse,
   DbSizeResponse,
@@ -761,12 +765,14 @@ export class HttpGatewayClient implements GatewayClient {
     sourceId: SourceId,
     presentExternalIds: string[],
     membershipCoverage?: "all-history",
+    snapshotParamsFingerprint?: string,
   ): Promise<number> {
     const data = await this.reconcileSnapshotResponse(
       providerId,
       sourceId,
       presentExternalIds,
       membershipCoverage,
+      snapshotParamsFingerprint,
     );
     return data.deleted;
   }
@@ -776,12 +782,14 @@ export class HttpGatewayClient implements GatewayClient {
     sourceId: SourceId,
     presentExternalIds: string[],
     membershipCoverage?: "all-history",
+    snapshotParamsFingerprint?: string,
   ): Promise<SnapshotAbsenceOutcome | undefined> {
     const data = await this.reconcileSnapshotResponse(
       providerId,
       sourceId,
       presentExternalIds,
       membershipCoverage,
+      snapshotParamsFingerprint,
     );
     return data.absence;
   }
@@ -791,6 +799,7 @@ export class HttpGatewayClient implements GatewayClient {
     sourceId: SourceId,
     presentExternalIds: string[],
     membershipCoverage?: "all-history",
+    snapshotParamsFingerprint?: string,
   ): Promise<ReconcileResponse> {
     const context = this.sourceWriteEpoch.getStore();
     const writeEpoch = context?.sourceId === sourceId ? context.writeEpoch : undefined;
@@ -805,6 +814,7 @@ export class HttpGatewayClient implements GatewayClient {
         sourceId,
         presentExternalIds,
         membershipCoverage,
+        snapshotParamsFingerprint,
         writeEpoch,
         observationId,
       }),
@@ -933,6 +943,43 @@ export class HttpGatewayClient implements GatewayClient {
       method: "POST",
       body: JSON.stringify(meta),
     });
+  }
+
+  async getMembershipInventory(
+    sourceId: SourceId,
+    writeEpoch: number,
+    paramsFingerprint: string,
+  ): Promise<MembershipInventoryContext | undefined> {
+    try {
+      const response: unknown = await this.request(
+        `/sync-state/${encodeURIComponent(sourceId)}/membership-inventory?writeEpoch=${writeEpoch}&paramsFingerprint=${encodeURIComponent(paramsFingerprint)}`,
+      );
+      if (!isMembershipInventoryContext(response)) {
+        throw new Error("Gateway returned an invalid membership inventory checkpoint");
+      }
+      return response;
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("Gateway error 404:"))
+        return undefined;
+      throw error;
+    }
+  }
+
+  async reconcileMembershipInventory(
+    sourceId: SourceId,
+    page: { id: string; pendingPageId: string; writeEpoch: number },
+  ): Promise<{
+    completed: true;
+    absence?: SnapshotAbsenceOutcome;
+    membershipInventory: MembershipInventoryContext;
+  }> {
+    return this.request(
+      `/sync-state/${encodeURIComponent(sourceId)}/membership-inventory/reconcile`,
+      {
+        method: "POST",
+        body: JSON.stringify(page),
+      },
+    );
   }
 
   async getPendingStructuredPage(sourceId: SourceId): Promise<PendingStructuredPage | null> {
@@ -1155,6 +1202,8 @@ export class HttpGatewayClient implements GatewayClient {
   }
 
   async upsertWithCursor(args: {
+    inventoryPage?: MembershipInventoryPage;
+    snapshotParamsFingerprint?: string;
     initialInventory?: InitialSourceInventory;
     pendingPageId?: string;
     providerId: ProviderId;
@@ -1230,6 +1279,43 @@ export class HttpGatewayClient implements GatewayClient {
       body: JSON.stringify({ providerId, sourceId, externalIds }),
     })) as DocumentExistsResponse;
     return data.existingIds;
+  }
+
+  async checkExistingDocumentVersions(
+    providerId: ProviderId,
+    sourceId: SourceId,
+    expectedContentHashes: readonly DocumentVersionExpectation[],
+  ): Promise<string[] | undefined> {
+    if (expectedContentHashes.length > 500)
+      throw new RangeError("Version checks accept at most 500 identifiers");
+    if (expectedContentHashes.length === 0) return [];
+    const versions = new Map<string, string>();
+    for (const { externalId, contentHash } of expectedContentHashes) {
+      if (versions.has(externalId) && versions.get(externalId) !== contentHash)
+        throw new TypeError("Conflicting expected document versions");
+      versions.set(externalId, contentHash);
+    }
+    try {
+      const data = (await this.request("/documents/exists", {
+        method: "POST",
+        body: JSON.stringify({
+          providerId,
+          sourceId,
+          externalIds: [...versions.keys()],
+          expectedContentHashes: [...versions].map(([externalId, contentHash]) => ({
+            externalId,
+            contentHash,
+          })),
+        }),
+      })) as DocumentExistsResponse;
+      if (!Array.isArray(data.matchingIds) || data.matchingIds.some((id) => typeof id !== "string"))
+        return undefined;
+      return [...new Set(data.matchingIds.filter((id) => versions.has(id)))];
+    } catch (error) {
+      if (error instanceof GatewayResponseError && /^Gateway error (400|404):/.test(error.message))
+        return undefined;
+      throw error;
+    }
   }
 
   async deleteAllBySource(sourceId: SourceId): Promise<number> {
@@ -1310,6 +1396,7 @@ export class HttpGatewayClient implements GatewayClient {
         presentIds: page.presentIds,
         writeEpoch: page.writeEpoch ?? inheritedWriteEpoch,
         observationId: page.observationId,
+        snapshotParamsFingerprint: page.snapshotParamsFingerprint,
       }),
     })) as IngestAnalyticsResponse;
   }

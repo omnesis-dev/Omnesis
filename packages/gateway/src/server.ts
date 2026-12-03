@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { captureAbsenceImportPolicy } from "./absence/import-window.js";
 import { Hono, type MiddlewareHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { matchedRoutes } from "hono/route";
@@ -1144,6 +1145,12 @@ export function createServer(
               minFreeBytes: (opts?.minFreeDiskMb ?? 0) * 1024 * 1024,
               assertStorageCanGrow: opts?.assertStorageCanGrow,
             },
+        db,
+        () =>
+          captureAbsenceImportPolicy(
+            opts?.configStore?.get() ?? opts?.config ?? {},
+            opts?.configStore?.captureRevisionFence(),
+          ),
       )
     : null;
   const statusCache = new StatusCache(db, opts?.analyticsDb, opts?.readPorts);

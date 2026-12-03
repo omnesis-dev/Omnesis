@@ -48,9 +48,11 @@
  * member — detach, wipe, reset, the status counts — covers both at once.
  */
 
+import { removeMembershipInventory } from "./MembershipInventoryRepository.js";
 import { pendingPageOmissionsCodec } from "../json-columns.js";
 import { randomUUID } from "node:crypto";
 import { importWindowIsCurrent, type AbsenceImportWindow } from "../../absence/import-window.js";
+import { snapshotParamsMatch, type SnapshotParamsBinding } from "../../absence/snapshot-binding.js";
 import type { Db } from "../types.js";
 
 export type ReplicaClaimRole = "deleted" | "restored";
@@ -238,6 +240,7 @@ export function readRestorerSnapshotScope(
 
 /** What a member's full snapshot said about the items it keeps alive. */
 export interface RestorerSnapshot {
+  snapshotParamsBinding?: SnapshotParamsBinding;
   /** Stable completed-attempt identity; changing coverage never creates another observation. */
   observationId?: string;
   /** Receipt stream for snapshots without a document projection scope. */
@@ -332,6 +335,7 @@ export function recordRestorerOmissions(
   policy: RestorerOmissionPolicy,
   now: number,
 ): string[] {
+  if (!snapshotParamsMatch(db, sourceId, snapshot.snapshotParamsBinding)) return [];
   if (snapshot.importWindow) {
     if (!snapshot.scope || !importWindowIsCurrent(db, snapshot.importWindow)) return [];
     if (snapshot.scope.providerId !== namespace || snapshot.scope.sourceId !== sourceId) return [];
@@ -640,6 +644,7 @@ export function clearRestoredClaims(
  * unique across providers, so the source alone keys these statements.
  */
 export function clearClaimsForDevice(db: Db, sourceId: string, deviceId: string): void {
+  removeMembershipInventory(db, sourceId, deviceId);
   db.prepare("DELETE FROM replica_snapshot_observations WHERE source_id = ? AND device_id = ?").run(
     sourceId,
     deviceId,
@@ -662,6 +667,7 @@ export function clearClaimsForDevice(db: Db, sourceId: string, deviceId: string)
 }
 
 export function clearClaimsForSource(db: Db, sourceId: string): void {
+  removeMembershipInventory(db, sourceId);
   db.prepare("DELETE FROM replica_snapshot_observations WHERE source_id = ?").run(sourceId);
   db.prepare("DELETE FROM replica_deletion_claims WHERE source_id = ?").run(sourceId);
 }

@@ -157,6 +157,7 @@ export function mountAnalyticsRoutes(
         deletedIds?: string[];
         deletedKeys?: Record<string, unknown>[];
         deleteKeyColumn?: string;
+        snapshotParamsFingerprint?: string;
         presentIds?: string[];
         presentKeys?: Record<string, unknown>[];
         writeEpoch?: number;
@@ -277,7 +278,7 @@ export function mountAnalyticsRoutes(
                 ...replica,
               };
         const result = await analyticsService.ingest(
-          ingestBody,
+          { ...ingestBody, snapshotDeviceId: auth.deviceId ?? "" },
           () => {
             if (body.writeOrdinal !== undefined && !body.pendingPageId)
               throw new BadRequestError("A write ordinal requires its pending page identity");

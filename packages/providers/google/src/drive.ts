@@ -30,12 +30,15 @@ import {
 } from "./constants.js";
 import { googleApiStatus, mapGoogleApiError } from "./api-error.js";
 import { readGoogleDownload } from "./download-response.js";
+import { appendDriveMembership } from "./drive-membership-inventory.js";
+import { googleMembershipBudget, type GoogleMembershipBudget } from "./google-membership-budget.js";
+import type { DriveMembershipCursor } from "./drive-membership-inventory.js";
 import type {
   AttachmentExtractionConfig,
   AttachmentExtractFn,
   ExtractionResult,
 } from "@omnesis/core";
-import type { SyncCursor, SyncResult } from "@omnesis/source-sdk";
+import type { SyncCursor, SyncResult, SyncOptions } from "@omnesis/source-sdk";
 import type { DocumentInput, PersonMention } from "@omnesis/types";
 
 const log = createLogger("source:google-drive");
@@ -65,6 +68,13 @@ export interface DriveSyncCursor extends SyncCursor {
   unordered?: true;
   /** Start page token for changes.list during incremental sync */
   startPageToken?: string;
+  /** Optional bounded metadata checkpoints; legacy content cursors remain valid. */
+  membership?: DriveMembershipCursor;
+  membershipCheckedAt?: string;
+  membershipCompletedId?: string;
+  membershipRetryAt?: number;
+  membershipRetrySetAt?: number;
+  membershipFailures?: number;
 }
 
 export function isDriveSyncCursor(v: unknown): v is DriveSyncCursor {
@@ -183,6 +193,7 @@ function friendlyTypeName(mimeType: string): string {
 export interface GoogleDriveSourceOptions {
   attachmentConfig?: AttachmentExtractionConfig;
   extractAttachment?: AttachmentExtractFn;
+  now?: () => number;
 }
 
 /**
@@ -197,6 +208,8 @@ export class GoogleDriveSource {
   private dataCutoff?: Date;
   private attachmentConfig: AttachmentExtractionConfig;
   private extractAttachment?: AttachmentExtractFn;
+  private readonly now: () => number;
+  private membershipRun?: { id: string; budget: GoogleMembershipBudget };
 
   constructor(
     auth: OAuth2Client,
@@ -209,13 +222,15 @@ export class GoogleDriveSource {
     this.providerId = ProviderId(accountId ? `google:${accountId}` : "google");
     this.attachmentConfig = opts?.attachmentConfig ?? resolveAttachmentConfig();
     this.extractAttachment = opts?.extractAttachment;
+    this.now = opts?.now ?? Date.now;
     if (dataCutoff) {
       this.dataCutoff = new Date(dataCutoff);
       log.info(`Data cutoff: ${dataCutoff}`);
     }
   }
 
-  async sync(cursor: SyncCursor | null): Promise<SyncResult> {
+  async sync(cursor: SyncCursor | null, options?: SyncOptions): Promise<SyncResult> {
+    const inventoryBudget = this.inventoryBudget(options);
     const state = validateDriveSyncCursor(cursor) ?? {
       phase: "bootstrap",
     };
@@ -226,18 +241,117 @@ export class GoogleDriveSource {
     // failure above all — reaching the collector as kind `unknown` with a
     // message that names neither the API nor the request.
     try {
+      let result: SyncResult;
       if (state.phase === "bootstrap" || !state.startPageToken) {
         log.debug("Running bootstrap sync", { pageToken: state.pageToken });
-        return await this.bootstrapSync(state);
+        result = await this.bootstrapSync(state);
+      } else {
+        log.debug("Running incremental sync", {
+          startPageToken: state.startPageToken,
+        });
+        result = await this.incrementalSync(state);
       }
-
-      log.debug("Running incremental sync", {
-        startPageToken: state.startPageToken,
+      // Older gateways negotiate no inventory context and retain the exact
+      // ordinary content path, including its small legacy cursor.
+      if (!options?.membershipInventory) return result;
+      // Compute at each dispatch: pinning and listing consume different parts
+      // of the remaining host window. Short configured runs still make progress.
+      const requestOptions = () => ({
+        signal: options.signal,
+        timeout: inventoryBudget
+          ? Math.max(
+              1,
+              Math.min(
+                30_000,
+                inventoryBudget.deadline - this.now() - inventoryBudget.commitReserveMs,
+              ),
+            )
+          : 30_000,
+        retry: false,
       });
-      return await this.incrementalSync(state);
+      return await appendDriveMembership(
+        state,
+        result,
+        options,
+        {
+          pinChanges: async () =>
+            (
+              await this.drive.changes.getStartPageToken(
+                { supportsAllDrives: true },
+                requestOptions(),
+              )
+            ).data.startPageToken,
+          listFiles: async (pageToken) => {
+            const { data } = await this.drive.files.list(
+              {
+                q: "trashed=false",
+                pageSize: GOOGLE_PAGE_SIZE,
+                pageToken,
+                fields: "nextPageToken,incompleteSearch,files(id)",
+                spaces: "drive",
+                corpora: "user",
+                includeItemsFromAllDrives: true,
+                supportsAllDrives: true,
+              },
+              requestOptions(),
+            );
+            return {
+              ids: (data.files ?? []).map((file) => file.id),
+              nextPageToken: data.nextPageToken,
+              incompleteSearch: data.incompleteSearch,
+            };
+          },
+          listChanges: async (pageToken) => {
+            const { data } = await this.drive.changes.list(
+              {
+                pageToken,
+                pageSize: GOOGLE_PAGE_SIZE,
+                fields: "nextPageToken,newStartPageToken,changes(fileId,removed,file(id,trashed))",
+                spaces: "drive",
+                includeRemoved: true,
+                includeItemsFromAllDrives: true,
+                supportsAllDrives: true,
+              },
+              requestOptions(),
+            );
+            return {
+              changes: (data.changes ?? []).map((change) => ({
+                id: change.fileId,
+                present: this.membershipChangePresent(change),
+              })),
+              nextPageToken: data.nextPageToken,
+              newStartPageToken: data.newStartPageToken,
+            };
+          },
+        },
+        this.now(),
+        inventoryBudget,
+      );
     } catch (error: unknown) {
       throw mapGoogleApiError(error);
     }
+  }
+
+  private inventoryBudget(options?: SyncOptions): GoogleMembershipBudget | undefined {
+    const run = options?.membershipInventory ? options.run : undefined;
+    if (run?.deadline === undefined || !Number.isFinite(run.deadline)) return undefined;
+    if (this.membershipRun?.id !== run.id) {
+      this.membershipRun = {
+        id: run.id,
+        budget: googleMembershipBudget(run.deadline, this.now),
+      };
+    }
+    return this.membershipRun.budget;
+  }
+
+  private membershipChangePresent(change: drive_v3.Schema$Change): boolean {
+    if (
+      (change.removed != null && typeof change.removed !== "boolean") ||
+      (change.file?.trashed != null && typeof change.file.trashed !== "boolean")
+    ) {
+      throw new Error("Malformed Drive membership change flags");
+    }
+    return !change.removed && !change.file?.trashed;
   }
 
   private async bootstrapSync(state: DriveSyncCursor): Promise<SyncResult> {
