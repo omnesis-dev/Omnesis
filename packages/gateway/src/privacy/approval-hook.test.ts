@@ -5,6 +5,7 @@ import { createHash, createHmac, generateKeyPairSync, sign } from "node:crypto";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { inspectWindowsPrivatePathSync } from "@omnesis/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ApprovalHookService,
@@ -323,7 +324,11 @@ describe("approval hook", () => {
     const stored = await readFile(path, "utf8");
     expect(stored).not.toContain(h.configured.bearerToken);
     expect(h.configured.bearerToken).toHaveLength(43);
-    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    if (process.platform === "win32") {
+      expect(inspectWindowsPrivatePathSync(path, "file").private).toBe(true);
+    } else {
+      expect((await stat(path)).mode & 0o777).toBe(0o600);
+    }
     expect(h.service.settings()).not.toHaveProperty("tokenHash");
     const restarted = new ApprovalHookService({ configDir: h.configDir, adapters: [] });
     await restarted.load();
