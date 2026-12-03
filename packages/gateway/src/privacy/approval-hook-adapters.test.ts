@@ -112,6 +112,8 @@ describe("approval hook domain adapters", () => {
         candidateAnswer: "Tuesday afternoon.",
         candidateCitations: [],
         candidateDigest: digestCandidate("Tuesday afternoon."),
+        releaseStatus: "released",
+        reductions: [],
         expiresAt: 5_000,
       },
     });

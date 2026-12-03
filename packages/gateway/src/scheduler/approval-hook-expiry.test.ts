@@ -64,6 +64,8 @@ describe("hook decision expiry at writer execution", () => {
           candidateAnswer: "Fictional held answer.",
           candidateDigest: digestCandidate("Fictional held answer."),
           candidateCitations: [],
+          releaseStatus: "released",
+          reductions: [],
           expiresAt: 5_000,
         },
       });

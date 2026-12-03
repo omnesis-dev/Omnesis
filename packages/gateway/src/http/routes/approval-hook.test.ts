@@ -29,7 +29,7 @@ describe("approval hook HTTP boundary", () => {
   let service: ApprovalHookService;
   let events: ApprovalHookEvent[];
   let pending: ApprovalHookPending;
-  let decided: ReturnType<typeof vi.fn>;
+  let decided: ReturnType<typeof vi.fn<() => void>>;
   let signingKey: KeyObject;
   let publicKeyPem: string;
 
@@ -98,7 +98,7 @@ describe("approval hook HTTP boundary", () => {
       });
       await next();
     });
-    decided = vi.fn();
+    decided = vi.fn<() => void>();
     mountApprovalHookRoutes(strictRoute(app), { service, onDecided: decided });
   });
 
