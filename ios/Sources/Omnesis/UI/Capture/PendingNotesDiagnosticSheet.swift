@@ -134,6 +134,7 @@ private struct PendingNoteDiagnosticRow: View {
                     .font(.footnote.weight(.medium))
             }
         }
+        .buttonStyle(.borderless)
         .padding(.vertical, Theme.Spacing.xs)
         .task { audioURL = await loadAudio() }
     }
