@@ -2005,15 +2005,19 @@ describe("GmailSource", () => {
       expect(result.documents[0].metadata.extra?.attachments).toBeUndefined();
     });
 
-    test.each([
-      { status: 500, kind: "transient", reason: undefined },
-      { status: 503, kind: "transient", reason: undefined },
-      { status: 429, kind: "rate-limit", reason: undefined },
-      { status: 403, kind: "rate-limit", reason: "userRateLimitExceeded" },
-      { status: 401, kind: "auth", reason: undefined },
-    ])(
-      "a $status attachment response retains the checkpoint until recovery",
-      async ({ status, kind, reason }) => {
+    test.each(
+      ["backfill", "live-history", "incremental"].flatMap((lane) =>
+        [
+          { status: 500, kind: "transient", reason: undefined },
+          { status: 503, kind: "transient", reason: undefined },
+          { status: 429, kind: "rate-limit", reason: undefined },
+          { status: 403, kind: "rate-limit", reason: "userRateLimitExceeded" },
+          { status: 401, kind: "auth", reason: undefined },
+        ].map((failure) => ({ ...failure, lane })),
+      ),
+    )(
+      "a $status attachment response retains the $lane checkpoint until recovery",
+      async ({ status, kind, reason, lane }) => {
         const active = createGmailSource(gmail, {
           attachmentConfig: {
             enabled: true,
@@ -2027,6 +2031,14 @@ describe("GmailSource", () => {
         gmail.users.messages.get = vi.fn(async () => ({
           data: makeMessageWithAttachments("msg-1"),
         }));
+        if (lane !== "backfill") {
+          gmail.users.history.list = vi.fn(async () => ({
+            data: {
+              historyId: "history-2",
+              history: [{ id: "history-2", messagesAdded: [{ message: { id: "msg-1" } }] }],
+            },
+          }));
+        }
         const failure = Object.assign(new Error("Synthetic download refusal"), {
           code: status,
           errors: reason ? [{ reason }] : [],
@@ -2039,27 +2051,56 @@ describe("GmailSource", () => {
             data: { data: Buffer.from("Recovered attachment").toString("base64url") },
           });
         const cursor = {
-          phase: "bootstrap",
-          pageToken: "saved-page",
+          phase: lane === "incremental" ? "incremental" : "bootstrap",
           historyId: "saved-history",
-          bootstrapHistoryId: "saved-history",
-          bootstrapStartedAt: "2024-01-02T00:00:00Z",
+          ...(lane === "incremental"
+            ? {}
+            : {
+                pageToken: "saved-page",
+                bootstrapHistoryId: "saved-history",
+                bootstrapStartedAt: "2024-01-02T00:00:00Z",
+              }),
         };
         const before = structuredClone(cursor);
-        await expect(active.sync(cursor)).rejects.toMatchObject({
+        let retryCursor: unknown = cursor;
+        if (lane === "backfill") {
+          // An installed historical walk first adopts the independent live-history
+          // lane, then resumes this saved listing on the next page.
+          const livePage = await active.sync(cursor);
+          expect(cursor).toEqual(before);
+          expect(livePage.cursor).toMatchObject({
+            phase: "bootstrap",
+            pageToken: "saved-page",
+            bootstrapHistoryId: "saved-history",
+            bootstrapLive: { next: "backfill" },
+          });
+          expect(gmail.users.messages.attachments.get).not.toHaveBeenCalled();
+          retryCursor = livePage.cursor;
+        }
+        const beforeFailure = structuredClone(retryCursor);
+        await expect(active.sync(retryCursor)).rejects.toMatchObject({
           kind,
           ...(kind === "rate-limit" ? { retryAfterMs: 3000 } : {}),
           ...(kind === "auth" ? { scope: "connection" } : {}),
         });
         expect(cursor).toEqual(before);
-        const recovered = await active.sync(cursor);
+        expect(retryCursor).toEqual(beforeFailure);
+        const recovered = await active.sync(retryCursor);
         expect(
           recovered.documents.some((document) => document.metadata.documentType === "attachment"),
         ).toBe(true);
-        expect(recovered.cursor).toMatchObject({
-          phase: "incremental",
-          historyId: "saved-history",
-        });
+        expect(recovered.cursor).toMatchObject(
+          lane === "live-history"
+            ? {
+                phase: "bootstrap",
+                pageToken: "saved-page",
+                bootstrapLive: { history: { historyId: "history-2" }, next: "backfill" },
+              }
+            : {
+                phase: "incremental",
+                historyId: "history-2",
+              },
+        );
       },
     );
 
