@@ -3359,24 +3359,90 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           new one for a day so the host can switch over. Because you typed the address, it may be a
           private or Tailscale one, and plain HTTP is accepted when the address is not public; an
           agent's own webhook stays public and HTTPS only. <strong>Send test</strong> posts one
-          signed test firing and says whether the host accepted it. A firing goes to the keeping
-          agent's own webhooks when it has any, otherwise to the connection's hook, otherwise to
-          you. A hook suspended after a day of failed deliveries resumes when you save it again.
-          While Watches is off in Omnesis Lab, nothing is sent to the hook and it cannot be set or
-          tested; a hook set before still shows under the agent host, so you can remove it.
+          signed test firing and says whether the host accepted it. A firing goes to the watch's own
+          hook when it has one (see <a href="#watch-hooks">Delivering a watch to a URL</a>),
+          otherwise to the keeping agent's own webhooks when it has any, otherwise to the
+          connection's hook, otherwise to you. A hook suspended after a day of failed deliveries
+          resumes when you save it again. While Watches is off in Omnesis Lab, nothing is sent to
+          the hook and it cannot be set or tested; a hook set before still shows under the agent
+          host, so you can remove it.
         </p>
         <p>
-          Each watch names its route: the webhook its firings go to, the connection's hook, or none.
-          A watch's page shows the route and its latest firings, each one sending, delivered (a
-          webhook accepted it), handled (the agent asked Omnesis about it), not delivered (every try
-          failed) or with nowhere to go. <strong>Send test</strong> on that page, like the agent's
-          own <code>test_watch_route</code>, posts a signed test event marked
+          Each watch names its route: its own hook, the webhook its firings go to, the connection's
+          hook, or none. A watch's page shows the route and its latest firings, each one sending,
+          delivered (a webhook accepted it), handled (the agent asked Omnesis about it), not
+          delivered (every try failed) or with nowhere to go. <strong>Send test</strong> on that
+          page, like the agent's own <code>test_watch_route</code>, posts a signed test event marked
           <code>test: true</code>
           through the route and reports what each webhook answered; tests of one watch are at least
           ten seconds apart. Omnesis notifies you once about a watch that starts with nowhere to go,
           and once about each firing that had no route, could not be delivered, or that no agent
           asked about within 30 minutes. The notification says only that a watch needs a look, never
           what it saw.
+        </p>
+        <h3 id="watch-hooks">Delivering a watch to a URL</h3>
+        <p>
+          A watch an agent keeps over MCP can also have a hook of its own, which takes its firings
+          before any other route. On the watch's page, under <strong>Delivery</strong>, choose
+          <strong>Deliver to a URL</strong> and one of two formats: a signed webhook, or a Claude
+          scheduled task. A watch has at most one hook; <strong>Remove</strong> returns its firings
+          to the routes above, and removing the watch removes its hook within a minute.
+        </p>
+        <p>
+          A <strong>signed webhook</strong> is an address you type. Each firing is a POST of the
+          same <code>omnesis.watch.fired</code> event an agent's webhook receives, signed with the
+          Standard Webhooks scheme. Because you typed the address, it may be a private or Tailscale
+          one, and plain HTTP is accepted when the address is not public. Omnesis makes the signing
+          secret, a <code>whsec_</code> value, and shows it once, when the hook is saved;
+          <strong>New secret</strong> replaces it, and the previous secret keeps signing beside the
+          new one for a day.
+        </p>
+        <p>
+          To check a delivery, the receiver takes the base64 after <code>whsec_</code> as the key,
+          computes HMAC-SHA256 over <code>webhook-id</code>, a full stop,
+          <code>webhook-timestamp</code>, a full stop and the raw request body, and compares the
+          base64 result with each <code>v1,</code> value in the space-separated
+          <code>webhook-signature</code> header. It should also refuse a timestamp more than a few
+          minutes old. The Standard Webhooks libraries do all of this.
+        </p>
+        <p>
+          A <strong>Claude scheduled task</strong> is fired through its API trigger. In Claude, add
+          an API trigger to the task and copy its address, which has the form
+          <code>https://api.anthropic.com/v1/claude_code/routines/trig_…/fire</code>, and its token.
+          Paste both on the watch's page; only that exact form of address is accepted, and the token
+          is never shown again once saved. Give the task the Omnesis connector, and choose the
+          <strong>connection that may ask Omnesis about each firing</strong>: by default the watch's
+          own, or another connection you have, such as the one the task uses. Each firing sends the
+          task a message that names the watch, its label and purpose, and the firing's id, and asks
+          it to call <code>ask_omnesis</code> with that <code>firingId</code>. Nothing the watch saw
+          is in the message; the answer is reviewed and recorded like any other answer about a
+          firing, and only that connection may ask about the watch's firings beside the watch's own.
+        </p>
+        <p>
+          An agent may name a Claude task itself, with <code>deliverTo</code> in
+          <code>create_watch</code>. Such a watch always waits for your approval, whatever the
+          access level's watch setting: the approval names the task by its trigger id, never its
+          token, and approving the watch confirms the task with the connection you chose there. A
+          watch approved from a phone keeps its task waiting until you confirm it on the watch's
+          page; until then the task receives nothing.
+        </p>
+        <p>
+          <strong>Send test</strong> under the hook sends one test at once and says whether it was
+          accepted, even to a suspended hook. A signed hook receives an event marked
+          <code>test: true</code>; a task receives a message that says it is a test and names no
+          firing. Tests of one watch are at least ten seconds apart.
+        </p>
+        <p>
+          A signed hook is tried up to eight times over about a day, waiting longer after each
+          failure and honouring a <code>Retry-After</code> within bounds, and a firing it accepts
+          with a 2xx status counts as handled. A task is tried again only when Anthropic answers
+          <code>429</code> or when the request never left the gateway, because any other failure may
+          already have started it; otherwise Omnesis gives up on that firing and tells you. A task's
+          firing counts as handled once the allowed connection asks about it. An answer of
+          <code>410</code> or <code>413</code> ends a delivery at once. A hook that has failed for a
+          whole day is suspended and Omnesis notifies you once; saving it again resumes it. While
+          Watches is off in Omnesis Lab, nothing is sent to a watch's hook and it cannot be set,
+          confirmed or tested.
         </p>
         <p>
           The gateway speaks both the published extension

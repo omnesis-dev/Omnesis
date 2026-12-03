@@ -465,6 +465,31 @@ describe("subscription privacy surfaces", () => {
     expect(nodes.some((node) => node.tag === "button" && node.text === "Approve watch")).toBe(true);
   });
 
+  test("shows a Claude task the agent supplied by its trigger id and offers the connection that may ask", () => {
+    const nodes = expandToHostNodes(SubscriptionApprovalDetail({
+      approval: {
+        ...SUBSCRIPTION_APPROVAL,
+        deliverTo: {
+          kind: "claude_task",
+          watchId: "watch-example",
+          triggerId: "trig_example01",
+          awaitingOwner: true,
+          askGrantId: null,
+        },
+      },
+      busy: null,
+      error: null,
+      onApprove: vi.fn(),
+      onDeny: vi.fn(),
+      askConnections: [{ grantId: "grant-research", name: "Research assistant" }],
+      onAskGrantId: vi.fn(),
+    }));
+    const text = nodes.map((node) => node.text).join(" ").replace(/\s+/g, " ");
+    expect(text).toContain("trig_example01");
+    expect(text).toContain("Research assistant");
+    expect(nodes.some((node) => node.tag === "button" && node.text === "Approve watch and task")).toBe(true);
+  });
+
   test("renders the live measurement under the interpreted condition", () => {
     const DAY_MS = 24 * 60 * 60 * 1000;
     const nodes = expandToHostNodes(SubscriptionApprovalDetail({

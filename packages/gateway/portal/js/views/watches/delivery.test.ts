@@ -15,6 +15,18 @@ import {
 } from "./delivery.js";
 
 describe("a watch's route", () => {
+  test("names the watch's own hook first, by format", () => {
+    expect(
+      watchRouteText({ kind: "watch_hook", format: "signed", host: "hooks.example.com", suspended: false }),
+    ).toBe("Firings go to this watch's webhook at hooks.example.com, before any other route.");
+    expect(
+      watchRouteText({ kind: "watch_hook", format: "claude_task", host: "api.anthropic.com", suspended: false }),
+    ).toBe("Firings go to this watch's Claude task, before any other route.");
+    expect(
+      watchRouteText({ kind: "watch_hook", format: "signed", host: "hooks.example.com", suspended: true }),
+    ).toContain("save it again below");
+  });
+
   test("names the webhook's host, and says when it is suspended", () => {
     expect(watchRouteText({ kind: "webhook", host: "hooks.example.com", suspended: false })).toBe(
       "Firings go to the webhook at hooks.example.com.",

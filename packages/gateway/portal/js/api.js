@@ -1210,6 +1210,38 @@ export const removeConnectionHook = (connectionId) =>
 export const testConnectionHook = (connectionId) =>
   request("POST", `/admin/access/connections/${encodeURIComponent(connectionId)}/hook/test`);
 
+const watchHookPath = (watchId, suffix = "") =>
+  `/admin/watch/watches/${encodeURIComponent(watchId)}/hook${suffix}`;
+
+/**
+ * A watch's own hook and the connections that may be allowed to ask about a
+ * Claude task's firings: `{ hook, askConnections }`, `hook` null when unset.
+ */
+export const getWatchHook = (watchId) => request("GET", watchHookPath(watchId), { cache: "no-store" });
+
+/**
+ * Set a watch's hook: `{ format: "signed", url }` or
+ * `{ format: "claude_task", url, token, askGrantId? }`. A new signed hook's
+ * answer carries its signing secret, the only time it is shown; a task's token
+ * is never sent back.
+ */
+export const setWatchHook = (watchId, body) => request("PUT", watchHookPath(watchId), { body });
+
+/** A new signing secret for a watch's signed hook, shown once; the old one signs for a day more. */
+export const rotateWatchHookSecret = (watchId) => request("POST", watchHookPath(watchId, "/rotate"));
+
+/** Confirm the Claude task an agent supplied, naming the connection that may ask about its firings. */
+export const confirmWatchHook = (watchId, askGrantId) =>
+  request("POST", watchHookPath(watchId, "/confirm"), {
+    body: askGrantId ? { askGrantId } : {},
+  });
+
+/** Remove a watch's hook. */
+export const removeWatchHook = (watchId) => request("DELETE", watchHookPath(watchId));
+
+/** Send one test through a watch's hook and say whether it was accepted. */
+export const testWatchHook = (watchId) => request("POST", watchHookPath(watchId, "/test"));
+
 /** Clear a person's default, so a host agent no grant names gets nothing again. */
 export const clearHostAgentDefault = (connectionId, person) =>
   request("DELETE", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-agent-default`, {

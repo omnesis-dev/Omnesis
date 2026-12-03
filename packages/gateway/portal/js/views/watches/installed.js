@@ -515,6 +515,8 @@ export function InstalledWatchDetail({
   routeTesting = false,
   routeTest = null,
   routeTestError = null,
+  // Re-read the watch once its own hook changes, so the route line follows.
+  onHookChanged = () => {},
 }) {
   const request = installedWatchRequest(watch);
   const pushDelivery = installedWatchDelivery(watch);
@@ -646,7 +648,9 @@ export function InstalledWatchDetail({
           </section>`}
     </div>
     <${WatchDeliverySection}
+      watchId=${watch.id}
       delivery=${watch.delivery ?? null}
+      onHookChanged=${onHookChanged}
       onTest=${onTestRoute}
       testing=${routeTesting}
       test=${routeTest}
@@ -858,8 +862,13 @@ export function InstalledWatchRoute({ watch }) {
     } finally {
       if (mounted.current) setRouteTesting(false);
     }
-    // The test may have resumed a suspended webhook or found it gone. A failed
-    // re-read leaves the page as it was; it says nothing about the test.
+    // The test may have resumed a suspended webhook or found it gone.
+    await rereadWatch();
+  }
+
+  // Re-reads the watch so its route line is current. A failed re-read leaves
+  // the page as it was.
+  async function rereadWatch() {
     try {
       const refreshed = await getWatchV2Watch(watchId);
       if (mounted.current && refreshed?.watch) setCurrentWatch(refreshed.watch);
@@ -994,6 +1003,7 @@ export function InstalledWatchRoute({ watch }) {
       routeTesting=${routeTesting}
       routeTest=${routeTest}
       routeTestError=${routeTestError}
+      onHookChanged=${rereadWatch}
     />
     <${ConfirmModal}
       open=${confirmRevoke}

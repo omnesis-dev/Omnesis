@@ -11,8 +11,10 @@ import { useEffect, useRef, useState } from "preact/hooks";
 
 import {
   approveSubscriptionApproval,
+  confirmWatchHook,
   denySubscriptionApproval,
   getSubscriptionApproval,
+  getWatchHook,
 } from "../../api.js";
 import { Loading } from "../../components/loading.js";
 import { navigate } from "../../lib/router.js";
@@ -61,6 +63,39 @@ export async function resolveSubscriptionApprovalRequest(approvalId, action) {
   throw actionError;
 }
 
+/** The Claude task an agent supplied with the watch, or null. */
+export function approvalClaudeTask(approval) {
+  const destination = approval?.deliverTo;
+  return destination?.kind === "claude_task" && typeof destination.triggerId === "string" ? destination : null;
+}
+
+/**
+ * Where the watch delivers, when its agent named a Claude task: the task's
+ * trigger id (never its token) and, while the owner still has to confirm it,
+ * the connection allowed to ask Omnesis about each firing.
+ */
+export function ApprovalDestination({ task, askConnections = [], askGrantId = "", onAskGrantId = null, busy = false }) {
+  if (!task) return null;
+  return html`<section class="watch-approval-destination" aria-label="Delivers to">
+    <h2>Delivers to a Claude scheduled task</h2>
+    <p>
+      The agent asks for each firing to fire the Claude task <code>${task.triggerId}</code>. The task is
+      told the watch and firing ids only, and asks Omnesis about the firing through one connection.
+    </p>
+    ${task.awaitingOwner && onAskGrantId
+      ? html`<label class="watch-hook-field">
+          <span>Connection that may ask Omnesis about each firing</span>
+          <select value=${askGrantId} disabled=${busy} onChange=${(event) => onAskGrantId(event.currentTarget.value)}>
+            <option value="">This watch's connection</option>
+            ${askConnections.map((choice) => html`<option key=${choice.grantId} value=${choice.grantId}>${choice.name}</option>`)}
+          </select>
+        </label>`
+      : html`<p class="watch-hook-facts">
+          ${task.awaitingOwner ? "Not confirmed yet: it receives nothing until you confirm it on the watch." : "Confirmed."}
+        </p>`}
+  </section>`;
+}
+
 export function SubscriptionApprovalList({ approvals }) {
   if (approvals.length === 0) return null;
   return html`<ul class="privacy-approval-list privacy-subscription-approval-list">
@@ -89,12 +124,22 @@ export function SubscriptionApprovalList({ approvals }) {
  * telling an Answer exchange gets — with the decision on its last card while
  * it waits, and the record's identifiers under it.
  */
-export function SubscriptionApprovalDetail({ approval, busy, error, onApprove, onDeny }) {
+export function SubscriptionApprovalDetail({
+  approval,
+  busy,
+  error,
+  onApprove,
+  onDeny,
+  askConnections = [],
+  askGrantId = "",
+  onAskGrantId = null,
+}) {
   const pending = approval.status === "pending";
+  const task = approvalClaudeTask(approval);
   const actions = pending
     ? html`<div class="privacy-approval-actions" role="group" aria-label="Approval actions">
         <button type="button" class="btn-primary" disabled=${!!busy} onClick=${onApprove}>
-          ${busy === "approve" ? "Approving…" : "Approve watch"}
+          ${busy === "approve" ? "Approving…" : task?.awaitingOwner ? "Approve watch and task" : "Approve watch"}
         </button>
         <button type="button" class="privacy-deny-button" disabled=${!!busy} onClick=${onDeny}>
           ${busy === "deny" ? "Declining…" : "Don’t allow"}
@@ -110,6 +155,13 @@ export function SubscriptionApprovalDetail({ approval, busy, error, onApprove, o
         <p>${watchReviewAgentName(approval)} ${pending ? "wants" : "asked for"} a watch on your private index.</p>
       </div>
     </header>
+    <${ApprovalDestination}
+      task=${task}
+      askConnections=${askConnections}
+      askGrantId=${askGrantId}
+      onAskGrantId=${pending ? onAskGrantId : null}
+      busy=${!!busy}
+    />
     <${WatchReviewSpine} approval=${approval} actions=${actions} error=${error} />
     <dl class="privacy-meta-grid watch-review-facts">
       <div><dt>Workflow handle</dt><dd><code>${shortId(approval.workflowHandle)}</code></dd></div>
@@ -154,6 +206,8 @@ export function SubscriptionApprovalRoute({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
+  const [askConnections, setAskConnections] = useState([]);
+  const [askGrantId, setAskGrantId] = useState("");
   const generation = useRef(0);
 
   useEffect(() => {
@@ -166,6 +220,15 @@ export function SubscriptionApprovalRoute({
         const detail = subscriptionApprovalDocument(payload);
         if (!detail) throw new Error("Watch request response was incomplete.");
         setApproval(detail);
+        const task = approvalClaudeTask(detail);
+        if (detail.status === "pending" && task?.awaitingOwner) {
+          // The choices only; a failed read leaves the watch's own connection.
+          getWatchHook(task.watchId)
+            .then((hook) => {
+              if (generation.current === current) setAskConnections(hook?.askConnections ?? []);
+            })
+            .catch(() => {});
+        }
       })
       .catch((err) => {
         if (generation.current === current) setError(errorMessage(err));
@@ -186,6 +249,20 @@ export function SubscriptionApprovalRoute({
     try {
       const resolvedApproval = await resolveSubscriptionApprovalRequest(approvalId, action);
       if (generation.current !== current) return;
+      // Approving the watch confirms the task the agent supplied with it, with
+      // the connection the owner chose to ask about its firings.
+      const task = approvalClaudeTask(approval);
+      if (action === "approve" && resolvedApproval.status === "approved" && task?.awaitingOwner) {
+        try {
+          await confirmWatchHook(task.watchId, askGrantId);
+        } catch (err) {
+          if (generation.current !== current) return;
+          setApproval(resolvedApproval);
+          setError(`The watch is approved, but its Claude task is not confirmed (${errorMessage(err)}). Confirm it on the watch's page.`);
+          return;
+        }
+        if (generation.current !== current) return;
+      }
       const next = pathAfterResolve(resolvedApproval);
       if (next) navigate(next);
       else setApproval(resolvedApproval);
@@ -209,6 +286,9 @@ export function SubscriptionApprovalRoute({
           error=${error}
           onApprove=${() => resolve("approve")}
           onDeny=${() => resolve("deny")}
+          askConnections=${askConnections}
+          askGrantId=${askGrantId}
+          onAskGrantId=${setAskGrantId}
         />`
       : null}
     ${!loading && !approval && error

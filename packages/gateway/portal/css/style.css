@@ -20948,6 +20948,60 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
 }
 .watch-delivery-firings li:first-child { border-top: none; }
 
+/* A watch's own hook, "Deliver to a URL", inside its Delivery section. */
+.watch-hook {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 14px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-light);
+  border-bottom: 1px solid var(--border-light);
+  font-size: 13px;
+}
+.watch-hook-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.watch-hook-head h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.watch-hook-kind { color: var(--text-secondary); font-size: 12px; }
+.watch-hook-url { overflow-wrap: anywhere; min-width: 0; }
+.watch-hook-note,
+.watch-hook-facts { margin: 0; color: var(--text-secondary); font-size: 12.5px; }
+.watch-hook-form { display: grid; gap: 10px; max-width: 560px; }
+.watch-hook-formats { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; border: none; }
+.watch-hook-formats legend { padding: 0; margin-bottom: 4px; color: var(--text-secondary); font-size: 12px; }
+.watch-hook-formats label { display: inline-flex; align-items: center; gap: 6px; }
+.watch-hook-field { display: grid; gap: 4px; color: var(--text-secondary); font-size: 12px; }
+.watch-hook-field input,
+.watch-hook-field select {
+  min-width: 0;
+  padding: 6px 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+}
+.watch-hook-field input:focus,
+.watch-hook-field select:focus { outline: none; border-color: var(--accent); }
+.watch-hook-field input:focus-visible,
+.watch-hook-field select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.watch-hook-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.watch-hook-secret { display: grid; gap: 8px; justify-items: start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-secondary); }
+.watch-hook-secret p { margin: 0; }
+.watch-hook-secret .copy-block { justify-self: stretch; }
+.watch-approval-destination {
+  display: grid;
+  gap: 8px;
+  max-width: 640px;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-secondary);
+  font-size: 13px;
+}
+.watch-approval-destination h2 { margin: 0; font-size: 14px; }
+.watch-approval-destination p { margin: 0; }
+
 /* A watch review: the record's identifiers sit under the spine, clear of the
    last card. */
 .watch-review-facts {

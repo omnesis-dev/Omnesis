@@ -4,7 +4,8 @@
 /**
  * Where a connected app's watch sends its firings, and what became of the
  * latest ones: sent, received, handled by an agent, or given up on. The owner
- * can send a test through the route from here.
+ * can send a test through the route from here, and give the watch a hook of
+ * its own that takes its firings before any other route.
  *
  * Only a watch a connected app keeps has this section; the gateway sends
  * `delivery: null` for every other watch.
@@ -15,9 +16,16 @@ import { html } from "htm/preact";
 import { navigate } from "../../lib/router.js";
 import { subscriptionFiringHref } from "./vocabulary.js";
 import { formatPrivacyDate } from "../shared/privacy-vocabulary.js";
+import { WatchHookPanel } from "./watch-hook.js";
 
 /** One sentence naming where a watch's firings go. */
 export function watchRouteText(route) {
+  if (route?.kind === "watch_hook") {
+    const name = route.format === "claude_task" ? "this watch's Claude task" : `this watch's webhook at ${route.host}`;
+    return route.suspended
+      ? `Firings go to ${name}. It is suspended after a day of failed deliveries, until you save it again below.`
+      : `Firings go to ${name}, before any other route.`;
+  }
   if (route?.kind === "webhook") {
     return route.suspended
       ? `Firings go to the webhook at ${route.host}. It is suspended after a day of failed deliveries, until the app subscribes again.`
@@ -102,10 +110,20 @@ function openInPlace(event, href) {
   navigate(href);
 }
 
-export function WatchDeliverySection({ delivery, onTest = null, testing = false, test = null, testError = null }) {
+export function WatchDeliverySection({
+  watchId = null,
+  delivery,
+  onTest = null,
+  testing = false,
+  test = null,
+  testError = null,
+  onHookChanged = () => {},
+}) {
   if (!delivery) return null;
   const summary = routeTestSummary(test);
   const firings = delivery.firings ?? [];
+  // A watch's own hook has its Send test in its panel below, which also tries
+  // a suspended hook.
   const canTest = onTest && (delivery.route?.kind === "webhook" || delivery.route?.kind === "hook");
   return html`<section class="privacy-section watch-delivery">
     <header class="privacy-section-head"><h2>Delivery</h2></header>
@@ -121,6 +139,7 @@ export function WatchDeliverySection({ delivery, onTest = null, testing = false,
           ${testError ? html`<span class="privacy-item-status error" role="alert">${testError}</span>` : null}
         </div>`
       : null}
+    ${watchId ? html`<${WatchHookPanel} watchId=${watchId} onChanged=${onHookChanged} />` : null}
     ${firings.length > 0
       ? html`<ul class="watch-delivery-firings">
           ${firings.map((firing) => {
