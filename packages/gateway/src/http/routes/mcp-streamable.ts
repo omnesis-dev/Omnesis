@@ -55,8 +55,22 @@ import {
   EVENTS_ERROR,
   TEST_FIRING_PREFIX,
   requestEventsDialect,
+  requestReceivesDeliveryTickets,
   type EventsDialect,
 } from "../../mcp/events/protocol.js";
+import {
+  registerEventStreamHandler,
+  type EventStreamScope,
+  type EventStreamTiming,
+  type EventStreamWriter,
+} from "../../mcp/events/stream.js";
+import {
+  eventTicketUnrevoked,
+  findEventTicket,
+  TICKET_PREFIX,
+} from "../../mcp/events/stream-store.js";
+import { connectionGrantLive } from "../../subscriptions/connection-owner.js";
+import { hostWatchAgentOfColumns, watchKeeperLive } from "../../subscriptions/host-watch-agent.js";
 import {
   McpWatchToolError,
   registerWatchMcpTools,
@@ -142,10 +156,12 @@ export interface McpStreamableRoutesDeps {
 }
 
 export interface McpEventsRouteDeps {
-  /** A reader handle for polls; never written through. */
+  /** A reader handle for push streams; never written through. */
   db: Db;
-  writer: McpEventsWriter;
+  writer: McpEventsWriter & EventStreamWriter;
   transport: WebhookTransport;
+  /** How often a push stream looks at the log; the defaults unless a test names less. */
+  streamTiming?: EventStreamTiming;
   /** Whether connection watches are switched on (the Watches Lab feature). */
   isEnabled(): boolean;
   /** Admission for webhook verification challenges, by caller and destination host. */
@@ -156,7 +172,13 @@ export function mountMcpStreamableRoutes(
   app: RouteApp,
   deps: McpStreamableRoutesDeps,
 ): McpHttpRuntime {
-  const handler = createUnifiedHandler(deps);
+  // Every push stream ends when the routes close, so a stopping gateway
+  // does not wait on clients that hold one open.
+  const shutdown = new AbortController();
+  const handler = createUnifiedHandler(deps, shutdown.signal);
+  const ticketHandler = deps.mcpEvents
+    ? createTicketStreamHandler(deps, deps.mcpEvents, shutdown.signal)
+    : null;
   const noStore: MiddlewareHandler<AppEnv> = async (c, next) => {
     try {
       await next();
@@ -174,6 +196,10 @@ export function mountMcpStreamableRoutes(
   };
   const requireOAuthPrincipal: MiddlewareHandler<AppEnv> = async (c, next) => {
     const auth = c.get("auth") as AuthContext | undefined;
+    // A delivery ticket is checked by the handler that serves it.
+    if (ticketBearer(c.req.header("Authorization")) !== null && c.req.method === "POST") {
+      return next();
+    }
     if (auth?.authMethod !== "principal-oauth") {
       return oauthChallenge(
         c,
@@ -234,6 +260,32 @@ export function mountMcpStreamableRoutes(
     rejectSessionState,
     limitBody,
     async (c) => {
+      const ticketToken = ticketBearer(c.req.header("Authorization"));
+      if (ticketToken !== null) {
+        const events = deps.mcpEvents;
+        if (!events || !ticketHandler) {
+          return c.json({ error: "This gateway offers no push streams." }, 404);
+        }
+        const ticket = findEventTicket(events.db, ticketToken);
+        if (!ticket || ticket.revoked) {
+          return c.json(
+            { error: "This delivery ticket is not valid.", code: "invalid_ticket" },
+            401,
+          );
+        }
+        if (!events.isEnabled()) {
+          return c.json({ error: "Watches are off on this gateway.", code: "watches_off" }, 403);
+        }
+        const response = await ticketHandler.fetch(c.req.raw, {
+          authInfo: {
+            token: ticket.id,
+            clientId: ticket.principalId,
+            scopes: ["omnesis:events-ticket"],
+            extra: { ticketId: ticket.id },
+          },
+        });
+        return privateResponse(response);
+      }
       const auth = c.get("auth") as PrincipalOAuthAuthContext;
       const host: HostCallAuthority = deps.hostCalls
         ? await deps.hostCalls.authorize({
@@ -254,8 +306,16 @@ export function mountMcpStreamableRoutes(
         );
       }
       const eventsDialect = await declaredEventsDialectOf(c.req.raw);
+      const deliveryTickets = requestReceivesDeliveryTickets(c.req.header("User-Agent"));
       const response = await handler.fetch(c.req.raw, {
-        authInfo: authInfo(auth, clientIp(c), c.get("requestId"), host, eventsDialect),
+        authInfo: authInfo(
+          auth,
+          clientIp(c),
+          c.get("requestId"),
+          host,
+          eventsDialect,
+          deliveryTickets,
+        ),
       });
       return privateResponse(response);
     },
@@ -267,10 +327,107 @@ export function mountMcpStreamableRoutes(
       }),
     );
   }
-  return { close: () => handler.close() };
+  return {
+    close: async () => {
+      shutdown.abort();
+      await Promise.all([handler.close(), ticketHandler?.close()]);
+    },
+  };
 }
 
-function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
+/** The ticket a request's bearer carries, or null when it carries an OAuth token or none. */
+function ticketBearer(header: string | undefined): string | null {
+  return header?.startsWith(`Bearer ${TICKET_PREFIX}`) ? header.slice(7) : null;
+}
+
+/**
+ * Whether a push stream may still receive: Watches on, the connection and
+ * its keeper live, and for a ticket's stream, the ticket unrevoked and its
+ * watch still standing. A reader-side check, asked at open and periodically.
+ */
+function streamAllowed(
+  deps: McpStreamableRoutesDeps,
+  events: McpEventsRouteDeps,
+  scope: EventStreamScope,
+): boolean {
+  const now = Date.now();
+  if (!events.isEnabled()) return false;
+  if (!connectionGrantLive(events.db, scope.grantId, now)) return false;
+  if (!watchKeeperLive(events.db, scope.grantId, scope.agent, now)) return false;
+  if (scope.ticket === null) return true;
+  return (
+    eventTicketUnrevoked(events.db, scope.ticket.id) &&
+    deps.connectionWatches?.()?.keepsStandingWatch(scope, scope.ticket.watchId) === true
+  );
+}
+
+/**
+ * The MCP server a delivery ticket reaches: `events/stream` for the ticket's
+ * watch and nothing else — no tools, no other method, no other watch.
+ */
+function createTicketStreamHandler(
+  deps: McpStreamableRoutesDeps,
+  events: McpEventsRouteDeps,
+  shutdown: AbortSignal,
+): McpHttpHandler {
+  return createMcpHandler(
+    async ({ authInfo: auth }) => {
+      const ticketId = auth ? optionalStringExtra(auth, "ticketId") : null;
+      const ticket = ticketId
+        ? events.db
+            .prepare<
+              [string],
+              {
+                access_grant_id: string;
+                watch_id: string;
+                host_issuer: string | null;
+                host_person: string | null;
+                host_agent: string | null;
+              }
+            >(
+              `SELECT access_grant_id, watch_id, host_issuer, host_person, host_agent
+                 FROM mcp_event_tickets WHERE id = ?`,
+            )
+            .get(ticketId)
+        : undefined;
+      if (!ticketId || !ticket) throw new ForbiddenError("A delivery ticket is required.");
+      const server = new McpServer(
+        { name: "omnesis", version: GATEWAY_VERSION },
+        {
+          capabilities: eventsCapabilities(),
+          supportedProtocolVersions: [...ANSWER_MCP_SUPPORTED_VERSIONS],
+        },
+      );
+      const scope: EventStreamScope = {
+        grantId: ticket.access_grant_id,
+        agent: hostWatchAgentOfColumns(ticket),
+        ticket: { id: ticketId, watchId: ticket.watch_id },
+      };
+      registerEventStreamHandler(server, {
+        db: events.db,
+        writer: events.writer,
+        scope,
+        allowed: () => streamAllowed(deps, events, scope),
+        keepsWatch: (watchId) => watchId === ticket.watch_id,
+        shutdown,
+        ...(events.streamTiming ? { timing: events.streamTiming } : {}),
+      });
+      return server;
+    },
+    {
+      legacy: "stateless",
+      responseMode: "sse",
+      maxRequestBodySize: MCP_HTTP_BODY_LIMIT_BYTES,
+      maxSubscriptions: 0,
+      onerror: (error) => log.warn(`MCP push stream protocol error (${error.name})`),
+    },
+  );
+}
+
+function createUnifiedHandler(
+  deps: McpStreamableRoutesDeps,
+  shutdown: AbortSignal,
+): McpHttpHandler {
   const captureLimiter = notesRateLimiter();
   const directManifests = new Map<
     string,
@@ -361,6 +518,7 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
       // The capability itself is advertised to every eligible connection, so a
       // client that waits to see it before declaring its own support can.
       const eventsDialect = optionalStringExtra(auth, "eventsDialect") as EventsDialect | null;
+      const deliveryTickets = optionalStringExtra(auth, "deliveryTickets") === "true";
       const watchesEligible =
         hasWatches &&
         answerAvailable &&
@@ -760,6 +918,7 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
                   ...(input.purpose ? { purpose: input.purpose } : {}),
                   ...(input.thread ? { thread: input.thread } : {}),
                   ...(input.deliverTo ? { deliverTo: input.deliverTo } : {}),
+                  ...(deliveryTickets ? { deliveryTicket: true } : {}),
                   idempotencyKey: input.requestId,
                 }),
               (started) =>
@@ -776,6 +935,14 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
               async () => watchService.get(connectionCaller, watchId),
               () => ({ watchId }),
             ),
+          ...(deliveryTickets
+            ? {
+                // A watch the caller cannot read has no ticket; get_watch then
+                // says why.
+                ticket: (watchId: string) =>
+                  watchService.issueTicket(connectionCaller, watchId).catch(() => null),
+              }
+            : {}),
           testRoute: (watchId) =>
             watchCall(
               "test_watch_route",
@@ -796,6 +963,24 @@ function createUnifiedHandler(deps: McpStreamableRoutesDeps): McpHttpHandler {
             ),
         });
         const events = deps.mcpEvents;
+        const streamScope: EventStreamScope = {
+          grantId: connectionCaller.grantId,
+          agent: watchAgent ?? null,
+          ticket: null,
+        };
+        registerEventStreamHandler(server, {
+          db: events.db,
+          writer: events.writer,
+          scope: streamScope,
+          // A bound connection's call without its host's identity reaches no
+          // agent's firings, and none of the connection's own either.
+          allowed: () =>
+            optionalStringExtra(auth, "hostIdentity") !== "missing" &&
+            streamAllowed(deps, events, streamScope),
+          keepsWatch: (watchId) => watchService.keepsStandingWatch(streamScope, watchId),
+          shutdown,
+          ...(events.streamTiming ? { timing: events.streamTiming } : {}),
+        });
         registerMcpEventsHandlers(server, {
           dialect: eventsDialect,
           connection: {
@@ -916,6 +1101,7 @@ function authInfo(
   requestId: string,
   host: HostCallAuthority = { kind: "unbound" },
   eventsDialect: EventsDialect | null = null,
+  deliveryTickets = false,
 ): AuthInfo {
   if (auth.authMethod === "principal-oauth") {
     const identity = {
@@ -950,6 +1136,7 @@ function authInfo(
         notes: String(hasNotes),
         watches: String(hasWatches),
         ...(eventsDialect ? { eventsDialect } : {}),
+        ...(deliveryTickets ? { deliveryTickets: "true" } : {}),
         answer: String(answerAuthorization !== null),
         direct: String(directAuthorization !== null),
         ...(answerAuthorization

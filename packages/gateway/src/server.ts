@@ -42,6 +42,7 @@ import { isLoopbackIp, markRelayRequestExposure } from "./http/client-ip.js";
 
 import { labFeatureEnabled } from "./lab/store.js";
 import { createVerificationAdmission } from "./mcp/events/server.js";
+import { eventStreamTimingFromEnv } from "./mcp/events/stream.js";
 import { LabService } from "./lab/service.js";
 import { mountLabRoutes } from "./http/routes/lab.js";
 
@@ -1640,6 +1641,15 @@ export function createServer(
   mountMobilePermissionHealthRoute(app, mobilePermissionHealthService);
   const labService = new LabService(db, w, async () => {
     await agentDeps.agentService?.refreshLabFeatures();
+    // A delivery ticket does not outlive Watches: turned off, every ticket is
+    // revoked, and the streams they hold end at their next check.
+    if (!labFeatureEnabled(db, "watches")) {
+      await w.revokeMcpEventTickets({
+        scope: { kind: "all" },
+        reason: "watches_off",
+        now: Date.now(),
+      });
+    }
   });
   mountLabRoutes(app, labService);
   if (opts?.storagePressure) {
@@ -2187,6 +2197,7 @@ export function createServer(
     });
   }
   mountAgentRoutes(app, agentDeps);
+  const eventStreamTiming = eventStreamTimingFromEnv(process.env);
   const mcpHttpRuntime = mountMcpStreamableRoutes(app, {
     notesRuntime: () => getOmnesisNotesRuntime(),
     directBoundary: directMcpBoundary,
@@ -2215,6 +2226,7 @@ export function createServer(
             transport: opts.mcpEventsTransport,
             isEnabled: () => labFeatureEnabled(db, "watches"),
             admitVerification: createVerificationAdmission(),
+            ...(eventStreamTiming ? { streamTiming: eventStreamTiming } : {}),
           },
         }
       : {}),

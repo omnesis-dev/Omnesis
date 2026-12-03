@@ -8,8 +8,10 @@ import * as z from "zod/v4";
 /**
  * The wire vocabulary of the MCP Events extension as this gateway speaks it.
  *
- * Delivery is webhook only: the gateway pushes each firing to a URL the client
- * registered. A client that cannot be pushed to is offered no watches at all.
+ * Delivery is pushed, two ways: to a webhook the client registered, or down
+ * an `events/stream` response the client holds open, opened with the
+ * connection's sign-in or with a delivery ticket for one watch. A client that
+ * cannot be pushed to is offered no watches at all.
  *
  * Two dialects are live, and a client says which it speaks in the per-request
  * capabilities of the 2026-07-28 envelope. The extension as published declares
@@ -69,11 +71,33 @@ export function declaredEventsDialect(capabilities: unknown): EventsDialect | nu
  * Clients known to support MCP Events that do not declare it per request,
  * recognised by their User-Agent. ChatGPT subscribes to events but announces
  * only other extensions, so without this it would be treated as a client that
- * cannot be pushed to.
+ * cannot be pushed to. Claude Code declares no Events support of its own; its
+ * Omnesis plugin holds an `events/stream` open with the delivery tickets that
+ * `create_watch` and `get_watch` hand it, so Claude Code is given tickets.
  */
-const KNOWN_EVENTS_CLIENTS: readonly { userAgentPrefix: string; dialect: EventsDialect }[] = [
-  { userAgentPrefix: "openai-mcp/", dialect: "chatgpt" },
+const KNOWN_EVENTS_CLIENTS: readonly {
+  userAgentPrefix: string;
+  dialect: EventsDialect;
+  deliveryTickets: boolean;
+}[] = [
+  { userAgentPrefix: "openai-mcp/", dialect: "chatgpt", deliveryTickets: false },
+  { userAgentPrefix: "claude-code/", dialect: "mcp", deliveryTickets: true },
 ];
+
+function knownEventsClient(userAgent: string | undefined) {
+  const agent = userAgent?.trim().toLowerCase() ?? "";
+  return KNOWN_EVENTS_CLIENTS.find((client) => agent.startsWith(client.userAgentPrefix));
+}
+
+/**
+ * Whether a request's client receives delivery tickets in watch tool results:
+ * a known client whose plugin opens a push stream with them. A ticket for a
+ * client that never opens one would only hold its firings until the owner is
+ * told, so no other client gets one.
+ */
+export function requestReceivesDeliveryTickets(userAgent: string | undefined): boolean {
+  return knownEventsClient(userAgent)?.deliveryTickets ?? false;
+}
 
 /**
  * The Events dialect a request's client speaks: what it declares, or failing
@@ -85,10 +109,7 @@ export function requestEventsDialect(
 ): EventsDialect | null {
   const declared = declaredEventsDialect(capabilities);
   if (declared) return declared;
-  const agent = userAgent?.trim().toLowerCase() ?? "";
-  return (
-    KNOWN_EVENTS_CLIENTS.find((client) => agent.startsWith(client.userAgentPrefix))?.dialect ?? null
-  );
+  return knownEventsClient(userAgent)?.dialect ?? null;
 }
 
 /** The per-request capabilities a JSON-RPC message carries in its envelope. */
@@ -119,7 +140,7 @@ export function watchFiredEventType() {
     name: WATCH_FIRED_EVENT,
     description:
       "One of your watches fired. The payload names the watch and the firing; to learn what happened, call ask_omnesis with the firingId.",
-    delivery: ["webhook"],
+    delivery: ["webhook", "push"],
     inputSchema: {
       type: "object",
       properties: {

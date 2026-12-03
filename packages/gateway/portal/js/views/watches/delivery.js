@@ -31,6 +31,11 @@ export function watchRouteText(route) {
       ? `Firings go to the webhook at ${route.host}. It is suspended after a day of failed deliveries, until the app subscribes again.`
       : `Firings go to the webhook at ${route.host}.`;
   }
+  if (route?.kind === "stream") {
+    return route.open
+      ? "Firings go to the app's push stream, which is open now."
+      : "Firings go to the app's push stream. It is closed now, so firings wait until the app reconnects, and Omnesis tells you about one that waits 10 minutes.";
+  }
   if (route?.kind === "hook") {
     return route.suspended
       ? `Firings go to the connection's hook at ${route.host}. It is suspended after a day of failed deliveries, until you save it again in Settings → Access.`

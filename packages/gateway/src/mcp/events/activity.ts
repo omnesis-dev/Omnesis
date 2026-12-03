@@ -26,6 +26,7 @@ import { subscriptionOwnerIdForGrant } from "../../subscriptions/store-queries.j
 import type { Db } from "../../data/types.js";
 import type { McpToolInvocationSubject } from "../../access/types.js";
 import type { WatchDescription } from "../../subscriptions/connection-watches.js";
+import type { FiringFollowUpReason } from "../../subscriptions/store-firing-delivery.js";
 import type { PrivacyExternalAgentIdentity } from "@omnesis/types/privacy";
 
 /**
@@ -111,7 +112,7 @@ export type WatchAgentActivity =
       kind: "outcome";
       connection: WatchActivityConnection;
       outcome: WatchFiringOutcome;
-      reason: "no_route" | "gave_up" | "unhandled" | null;
+      reason: FiringFollowUpReason | null;
       watchId: string;
       firingId: string;
       subscriptionId: string | null;
@@ -316,7 +317,10 @@ function activityFromRow(
       connection,
       outcome: row.event_type === "firing_handled" ? "handled" : "followed_up",
       reason:
-        row.reason === "no_route" || row.reason === "gave_up" || row.reason === "unhandled"
+        row.reason === "no_route" ||
+        row.reason === "gave_up" ||
+        row.reason === "unhandled" ||
+        row.reason === "session_closed"
           ? row.reason
           : null,
       watchId: row.watch_id ?? "",

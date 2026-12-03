@@ -61,6 +61,7 @@ const FOLLOW_UP_REASONS = {
   no_route: "Nothing received it.",
   gave_up: "Omnesis could not deliver it.",
   unhandled: "No agent asked about it within 30 minutes.",
+  session_closed: "The app that receives it was away for 10 minutes.",
 };
 
 /** How a watch is named in a sentence: its label, else the agent's own condition. */

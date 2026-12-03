@@ -9,6 +9,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import type {
   ConnectionWatchStart,
   ConnectionWatchView,
+  DeliveryTicket,
   WatchRouteTest,
 } from "../subscriptions/connection-watches.js";
 
@@ -26,7 +27,7 @@ export const WATCHES_MCP_INSTRUCTIONS =
   "Use create_watch when the user wants to be told later about something that has not happened yet in their data, " +
   "such as an email, message or event arriving. Write the condition as one plain sentence about the user's data. " +
   "The watch may need the user's approval in Omnesis before it starts. " +
-  "Subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method, which registers a webhook); when a watch fires, Omnesis POSTs that event, carrying the watchId and firingId, to it. To learn what happened, " +
+  "Subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method, which registers a webhook), or hold an MCP events/stream open for it; when a watch fires, Omnesis sends that event, carrying the watchId and firingId. In Claude Code, the Omnesis plugin holds the stream for you and wakes the session with the firingId. To learn what happened, " +
   "call ask_omnesis with that firingId. Keep what to do about a firing in your own instructions: Omnesis does not store them. " +
   "When you create a watch, say in purpose why the user wants it and what you will do when it fires; the user sees it when approving. " +
   "To have a Claude scheduled task handle a watch's firings, pass deliverTo with the task's API trigger address and token; the user confirms the task when approving the watch, and each firing then fires the task with the firingId to ask about. " +
@@ -109,6 +110,7 @@ const routeSchema = z.discriminatedUnion("kind", [
     suspended: z.boolean(),
   }),
   z.object({ kind: z.literal("webhook"), host: z.string(), suspended: z.boolean() }),
+  z.object({ kind: z.literal("stream"), open: z.boolean() }),
   z.object({ kind: z.literal("hook"), host: z.string(), suspended: z.boolean() }),
   z.object({ kind: z.literal("none") }),
 ]);
@@ -156,6 +158,28 @@ const createWatchOutputSchema = watchViewSchema.partial().extend({
   requestId: z.string().optional(),
 });
 
+/** Where a tool result carries a delivery ticket: `_meta`, which plugins read and the model does not. */
+export const PLUGIN_META_KEY = "claude/plugins";
+
+/**
+ * A tool result's `_meta` carrying a delivery ticket for the Omnesis plugin,
+ * keyed by the plugin's name, with the event its stream receives.
+ */
+export function deliveryTicketMeta(ticket: DeliveryTicket): Record<string, unknown> {
+  return {
+    [PLUGIN_META_KEY]: {
+      omnesis: {
+        eventsTicket: {
+          watchId: ticket.watchId,
+          ticket: ticket.ticket,
+          cursor: ticket.cursor,
+          event: WATCH_FIRED_EVENT,
+        },
+      },
+    },
+  };
+}
+
 export interface McpWatchClient {
   create(input: {
     condition: string;
@@ -168,6 +192,11 @@ export interface McpWatchClient {
   testRoute(watchId: string): Promise<WatchRouteTest>;
   list(): Promise<ConnectionWatchView[]>;
   get(watchId: string): Promise<ConnectionWatchView>;
+  /**
+   * A fresh delivery ticket for a watch the caller keeps, or null for one
+   * that has ended; absent for a client that is given none.
+   */
+  ticket?(watchId: string): Promise<DeliveryTicket | null>;
   setPaused(watchId: string, paused: boolean): Promise<ConnectionWatchView>;
   delete(watchId: string): Promise<void>;
 }
@@ -201,6 +230,9 @@ function describe(view: ConnectionWatchView): string {
 
 /** One line per receiver a route test reached, or why it reached none. */
 function describeRouteTest(watchId: string, test: WatchRouteTest): string {
+  if (test.route.kind === "stream") {
+    return `Nothing was sent: watch ${watchId}'s firings go to a push stream, which receives firings only. ${describeWatchRoute(test.route)}`;
+  }
   if (test.results.length === 0) {
     return test.route.kind === "none"
       ? `Nothing was sent: no route receives watch ${watchId}. ${subscribeReminder(watchId)}`
@@ -252,8 +284,8 @@ const routeTestOutputSchema = z.object({
  */
 function subscribeReminder(watchId: string): string {
   return (
-    `It reaches you only through a webhook: unless one you registered already covers all your watches, ` +
-    `subscribe to the ${WATCH_FIRED_EVENT} event for watchId ${watchId} through your client's event subscription (the MCP events/subscribe method).`
+    `It reaches you only through a webhook or a push stream: unless one you hold already covers all your watches, ` +
+    `subscribe to the ${WATCH_FIRED_EVENT} event for watchId ${watchId} through your client's event subscription (the MCP events/subscribe method), or open an MCP events/stream for it.`
   );
 }
 
@@ -274,7 +306,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
         "Ask Omnesis to watch the user's incoming data for a condition and emit an omnesis.watch.fired event each time it is met. " +
         "Compiling a condition runs a model and can take a minute or more. If it is not done within about 20 seconds this returns status compiling: " +
         "call create_watch again with the same requestId and condition to collect the watch; that never starts a second compile. " +
-        "The watch may wait for the user's approval in Omnesis. To be woken when it fires, subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method).",
+        "The watch may wait for the user's approval in Omnesis. To be woken when it fires, subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method), or hold an MCP events/stream open for it.",
       inputSchema: createWatchInputSchema,
       outputSchema: createWatchOutputSchema,
       annotations: writeAnnotations,
@@ -319,6 +351,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
             },
           ],
           structuredContent: started.watch,
+          ...(started.ticket ? { _meta: deliveryTicketMeta(started.ticket) } : {}),
         };
       } catch (error) {
         return failure(error);
@@ -358,10 +391,13 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
     },
     async ({ watchId: id }) => {
       try {
+        // The ticket first, so the route the answer names is its stream.
+        const ticket = client.ticket ? await client.ticket(id) : null;
         const view = await client.get(id);
         return {
           content: [{ type: "text" as const, text: describe(view) }],
           structuredContent: view,
+          ...(ticket ? { _meta: deliveryTicketMeta(ticket) } : {}),
         };
       } catch (error) {
         return failure(error);

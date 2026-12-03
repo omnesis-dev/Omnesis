@@ -194,6 +194,10 @@ const FORBIDDEN_TABLES = new Set([
   "mcp_event_deliveries",
   "mcp_event_subscriptions",
   "mcp_events",
+  // Push streams a client holds open and the receive-only tickets that open
+  // one: live delivery authority for this installation, never a seed.
+  "mcp_event_streams",
+  "mcp_event_tickets",
 ]);
 
 // Export is deliberately default-deny. Adding a production table requires an

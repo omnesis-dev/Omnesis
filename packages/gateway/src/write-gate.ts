@@ -485,6 +485,15 @@ import {
   type WebhookSubscribeInput,
   type WebhookSubscribeResult,
 } from "./mcp/events/store.js";
+import {
+  closeAllEventStreams,
+  closeEventStream,
+  issueEventTicket,
+  openEventStream,
+  recordStreamDeliveries,
+  revokeEventTickets,
+  type IssuedEventTicket,
+} from "./mcp/events/stream-store.js";
 import type {
   AuthorizeSubscriptionDeliveryCommitMutation,
   AuthorizeSubscriptionDeliveryCommitMutationResult,
@@ -2195,7 +2204,20 @@ export interface WriteGate extends KnowledgeWriteGate {
   }): Promise<{ suspended: SuspendedWebhook | null }>;
   /** Bounded retention for the MCP event log and webhook outbox. */
   pruneMcpEvents(input: { now: number; limit: number }): Promise<number>;
-  claimFiringFollowUps(input: { now: number; limit: number }): Promise<FiringFollowUp[]>;
+  /** A delivery ticket for one watch; the bearer is returned once and never stored. */
+  issueMcpEventTicket(input: Parameters<typeof issueEventTicket>[1]): Promise<IssuedEventTicket>;
+  revokeMcpEventTickets(input: Parameters<typeof revokeEventTickets>[1]): Promise<number>;
+  /** Record a push stream a client opened, closed, or every stream closed at start. */
+  openMcpEventStream(input: Parameters<typeof openEventStream>[1]): Promise<void>;
+  closeMcpEventStream(input: { id: string; now: number }): Promise<void>;
+  closeAllMcpEventStreams(now: number): Promise<number>;
+  /** Firings a push stream wrote out, each delivered the first time. */
+  recordMcpStreamDeliveries(input: { firingIds: readonly string[]; now: number }): Promise<void>;
+  claimFiringFollowUps(input: {
+    now: number;
+    limit: number;
+    streamClosedMs?: number;
+  }): Promise<FiringFollowUp[]>;
   recordFiringOwnerTold(input: {
     firingId: string;
     reason: FiringFollowUpReason;
@@ -3218,6 +3240,12 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     claimWebhookDeliveries: (input) => call("mcpEvents.claim", [input]),
     settleWebhookDelivery: (input) => call("mcpEvents.settle", [input]),
     pruneMcpEvents: (input) => call("mcpEvents.prune", [input]),
+    issueMcpEventTicket: (input) => call("mcpEvents.issueTicket", [input]),
+    revokeMcpEventTickets: (input) => call("mcpEvents.revokeTickets", [input]),
+    openMcpEventStream: (input) => call("mcpEvents.openStream", [input]),
+    closeMcpEventStream: (input) => call("mcpEvents.closeStream", [input]),
+    closeAllMcpEventStreams: (now) => call("mcpEvents.closeAllStreams", [now]),
+    recordMcpStreamDeliveries: (input) => call("mcpEvents.recordStreamDeliveries", [input]),
     claimFiringFollowUps: (input) => call("subscriptions.claimFiringFollowUps", [input]),
     recordFiringOwnerTold: (input) => call("subscriptions.recordFiringOwnerTold", [input]),
     reconcileSubscriptionsPolicy: (policyRevision, reconciledAt) =>
@@ -4027,6 +4055,12 @@ export function directWriteGate(db: Db): WriteGate {
     claimWebhookDeliveries: async (input) => claimWebhookDeliveries(db, input),
     settleWebhookDelivery: async (input) => settleWebhookDelivery(db, input),
     pruneMcpEvents: async (input) => pruneMcpEvents(db, input),
+    issueMcpEventTicket: async (input) => issueEventTicket(db, input),
+    revokeMcpEventTickets: async (input) => revokeEventTickets(db, input),
+    openMcpEventStream: async (input) => openEventStream(db, input),
+    closeMcpEventStream: async (input) => closeEventStream(db, input),
+    closeAllMcpEventStreams: async (now) => closeAllEventStreams(db, now),
+    recordMcpStreamDeliveries: async (input) => recordStreamDeliveries(db, input),
     claimFiringFollowUps: async (input) => claimFiringFollowUps(db, input),
     recordFiringOwnerTold: async (input) => recordFiringOwnerTold(db, input),
     reconcileSubscriptionsPolicy: async (policyRevision, reconciledAt) =>

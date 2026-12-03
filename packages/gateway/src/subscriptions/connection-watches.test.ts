@@ -1283,6 +1283,35 @@ describe("watches kept by the agents of an agent host", () => {
     return row.firing_id;
   }
 
+  it("issues a delivery ticket only to the agent that keeps the watch, recorded with that agent", async () => {
+    const view = await createApproved(h, a, {
+      condition: "A fictional invoice arrives.",
+      idempotencyKey: "invoice",
+    });
+    await expect(h.service.issueTicket(b, view.watchId)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await expect(h.service.issueTicket(connection, view.watchId)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect(await h.service.issueTicket(a, view.watchId)).not.toBeNull();
+    expect(
+      h.db.prepare("SELECT host_issuer, host_person, host_agent FROM mcp_event_tickets").all(),
+    ).toEqual([{ host_issuer: ISSUER, host_person: PERSON, host_agent: "instance:planner" }]);
+    expect(
+      h.service.keepsStandingWatch({ grantId: "grant-host", agent: agentB }, view.watchId),
+    ).toBe(false);
+    // Agent B's open stream is no route for agent A's watch.
+    h.db.prepare("DELETE FROM mcp_event_tickets").run();
+    h.db
+      .prepare(
+        `INSERT INTO mcp_event_streams (id, access_grant_id, watch_id, host_issuer, host_person, host_agent, opened_at)
+         VALUES ('st-b', 'grant-host', NULL, ?, ?, 'instance:scribe', ?)`,
+      )
+      .run(ISSUER, PERSON, NOW);
+    expect(h.service.get(a, view.watchId).route).toEqual({ kind: "none" });
+  });
+
   it("records the agent that keeps a watch and the thread it named", async () => {
     const view = await createApproved(h, a, {
       condition: "A fictional invoice arrives.",
@@ -1696,5 +1725,145 @@ describe("a watch delivered to a Claude task", () => {
     h.definitions.watches.delete(view.watchId);
     await h.service.sweepRevokedConnections();
     expect(getWatchHook(h.db, view.watchId, h.now)).toBeNull();
+  });
+});
+
+describe("delivery tickets for a connection's push stream", () => {
+  let h: Harness;
+  let maya: ConnectionCaller;
+  let jamie: ConnectionCaller;
+
+  beforeEach(() => {
+    h = setup();
+    maya = seedConnection(h.db, "grant-maya", "Maya's assistant", { watches: "policy" });
+    jamie = seedConnection(h.db, "grant-jamie", "Jamie's assistant");
+  });
+  afterEach(() => h.db.close());
+
+  function tickets() {
+    return h.db
+      .prepare<[], { watch_id: string; token_hash: string; revoked_reason: string | null }>(
+        "SELECT watch_id, token_hash, revoked_reason FROM mcp_event_tickets ORDER BY created_at, id",
+      )
+      .all();
+  }
+
+  it("issues one with a created watch, whose route is then the push stream", async () => {
+    const started = await h.service.start(maya, {
+      condition: "A readout lands.",
+      deliveryTicket: true,
+      idempotencyKey: "k",
+    });
+    if (started.status !== "ready") throw new Error("expected a ready watch");
+    expect(started.watch.status).toBe("active");
+    expect(started.watch.route).toEqual({ kind: "stream", open: false });
+    expect(started.ticket).toMatchObject({ watchId: started.watch.watchId });
+    expect(started.ticket!.ticket).toMatch(/^omtk_/);
+    expect(started.ticket!.cursor).toMatch(/^c1_/);
+    // Stored only as its hash.
+    expect(JSON.stringify(tickets())).not.toContain(started.ticket!.ticket);
+    // A stream route is a route: the owner is not told the watch has none.
+    expect(h.noRoute).toEqual([]);
+  });
+
+  it("issues none unless asked, and none for a watch that has ended", async () => {
+    const plain = await h.service.start(maya, {
+      condition: "A parcel ships.",
+      idempotencyKey: "p",
+    });
+    expect(plain.status === "ready" && plain.ticket).toBeUndefined();
+    expect(tickets()).toEqual([]);
+    if (plain.status !== "ready") throw new Error("expected a ready watch");
+    const record = h.db
+      .prepare<[], { id: string }>(
+        "SELECT id FROM subscriptions WHERE access_grant_id = 'grant-maya'",
+      )
+      .get()!;
+    h.db.prepare("UPDATE subscriptions SET status = 'revoked' WHERE id = ?").run(record.id);
+    expect(await h.service.issueTicket(maya, plain.watch.watchId)).toBeNull();
+    expect(
+      h.service.keepsStandingWatch({ grantId: "grant-maya", agent: null }, plain.watch.watchId),
+    ).toBe(false);
+  });
+
+  it("issues a fresh one on each read, for the keeper only", async () => {
+    const view = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    const first = await h.service.issueTicket(maya, view.watchId);
+    const second = await h.service.issueTicket(maya, view.watchId);
+    expect(first!.ticket).not.toBe(second!.ticket);
+    await expect(h.service.issueTicket(jamie, view.watchId)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect(
+      h.service.keepsStandingWatch({ grantId: "grant-jamie", agent: null }, view.watchId),
+    ).toBe(false);
+    expect(h.service.keepsStandingWatch({ grantId: "grant-maya", agent: null }, view.watchId)).toBe(
+      true,
+    );
+  });
+
+  it("routes a firing to the ticket's stream, undelivered until a stream writes it out", async () => {
+    const view = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    await h.service.issueTicket(maya, view.watchId);
+    expect(await fire(h, view.watchId, "1")).toEqual({ fired: true });
+    const firing = h.db
+      .prepare<[], { delivery_route: string; delivered_at: number | null }>(
+        "SELECT delivery_route, delivered_at FROM subscription_firings",
+      )
+      .get();
+    expect(firing).toEqual({ delivery_route: "plugin", delivered_at: null });
+    expect(h.service.ownerDelivery(view.watchId)?.firings.map((f) => f.state)).toEqual(["sending"]);
+    // Nothing is queued for a webhook.
+    expect(h.db.prepare("SELECT COUNT(*) AS n FROM mcp_event_deliveries").get()).toEqual({ n: 0 });
+  });
+
+  it("puts the keeper's own webhooks ahead of its stream", async () => {
+    const view = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    await h.service.issueTicket(maya, view.watchId);
+    seedEndpoint(h.db, { id: "ep", grantId: "grant-maya", dialect: "mcp" });
+    expect(h.service.get(maya, view.watchId).route).toMatchObject({ kind: "webhook" });
+  });
+
+  it("names an open sign-in stream as the route only while it is open", async () => {
+    const view = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    h.db
+      .prepare(
+        "INSERT INTO mcp_event_streams (id, access_grant_id, watch_id, opened_at) VALUES ('st', 'grant-maya', NULL, ?)",
+      )
+      .run(NOW);
+    expect(h.service.get(maya, view.watchId).route).toEqual({ kind: "stream", open: true });
+    h.db.prepare("UPDATE mcp_event_streams SET closed_at = ?").run(NOW);
+    expect(h.service.get(maya, view.watchId).route).toEqual({ kind: "none" });
+  });
+
+  it("revokes a watch's tickets when the watch is deleted or its connection is gone", async () => {
+    const one = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "1",
+    });
+    const two = await h.service.create(maya, { condition: "A parcel ships.", idempotencyKey: "2" });
+    await h.service.issueTicket(maya, one.watchId);
+    await h.service.issueTicket(maya, two.watchId);
+    await h.service.delete(maya, one.watchId);
+    const reasons = () => Object.fromEntries(tickets().map((t) => [t.watch_id, t.revoked_reason]));
+    expect(reasons()).toEqual({ [one.watchId]: "watch_removed", [two.watchId]: null });
+    h.db.prepare("UPDATE access_grants SET revoked_at = ? WHERE id = 'grant-maya'").run(NOW);
+    await h.service.sweepRevokedConnections();
+    expect(reasons()).toEqual({
+      [one.watchId]: "watch_removed",
+      [two.watchId]: "connection_gone",
+    });
   });
 });

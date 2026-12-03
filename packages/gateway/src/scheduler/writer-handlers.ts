@@ -232,6 +232,14 @@ import {
   type WebhookSubscribeResult,
 } from "../mcp/events/store.js";
 import {
+  closeAllEventStreams,
+  closeEventStream,
+  issueEventTicket,
+  openEventStream,
+  recordStreamDeliveries,
+  revokeEventTickets,
+} from "../mcp/events/stream-store.js";
+import {
   pruneActivityRetentionBatch,
   reclaimActivityRetentionPages,
   type ActivityRetentionPhase,
@@ -1976,8 +1984,23 @@ export const writerHandlers = {
   "mcpEvents.settle": (db: Db, input: Parameters<typeof settleWebhookDelivery>[1]) =>
     settleWebhookDelivery(db, input),
   "mcpEvents.prune": (db: Db, input: { now: number; limit: number }) => pruneMcpEvents(db, input),
-  "subscriptions.claimFiringFollowUps": (db: Db, input: { now: number; limit: number }) =>
-    claimFiringFollowUps(db, input),
+  "mcpEvents.issueTicket": (db: Db, input: Parameters<typeof issueEventTicket>[1]) =>
+    issueEventTicket(db, input),
+  "mcpEvents.revokeTickets": (db: Db, input: Parameters<typeof revokeEventTickets>[1]) =>
+    revokeEventTickets(db, input),
+  "mcpEvents.openStream": (db: Db, input: Parameters<typeof openEventStream>[1]) =>
+    openEventStream(db, input),
+  "mcpEvents.closeStream": (db: Db, input: Parameters<typeof closeEventStream>[1]) =>
+    closeEventStream(db, input),
+  "mcpEvents.closeAllStreams": (db: Db, now: number) => closeAllEventStreams(db, now),
+  "mcpEvents.recordStreamDeliveries": (
+    db: Db,
+    input: Parameters<typeof recordStreamDeliveries>[1],
+  ) => recordStreamDeliveries(db, input),
+  "subscriptions.claimFiringFollowUps": (
+    db: Db,
+    input: { now: number; limit: number; streamClosedMs?: number },
+  ) => claimFiringFollowUps(db, input),
   "subscriptions.recordFiringOwnerTold": (
     db: Db,
     input: { firingId: string; reason: FiringFollowUpReason; now: number },

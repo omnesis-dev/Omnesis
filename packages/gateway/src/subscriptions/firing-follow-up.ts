@@ -10,8 +10,9 @@ import type { Db } from "../data/types.js";
 
 /**
  * Tells the owner about watch firings no agent handled: one that had no
- * route, one Omnesis gave up delivering, and one nobody asked about within
- * half an hour. Each firing is taken off the worklist before its
+ * route, one Omnesis gave up delivering, one that waited 10 minutes on a
+ * push stream whose app was away, and one nobody asked about within half an
+ * hour. Each firing is taken off the worklist before its
  * notification is sent, so the owner hears about it at most once, and is
  * recorded as told only once the notification went out.
  *
@@ -22,7 +23,11 @@ import type { Db } from "../data/types.js";
 export interface FiringFollowUpDeps {
   db: Db;
   writer: {
-    claimFiringFollowUps(input: { now: number; limit: number }): Promise<FiringFollowUp[]>;
+    claimFiringFollowUps(input: {
+      now: number;
+      limit: number;
+      streamClosedMs?: number;
+    }): Promise<FiringFollowUp[]>;
     recordFiringOwnerTold(input: {
       firingId: string;
       reason: FiringFollowUpReason;
@@ -31,6 +36,11 @@ export interface FiringFollowUpDeps {
   };
   publisher: NotificationPublisher;
   isEnabled(): boolean;
+  /**
+   * How long a firing waits on a closed push stream before the owner is
+   * told; the store's default unless a test names less.
+   */
+  streamClosedMs?: number;
   log?: Logger;
   now?(): number;
 }
@@ -49,6 +59,10 @@ const COPY: Record<FiringFollowUpReason, { title: string; body: string }> = {
   unhandled: {
     title: "No agent handled a watch firing",
     body: "Its agent has not asked about it in 30 minutes. Open it to see what happened.",
+  },
+  session_closed: {
+    title: "A watch fired while its app was away",
+    body: "The app that receives this watch has not been open for 10 minutes. Open it to see what happened.",
   },
 };
 
@@ -112,6 +126,9 @@ export class FiringFollowUpService {
     const followUps = await this.deps.writer.claimFiringFollowUps({
       now: this.now(),
       limit: BATCH,
+      ...(this.deps.streamClosedMs === undefined
+        ? {}
+        : { streamClosedMs: this.deps.streamClosedMs }),
     });
     let notified = 0;
     for (const followUp of followUps) {

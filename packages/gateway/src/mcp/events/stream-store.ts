@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { recordFiringDelivered } from "../../subscriptions/store-firing-delivery.js";
+import {
+  hostWatchAgentColumns,
+  hostWatchAgentOfColumns,
+  type HostWatchAgent,
+} from "../../subscriptions/host-watch-agent.js";
+import { headSequence } from "./store.js";
+import type { Db } from "../../data/types.js";
+
+/**
+ * The push streams (`events/stream`) clients hold open on the MCP endpoint,
+ * and the delivery tickets that open one for a single watch.
+ *
+ * A ticket is a receive-only bearer for one watch's firings, handed to the
+ * connection that keeps the watch in a tool result's `_meta`, for a helper
+ * that cannot hold the connection's own sign-in. Only its SHA-256 is stored.
+ * It opens `events/stream` for that watch and nothing else, and is refused
+ * whenever its watch, its connection, its keeper or the Watches Lab feature
+ * is not live.
+ *
+ * The writers run on the writer and touch one row, or a bounded batch; the
+ * readers run on reader handles.
+ */
+
+/** What every ticket starts with, so the endpoint can tell one from an OAuth token. */
+export const TICKET_PREFIX = "omtk_";
+
+/** Most tickets one watch holds at once; issuing another revokes the oldest. */
+export const MAX_TICKETS_PER_WATCH = 4;
+
+/** Why a ticket stopped working, as its row records it. */
+export type TicketRevokedReason = "rotated" | "watch_removed" | "watches_off" | "connection_gone";
+
+export function hashTicket(token: string): string {
+  return createHash("sha256").update(token, "utf8").digest("hex");
+}
+
+/** Whether a bearer is shaped like a ticket: the prefix and 43 base64url characters. */
+export function isTicketToken(token: string): boolean {
+  return /^omtk_[A-Za-z0-9_-]{43}$/.test(token);
+}
+
+export interface IssuedEventTicket {
+  ticketId: string;
+  /** The bearer itself. Returned once; never stored or logged. */
+  token: string;
+  /** The log's head when the ticket was issued: where its first stream starts. */
+  head: number;
+}
+
+/**
+ * Issue a ticket for one watch a keeper keeps. A watch that already holds
+ * {@link MAX_TICKETS_PER_WATCH} live tickets loses its oldest, so a client
+ * that asks for a ticket on every read never piles them up.
+ */
+export function issueEventTicket(
+  db: Db,
+  input: { grantId: string; watchId: string; agent: HostWatchAgent | null; now: number },
+): IssuedEventTicket {
+  return db.transaction((): IssuedEventTicket => {
+    const live = db
+      .prepare<[string, string], { id: string }>(
+        `SELECT id FROM mcp_event_tickets
+          WHERE access_grant_id = ? AND watch_id = ? AND revoked_at IS NULL
+          ORDER BY created_at DESC, id DESC`,
+      )
+      .all(input.grantId, input.watchId);
+    const revoke = db.prepare(
+      `UPDATE mcp_event_tickets SET revoked_at = ?, revoked_reason = 'rotated'
+        WHERE id = ? AND revoked_at IS NULL`,
+    );
+    for (const row of live.slice(MAX_TICKETS_PER_WATCH - 1)) revoke.run(input.now, row.id);
+    const token = `${TICKET_PREFIX}${randomBytes(32).toString("base64url")}`;
+    const ticketId = `mcptk_${randomUUID()}`;
+    db.prepare(
+      `INSERT INTO mcp_event_tickets
+         (id, token_hash, access_grant_id, watch_id, host_issuer, host_person, host_agent, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      ticketId,
+      hashTicket(token),
+      input.grantId,
+      input.watchId,
+      ...hostWatchAgentColumns(input.agent),
+      input.now,
+    );
+    return { ticketId, token, head: headSequence(db) };
+  })();
+}
+
+/**
+ * Revoke tickets: one watch's, one connection's, or every one. Returns how
+ * many it revoked. A stream a revoked ticket opened ends at its next check.
+ */
+export function revokeEventTickets(
+  db: Db,
+  input: {
+    scope:
+      | { kind: "watch"; watchId: string }
+      | { kind: "connection"; grantId: string }
+      | { kind: "all" };
+    reason: TicketRevokedReason;
+    now: number;
+  },
+): number {
+  const set = "UPDATE mcp_event_tickets SET revoked_at = ?, revoked_reason = ?";
+  switch (input.scope.kind) {
+    case "watch":
+      return db
+        .prepare(`${set} WHERE watch_id = ? AND revoked_at IS NULL`)
+        .run(input.now, input.reason, input.scope.watchId).changes;
+    case "connection":
+      return db
+        .prepare(`${set} WHERE access_grant_id = ? AND revoked_at IS NULL`)
+        .run(input.now, input.reason, input.scope.grantId).changes;
+    case "all":
+      return db.prepare(`${set} WHERE revoked_at IS NULL`).run(input.now, input.reason).changes;
+  }
+}
+
+/** One open stream, as it is recorded while a client holds it. */
+export interface EventStreamRecord {
+  id: string;
+  grantId: string;
+  ticketId: string | null;
+  watchId: string | null;
+  agent: HostWatchAgent | null;
+}
+
+export function openEventStream(db: Db, input: EventStreamRecord & { now: number }): void {
+  db.prepare(
+    `INSERT INTO mcp_event_streams
+       (id, access_grant_id, ticket_id, watch_id, host_issuer, host_person, host_agent, opened_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    input.id,
+    input.grantId,
+    input.ticketId,
+    input.watchId,
+    ...hostWatchAgentColumns(input.agent),
+    input.now,
+  );
+}
+
+export function closeEventStream(db: Db, input: { id: string; now: number }): void {
+  db.prepare("UPDATE mcp_event_streams SET closed_at = ? WHERE id = ? AND closed_at IS NULL").run(
+    input.now,
+    input.id,
+  );
+}
+
+/**
+ * Close every stream still recorded open. A gateway that starts runs it: no
+ * stream outlives the process that served it.
+ */
+export function closeAllEventStreams(db: Db, now: number): number {
+  return db.prepare("UPDATE mcp_event_streams SET closed_at = ? WHERE closed_at IS NULL").run(now)
+    .changes;
+}
+
+/** Firings a stream wrote out: each counts as delivered, the first time. */
+export function recordStreamDeliveries(
+  db: Db,
+  input: { firingIds: readonly string[]; now: number },
+): void {
+  db.transaction(() => {
+    for (const firingId of input.firingIds.slice(0, 100)) {
+      recordFiringDelivered(db, firingId, input.now);
+    }
+  })();
+}
+
+/** A ticket as the endpoint reads it at use. */
+export interface EventTicket {
+  id: string;
+  grantId: string;
+  principalId: string;
+  watchId: string;
+  agent: HostWatchAgent | null;
+  revoked: boolean;
+}
+
+/** The ticket a bearer names, revoked or not; null for one nobody issued. */
+export function findEventTicket(db: Db, token: string): EventTicket | null {
+  if (!isTicketToken(token)) return null;
+  const row = db
+    .prepare<
+      [string],
+      {
+        id: string;
+        access_grant_id: string;
+        principal_id: string;
+        watch_id: string;
+        host_issuer: string | null;
+        host_person: string | null;
+        host_agent: string | null;
+        revoked_at: number | null;
+      }
+    >(
+      `SELECT t.id, t.access_grant_id, g.principal_id, t.watch_id,
+              t.host_issuer, t.host_person, t.host_agent, t.revoked_at
+         FROM mcp_event_tickets t
+         JOIN access_grants g ON g.id = t.access_grant_id
+        WHERE t.token_hash = ?`,
+    )
+    .get(hashTicket(token));
+  if (!row) return null;
+  return {
+    id: row.id,
+    grantId: row.access_grant_id,
+    principalId: row.principal_id,
+    watchId: row.watch_id,
+    agent: hostWatchAgentOfColumns(row),
+    revoked: row.revoked_at !== null,
+  };
+}
+
+/** Whether a ticket is still unrevoked. */
+export function eventTicketUnrevoked(db: Db, ticketId: string): boolean {
+  return (
+    db
+      .prepare<[string], { present: number }>(
+        "SELECT 1 AS present FROM mcp_event_tickets WHERE id = ? AND revoked_at IS NULL",
+      )
+      .get(ticketId) !== undefined
+  );
+}

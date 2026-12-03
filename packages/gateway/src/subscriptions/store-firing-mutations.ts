@@ -359,6 +359,7 @@ export function watchFiredEventId(firingId: string): string {
  *
  * It is queued to the route the firing takes: the keeper's own webhooks, or
  * failing those the connection's hook (see {@link connectionWatchReceivers}).
+ * A push stream route queues nothing: its stream reads the log.
  *
  * Returns the event id.
  */
@@ -415,7 +416,7 @@ function writeConnectionEvent(
   db.prepare("UPDATE subscription_firings SET status = 'delivered' WHERE id = ?").run(
     input.firingId,
   );
-  const { endpoints } = connectionWatchReceivers(db, {
+  const { kind, endpoints } = connectionWatchReceivers(db, {
     grantId: input.grantId,
     watchId: input.watchId,
     agent: input.agent,
@@ -442,7 +443,15 @@ function writeConnectionEvent(
       input.firedAt,
     );
   }
-  stampFiringRoute(db, input.firingId, endpoints.length > 0 ? "webhook" : "none", input.recordedAt);
+  // A push stream is the app's own inbox, read from the log: the route a
+  // plugin's inbox is stamped with. Its `mcp_events` row tells it apart from
+  // an agent host's plugin inbox.
+  stampFiringRoute(
+    db,
+    input.firingId,
+    kind === "stream" ? "plugin" : endpoints.length > 0 ? "webhook" : "none",
+    input.recordedAt,
+  );
   return eventId;
 }
 

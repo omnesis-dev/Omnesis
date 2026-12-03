@@ -70,12 +70,28 @@ describe("following up watch firings", () => {
     const { svc, publish } = service([
       followUp({ firingId: "a", reason: "no_route" }),
       followUp({ firingId: "b", reason: "gave_up" }),
+      followUp({ firingId: "c", reason: "session_closed" }),
     ]);
     await svc.runOnce();
     expect(publish.mock.calls.map((call) => call[0].title)).toEqual([
       "A watch fired with nowhere to go",
       "A watch firing was not delivered",
+      "A watch fired while its app was away",
     ]);
+  });
+
+  it("passes a test's shorter push-stream wait to the claim", async () => {
+    const claim = vi.fn().mockResolvedValue([]);
+    const svc = new FiringFollowUpService({
+      db: {} as Db,
+      writer: { claimFiringFollowUps: claim, recordFiringOwnerTold: vi.fn() },
+      publisher: { publish: vi.fn() } as never,
+      isEnabled: () => true,
+      streamClosedMs: 2_000,
+      now: () => NOW,
+    });
+    await svc.runOnce();
+    expect(claim).toHaveBeenCalledWith({ now: NOW, limit: 20, streamClosedMs: 2_000 });
   });
 
   it("skips a firing whose watch it cannot name, and does nothing while Watches is off", async () => {

@@ -24,6 +24,13 @@ import {
   ConnectionWatchError,
   type ConnectionWatchService,
 } from "../../subscriptions/connection-watches.js";
+import {
+  closeEventStream,
+  issueEventTicket,
+  openEventStream,
+  recordStreamDeliveries,
+  revokeEventTickets,
+} from "../../mcp/events/stream-store.js";
 import { mountMcpStreamableRoutes, type McpStreamableRoutesDeps } from "./mcp-streamable.js";
 import type { Db } from "../../data/types.js";
 import type { AppEnv, PrincipalOAuthAuthContext } from "./types.js";
@@ -182,6 +189,8 @@ function appFixture(
     watchesEnabled?: boolean;
     /** How each call's agent host identity resolves; unbound when absent. */
     hostCalls?: McpStreamableRoutesDeps["hostCalls"];
+    /** A real event log in place of the inert one, for push-stream tests. */
+    mcpEvents?: McpStreamableRoutesDeps["mcpEvents"];
   } = {},
 ) {
   const app = strictRoute(new Hono<AppEnv>());
@@ -311,14 +320,17 @@ function appFixture(
     ...(options.connectionWatches
       ? {
           connectionWatches: () => options.connectionWatches,
-          // Only offered, never exercised here: the event log has its own tests.
-          mcpEvents: {
-            db: new Database(":memory:"),
-            writer: {},
-            transport: {},
-            isEnabled: () => options.watchesEnabled ?? true,
-            admitVerification: () => true,
-          } as never,
+          // Only offered, never exercised here unless a test brings a real
+          // event log: it has its own tests.
+          mcpEvents:
+            options.mcpEvents ??
+            ({
+              db: new Database(":memory:"),
+              writer: {},
+              transport: {},
+              isEnabled: () => options.watchesEnabled ?? true,
+              admitVerification: () => true,
+            } as never),
         }
       : {}),
   });
@@ -873,6 +885,17 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
       }
     });
 
+    it("offers the tools to the claude-code client, whose plugin holds a push stream, by its User-Agent", async () => {
+      const { tools } = await toolsAndCapabilities(
+        watchesToken,
+        { connectionWatches: anyWatchService },
+        null,
+        "2026-07-28",
+        "claude-code/2.1.334 (external, cli)",
+      );
+      expect(tools).toEqual(expect.arrayContaining(WATCH_TOOLS));
+    });
+
     it("does not treat an unknown User-Agent as able to receive Events", async () => {
       const { tools } = await toolsAndCapabilities(
         watchesToken,
@@ -980,6 +1003,170 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
       });
       expect(tools).not.toEqual(expect.arrayContaining(["create_watch"]));
       expect(capabilities?.["extensions"]).toBeUndefined();
+    });
+  });
+
+  describe("a delivery ticket", () => {
+    let db: Db;
+    let watchesOn: boolean;
+    let token: string;
+
+    beforeEach(() => {
+      db = new Database(":memory:");
+      runSchemaSetup(db);
+      db.prepare(
+        "INSERT INTO access_principals (id, name, kind, created_at, updated_at) VALUES ('principal-t', 'events-agent', 'interactive', 0, 0)",
+      ).run();
+      db.prepare(
+        "INSERT INTO access_grants (id, principal_id, name, created_at, updated_at) VALUES ('grant-t', 'principal-t', 'Northstar', 0, 0)",
+      ).run();
+      db.prepare(
+        `INSERT INTO access_grant_capabilities
+           (grant_id, capability, source_mode, source_ids, release_mode, policy_family_id, watches)
+         VALUES ('grant-t', 'answer', 'all', '[]', 'unreviewed', NULL, 'ask')`,
+      ).run();
+      watchesOn = true;
+      token = issueEventTicket(db, {
+        grantId: "grant-t",
+        watchId: "watch-1",
+        agent: null,
+        now: Date.now(),
+      }).token;
+    });
+    afterEach(() => db.close());
+
+    function built() {
+      const fixture = appFixture(service(), {
+        connectionWatches: {
+          keepsStandingWatch: (_keeper: unknown, watchId: string) => watchId === "watch-1",
+        } as unknown as ConnectionWatchService,
+        mcpEvents: {
+          db,
+          writer: {
+            openMcpEventStream: async (input) => openEventStream(db, input),
+            closeMcpEventStream: async (input) => closeEventStream(db, input),
+            recordMcpStreamDeliveries: async (input) => recordStreamDeliveries(db, input),
+          } as never,
+          transport: {} as never,
+          isEnabled: () => watchesOn,
+          admitVerification: () => true,
+          streamTiming: {
+            pollMs: 10,
+            recheckMs: 10,
+            defaultHeartbeatMs: 1_000,
+            minHeartbeatMs: 1_000,
+            maxHeartbeatMs: 1_000,
+          },
+        },
+      });
+      closeables.push(fixture.runtime);
+      return fixture;
+    }
+
+    /** One request with the ticket, read until its first message. */
+    async function send(
+      app: Hono<AppEnv>,
+      method: string,
+      params: Record<string, unknown>,
+      bearer = token,
+    ): Promise<{ status: number; first: Record<string, unknown> | null }> {
+      const abort = new AbortController();
+      const response = await app.request("https://omnesis.test/mcp", {
+        method: "POST",
+        signal: abort.signal,
+        headers: {
+          Authorization: `Bearer ${bearer}`,
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          "MCP-Protocol-Version": "2026-07-28",
+          "Mcp-Method": method,
+          ...(typeof params["name"] === "string" ? { "Mcp-Name": params["name"] } : {}),
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method,
+          params: {
+            ...params,
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientInfo": { name: "omnesis-plugin", version: "1" },
+              "io.modelcontextprotocol/clientCapabilities": {},
+            },
+          },
+        }),
+      });
+      if (!response.headers.get("content-type")?.includes("text/event-stream")) {
+        return {
+          status: response.status,
+          first: (await response.json()) as Record<string, unknown>,
+        };
+      }
+      const reader = response.body!.getReader();
+      let text = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        text += new TextDecoder().decode(value);
+        const line = text.split("\n").find((entry) => entry.startsWith("data:"));
+        if (line && text.includes("\n\n")) {
+          abort.abort();
+          await reader.cancel().catch(() => {});
+          return { status: response.status, first: JSON.parse(line.slice(5)) };
+        }
+      }
+      return { status: response.status, first: null };
+    }
+
+    it("opens events/stream for its own watch", async () => {
+      const { first } = await send(built().app, "events/stream", {
+        name: "omnesis.watch.fired",
+      });
+      expect(first).toMatchObject({ method: "notifications/events/active" });
+    });
+
+    it("cannot receive another watch, call a tool or ask anything", async () => {
+      const { app } = built();
+      const other = await send(app, "events/stream", {
+        name: "omnesis.watch.fired",
+        arguments: { watchId: "watch-2" },
+      });
+      expect(other.first).toMatchObject({ error: { code: -32024 } });
+      for (const [method, params] of [
+        ["tools/list", {}],
+        ["tools/call", { name: "ask_omnesis", arguments: { question: "Anything new?" } }],
+        ["events/subscribe", { name: "omnesis.watch.fired" }],
+      ] as const) {
+        const reply = await send(app, method, params);
+        expect(reply.first?.["error"], method).toBeDefined();
+        expect(reply.first?.["result"], method).toBeUndefined();
+      }
+    });
+
+    it("is refused once revoked, unknown, or while Watches is off", async () => {
+      const { app } = built();
+      watchesOn = false;
+      expect((await send(app, "events/stream", { name: "omnesis.watch.fired" })).status).toBe(403);
+      watchesOn = true;
+      revokeEventTickets(db, { scope: { kind: "all" }, reason: "watches_off", now: Date.now() });
+      expect((await send(app, "events/stream", { name: "omnesis.watch.fired" })).status).toBe(401);
+      expect(
+        (
+          await send(
+            app,
+            "events/stream",
+            { name: "omnesis.watch.fired" },
+            `omtk_${"b".repeat(43)}`,
+          )
+        ).status,
+      ).toBe(401);
+    });
+
+    it("is refused once its connection is revoked", async () => {
+      const { app } = built();
+      db.prepare("UPDATE access_grants SET revoked_at = 1 WHERE id = 'grant-t'").run();
+      const { first } = await send(app, "events/stream", { name: "omnesis.watch.fired" });
+      expect(first).toMatchObject({ error: { code: -32024 } });
     });
   });
 

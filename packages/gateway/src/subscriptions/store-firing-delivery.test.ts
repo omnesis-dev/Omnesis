@@ -274,6 +274,90 @@ describe("following up firings nobody handled", () => {
   });
 });
 
+describe("following up firings that wait on a closed push stream", () => {
+  const CLOSED = 10 * 60_000;
+
+  /** A firing routed to a push stream at `at`, with its event in the log. */
+  function streamFiring(id: string, at: number, watchId = "watch-1"): void {
+    firing(id, at, { route: "plugin", routedAt: at });
+    db.prepare(
+      `INSERT INTO mcp_events (access_grant_id, event_name, event_id, subscription_id, firing_id, watch_id, data_json, occurred_at, created_at)
+       VALUES ('grant-a', ?, ?, 'sub-1', ?, ?, '{}', ?, ?)`,
+    ).run(WATCH_FIRED_EVENT, `evt_${id}`, id, watchId, at, at);
+  }
+
+  function stream(input: { openedAt: number; closedAt: number | null; watchId?: string | null }) {
+    db.prepare(
+      `INSERT INTO mcp_event_streams (id, access_grant_id, ticket_id, watch_id, opened_at, closed_at)
+       VALUES (?, 'grant-a', NULL, ?, ?, ?)`,
+    ).run(`st_${Math.random()}`, input.watchId ?? null, input.openedAt, input.closedAt);
+  }
+
+  beforeEach(() => {
+    db.prepare(
+      `INSERT INTO subscriptions (id, integration_device_id, owner_id, workflow_id, client_request_id, request_fingerprint, status, created_at, updated_at)
+       VALUES ('sub-1', 'device-1', 'owner-1', 'workflow-1', 'req-1', 'fp-1', 'active', ?, ?)`,
+    ).run(NOW, NOW);
+  });
+
+  it("tells the owner once no stream has been open for ten minutes", () => {
+    streamFiring("f1", NOW);
+    expect(claimFiringFollowUps(db, { now: NOW + CLOSED - 1, limit: 10 })).toEqual([]);
+    expect(claimFiringFollowUps(db, { now: NOW + CLOSED, limit: 10 })).toEqual([
+      expect.objectContaining({ firingId: "f1", reason: "session_closed" }),
+    ]);
+    expect(claimFiringFollowUps(db, { now: NOW + 2 * CLOSED, limit: 10 })).toEqual([]);
+  });
+
+  it("waits while a stream that receives it is open, and for ten minutes after it closed", () => {
+    streamFiring("f1", NOW);
+    stream({ openedAt: NOW - 1, closedAt: null, watchId: "watch-1" });
+    expect(claimFiringFollowUps(db, { now: NOW + 2 * CLOSED, limit: 10 })).toEqual([]);
+    db.prepare("UPDATE mcp_event_streams SET closed_at = ?").run(NOW + 2 * CLOSED);
+    expect(claimFiringFollowUps(db, { now: NOW + 3 * CLOSED - 1, limit: 10 })).toEqual([]);
+    expect(
+      claimFiringFollowUps(db, { now: NOW + 3 * CLOSED, limit: 10 }).map((f) => f.reason),
+    ).toEqual(["session_closed"]);
+  });
+
+  it("does not wait on a stream that receives another watch or another keeper", () => {
+    streamFiring("f1", NOW);
+    stream({ openedAt: NOW, closedAt: null, watchId: "watch-2" });
+    db.prepare(
+      `INSERT INTO mcp_event_streams (id, access_grant_id, watch_id, host_issuer, host_person, host_agent, opened_at)
+       VALUES ('st-agent', 'grant-a', NULL, 'https://host.example.com', 'person:maya', 'instance:1', ?)`,
+    ).run(NOW);
+    expect(claimFiringFollowUps(db, { now: NOW + CLOSED, limit: 10 }).map((f) => f.reason)).toEqual(
+      ["session_closed"],
+    );
+  });
+
+  it("never follows up a firing the stream delivered or an agent handled this way", () => {
+    streamFiring("f1", NOW);
+    streamFiring("f2", NOW);
+    recordFiringDelivered(db, "f1", NOW + 1);
+    recordFiringHandled(db, "f2", NOW + 1);
+    expect(claimFiringFollowUps(db, { now: NOW + CLOSED, limit: 10 })).toEqual([]);
+  });
+
+  it("leaves an agent host plugin's inbox, which has no event in the log, to the half-hour rule", () => {
+    firing("f1", NOW, { route: "plugin" });
+    expect(claimFiringFollowUps(db, { now: NOW + CLOSED, limit: 10 })).toEqual([]);
+    expect(
+      claimFiringFollowUps(db, { now: NOW + UNHANDLED_AFTER_MS, limit: 10 }).map((f) => f.reason),
+    ).toEqual(["unhandled"]);
+  });
+
+  it("takes a shorter wait when a test names one", () => {
+    streamFiring("f1", NOW);
+    expect(
+      claimFiringFollowUps(db, { now: NOW + 1_000, limit: 10, streamClosedMs: 1_000 }).map(
+        (f) => f.reason,
+      ),
+    ).toEqual(["session_closed"]);
+  });
+});
+
 describe("a connection watch's latest firings", () => {
   it("lists them newest first with their state", () => {
     firing("old", NOW, { route: "webhook" });

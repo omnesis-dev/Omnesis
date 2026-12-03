@@ -128,3 +128,76 @@ describe("create_watch's deliverTo", () => {
     expect(JSON.stringify(answer)).not.toContain(TOKEN);
   });
 });
+
+describe("a delivery ticket in a watch tool's result", () => {
+  const TICKET = { watchId: "watch-1", ticket: `omtk_${"a".repeat(43)}`, cursor: "c1_5_abc" };
+  const view: ConnectionWatchView = {
+    watchId: "watch-1",
+    condition: base.condition,
+    label: "Invoices",
+    purpose: null,
+    status: "active",
+    createdAt: new Date(0).toISOString(),
+    lastFiredAt: null,
+    firingCount: 0,
+    route: { kind: "stream", open: false },
+    deliverTo: null,
+    thread: null,
+  };
+
+  function tools(client: Partial<McpWatchClient>) {
+    const handlers = new Map<string, (args: unknown) => Promise<Record<string, unknown>>>();
+    const server = {
+      registerTool: (
+        name: string,
+        _config: unknown,
+        handler: (args: unknown) => Promise<Record<string, unknown>>,
+      ) => handlers.set(name, handler),
+    } as unknown as McpServer;
+    registerWatchMcpTools(server, client as McpWatchClient);
+    return handlers;
+  }
+
+  it("rides in _meta for the plugin, never in what the model reads", async () => {
+    const handlers = tools({
+      create: async () => ({ status: "ready", watch: view, ticket: TICKET }),
+    });
+    const answer = await handlers.get("create_watch")!(base);
+    expect(answer["_meta"]).toEqual({
+      "claude/plugins": {
+        omnesis: {
+          eventsTicket: { ...TICKET, event: "omnesis.watch.fired" },
+        },
+      },
+    });
+    expect(JSON.stringify(answer["content"])).not.toContain(TICKET.ticket);
+    expect(JSON.stringify(answer["structuredContent"])).not.toContain(TICKET.ticket);
+    expect(JSON.stringify(answer["content"])).toContain("push stream");
+  });
+
+  it("is issued with get_watch before the watch is read, and absent when there is none", async () => {
+    const order: string[] = [];
+    const handlers = tools({
+      ticket: async () => {
+        order.push("ticket");
+        return TICKET;
+      },
+      get: async () => {
+        order.push("get");
+        return view;
+      },
+    });
+    const answer = await handlers.get("get_watch")!({ watchId: "watch-1" });
+    expect(order).toEqual(["ticket", "get"]);
+    expect(answer["_meta"]).toBeDefined();
+    const none = tools({ ticket: async () => null, get: async () => view });
+    expect((await none.get("get_watch")!({ watchId: "watch-1" }))["_meta"]).toBeUndefined();
+    const notOffered = tools({ get: async () => view });
+    expect((await notOffered.get("get_watch")!({ watchId: "watch-1" }))["_meta"]).toBeUndefined();
+  });
+
+  it("is not sent with a create that has no ticket", async () => {
+    const handlers = tools({ create: async () => ({ status: "ready", watch: view }) });
+    expect((await handlers.get("create_watch")!(base))["_meta"]).toBeUndefined();
+  });
+});

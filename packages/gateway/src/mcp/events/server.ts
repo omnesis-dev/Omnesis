@@ -39,8 +39,9 @@ import type { WebhookTransport } from "./webhook-transport.js";
  * The `events/*` methods on the MCP endpoint, for one authenticated
  * connection whose client declared Events support. The endpoint is
  * stateless: a server is built per request, and these handlers keep nothing
- * between requests that the database does not. Delivery is webhook only;
- * there is no `events/poll` or `events/stream`.
+ * between requests that the database does not. Firings are pushed to a
+ * webhook registered here, or down an `events/stream` the client holds open
+ * (see `stream.ts`); there is no `events/poll`.
  */
 
 /** The writer operations the handlers need. */

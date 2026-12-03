@@ -133,7 +133,7 @@ describe("events/list", () => {
   it("offers the watch event with the delivery modes this gateway can serve", async () => {
     const { result } = await call("events/list", {});
     expect(result?.["events"]).toEqual([
-      expect.objectContaining({ name: WATCH_FIRED_EVENT, delivery: ["webhook"] }),
+      expect.objectContaining({ name: WATCH_FIRED_EVENT, delivery: ["webhook", "push"] }),
     ]);
   });
 });

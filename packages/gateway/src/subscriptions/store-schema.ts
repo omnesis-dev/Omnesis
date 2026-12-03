@@ -9,6 +9,7 @@ import {
 import { addFiringDeliveryColumns } from "../data/migration-watch-firing-delivery.js";
 import { addWatchAgentHostColumns } from "../data/migration-watch-agent-hosts.js";
 import { addWatchHookColumns } from "../data/migration-watch-hooks.js";
+import { createMcpEventStreamTables } from "../data/migration-mcp-event-streams.js";
 import type { Db } from "../data/types.js";
 
 /**
@@ -282,6 +283,7 @@ export function createSubscriptionTables(db: Db): void {
   addFiringDeliveryColumns(db);
   addWatchAgentHostColumns(db);
   addWatchHookColumns(db);
+  createMcpEventStreamTables(db);
 }
 
 export function createSubscriptionApprovalListIndexes(db: Db): void {

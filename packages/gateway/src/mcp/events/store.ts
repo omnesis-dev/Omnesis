@@ -13,7 +13,7 @@ import {
   type HostWatchAgent,
 } from "../../subscriptions/host-watch-agent.js";
 import { connectionWatchReceivers } from "../../subscriptions/watch-route.js";
-import { EVENTS_ERROR } from "./protocol.js";
+import { EVENTS_ERROR, WATCH_FIRED_EVENT } from "./protocol.js";
 import { newWebhookMessageId } from "./webhook-signing.js";
 import type { Db } from "../../data/types.js";
 import type { CallbackFailure, EventsDialect } from "./protocol.js";
@@ -113,6 +113,7 @@ export interface Position {
 export interface McpEventRow {
   sequence: number;
   eventId: string;
+  firingId: string;
   name: string;
   watchId: string;
   occurredAt: number;
@@ -186,7 +187,7 @@ export function resolveStart(
  * agent kept.
  */
 const EVENT_SELECT = `
-  SELECT e.sequence, e.event_id, e.event_name, e.watch_id, e.occurred_at, e.data_json
+  SELECT e.sequence, e.event_id, e.firing_id, e.event_name, e.watch_id, e.occurred_at, e.data_json
     FROM mcp_events e
     JOIN subscription_firings f ON f.id = e.firing_id
     LEFT JOIN subscriptions s ON s.id = e.subscription_id
@@ -200,6 +201,7 @@ const EVENT_SELECT = `
 interface EventRow {
   sequence: number;
   event_id: string;
+  firing_id: string;
   event_name: string;
   watch_id: string;
   occurred_at: number;
@@ -210,11 +212,41 @@ function toEvent(row: EventRow): McpEventRow {
   return {
     sequence: row.sequence,
     eventId: row.event_id,
+    firingId: row.firing_id,
     name: row.event_name,
     watchId: row.watch_id,
     occurredAt: row.occurred_at,
     data: JSON.parse(row.data_json) as Record<string, unknown>,
   };
+}
+
+/**
+ * One keeper's events after a position, oldest first: the watch's alone when
+ * `watchId` is set, else every watch the keeper keeps. What a push stream
+ * reads; a reader query, bounded by `limit`.
+ */
+export function keeperEventsAfter(
+  db: Db,
+  input: {
+    grantId: string;
+    agent: HostWatchAgent | null;
+    watchId: string | null;
+    after: number;
+    limit: number;
+  },
+): McpEventRow[] {
+  return db
+    .prepare<Array<string | number | null>, EventRow>(`${EVENT_SELECT} ORDER BY e.sequence LIMIT ?`)
+    .all(
+      input.grantId,
+      WATCH_FIRED_EVENT,
+      input.after,
+      input.watchId,
+      input.watchId,
+      ...hostWatchAgentColumns(input.agent),
+      input.limit,
+    )
+    .map(toEvent);
 }
 
 /** Whether this connection proved it controls `url` recently enough to skip the challenge. */
@@ -1078,6 +1110,20 @@ export function pruneMcpEvents(db: Db, input: { now: number; limit: number }): n
             LIMIT ?)`,
       )
       .run(input.now - MCP_EVENT_RETENTION_MS, input.limit).changes;
+    removed += db
+      .prepare(
+        `DELETE FROM mcp_event_streams WHERE id IN (
+           SELECT id FROM mcp_event_streams
+            WHERE closed_at IS NOT NULL AND closed_at < ? LIMIT ?)`,
+      )
+      .run(input.now - 7 * 24 * 60 * 60_000, input.limit).changes;
+    removed += db
+      .prepare(
+        `DELETE FROM mcp_event_tickets WHERE id IN (
+           SELECT id FROM mcp_event_tickets
+            WHERE revoked_at IS NOT NULL AND revoked_at < ? LIMIT ?)`,
+      )
+      .run(input.now - 7 * 24 * 60 * 60_000, input.limit).changes;
     return removed;
   })();
 }

@@ -11,8 +11,9 @@ import type { Db } from "../data/types.js";
  * A firing is `sending` until a receiver accepts it (`delivered_at`) or every
  * try fails (`gave_up_at`); it is `handled` once an agent got an answer about
  * it from Omnesis (`handled_at`). A firing nobody handled within
- * {@link UNHANDLED_AFTER_MS}, one that went nowhere, and one Omnesis gave up
- * delivering are each taken off the follow-up worklist once
+ * {@link UNHANDLED_AFTER_MS}, one that went nowhere, one Omnesis gave up
+ * delivering, and one that waited on a closed push stream for
+ * {@link STREAM_CLOSED_AFTER_MS} are each taken off the follow-up worklist once
  * (`followed_up_at`), and recorded as told (`owner_told_at`, with an audit
  * event) only once the owner's notification was sent.
  *
@@ -22,6 +23,13 @@ import type { Db } from "../data/types.js";
 
 /** How long after firing an agent has to ask about it before the owner is told. */
 export const UNHANDLED_AFTER_MS = 30 * 60_000;
+
+/**
+ * How long a firing waits undelivered for its push stream to open before the
+ * owner is told: the app that reads the stream (a closed Claude Code session,
+ * say) is away.
+ */
+export const STREAM_CLOSED_AFTER_MS = 10 * 60_000;
 
 export type FiringDeliveryRoute = "webhook" | "plugin" | "none";
 
@@ -128,7 +136,7 @@ export function recordConnectionEventSettled(
 }
 
 /** Why the owner is told about a firing. */
-export type FiringFollowUpReason = "no_route" | "gave_up" | "unhandled";
+export type FiringFollowUpReason = "no_route" | "gave_up" | "unhandled" | "session_closed";
 
 export interface FiringFollowUp {
   firingId: string;
@@ -145,12 +153,49 @@ export interface FiringFollowUp {
  * in the same transaction, so a firing is brought to the owner at most once
  * however the sweep is interrupted. A firing withdrawn before it was handled
  * (its evidence deleted) is closed without a word.
+ *
+ * A firing routed to a push stream that nobody has received is taken once no
+ * stream that receives it has been open for `streamClosedMs`
+ * ({@link STREAM_CLOSED_AFTER_MS} unless a test names less): one opened
+ * since, or one closed less than that long ago, keeps it waiting.
  */
 export function claimFiringFollowUps(
   db: Db,
-  input: { now: number; limit: number },
+  input: { now: number; limit: number; streamClosedMs?: number },
 ): FiringFollowUp[] {
   return db.transaction((): FiringFollowUp[] => {
+    const closedCutoff = input.now - (input.streamClosedMs ?? STREAM_CLOSED_AFTER_MS);
+    // Streams are recorded per keeper: the subscription's keeper columns name
+    // the agent whose streams receive the firing.
+    const waiting = db
+      .prepare<
+        [number, number, number],
+        {
+          id: string;
+          subscription_id: string;
+          revision: number;
+          index_event_key: string;
+          fired_at: number;
+        }
+      >(
+        `SELECT f.id, f.subscription_id, f.revision, f.index_event_key, f.fired_at
+           FROM subscription_firings f
+           JOIN mcp_events ev ON ev.firing_id = f.id
+           JOIN subscriptions s ON s.id = f.subscription_id
+          WHERE f.delivery_route = 'plugin' AND f.status <> 'blocked'
+            AND f.delivered_at IS NULL AND f.handled_at IS NULL
+            AND f.followed_up_at IS NULL AND f.routed_at <= ?
+            AND NOT EXISTS (
+              SELECT 1 FROM mcp_event_streams st
+               WHERE st.access_grant_id = ev.access_grant_id
+                 AND (st.watch_id IS NULL OR st.watch_id = ev.watch_id)
+                 AND st.host_issuer IS s.host_issuer AND st.host_person IS s.host_person
+                 AND st.host_agent IS s.host_agent
+                 AND (st.closed_at IS NULL OR st.closed_at > ?))
+          ORDER BY f.routed_at, f.id
+          LIMIT ?`,
+      )
+      .all(closedCutoff, closedCutoff, input.limit);
     const rows = db
       .prepare<
         [number, number],
@@ -176,7 +221,19 @@ export function claimFiringFollowUps(
       .all(input.now - UNHANDLED_AFTER_MS, input.limit);
     const close = db.prepare("UPDATE subscription_firings SET followed_up_at = ? WHERE id = ?");
     const followUps: FiringFollowUp[] = [];
+    for (const row of waiting) {
+      close.run(input.now, row.id);
+      followUps.push({
+        firingId: row.id,
+        subscriptionId: row.subscription_id,
+        revision: row.revision,
+        indexEventKey: row.index_event_key,
+        reason: "session_closed",
+        firedAt: row.fired_at,
+      });
+    }
     for (const row of rows) {
+      if (followUps.some((taken) => taken.firingId === row.id)) continue;
       close.run(input.now, row.id);
       if (row.status === "blocked") continue;
       const reason: FiringFollowUpReason =

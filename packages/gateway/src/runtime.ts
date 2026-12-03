@@ -4238,11 +4238,23 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     scheduler,
   );
   for (const task of mcpEventDeliveriesBundle.tasks) scheduleAfterRepairs(task);
+  // No push stream outlives the gateway that served it, and no delivery
+  // ticket outlives Watches being off, however the last run ended.
+  await writeGate.closeAllMcpEventStreams(Date.now());
+  if (!labFeatureEnabled(db, "watches")) {
+    await writeGate.revokeMcpEventTickets({
+      scope: { kind: "all" },
+      reason: "watches_off",
+      now: Date.now(),
+    });
+  }
+  const streamClosedMs = optionalEnvInt("OMNESIS_TEST_MCP_EVENTS_STREAM_CLOSED_MS");
   const firingFollowUps = new FiringFollowUpService({
     db,
     writer: writeGate,
     publisher: pushBroadcaster,
     isEnabled: () => labFeatureEnabled(db, "watches"),
+    ...(streamClosedMs === undefined ? {} : { streamClosedMs }),
     log: log.child("watch-follow-up"),
   });
   const firingFollowUpTask = {
@@ -4263,7 +4275,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     scheduler,
     displayName: "Watch firing follow-up",
     description:
-      "Tells you about a watch firing no agent handled: one with no route, one that could not be delivered, or one nobody asked about within 30 minutes.",
+      "Tells you about a watch firing no agent handled: one with no route, one that could not be delivered, one that waited 10 minutes for its app to open its push stream, or one nobody asked about within 30 minutes.",
     category: "watches",
     tracker: new StatelessTracker(),
   });

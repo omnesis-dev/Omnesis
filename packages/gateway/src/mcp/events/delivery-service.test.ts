@@ -26,6 +26,7 @@ function claimed(overrides: Partial<ClaimedWebhookDelivery> = {}): ClaimedWebhoo
       event: {
         sequence: 7,
         eventId: "evt_firing-1",
+        firingId: "firing-1",
         name: WATCH_FIRED_EVENT,
         watchId: "watch-1",
         occurredAt: NOW,
