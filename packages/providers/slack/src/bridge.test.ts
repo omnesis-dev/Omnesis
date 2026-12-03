@@ -24,7 +24,9 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 /** Entirely fictional helper API, constructed at runtime; no browser/app stores are touched. */
-describe("private helper subprocess contract", () => {
+// The reviewed helper imports Unix resource controls; the source is macOS-only.
+// Portable pipe/abort/error behavior is covered separately in bridge-transport.test.ts.
+describe.skipIf(process.platform === "win32")("private Unix helper API contract", () => {
   it("executes directory-only discovery and a memory-only collection through reviewed helper interfaces", async () => {
     const root = await mkdtemp(join(tmpdir(), "omnesis-slack-helper-"));
     try {
@@ -53,7 +55,7 @@ def collect(home,overrides,selected_sources=None,allow_partial=False,ua_provider
     return {'sessions':[{'source':'slack:Slack','user_agent':ua_provider('slack',Path('/fictional/Slack'),{},overrides),'cookie':'fictional-cookie','workspaces':[workspace]}]}
 `,
       );
-      const config = { root, python: "/usr/bin/python3", sources: [], userAgents: {} };
+      const config = { root, python: "python3", sources: [], userAgents: {} };
       expect(await runBridge(config, "list")).toEqual({ sources: ["slack:Slack"] });
       const value = credentialsFromBundle(await runBridge(config, "collect"));
       expect(value.credentials).toHaveLength(1);
@@ -71,7 +73,7 @@ from pathlib import Path
 def sources(home): return [('env',Path(k),None) for k in sorted(os.environ)]+[('isolated',Path(str(sys.flags.isolated)),None)]
 def source_id(kind,root): return kind+':'+root.name
 `);
-    const python = execFileSync("/usr/bin/python3", ["-c", "import sys; print(sys.executable)"], {
+    const python = execFileSync("python3", ["-c", "import sys; print(sys.executable)"], {
       encoding: "utf8",
     }).trim();
     const listing = (await runBridge({ root, python, sources: [], userAgents: {} }, "list")) as {
@@ -96,7 +98,7 @@ def source_id(kind,root): return kind
 `);
     const ac = new AbortController();
     const pending = runBridge(
-      { root, python: "/usr/bin/python3", sources: [], userAgents: {} },
+      { root, python: "python3", sources: [], userAgents: {} },
       "list",
       ac.signal,
     );
