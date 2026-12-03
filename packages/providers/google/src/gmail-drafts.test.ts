@@ -261,8 +261,12 @@ describe("Gmail drafts", () => {
     expect(first.hasMore).toBe(true);
     expect(first.documents.map((d) => d.externalId)).toContain("gmail-draft:r-1");
 
-    const second = await source.sync(first.cursor);
-    expect(second.hasMore).toBe(false);
+    const live = await source.sync(first.cursor);
+    expect(live.cursor.phase).toBe("bootstrap");
+    expect(live.cursor.drafts).toEqual({ "r-1": "m-1" });
+    const second = await source.sync(live.cursor);
+    expect(second.cursor.phase).toBe("incremental");
+    expect(second.hasMore).toBe(true);
     expect(gmail.users.drafts.list).toHaveBeenCalledTimes(1);
     expect(second.deletedExternalIds).toEqual([]);
     expect((second.cursor as GmailSyncCursor).drafts).toEqual({ "r-1": "m-1" });

@@ -88,28 +88,35 @@ describe("gmailStateSpec with a walk an earlier release paused", () => {
   it.each([
     ["an envelope", { e: 1, v: 1, s: "gmail:tester", state: paused }],
     ["a bare cursor", paused],
-  ])("resumes %s and ends the walk on the pinned historyId", async (_shape, installed) => {
-    const gmail = createMockGmail();
-    gmail.users.messages.list = vi.fn(() =>
-      Promise.resolve({ data: { messages: [], nextPageToken: undefined } }),
-    );
-    const source = createGmailSource(gmail);
-    const outcomes: StateOutcome[] = [];
-    const versioned = withVersionedState(
-      { sync: (cursor) => source.sync(cursor) },
-      gmailStateSpec,
-      { sourceId: "gmail:tester", onResolve: (outcome) => outcomes.push(outcome) },
-    );
+  ])(
+    "resumes %s, catches up from the pin, and keeps the historical position",
+    async (_shape, installed) => {
+      const gmail = createMockGmail();
+      gmail.users.messages.list = vi.fn(() =>
+        Promise.resolve({ data: { messages: [], nextPageToken: undefined } }),
+      );
+      const source = createGmailSource(gmail);
+      const outcomes: StateOutcome[] = [];
+      const versioned = withVersionedState(
+        { sync: (cursor) => source.sync(cursor) },
+        gmailStateSpec,
+        { sourceId: "gmail:tester", onResolve: (outcome) => outcomes.push(outcome) },
+      );
 
-    const result = await versioned.sync(installed);
-    expect(["resume", "migrated"]).toContain(outcomes[0]?.kind);
-    expect(gmail.users.messages.list).toHaveBeenCalledWith(
-      expect.objectContaining({ pageToken: "page-2" }),
-    );
-    const envelope = result.cursor as { state: Record<string, unknown> };
-    expect(envelope.state).toMatchObject({ phase: "incremental", historyId: "history-pinned" });
-    expect(envelope.state.lastSyncAt).toBeUndefined();
-  });
+      const live = await versioned.sync(installed);
+      expect(["resume", "migrated"]).toContain(outcomes[0]?.kind);
+      expect(gmail.users.history.list).toHaveBeenCalledWith(
+        expect.objectContaining({ startHistoryId: "history-pinned" }),
+      );
+      const result = await versioned.sync(JSON.parse(JSON.stringify(live.cursor)));
+      expect(gmail.users.messages.list).toHaveBeenCalledWith(
+        expect.objectContaining({ pageToken: "page-2" }),
+      );
+      const envelope = result.cursor as { state: Record<string, unknown> };
+      expect(envelope.state).toMatchObject({ phase: "incremental", historyId: "history-2" });
+      expect(envelope.state.lastSyncAt).toEqual(expect.any(String));
+    },
+  );
 });
 
 describe("googleDriveStateSpec via the host decorator", () => {

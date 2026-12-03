@@ -5,7 +5,12 @@ import { createServer, type Server } from "node:http";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { google } from "googleapis";
 import { SyncError } from "@omnesis/types";
-import { createMockGmail, createGmailSource, makeGmailMessage } from "./testing/mock-google.js";
+import {
+  createMockGmail,
+  createGmailSource,
+  makeGmailMessage,
+  syncGmailBackfill,
+} from "./testing/mock-google.js";
 import { GmailSource, GMAIL_RETRY_CONFIG, gmailQuotaPacer, type GmailSyncCursor } from "./gmail.js";
 import { QuotaPacer } from "./quota-pacer.js";
 import {
@@ -218,7 +223,8 @@ describe("Gmail rate limit mid-page", () => {
     const committed: string[] = [];
     const first = await source.sync(null);
     committed.push(...first.documents.map((d) => d.externalId));
-    const kept = first.cursor as GmailSyncCursor;
+    const live = await source.sync(first.cursor);
+    const kept = live.cursor as GmailSyncCursor;
     expect(first.hasMore).toBe(true);
 
     const error = await source.sync(kept).catch((e: unknown) => e);
@@ -228,7 +234,8 @@ describe("Gmail rate limit mid-page", () => {
     const resumed = await source.sync(kept);
     committed.push(...resumed.documents.map((d) => d.externalId));
 
-    expect(resumed.hasMore).toBe(false);
+    expect(resumed.cursor.phase).toBe("incremental");
+    expect((await source.sync(resumed.cursor)).hasMore).toBe(false);
     expect(committed).toEqual(ids);
     const fetchesOf = (id: string) =>
       gmail.users.messages.get.mock.calls.filter(([p]: [{ id: string }]) => p.id === id).length;
@@ -465,14 +472,21 @@ describe("Gmail rate-limit back-off across pages", () => {
       /** Sync one page that lands. */
       land: async () => {
         refuse = false;
-        const result = await source.sync(cursor);
+        const result = await syncGmailBackfill(source, cursor);
         expect(result.documents.length).toBeGreaterThan(0);
         cursor = result.cursor as GmailSyncCursor;
+        // Commit the empty live poll as part of this successful turn, so a
+        // refused turn below contains no successful page that resets back-off.
+        if (cursor.bootstrapLive?.next === "history") {
+          cursor = (await source.sync(cursor)).cursor as GmailSyncCursor;
+        }
       },
       /** Sync one page that Google refuses, and return the wait it asks for. */
       refused: async () => {
         refuse = true;
-        const error = (await source.sync(cursor).catch((e: unknown) => e)) as SyncError;
+        const error = (await syncGmailBackfill(source, cursor).catch(
+          (e: unknown) => e,
+        )) as SyncError;
         refuse = false;
         expect(error.kind).toBe("rate-limit");
         return error.retryAfterMs;
