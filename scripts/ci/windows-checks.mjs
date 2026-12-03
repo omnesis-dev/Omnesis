@@ -168,6 +168,7 @@ export const FOCUSED_UNIT_FILES = [
   "packages/near-dupes/src/filters/annotate.test.ts",
   "packages/gateway/portal/js/views/portal-entities.test.ts",
   "packages/gateway/src/transcribe/audio-decode.test.ts",
+  "packages/gateway/src/http/client-error.test.ts",
   "packages/core/src/owned-child-process.test.ts",
   "packages/gateway/src/transcribe/whisper-transcriber.test.ts",
   "packages/gateway/src/transcribe/whisper-transcriber.ownership.test.ts",
