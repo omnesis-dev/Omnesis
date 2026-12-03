@@ -444,9 +444,9 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
     });
     const listed = await eventsRpc(harness.gatewayUrl, owner, "events/list", {}, "mcp");
     expect(listed.result?.["events"]).toEqual([
-      expect.objectContaining({ name: EVENT, delivery: ["webhook"] }),
+      expect.objectContaining({ name: EVENT, delivery: ["webhook", "push"] }),
     ]);
-    // Webhook only: there is no polling.
+    // A webhook or a push stream (events/stream); there is no polling.
     const polled = await eventsRpc(
       harness.gatewayUrl,
       owner,

@@ -108,6 +108,7 @@ interface DeliveryTicket {
 
 interface FiringDelivery {
   firingId: string;
+  firedAt: number;
   state: string;
   ownerToldAt: number | null;
 }
@@ -318,12 +319,14 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
     return watch.delivery?.firings ?? [];
   }
 
-  async function knownFiringIds(stream?: OpenStream): Promise<Set<string>> {
-    const known = new Set((await firings()).map((firing) => firing.firingId));
-    for (const event of stream?.events() ?? []) {
-      if (event.data.firingId) known.add(event.data.firingId);
-    }
-    return known;
+  /**
+   * The firing the test's own mail made. The watch also fires on mail the
+   * corpus already holds, and those firings carry that mail's old dates; the
+   * watch detail lists the latest-dated first, so the test's mail, dated now,
+   * leads it.
+   */
+  async function firingSince(since: number): Promise<FiringDelivery | undefined> {
+    return (await firings()).find((firing) => firing.firedAt >= since);
   }
 
   async function pushMail(title: string): Promise<void> {
@@ -409,6 +412,13 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
           "privacy-reviewer": `verdicts/${reviewer.modelId}`,
           "background-agent": `watch-compiler/${compiler.modelId}`,
         },
+      },
+      // The watch also fires on mail the corpus already holds, in one burst.
+      // Under the default wake allowance (10 a watch a day) that burst can
+      // spend it before the test's own mail arrives, and that firing is then
+      // suppressed rather than delivered.
+      extraGatewayConfig: {
+        gateway: { watch: { wake: { dailyCap: 10_000, perWatchDailyCap: 10_000 } } },
       },
       extraGatewayEnv: {
         OMNESIS_TEST_MCP_EVENTS_STREAM_POLL_MS: "200",
@@ -517,15 +527,17 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
       30_000,
     );
 
-    // The watch also fires on mail the corpus already holds, so the test
-    // follows a firing it had not seen before its own mail arrived.
-    const seen = await knownFiringIds(stream);
+    const pushedAt = Date.now();
     await pushMail("Your order has shipped");
-    const event = await waitFor(
-      "a new firing on the stream",
-      () =>
-        stream.events().find((e) => e.data.firingId !== undefined && !seen.has(e.data.firingId)),
+    const firing = await waitFor(
+      "the firing for the pushed mail",
+      () => firingSince(pushedAt),
       180_000,
+    );
+    const event = await waitFor(
+      "that firing on the stream",
+      () => stream.events().find((e) => e.data.firingId === firing.firingId),
+      60_000,
     );
     expect(event.data.watchId).toBe(watchId);
     await waitFor(
@@ -547,7 +559,6 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
   }, 300_000);
 
   test("a stream dropped while a firing is on its way resumes from its cursor and brings it", async () => {
-    const seen = await knownFiringIds();
     const dropping = await open(ticket.ticket, {
       name: EVENT,
       arguments: { watchId },
@@ -561,6 +572,7 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
     );
     // Whatever the dropped stream read before it broke is what the client
     // saw; its last cursor is where the next stream starts.
+    const pushedAt = Date.now();
     await pushMail("Your parcel is out for delivery");
     dropping.drop();
     await dropping.ended;
@@ -571,7 +583,7 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
 
     const firing = await waitFor(
       "the firing for the new mail",
-      async () => (await firings()).find((f) => !seen.has(f.firingId)),
+      () => firingSince(pushedAt),
       180_000,
     );
     const resumed = await open(ticket.ticket, {
@@ -660,13 +672,13 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
   }, 240_000);
 
   test("a stream closed past the gateway's wait leaves the firing to the owner", async () => {
-    const seen = await knownFiringIds();
     // No stream is open now; the last one closed when the previous test
     // dropped it.
+    const pushedAt = Date.now();
     await pushMail("Your invoice is ready");
     const firing = await waitFor(
       "the firing for the new mail",
-      async () => (await firings()).find((f) => !seen.has(f.firingId)),
+      () => firingSince(pushedAt),
       180_000,
     );
     expect(firing.state).not.toBe("delivered");
