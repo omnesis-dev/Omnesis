@@ -581,9 +581,9 @@ export class ConnectionWatchService {
         await this.proposeDestination(keeper.grantId, result.watch.id, deliverTo, purpose);
       }
     } finally {
-      // A compile still running in the background reviews its record later,
-      // so the request keeps its destination's hold until a retry settles it.
-      if (result?.status !== "timed-out") this.destinationsCompiling.delete(requestKey);
+      // Settled either way: a compile that timed out installed nothing, and a
+      // retry carries its destination again.
+      this.destinationsCompiling.delete(requestKey);
       if (retried === null) {
         const left = (this.creating.get(caller.grantId) ?? 1) - 1;
         if (left > 0) this.creating.set(caller.grantId, left);
