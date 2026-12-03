@@ -23,6 +23,7 @@ All paths below are local files. Use `Read` (or `Grep` to find the right page), 
 
 | Topic                                                                                                                                                  | Where                               |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------- |
+| Historical upgrade CI, mixed-version coverage and exact-commit release gate                                                                            | `docs/upgrade-compatibility.md`     |
 | Release preparation, frozen candidates, patch branches and publication                                                                                 | `docs/releasing.md`                 |
 | Engineering conventions (façade splits, defineSource, zod-at-boundary, …) — read first when establishing or imitating a pattern                        | `docs/conventions.md`               |
 | iOS-specific agent rules (XcodeGen, device deploy, SwiftUI preview + snapshot self-critique loop, TestFlight) — read before editing anything in `ios/` | `ios/AGENTS.md` (= `ios/CLAUDE.md`) |
@@ -295,6 +296,11 @@ How versioning, migrations, and cross-version compatibility are encoded — the 
 ## Releases & packaging
 
 Read `docs/releasing.md` before touching anything publish-related. The essentials:
+
+The daily/manual historical upgrade cohort (`docs/upgrade-compatibility.md`) and
+full validation must both pass on the exact tagged commit. Keep baseline
+checkouts and test state isolated; never substitute candidate code with an old
+version label as evidence of historical compatibility.
 
 - `npm run release -- <plan|version|pr|tag|status|github-release|sync-main>` is the single entry point; it owns everything from the changeset to the annotated tag (including the iOS and Android version fields) and never pushes. Pushing the tag triggers `.github/workflows/release.yml`, which always creates the GitHub Release with the changelog section and publishes the release images unless the repository variable `OMNESIS_IMAGE_PUBLISH` is `0`; its npm publishing step stays a dry run until `OMNESIS_RELEASE_PUBLISH` is `1`.
 - All `@omnesis/*` packages version in **lockstep** (one product version, served on `GET /health`, printed by `omnesis --version`, tagged `vX.Y.Z`).
