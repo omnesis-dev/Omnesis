@@ -2062,7 +2062,7 @@ describe("GmailSource", () => {
               }),
         };
         const before = structuredClone(cursor);
-        let retryCursor: unknown = cursor;
+        let retryCursor: Parameters<typeof active.sync>[0] = cursor;
         if (lane === "backfill") {
           // An installed historical walk first adopts the independent live-history
           // lane, then resumes this saved listing on the next page.
