@@ -858,9 +858,10 @@ export function listSubscriptionApprovalPage(
            AND json_type(r.reaction_json, '$.instruction') = 'text'
            AND length(json_extract(r.reaction_json, '$.instruction')) BETWEEN 1 AND 8000
            AND length(trim(json_extract(r.reaction_json, '$.instruction'))) > 0
+           AND coalesce(json_type(r.reaction_json, '$.bindings'), 'object') = 'object'
            AND NOT EXISTS (
              SELECT 1 FROM json_each(r.reaction_json) reaction_field
-              WHERE reaction_field.key NOT IN ('kind', 'instruction')
+              WHERE reaction_field.key NOT IN ('kind', 'instruction', 'bindings')
            )
          ) ELSE 0 END`;
   const [statusWhere, statusParams] =

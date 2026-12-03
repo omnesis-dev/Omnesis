@@ -112,11 +112,12 @@ describe("plugin payloads", () => {
       .split("\n")
       .filter(Boolean);
     expect(shipped.length).toBeGreaterThan(0);
-    // A plugin's own code is read by its host: a hooks module and the helper
-    // it starts. Tests never ship; they live under scripts/release.
+    // The one plugin with code of its own is the experimental watches plugin:
+    // a hooks module and the helper it starts. Tests never ship; they live
+    // under scripts/release.
     const read = (path) =>
       /\.(?:md|json|ya?ml|png|svg)$/u.test(path) ||
-      /^plugins\/[^/]+\/(?:hooks\/[^/]+\.ts|helper\/[^/]+\.mjs)$/u.test(path);
+      /^plugins\/omnesis-watches\/(?:hooks\/[^/]+\.ts|helper\/[^/]+\.mjs)$/u.test(path);
     expect(shipped.filter((path) => !read(path) || /\.test\./u.test(path))).toEqual([]);
   });
 });

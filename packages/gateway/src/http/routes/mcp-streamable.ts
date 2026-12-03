@@ -585,11 +585,8 @@ function createUnifiedHandler(
             : undefined;
       /** The watch service, for a question about one of this connection's firings. */
       const firingWatches = (): ConnectionWatchService => {
-        if (!firingService) {
-          throw new ForbiddenError(
-            "Asking about a watch firing requires Watches access and a client that supports MCP Events.",
-          );
-        }
+        // Such a connection is offered no `firingId`, so it has no firing.
+        if (!firingService) throw firingError(404, "FIRING_NOT_FOUND");
         return firingService;
       };
       /** A firing refusal as the agent reads it: whose it is, or that it is closed. */
@@ -708,113 +705,119 @@ function createUnifiedHandler(
       };
 
       if (answerAvailable && answerService) {
-        registerAnswerMcpTools(server, {
-          async submit(input, options) {
-            return auditedInvocation(
-              deps,
-              auth,
-              "answer",
-              "ask_omnesis",
-              options?.signal,
-              async (egressAudit) => {
-                try {
-                  if (input.nativeConversationId && !activeExecutionDeviceId) {
-                    throw new ForbiddenError(
-                      "Native Answer routes require a bound agent integration.",
-                    );
-                  }
-                  if (input.firingId !== undefined) {
-                    return await askAboutFiring(input.firingId, input, options, egressAudit);
-                  }
-                  const { egress, profile } = await submitAnswerBoundaryWithProfile(
-                    answerService,
-                    ownerId,
-                    {
-                      question: input.question,
-                      clientRequestId: input.clientRequestId,
-                      ...(input.workflowId ? { workflowId: input.workflowId } : {}),
-                      ...(input.conversationId ? { conversationId: input.conversationId } : {}),
-                      ...(input.workflowName ? { workflowName: input.workflowName } : {}),
-                      ...(input.workflowPurpose ? { workflowPurpose: input.workflowPurpose } : {}),
-                      approvalMode: input.approval ?? "never",
-                      corpusAuthorization: answerAuthorization!,
-                      ...(input.profiling ? { profiling: true as const } : {}),
-                      ...(input.nativeConversationId && activeExecutionDeviceId
-                        ? {
-                            completionRoute: {
-                              integrationDeviceId: activeExecutionDeviceId,
-                              nativeConversationId: input.nativeConversationId,
-                            },
-                          }
-                        : {}),
-                    },
-                    "/mcp",
-                    options?.signal,
-                    {
-                      ...(egressAudit ? { mcpInvocationAudit: egressAudit } : {}),
-                      ...(includeCitations(options?.citationsDeclared)
-                        ? { includeCitations: true }
-                        : {}),
-                    },
-                  );
-                  return { response: egress.response, profile };
-                } catch (error) {
-                  throw asAnswerHttpError(error);
-                }
-              },
-              undefined,
-              true,
-            );
-          },
-          async getTask(taskId, options) {
-            return auditedInvocation(
-              deps,
-              auth,
-              "answer",
-              "get_answer_status",
-              options?.signal,
-              async (egressAudit) => {
-                try {
-                  const citations = includeCitations(options?.citationsDeclared);
-                  // A task about one of this connection's firings runs under
-                  // the firing's own owner, and leaves only through the
-                  // firing's boundary.
-                  const firingTask = firingService
-                    ? firingService.firingTask(connectionCaller, taskId)
-                    : null;
-                  const egress = await getAnswerBoundary(
-                    answerService,
-                    taskId,
-                    firingTask?.ownerId ?? ownerId,
-                    "/mcp",
-                    options?.signal,
-                    {
-                      ...(options?.waitSeconds ? { waitSeconds: options.waitSeconds } : {}),
-                      ...(citations ? { includeCitations: true } : {}),
-                      ...(firingTask && firingService
-                        ? {
-                            release: firingRelease(
-                              firingService,
-                              firingTask.firingId,
-                              egressAudit,
-                              citations,
-                            ),
-                          }
-                        : egressAudit
-                          ? { mcpInvocationAudit: egressAudit }
+        registerAnswerMcpTools(
+          server,
+          {
+            async submit(input, options) {
+              return auditedInvocation(
+                deps,
+                auth,
+                "answer",
+                "ask_omnesis",
+                options?.signal,
+                async (egressAudit) => {
+                  try {
+                    if (input.nativeConversationId && !activeExecutionDeviceId) {
+                      throw new ForbiddenError(
+                        "Native Answer routes require a bound agent integration.",
+                      );
+                    }
+                    if (input.firingId !== undefined) {
+                      return await askAboutFiring(input.firingId, input, options, egressAudit);
+                    }
+                    const { egress, profile } = await submitAnswerBoundaryWithProfile(
+                      answerService,
+                      ownerId,
+                      {
+                        question: input.question,
+                        clientRequestId: input.clientRequestId,
+                        ...(input.workflowId ? { workflowId: input.workflowId } : {}),
+                        ...(input.conversationId ? { conversationId: input.conversationId } : {}),
+                        ...(input.workflowName ? { workflowName: input.workflowName } : {}),
+                        ...(input.workflowPurpose
+                          ? { workflowPurpose: input.workflowPurpose }
                           : {}),
-                    },
-                  );
-                  return egress.response;
-                } catch (error) {
-                  throw asAnswerHttpError(error);
-                }
-              },
-              undefined,
-              true,
-            );
+                        approvalMode: input.approval ?? "never",
+                        corpusAuthorization: answerAuthorization!,
+                        ...(input.profiling ? { profiling: true as const } : {}),
+                        ...(input.nativeConversationId && activeExecutionDeviceId
+                          ? {
+                              completionRoute: {
+                                integrationDeviceId: activeExecutionDeviceId,
+                                nativeConversationId: input.nativeConversationId,
+                              },
+                            }
+                          : {}),
+                      },
+                      "/mcp",
+                      options?.signal,
+                      {
+                        ...(egressAudit ? { mcpInvocationAudit: egressAudit } : {}),
+                        ...(includeCitations(options?.citationsDeclared)
+                          ? { includeCitations: true }
+                          : {}),
+                      },
+                    );
+                    return { response: egress.response, profile };
+                  } catch (error) {
+                    throw asAnswerHttpError(error);
+                  }
+                },
+                undefined,
+                true,
+              );
+            },
+            async getTask(taskId, options) {
+              return auditedInvocation(
+                deps,
+                auth,
+                "answer",
+                "get_answer_status",
+                options?.signal,
+                async (egressAudit) => {
+                  try {
+                    const citations = includeCitations(options?.citationsDeclared);
+                    // A task about one of this connection's firings runs under
+                    // the firing's own owner, and leaves only through the
+                    // firing's boundary.
+                    const firingTask = firingService
+                      ? firingService.firingTask(connectionCaller, taskId)
+                      : null;
+                    const egress = await getAnswerBoundary(
+                      answerService,
+                      taskId,
+                      firingTask?.ownerId ?? ownerId,
+                      "/mcp",
+                      options?.signal,
+                      {
+                        ...(options?.waitSeconds ? { waitSeconds: options.waitSeconds } : {}),
+                        ...(citations ? { includeCitations: true } : {}),
+                        ...(firingTask && firingService
+                          ? {
+                              release: firingRelease(
+                                firingService,
+                                firingTask.firingId,
+                                egressAudit,
+                                citations,
+                              ),
+                            }
+                          : egressAudit
+                            ? { mcpInvocationAudit: egressAudit }
+                            : {}),
+                      },
+                    );
+                    return egress.response;
+                  } catch (error) {
+                    throw asAnswerHttpError(error);
+                  }
+                },
+                undefined,
+                true,
+              );
+            },
           },
-        });
+          { firings: firingService !== undefined },
+        );
       }
 
       if (directAvailable && manifest && deps.directBoundary) {

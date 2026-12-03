@@ -9,7 +9,7 @@ import {
   backoffMs,
   holdStream,
   main,
-} from "../../../plugins/omnesis-claude/helper/omnesis-events.mjs";
+} from "../../../plugins/omnesis-watches/helper/omnesis-events.mjs";
 
 const URL = "https://gateway.example.com/mcp";
 const TICKET = `omtk_${"A".repeat(43)}`;

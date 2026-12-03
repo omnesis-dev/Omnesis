@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
 import Database from "better-sqlite3";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -15,6 +16,8 @@ import { runSchemaSetup } from "../../data/schema.js";
 import {
   ANSWER_MCP_COMBINED_INSTRUCTIONS,
   ANSWER_MCP_INSTRUCTIONS,
+  answerOutputSchema,
+  askOmnesisInputSchema,
 } from "../../mcp/answer-server.js";
 import { errorResponse, GatewayTimeoutError, HttpError } from "../errors.js";
 import { strictRoute } from "../scope.js";
@@ -994,6 +997,63 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
       expect(tools).not.toEqual(expect.arrayContaining(["create_watch"]));
       expect(capabilities?.["extensions"]).toBeUndefined();
       expect(instructions).toContain("Watches access is granted but currently unavailable");
+    });
+
+    it("serves ask_omnesis without firingId or watch to a connection that cannot ask about firings", async () => {
+      // The base tool, registered alone: what a connection without Watches
+      // has always been served.
+      const reference = new McpServer({ name: "reference", version: "1" });
+      reference.registerTool(
+        "ask_omnesis",
+        { inputSchema: askOmnesisInputSchema, outputSchema: answerOutputSchema },
+        async () => ({ content: [] }),
+      );
+      const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
+      await reference.connect(serverSide);
+      const referenceClient = new Client({ name: "reference", version: "1" });
+      await referenceClient.connect(clientSide);
+      closeables.push(referenceClient, reference);
+      const base = (await referenceClient.listTools()).tools[0]!;
+
+      async function askOmnesis(token: string, options: Parameters<typeof appFixture>[1]) {
+        const built = appFixture(service(), options);
+        closeables.push(built.runtime);
+        const { client, transport } = await connect(
+          built.app,
+          token,
+          "2026-07-28",
+          DECLARES_EVENTS,
+        );
+        closeables.push(client, transport);
+        const tool = (await client.listTools()).tools.find((each) => each.name === "ask_omnesis")!;
+        return { tool, client, answer: built.answer };
+      }
+
+      const without = [
+        await askOmnesis(answerToken, {}),
+        await askOmnesis(watchesToken, {
+          connectionWatches: anyWatchService,
+          watchesEnabled: false,
+        }),
+      ];
+      for (const { tool, client, answer } of without) {
+        expect(tool.inputSchema).toStrictEqual(base.inputSchema);
+        expect(tool.outputSchema).toStrictEqual(base.outputSchema);
+        expect(Object.keys(tool.inputSchema.properties ?? {})).not.toContain("firingId");
+        // An argument the tool does not declare is refused before any run.
+        const refused = await client.callTool({
+          name: "ask_omnesis",
+          arguments: { question: "What landed?", requestId: "k", firingId: "sf-any" },
+        });
+        expect(refused.isError).toBe(true);
+        expect(answer).not.toHaveBeenCalled();
+      }
+
+      const { tool: withFirings } = await askOmnesis(watchesToken, {
+        connectionWatches: anyWatchService,
+      });
+      expect(Object.keys(withFirings.inputSchema.properties ?? {})).toContain("firingId");
+      expect(JSON.stringify(withFirings.outputSchema)).toContain('"watch"');
     });
 
     it("offers neither when Answer cannot run, since a firing is only explained by Answer", async () => {

@@ -2,13 +2,13 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * The watch-delivery logic of the Omnesis plugin, as pure functions: what a
+ * The watch-delivery logic of the omnesis-watches plugin, as pure functions: what a
  * session keeps about its watches' push streams, how a watch id is read from
  * a `create_watch` result and a delivery ticket from a `get_watch_ticket`
  * result, how the helper's lines change that record, and the prompt a firing
  * becomes.
  *
- * After the session's own `create_watch` call on this plugin's Omnesis server
+ * After the session's own `create_watch` call on the omnesis plugin's MCP server
  * returns a watch, the hooks module asks the same server's `get_watch_ticket`
  * for that watch. The answer is a delivery ticket: a receive-only bearer that
  * opens the MCP `events/stream` for that one watch, with the event log's
@@ -24,13 +24,20 @@
  * does, and hands the values in.
  */
 
+/**
+ * The plugin that declares the Omnesis MCP server. This plugin declares no
+ * server of its own: it calls that one, which carries the session's sign-in.
+ */
 export const PLUGIN_NAME = "omnesis";
 
-/** The MCP server the plugin's `.mcp.json` declares. */
+/** The MCP server the omnesis plugin's `.mcp.json` declares. */
 export const MCP_SERVER_NAME = "omnesis";
 
+/** That server's name as /mcp lists it, which `$.mcp.connect` takes from another plugin. */
+export const MCP_SERVER_LISTED_NAME = `plugin:${PLUGIN_NAME}:${MCP_SERVER_NAME}`;
+
 /**
- * How Claude Code names the tools of this plugin's MCP server:
+ * How Claude Code names the tools of the omnesis plugin's MCP server:
  * `mcp__plugin_<plugin>_<server>__<tool>`. Another server's `create_watch`,
  * whatever it is called, never makes the plugin ask for a ticket.
  */
@@ -157,7 +164,7 @@ export function staleSessionKeys(
     .map(({ key }) => key);
 }
 
-/** Whether a call is the plugin's own Omnesis server's `create_watch`. */
+/** Whether a call is the omnesis plugin's MCP server's `create_watch`. */
 export function isTicketTool(tool: string): boolean {
   return tool === TICKET_TOOL;
 }

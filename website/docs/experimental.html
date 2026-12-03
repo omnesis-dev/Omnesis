@@ -3407,11 +3407,40 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
         </p>
         <h3 id="watch-claude-code">Watches in Claude Code</h3>
         <p>
-          The Omnesis plugin for Claude Code wakes a session when one of its watches fires. Install
-          the plugin rather than adding the MCP server by hand: the plugin carries both the
-          connection and the part that listens. Claude Code then gets the watch tools like any agent
-          whose access level lets it keep watches, and a session that creates a watch is told about
-          its firings without polling.
+          The experimental <code>omnesis-watches</code> plugin for Claude Code wakes a session when
+          one of its watches fires. It is a separate plugin from the
+          <a href="connect#claude-code">Omnesis plugin</a> and needs it: install and sign in to that
+          plugin first, then add the watches plugin with the same MCP URL. A marketplace added with
+          <code>--sparse</code> holds only the folders it names, so name both plugins' folders; if
+          you added it with <code>plugins/omnesis-claude</code> alone, remove it with
+          <code>claude plugin marketplace remove omnesis</code> first.
+        </p>
+        <div class="term">
+          <div class="term-bar"><span></span><span></span><span></span></div>
+          <div class="term-body">
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd"
+                >claude plugin marketplace add omnesis-dev/Omnesis --sparse .claude-plugin
+                plugins/omnesis-claude plugins/omnesis-watches</span
+              >
+            </p>
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd"
+                >claude plugin install omnesis-watches@omnesis --config
+                omnesis_mcp_url=https://gateway.example.org/mcp</span
+              >
+            </p>
+          </div>
+        </div>
+        <p>
+          Inside Claude Code, <code>/plugin install omnesis-watches@omnesis</code> does the same
+          from a marketplace added without <code>--sparse</code>. The watches plugin declares no MCP
+          server of its own: it calls the Omnesis plugin's server, which holds the session's
+          sign-in, so add the server through the Omnesis plugin rather than by hand. Claude Code
+          then gets the watch tools like any agent whose access level lets it keep watches, and a
+          session that creates a watch is told about its firings without polling.
         </p>
         <p>
           Right after Claude creates a watch, the plugin asks the same Omnesis connection for the
@@ -3419,8 +3448,8 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           tool only to Claude Code, and the plugin hides it from the model, so the ticket never
           appears in the conversation. Omnesis issues a ticket only to the connection, or the agent,
           that keeps the watch, and only while the watch has not ended. The plugin asks only after
-          its own Omnesis server's <code>create_watch</code>, so a watch's firings come back to the
-          session that created it. A ticket is a receive-only credential: it opens the
+          the Omnesis plugin's server's <code>create_watch</code>, so a watch's firings come back to
+          the session that created it. A ticket is a receive-only credential: it opens the
           <code>events/stream</code> push stream for its one watch and nothing else, with no tools,
           no other watch and no question to Answer. Omnesis keeps only a hash of it.
         </p>

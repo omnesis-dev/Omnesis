@@ -33,7 +33,7 @@ export const WATCHES_MCP_INSTRUCTIONS =
   "Use create_watch when the user wants to be told later about something that has not happened yet in their data, " +
   "such as an email, message or event arriving. Write the condition as one plain sentence about the user's data. " +
   "The watch may need the user's approval in Omnesis before it starts. " +
-  "Subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method, which registers a webhook), or hold an MCP events/stream open for it; when a watch fires, Omnesis sends that event, carrying the watchId and firingId. In Claude Code, the Omnesis plugin holds the stream for you and wakes the session with the firingId. To learn what happened, " +
+  "Subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method, which registers a webhook), or hold an MCP events/stream open for it; when a watch fires, Omnesis sends that event, carrying the watchId and firingId. In Claude Code, the omnesis-watches plugin holds the stream for you and wakes the session with the firingId. To learn what happened, " +
   "call ask_omnesis with that firingId. " +
   "When you create a watch, say in purpose why the user wants it, and in instructions what to do when it fires; the user approves both with the watch. " +
   "Asking about a firing returns the watch's approved instructions and prefer, so a fresh run knows what to do: prefer same_conversation to continue the conversation that made the watch, fresh_run to have each firing start a new run. " +
@@ -276,7 +276,7 @@ function describe(view: ConnectionWatchView): string {
  * next: the push stream that ticket opens is its route.
  */
 function describeForPlugin(view: ConnectionWatchView): string {
-  return `Watch ${view.watchId} (${view.label ?? view.condition}) is ${STATUS_TEXT[view.status]}. The Omnesis plugin opens its push stream and wakes this session when it fires.`;
+  return `Watch ${view.watchId} (${view.label ?? view.condition}) is ${STATUS_TEXT[view.status]}. The omnesis-watches plugin opens its push stream and wakes this session when it fires.`;
 }
 
 /** One line per receiver a route test reached, or why it reached none. */
@@ -426,7 +426,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
       {
         title: "WATCHES — Get a watch's delivery ticket",
         description:
-          "For the Omnesis plugin, which calls it itself after create_watch and hides it from the model. " +
+          "For the omnesis-watches Claude Code plugin, which calls it itself after create_watch and hides it from the model. " +
           "Issues a receive-only ticket that opens the MCP events/stream for one of your watches.",
         inputSchema: watchIdInputSchema,
         outputSchema: deliveryTicketSchema,

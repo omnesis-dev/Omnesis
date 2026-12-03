@@ -9,7 +9,7 @@ import {
   HIDDEN_TICKET_TOOL,
   isTicketTool,
   markAnnounced,
-  MCP_SERVER_NAME,
+  MCP_SERVER_LISTED_NAME,
   mcpUrlFrom,
   parseHelperLine,
   parseSessionDelivery,
@@ -27,9 +27,9 @@ import {
 /**
  * Wakes a Claude Code session when one of its Omnesis watches fires.
  *
- * When the plugin's Omnesis server answers `create_watch` with a watch, this
- * module calls that server's `get_watch_ticket` itself, over the session's own
- * connection, for a delivery ticket for the new watch; a `tool.offer` hook
+ * When the omnesis plugin's MCP server answers `create_watch` with a watch,
+ * this module calls that server's `get_watch_ticket` itself, over the
+ * session's own connection, for a delivery ticket for the new watch; a `tool.offer` hook
  * keeps that tool from the model. The ticket, with the stream's position, is
  * kept in the plugin's store under the session's id. A helper process
  * (`helper/omnesis-events.mjs`, run with Node or Bun) holds each watch's
@@ -93,11 +93,11 @@ async function keepTicket($: EngineInterface, ticket: DeliveryTicket): Promise<v
   if (changed) wake?.();
 }
 
-/** Ask the plugin's Omnesis server for a delivery ticket for the watch a `create_watch` call made. */
+/** Ask the omnesis plugin's MCP server for a delivery ticket for the watch a `create_watch` call made. */
 async function fetchTicket($: EngineInterface, result: unknown): Promise<void> {
   const watchId = watchIdFromCreateResult(result);
   if (!watchId) return;
-  const connected = await $.mcp.connect(MCP_SERVER_NAME);
+  const connected = await $.mcp.connect(MCP_SERVER_LISTED_NAME);
   if (!connected.isConnected) {
     debug($, `could not reach the Omnesis server for a ticket: ${connected.message}`);
     return;

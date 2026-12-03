@@ -52,7 +52,7 @@ const MACHINE = {
 };
 
 test(
-  "a new watch's ticket, asked for over the plugin's own server, starts the helper, and a firing becomes one prompt",
+  "a new watch's ticket, asked for over the omnesis plugin's server, starts the helper, and a firing becomes one prompt",
   { options: URL_OPTION },
   async ($, on) => {
     const clock = mock.clock(on, { now: STARTED_AT });
@@ -66,7 +66,7 @@ test(
     on("session.start", (_, e) => ({ cwd: e.cwd }));
     on("session.id", () => ({ value: "session-a" }));
     on("session.machine", () => ({ value: MACHINE }));
-    on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_ROOT: "/plugins/omnesis" } }));
+    on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_ROOT: "/plugins/omnesis-watches" } }));
     on("process.spawn", async function* (_, e) {
       spawned.push(e);
       yield { stream: "stdout" as const, text: eventLine("firing-1", "c1_2_0").slice(0, 20) };
@@ -77,7 +77,11 @@ test(
       return { value: { code: 0, signal: null } };
     });
     const asked: Array<{ server: string; tool: string; args: Record<string, unknown> }> = [];
-    on("mcp.connect", () => ({ value: { isConnected: true as const, server: SERVER } }));
+    const connected: string[] = [];
+    on("mcp.connect", (_, e) => {
+      connected.push(e.server);
+      return { value: { isConnected: true as const, server: SERVER } };
+    });
     on("mcp.call", (_, e) => {
       asked.push(e);
       const ticket = {
@@ -99,7 +103,7 @@ test(
       result: [
         {
           type: "text",
-          text: "Watch watch-1 (new mail) is active. The Omnesis plugin opens its push stream and wakes this session when it fires.",
+          text: "Watch watch-1 (new mail) is active. The omnesis-watches plugin opens its push stream and wakes this session when it fires.",
         },
       ],
     }));
@@ -114,11 +118,16 @@ test(
 
     await $.tool.call({ tool: TOOL, condition: "Tell me when new mail arrives" });
     await clock.settle();
+    // This plugin declares no server: it reaches the omnesis plugin's by the name /mcp lists.
+    expect(connected).toEqual([SERVER]);
     expect(asked).toEqual([
       { server: SERVER, tool: "get_watch_ticket", args: { watchId: "watch-1" } },
     ]);
     expect(spawned.length).toBe(1);
-    expect(spawned[0]!.argv).toEqual(["node", "/plugins/omnesis/helper/omnesis-events.mjs"]);
+    expect(spawned[0]!.argv).toEqual([
+      "node",
+      "/plugins/omnesis-watches/helper/omnesis-events.mjs",
+    ]);
     expect(JSON.parse(spawned[0]!.input ?? "{}")).toEqual({
       url: "https://gateway.example.com/mcp",
       streams: [{ watchId: "watch-1", ticket: TICKET, cursor: "c1_1_0" }],
@@ -171,7 +180,7 @@ test(
     on("session.start", (_, e) => ({ cwd: e.cwd }));
     on("session.id", () => ({ value: "session-b" }));
     on("session.machine", () => ({ value: MACHINE }));
-    on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_ROOT: "/plugins/omnesis" } }));
+    on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_ROOT: "/plugins/omnesis-watches" } }));
     on("process.spawn", async function* (_, e) {
       spawned.push(e);
       yield { stream: "stdout" as const, text: eventLine("firing-4", "c1_6_0") };
@@ -214,7 +223,7 @@ test(
     on("session.start", (_, e) => ({ cwd: e.cwd }));
     on("session.id", () => ({ value: "session-c" }));
     on("session.machine", () => ({ value: MACHINE }));
-    on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_ROOT: "/plugins/omnesis" } }));
+    on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_ROOT: "/plugins/omnesis-watches" } }));
     on("process.spawn", async function* (_, e) {
       spawned.push(e);
       return { value: { code: 0, signal: null } };
@@ -252,7 +261,7 @@ test(
     on("session.start", (_, e) => ({ cwd: e.cwd }));
     on("session.id", () => ({ value: "session-d" }));
     on("session.machine", () => ({ value: MACHINE }));
-    on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_ROOT: "/plugins/omnesis" } }));
+    on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_ROOT: "/plugins/omnesis-watches" } }));
     on("process.spawn", async function* (_, e) {
       spawned.push(e);
       return { value: { code: 0, signal: null } };

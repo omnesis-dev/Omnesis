@@ -32,7 +32,7 @@ import { pathToFileURL } from "node:url";
 export const EVENT = "omnesis.watch.fired";
 export const PROTOCOL_VERSION = "2026-07-28";
 const EVENTS_EXTENSION = "io.modelcontextprotocol/events";
-const USER_AGENT = "omnesis-claude-plugin/1";
+const USER_AGENT = "omnesis-watches-plugin/1";
 
 /** The heartbeat interval asked for; the gateway may clamp it. */
 export const REQUESTED_HEARTBEAT_MS = 30_000;
@@ -105,7 +105,7 @@ function requestBody(stream) {
       heartbeatMs: REQUESTED_HEARTBEAT_MS,
       _meta: {
         "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
-        "io.modelcontextprotocol/clientInfo": { name: "omnesis-claude-plugin", version: "1" },
+        "io.modelcontextprotocol/clientInfo": { name: "omnesis-watches-plugin", version: "1" },
         "io.modelcontextprotocol/clientCapabilities": { extensions: { [EVENTS_EXTENSION]: {} } },
       },
     },

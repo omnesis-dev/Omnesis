@@ -174,7 +174,7 @@ describe("get_watch_ticket", () => {
     expect(tools({}).handlers.has("get_watch_ticket")).toBe(false);
     const { handlers, configs } = tools({ issueTicket: async () => TICKET });
     expect(handlers.has("get_watch_ticket")).toBe(true);
-    expect(configs.get("get_watch_ticket")?.description).toContain("Omnesis plugin");
+    expect(configs.get("get_watch_ticket")?.description).toContain("omnesis-watches");
   });
 
   it("answers with the ticket and the event its stream carries, as structured content and as JSON text", async () => {

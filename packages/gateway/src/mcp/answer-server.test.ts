@@ -12,6 +12,7 @@ import {
   answerOutputSchema,
   answerStatusInputSchema,
   answerToolResult,
+  askOmnesisFiringInputSchema,
   askOmnesisInputSchema,
   FIRING_ERROR_MESSAGES,
   safeAnswerErrorMessage,
@@ -175,6 +176,18 @@ describe("Answer MCP privacy projection", () => {
     const profiled = askOmnesisInputSchema.safeParse({ ...base, profiling: true });
     expect(profiled.success).toBe(true);
     expect(askOmnesisInputSchema.safeParse({ ...base, profiling: "yes" }).success).toBe(false);
+  });
+
+  it("takes a firingId only in the input of a connection that may ask about firings", () => {
+    const asked = {
+      question: "What landed?",
+      requestId: "req_fictional",
+      firingId: "sf-fictional",
+    };
+    expect(askOmnesisInputSchema.safeParse(asked).success).toBe(false);
+    expect(askOmnesisFiringInputSchema.safeParse(asked).data).toMatchObject({
+      firingId: "sf-fictional",
+    });
   });
 
   it("carries the timing profile in _meta only when one was collected", () => {

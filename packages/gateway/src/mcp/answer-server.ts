@@ -104,12 +104,7 @@ const firingWatchOutput = z
   .describe(
     "For a question about a watch firing: the watch, in the words of the agent that created it. Act on its instructions.",
   );
-const answerBase = {
-  workflowId: z.string(),
-  conversationId: z.string(),
-  taskId: z.string(),
-  watch: firingWatchOutput.optional(),
-};
+const answerBase = { workflowId: z.string(), conversationId: z.string(), taskId: z.string() };
 
 const answerCitationOutput = z
   .strictObject({
@@ -134,41 +129,51 @@ const answerCitations = z
     "The documents the answer relies on. Link the user to them rather than repeating their content.",
   );
 
-export const answerOutputSchema = z.discriminatedUnion("status", [
-  z.strictObject({
-    ...answerBase,
-    status: z.literal("released"),
-    releaseId: z.string(),
-    answer: z.string(),
-    citations: answerCitations,
-  }),
-  z.strictObject({
-    ...answerBase,
-    status: z.literal("released_with_reductions"),
-    releaseId: z.string(),
-    answer: z.string(),
-    reductions: z.array(z.string()),
-    citations: answerCitations,
-  }),
-  z.strictObject({
-    ...answerBase,
-    status: z.literal("approval_required"),
-    approvalId: z.string(),
-    approvalExpiresAt: z.number(),
-  }),
-  z.strictObject({
-    ...answerBase,
-    status: z.literal("denied"),
-    reason: z.enum([
-      "privacy_policy",
-      "hard_stop",
-      "user_denied",
-      "expired",
-      "canceled",
-      "approval_not_available",
-    ]),
-  }),
-]);
+function answerOutputSchemaOf<Base extends typeof answerBase>(base: Base) {
+  return z.discriminatedUnion("status", [
+    z.strictObject({
+      ...base,
+      status: z.literal("released"),
+      releaseId: z.string(),
+      answer: z.string(),
+      citations: answerCitations,
+    }),
+    z.strictObject({
+      ...base,
+      status: z.literal("released_with_reductions"),
+      releaseId: z.string(),
+      answer: z.string(),
+      reductions: z.array(z.string()),
+      citations: answerCitations,
+    }),
+    z.strictObject({
+      ...base,
+      status: z.literal("approval_required"),
+      approvalId: z.string(),
+      approvalExpiresAt: z.number(),
+    }),
+    z.strictObject({
+      ...base,
+      status: z.literal("denied"),
+      reason: z.enum([
+        "privacy_policy",
+        "hard_stop",
+        "user_denied",
+        "expired",
+        "canceled",
+        "approval_not_available",
+      ]),
+    }),
+  ]);
+}
+
+export const answerOutputSchema = answerOutputSchemaOf(answerBase);
+
+/** `ask_omnesis`'s output on a connection that may ask about its watch firings. */
+const firingAnswerOutputSchema = answerOutputSchemaOf({
+  ...answerBase,
+  watch: firingWatchOutput.optional(),
+});
 
 export const askOmnesisInputSchema = z.strictObject({
   question: z
@@ -187,14 +192,6 @@ export const askOmnesisInputSchema = z.strictObject({
   requestId: requestId.describe(
     "Stable idempotency key. Reuse it when retrying the identical call.",
   ),
-  firingId: z
-    .string()
-    .min(1)
-    .max(160)
-    .optional()
-    .describe(
-      "The firingId of an omnesis.watch.fired event, or one an Omnesis watch's message named, to ask what that firing saw. Requires Watches access, or the user allowing this connection to ask about that watch.",
-    ),
   approval: z
     .enum(["allow", "never"])
     .default("allow")
@@ -206,6 +203,21 @@ export const askOmnesisInputSchema = z.strictObject({
     .optional()
     .describe(
       "Set true to also receive a timing profile of the run (LLM calls, tool calls, worker-queue waits, store ops) in the result _meta. Omit or set false for normal calls.",
+    ),
+});
+
+/**
+ * `ask_omnesis`'s input on a connection that may ask about its watch firings.
+ * Any other connection is offered {@link askOmnesisInputSchema} alone.
+ */
+export const askOmnesisFiringInputSchema = askOmnesisInputSchema.extend({
+  firingId: z
+    .string()
+    .min(1)
+    .max(160)
+    .optional()
+    .describe(
+      "The firingId of an omnesis.watch.fired event, or one an Omnesis watch's message named, to ask what that firing saw. Requires Watches access, or the user allowing this connection to ask about that watch.",
     ),
 });
 
@@ -241,15 +253,24 @@ export const ANSWER_MCP_COMBINED_INSTRUCTIONS =
   "fixed at capture time. When a question needs current outside-world facts, combine the Omnesis result " +
   "with your own search or browse tools.";
 
-export function registerAnswerMcpTools(server: McpServer, client: AnswerMcpClient): void {
+/**
+ * Registers the Answer tools. `firings` is whether the connection may ask
+ * about its watch firings: only then does `ask_omnesis` take a `firingId` and
+ * describe the firing's watch in its result.
+ */
+export function registerAnswerMcpTools(
+  server: McpServer,
+  client: AnswerMcpClient,
+  { firings = false }: { firings?: boolean } = {},
+): void {
   server.registerTool(
     "ask_omnesis",
     {
       title: "Ask Omnesis (privacy reviewed)",
       description:
         "Ask the local Omnesis agent about the user's private corpus. This read-only call may run a model, consume the owner's configured model budget, create durable privacy activity, and send an approval notification. Omnesis searches internally, reviews the candidate answer against the user's privacy policy, and returns only the released result. Omnesis cannot browse or search the live internet: it answers only from the user's already-captured corpus, fixed at capture time, so combine the released result with your own search or browse tools when the question needs current outside-world facts. A released result may carry citations: the documents the answer relies on, each with a title, a date and links the user can open; use them to point the user at the source. By default, sensitive content may be held for approval in Omnesis; if approval_required is returned, tell the user to approve in Omnesis, then call get_answer_status with waitSeconds: 30 without waiting for a confirmation message. Make at most four waiting calls (two minutes total) for that approval; if still pending, stop and ask the user to tell you when they approved. Never invent or reconstruct held content. Reuse requestId for a retry of the exact same turn.",
-      inputSchema: askOmnesisInputSchema,
-      outputSchema: answerOutputSchema,
+      inputSchema: firings ? askOmnesisFiringInputSchema : askOmnesisInputSchema,
+      outputSchema: firings ? firingAnswerOutputSchema : answerOutputSchema,
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -257,7 +278,8 @@ export function registerAnswerMcpTools(server: McpServer, client: AnswerMcpClien
         openWorldHint: false,
       },
     },
-    async (args, context) => {
+    // The base input is the firing input without its optional `firingId`.
+    async (args: z.output<typeof askOmnesisFiringInputSchema>, context) => {
       try {
         const nativeConversationId = parseNativeConversationMeta(context.mcpReq._meta);
         const citationsDeclared = parseCitationsMeta(context.mcpReq._meta);
