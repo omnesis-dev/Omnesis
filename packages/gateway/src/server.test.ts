@@ -12777,19 +12777,32 @@ describe("POST /admin/sources/:id/resync", () => {
 
 describe("authenticated rate limits", () => {
   test("each credential has its own budget, even from one address", async () => {
-    // Two of the owner's devices reach the gateway from the same address; a
-    // runaway loop on one exhausts only its own search budget.
-    const runaway = mintToken([SCOPE_READ]).token;
-    const neighbour = mintToken([SCOPE_READ]).token;
-    const search = (token: string) =>
-      app.request("/search", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ text: "quarterly budget" }),
-      });
-    // This fixture has no search pipeline, so an admitted search answers 503.
-    for (let i = 0; i < 120; i++) expect((await search(runaway)).status).toBe(503);
-    expect((await search(runaway)).status).toBe(429);
-    expect((await search(neighbour)).status).toBe(503);
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      // Two of the owner's devices reach the gateway from the same address; a
+      // runaway loop on one exhausts only its own search budget.
+      const runaway = mintToken([SCOPE_READ]).token;
+      const neighbour = mintToken([SCOPE_READ]).token;
+      const search = (token: string) =>
+        app.request("/search", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ text: "quarterly budget" }),
+        });
+      // Real request time must not refill the bucket on a slower runner.
+      // This fixture has no search pipeline, so an admitted search answers 503.
+      for (let i = 0; i < 120; i++) expect((await search(runaway)).status).toBe(503);
+      expect((await search(runaway)).status).toBe(429);
+      expect((await search(neighbour)).status).toBe(503);
+
+      // The 120/minute bucket restores one request after 500 ms.
+      clock.mockReturnValue(now + 500);
+      expect((await search(runaway)).status).toBe(503);
+      expect((await search(runaway)).status).toBe(429);
+      expect((await search(neighbour)).status).toBe(503);
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

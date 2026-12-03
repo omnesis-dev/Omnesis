@@ -23,6 +23,26 @@
     },
     {
       "method": "GET",
+      "path": "/devices/account/config",
+      "authenticated": false
+    },
+    {
+      "method": "POST",
+      "path": "/devices/account/challenge",
+      "authenticated": false
+    },
+    {
+      "method": "POST",
+      "path": "/devices/account/request",
+      "authenticated": false
+    },
+    {
+      "method": "POST",
+      "path": "/devices/account/poll",
+      "authenticated": false
+    },
+    {
+      "method": "GET",
       "path": "/web-capture-policy",
       "authenticated": true
     },

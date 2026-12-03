@@ -16,16 +16,36 @@ import type { AccountBrowserAccount } from "./account-browser-broker.js";
 import type { RelaySessions } from "./identity.js";
 
 const opaque = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
-const startSchema = z
-  .object({
-    nonce: opaque,
-    challenge: opaque,
-    kind: z.enum(["cli", "collector"]),
-    name: z.string().trim().min(1).max(80),
-    /** The desktop's single-use 127.0.0.1 listener (RFC 8252 §7.3), where the browser lands after confirming. */
-    loopbackPort: z.number().int().min(1024).max(65535).optional(),
-  })
-  .strict();
+const extensionOrigin = /^chrome-extension:\/\/([a-p]{32})$/;
+const extensionRedirect = /^https:\/\/([a-p]{32})\.chromiumapp\.org\/omnesis\/callback$/;
+const startFields = {
+  nonce: opaque,
+  challenge: opaque,
+  name: z.string().trim().min(1).max(80),
+};
+const startSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      ...startFields,
+      kind: z.literal("browser"),
+      /** Chrome delivers this exact URL only to the extension that opened the auth flow. */
+      redirectUrl: z.string().regex(extensionRedirect),
+    })
+    .strict(),
+  z
+    .object({
+      ...startFields,
+      kind: z.enum(["cli", "collector"]),
+      /** The desktop's single-use 127.0.0.1 listener (RFC 8252 §7.3). */
+      loopbackPort: z.number().int().min(1024).max(65535).optional(),
+    })
+    .strict(),
+]);
+
+/** Extension requests are allowed only from the exact extension named by the callback. */
+export function isExtensionSignInOrigin(value: string): boolean {
+  return extensionOrigin.test(value);
+}
 const redeemSchema = z
   .object({
     operationId: z.string().uuid(),
@@ -83,11 +103,12 @@ export class DesktopAccountBrowser implements AccountOperationBroker {
     )
       throw new Error("Invalid desktop sign-in limits");
   }
-  start(input: unknown) {
+  start(input: unknown, requestOrigin?: string) {
     this.assertOpen();
     this.prune();
     const parsed = startSchema.safeParse(input);
     if (!parsed.success) throw new RelayError(400, "Invalid desktop sign-in request");
+    this.assertRequestOrigin(parsed.data, requestOrigin);
     if (this.operations.size >= (this.options.maxPending ?? 128))
       throw new RelayError(429, "Too many desktop sign-in requests");
     const operationId = randomUUID(),
@@ -180,7 +201,7 @@ export class DesktopAccountBrowser implements AccountOperationBroker {
       code: operation.code,
       expiresAt: operation.expiresAt,
       needsProof: operation.proof.needed(),
-      approvalRequired: !this.loopback(operation),
+      approvalRequired: operation.input.kind === "browser" || !this.loopback(operation),
     };
   }
   proofCommitment(id: string, cookieHeader: string) {
@@ -202,21 +223,26 @@ export class DesktopAccountBrowser implements AccountOperationBroker {
     operation.phase = "approved";
     operation.approvedAt = Date.now();
     const port = this.loopback(operation);
-    if (port === undefined)
+    const redirect =
+      operation.input.kind === "browser" && !operation.viaCode
+        ? operation.input.redirectUrl
+        : undefined;
+    if (port === undefined && !redirect)
       return {
         cookie: this.cookie(id, ""),
         location: new URL("/_relay/v3/desktop/complete", this.origin).href,
       };
     const completion = secret();
     operation.completionHash = digest(completion);
-    const location = new URL(`http://127.0.0.1:${port}/omnesis/callback`);
+    const location = new URL(redirect ?? `http://127.0.0.1:${port}/omnesis/callback`);
     location.search = new URLSearchParams({ operationId: id, completion }).toString();
     return { cookie: this.cookie(id, ""), location: location.href };
   }
-  async redeem(input: unknown) {
+  async redeem(input: unknown, requestOrigin?: string) {
     const value = redeemSchema.safeParse(input);
     if (!value.success) throw new RelayError(400, "Invalid desktop redemption");
     const operation = this.native(value.data.operationId, value.data.ticket);
+    this.assertRequestOrigin(operation.input, requestOrigin);
     if (
       !timingSafeEqual(
         Buffer.from(digest(value.data.verifier).toString("base64url")),
@@ -228,6 +254,9 @@ export class DesktopAccountBrowser implements AccountOperationBroker {
       value.data.completion !== undefined &&
       operation.completionHash !== undefined &&
       timingSafeEqual(digest(value.data.completion), operation.completionHash);
+    // An extension never falls back to discovery without the callback. That callback proves
+    // sign-in returned to the extension instance holding the PKCE verifier.
+    const callbackRequired = operation.input.kind === "browser";
     if (
       operation.phase === "created" ||
       operation.phase === "launched" ||
@@ -235,11 +264,13 @@ export class DesktopAccountBrowser implements AccountOperationBroker {
       (operation.phase === "approved" &&
         operation.completionHash !== undefined &&
         !proven &&
-        Date.now() < operation.approvedAt! + LOOPBACK_GRACE_MS)
+        (callbackRequired || Date.now() < operation.approvedAt! + LOOPBACK_GRACE_MS))
     )
       return { status: "pending" as const, expiresAt: operation.expiresAt };
     if (operation.phase !== "approved")
       throw new RelayError(409, "Desktop redemption is in progress");
+    if (callbackRequired && !proven)
+      throw new RelayError(403, "Extension sign-in must finish in the requesting extension");
     const actor = operation.actor!;
     this.options.assertAccount(actor);
     operation.phase = "redeeming";
@@ -264,8 +295,8 @@ export class DesktopAccountBrowser implements AccountOperationBroker {
         this.operations.delete(value.data.operationId);
     }
   }
-  cancel(id: string, ticket: string): void {
-    this.native(id, ticket);
+  cancel(id: string, ticket: string, requestOrigin?: string): void {
+    this.assertRequestOrigin(this.native(id, ticket).input, requestOrigin);
     this.operations.delete(id);
   }
   close(): void {
@@ -280,7 +311,19 @@ export class DesktopAccountBrowser implements AccountOperationBroker {
   }
   /** The listener to send the browser to, unless the browser may be on another machine. */
   private loopback(operation: Operation): number | undefined {
-    return operation.viaCode ? undefined : operation.input.loopbackPort;
+    return operation.viaCode || operation.input.kind === "browser"
+      ? undefined
+      : operation.input.loopbackPort;
+  }
+  private assertRequestOrigin(input: z.infer<typeof startSchema>, origin?: string): void {
+    if (origin === undefined) return;
+    const match = extensionOrigin.exec(origin);
+    if (
+      input.kind !== "browser" ||
+      !match ||
+      extensionRedirect.exec(input.redirectUrl)?.[1] !== match[1]
+    )
+      throw new RelayError(403, "Extension sign-in origin does not match its callback");
   }
   private assertOpen(): void {
     if (this.closed) throw new RelayError(503, "Desktop sign-in is unavailable");
