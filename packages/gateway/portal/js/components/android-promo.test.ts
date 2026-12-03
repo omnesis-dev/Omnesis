@@ -33,8 +33,8 @@ describe("AndroidPromoCard", () => {
     host = parsed.document.querySelector("#root") as unknown as HTMLElement;
   });
 
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else globalThis.document = originalDocument;
     if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;

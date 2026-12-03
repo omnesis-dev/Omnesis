@@ -77,7 +77,7 @@ describe("SubscriptionDeliveryService", () => {
       id: "sub_fictional_launch",
       approvalId: "sapp_fictional_launch",
       workflowId: "wf_fictional_launch",
-      integrationDeviceId: deviceId,
+      owner: { kind: "device", deviceId },
       ownerId: `device:${deviceId}`,
       clientRequestId: "request-fictional-launch",
       requestFingerprint: "fingerprint-fictional-launch",
@@ -351,7 +351,7 @@ describe("SubscriptionDeliveryService", () => {
     vi.spyOn(writeGate, "authorizeSubscriptionDeliveryCommit").mockImplementation(async (input) => {
       await writeGate.revokeSubscription({
         subscriptionId: "sub_fictional_launch",
-        integrationDeviceId: deviceId,
+        owner: { kind: "device", deviceId },
         revokedAt: now,
       });
       return authorize(input);
@@ -417,7 +417,7 @@ describe("SubscriptionDeliveryService", () => {
     vi.spyOn(writeGate, "authorizeSubscriptionDeliveryCommit").mockImplementation(async (input) => {
       await writeGate.revokeSubscription({
         subscriptionId: "sub_fictional_launch",
-        integrationDeviceId: deviceId,
+        owner: { kind: "device", deviceId },
         revokedAt: now,
       });
       return authorize(input);

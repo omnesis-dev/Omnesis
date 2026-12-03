@@ -353,6 +353,11 @@ HTTP responses, WebSockets and server-sent events keep their existing channels.
 Failed authentication, revocation and missed expiry deadlines still close access.
 Older peers retain their normal expiry behavior until both sides support renewal.
 
+The gateway retries a disconnected tunnel after one second. Repeated failures use
+randomized backoff up to 30 seconds; a connection accepted for at least 30 seconds
+resets the backoff. This bounds reconnect load during a relay outage without
+delaying the first recovery attempt.
+
 A connection over a limit is closed before it reaches a gateway. So one client
 cannot fill a gateway's streams or the relay's. The last quarter of the relay's
 data connections and each gateway's streams is reserved for client address buckets
@@ -952,6 +957,13 @@ With cloud relay enabled, the CLI and collector automatically start their
 own private loopback adapter when no explicit `OMNESIS_GATEWAY_URL` is set. Their
 existing device-token files remain authoritative. HTTP and WebSocket traffic retain
 the canonical gateway Host/SNI and gateway TLS identity when dialing a LAN IP.
+
+The adapter reuses verified upstream HTTP connections for complete requests and
+responses, keeping at most two idle connections for four seconds. Concurrent
+requests and live streams use separate connections. Interrupted transfers are
+discarded without replaying their bodies. Route changes discard idle connections
+and prevent connections from the old route from returning to the pool; identity
+refusals close active connections too. Closing the adapter releases its pool.
 
 The adapter remembers whether it is on the gateway's network. It looks once
 before it accepts its first connection, asking every saved LAN hint at the same

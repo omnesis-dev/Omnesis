@@ -17,6 +17,7 @@ import dev.omnesis.android.feature.recording.RecordingSessionProvider
 import dev.omnesis.android.feature.recording.RecordingSettings
 import dev.omnesis.android.feature.recording.RecordingState
 import dev.omnesis.android.feature.recording.RecordingUploadScheduler
+import dev.omnesis.android.feature.recording.heldForOwner
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.RecordingSummaryDto
 import java.time.Instant
@@ -187,13 +188,13 @@ class RecordingViewModel @Inject constructor(
         RecordingUploadScheduler.enqueue(context, value, replace = true)
     }
 
-    /** Delete a recording here and on the gateway: its audio, its transcript and its document. */
+    /** Delete the local copy; a known remote recording is deleted only through its original gateway. */
     fun delete(id: String) {
         viewModelScope.launch {
             val session = outbox.sessions().firstOrNull { it.id == id } ?: return@launch
-            if (session.created) {
+            if (session.created && session.ownerKey != null) {
                 val gateway = sessions.gateway()
-                if (gateway == null) {
+                if (gateway == null || !gateway.isCurrent() || gateway.ownerKey != session.ownerKey) {
                     _state.update { it.copy(deleteError = "Reconnect to the gateway to delete this recording.") }
                     return@launch
                 }
@@ -251,7 +252,7 @@ class RecordingViewModel @Inject constructor(
         val recent = outbox.sessions()
             .filter { it.id != activeId }
             .sortedByDescending { it.startedAt }
-            .map { it.toRecent(outbox.pendingChunks(it.id).size) }
+            .map { it.toRecent(outbox.pendingChunks(it.id).size, ownerKey = sessions.gateway()?.ownerKey) }
         _state.update { it.copy(recent = recent) }
     }
 
@@ -265,9 +266,11 @@ class RecordingViewModel @Inject constructor(
             return GatewayRecording(id, title.ifBlank { "Conversation" }, time, state, speakers, namedSpeakers)
         }
 
-        fun OutboxSession.toRecent(partsLeft: Int, zone: ZoneId = ZoneId.systemDefault()): RecentRecording {
+        fun OutboxSession.toRecent(partsLeft: Int, zone: ZoneId = ZoneId.systemDefault(), ownerKey: String? = this.ownerKey): RecentRecording {
             val time = WHEN.withZone(zone).format(Instant.parse(startedAt))
+            val held = if (finished) null else heldForOwner(ownerKey)
             val status = when {
+                held != null -> RecentRecording.Status.Refused(held)
                 refusal != null -> RecentRecording.Status.Refused(refusal)
                 finished -> RecentRecording.Status.Sent
                 else -> RecentRecording.Status.Uploading(partsLeft)

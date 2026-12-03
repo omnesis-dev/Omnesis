@@ -47,8 +47,8 @@ describe("ephemeral card layout lifecycle", () => {
   let originalDocument: typeof globalThis.document | undefined;
   let originalWindow: typeof globalThis.window | undefined;
 
-  afterEach(() => {
-    if (host) render(null, host);
+  afterEach(async () => {
+    if (host) await act(() => render(null, host));
     host = null;
     dispatch = null;
     vi.useRealTimers();
@@ -570,8 +570,8 @@ describe("the watch card", () => {
   let originalDocument: typeof globalThis.document | undefined;
   let originalWindow: typeof globalThis.window | undefined;
 
-  afterEach(() => {
-    if (host) render(null, host);
+  afterEach(async () => {
+    if (host) await act(() => render(null, host));
     host = null;
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else globalThis.document = originalDocument;
@@ -675,8 +675,8 @@ describe("a reopened stopped turn", () => {
   let originalDocument: typeof globalThis.document | undefined;
   let originalWindow: typeof globalThis.window | undefined;
 
-  afterEach(() => {
-    if (host) render(null, host);
+  afterEach(async () => {
+    if (host) await act(() => render(null, host));
     host = null;
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else globalThis.document = originalDocument;
@@ -718,8 +718,8 @@ describe("renderPart — after-the-fact card affordances", () => {
   let originalWindow: typeof globalThis.window | undefined;
   let win: Window;
 
-  afterEach(() => {
-    if (host) render(null, host);
+  afterEach(async () => {
+    if (host) await act(() => render(null, host));
     host = null;
     vi.useRealTimers();
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;

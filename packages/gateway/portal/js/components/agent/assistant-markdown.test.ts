@@ -23,8 +23,8 @@ beforeEach(() => {
   Object.assign(globalThis, { document: parsed.document, window: parsed.window });
   host = document.querySelector("main");
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   if (originalDocument === undefined) delete globalThis.document;
   else globalThis.document = originalDocument;
   if (originalWindow === undefined) delete globalThis.window;

@@ -3,9 +3,10 @@
 import { createHash } from "node:crypto";
 import Database from "better-sqlite3";
 import { DEFAULT_PRIVACY_POLICY_FAMILY_ID } from "@omnesis/types/privacy";
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { runSchemaSetup } from "../data/schema.js";
 import { commitPrivacyPolicy } from "../privacy/policy-history.js";
+import { setLabFlag } from "../lab/store.js";
 import {
   agentDeviceRevocationImpacts,
   createAccessLevel,
@@ -248,6 +249,295 @@ describe("creating and deleting levels", () => {
         NOW + 60,
       ),
     ).toMatchObject({ ok: true });
+  });
+});
+
+/** Answer over every source, keeping watches the owner approves. */
+function watchingRules(watches: "ask" | "policy" = "ask"): AccessGrantRuleInput[] {
+  return [{ ...(ANSWER_RULES[0] as AccessGrantRuleInput & { capability: "answer" }), watches }];
+}
+
+describe("watches on the Answer rule", () => {
+  beforeEach(() => {
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+    setLabFlag(db, "watches", true);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  function addSource(id: string) {
+    db.prepare(
+      "INSERT OR IGNORE INTO devices (id, name, kind, paired_at) VALUES ('device-fictional', 'Fictional desk', 'desktop', 1)",
+    ).run();
+    db.prepare(
+      `INSERT INTO sources (id, type, account_id, device_id, created_at, updated_at)
+       VALUES (?, ?, ?, 'device-fictional', 1, 1)`,
+    ).run(id, id.split(":")[0], id.split(":")[1]);
+  }
+
+  test("are stored on a level and its connections, and read back only when on", () => {
+    for (const mode of ["ask", "policy"] as const) {
+      const watching = level(`Watching ${mode}`, watchingRules(mode));
+      expect(watching.rules).toEqual(watchingRules(mode));
+      const connection = connectOnLevel(`orbit desk ${mode}`, watching.id);
+      expect(grantOf(connection.principalId)?.rules).toEqual(watchingRules(mode));
+      expect(
+        lookupPrincipalAccessToken(
+          db,
+          connection.tokens.accessToken,
+          RESOURCE,
+          NOW + 11,
+        )?.capabilities.find((capability) => capability.capability === "answer"),
+      ).toMatchObject({ sourceMode: "all", watches: mode });
+    }
+    // Off is the default and is never written back.
+    const quiet = level("Quiet", [{ ...ANSWER_RULES[0]!, watches: "off" } as AccessGrantRuleInput]);
+    expect(quiet.rules).toEqual(ANSWER_RULES);
+    const connection = connectOnLevel("quiet desk", quiet.id);
+    expect(
+      lookupPrincipalAccessToken(
+        db,
+        connection.tokens.accessToken,
+        RESOURCE,
+        NOW + 11,
+      )?.capabilities.find((capability) => capability.capability === "answer"),
+    ).toMatchObject({ watches: "off" });
+  });
+
+  test("an empty denylist for Answer counts as every source", () => {
+    const rules: AccessGrantRuleInput[] = [
+      { ...watchingRules()[0]!, sources: { mode: "denylist", sourceIds: [] } },
+    ];
+    expect(normalizeGrantRules(rules)).toMatchObject([
+      { capability: "answer", sourceMode: "all", watches: "ask" },
+    ]);
+  });
+
+  test("are refused on any rule but Answer, by the rules and by the database", () => {
+    for (const capability of ["direct", "notes"] as const) {
+      expect(() =>
+        normalizeGrantRules([
+          ...ANSWER_RULES,
+          { capability, sources: { mode: "all", sourceIds: [] }, watches: "ask" },
+        ] as unknown as AccessGrantRuleInput[]),
+      ).toThrow("Invalid access grant rules.");
+    }
+    const answering = level("Answering", BOTH_RULES);
+    const connection = connectOnLevel("orbit desk", answering.id);
+    expect(() =>
+      db
+        .prepare(
+          "UPDATE access_level_capabilities SET watches = 'ask' WHERE level_id = ? AND capability = 'direct'",
+        )
+        .run(answering.id),
+    ).toThrow(/CHECK constraint/);
+    expect(() =>
+      db
+        .prepare(
+          "UPDATE access_grant_capabilities SET watches = 'policy' WHERE grant_id = ? AND capability = 'direct'",
+        )
+        .run(grantOf(connection.principalId)!.id),
+    ).toThrow(/CHECK constraint/);
+    expect(() =>
+      db
+        .prepare(
+          "UPDATE access_level_capabilities SET watches = 'sometimes' WHERE level_id = ? AND capability = 'answer'",
+        )
+        .run(answering.id),
+    ).toThrow(/CHECK constraint/);
+  });
+
+  test("is refused without Answer, or with Answer narrowed to some sources", () => {
+    addSource("mail:alpha");
+    addSource("files:beta");
+    const narrowed: AccessGrantRuleInput[][] = [
+      [{ ...watchingRules()[0]!, sources: { mode: "allowlist", sourceIds: ["mail:alpha"] } }],
+      [
+        {
+          ...watchingRules("policy")[0]!,
+          sources: { mode: "denylist", sourceIds: ["files:beta"] },
+        },
+        ...DIRECT_RULES,
+      ],
+    ];
+    for (const rules of narrowed) {
+      expect(() => normalizeGrantRules(rules)).toThrow(
+        "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer.",
+      );
+      expect(createAccessLevel(db, { name: "Narrow", rules, actorTokenId: ACTOR }, NOW)).toEqual({
+        ok: false,
+        error: "invalid-selection",
+      });
+    }
+    // The same narrowed Answer is fine with watches off.
+    expect(() =>
+      normalizeGrantRules([
+        { ...ANSWER_RULES[0]!, sources: { mode: "allowlist", sourceIds: ["mail:alpha"] } },
+      ]),
+    ).not.toThrow();
+  });
+
+  test("an edit that would leave watches on an Answer narrowed to some sources changes nothing", () => {
+    addSource("mail:alpha");
+    const watching = level("Watching", watchingRules());
+    const connection = connectOnLevel("orbit desk", watching.id);
+    expect(
+      updateAccessLevel(
+        db,
+        {
+          levelId: watching.id,
+          expectedRevision: 1,
+          rules: [
+            { ...watchingRules()[0]!, sources: { mode: "allowlist", sourceIds: ["mail:alpha"] } },
+          ],
+          actorTokenId: ACTOR,
+        },
+        NOW + 100,
+      ),
+    ).toEqual({ ok: false, error: "invalid-selection" });
+    expect(currentLevel(watching.id)).toMatchObject({ revision: 1, rules: watchingRules() });
+    expect(grantOf(connection.principalId)).toMatchObject({ revision: 1 });
+  });
+});
+
+describe("watches on the Answer rule while Lab Watches is off", () => {
+  const WATCHING_RULES = watchingRules();
+
+  /** A level that turned watches on while the Lab feature was on. */
+  function watchingLevel(name: string) {
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+    setLabFlag(db, "watches", true);
+    const created = level(name, WATCHING_RULES);
+    setLabFlag(db, "watches", false);
+    return created;
+  }
+
+  function pendingRequest() {
+    const clientId = registerOAuthClient(
+      db,
+      {
+        clientName: "fictional notebook",
+        redirectUris: [TEST_OAUTH_REDIRECT],
+        grantTypes: ["authorization_code"],
+        responseTypes: ["code"],
+        clientUri: null,
+      },
+      NOW,
+    ).clientId;
+    const pending = createAuthorizationRequest(
+      db,
+      {
+        clientId,
+        redirectUri: TEST_OAUTH_REDIRECT,
+        state: "state-1",
+        codeChallenge: createHash("sha256").update(TEST_OAUTH_VERIFIER).digest("base64url"),
+        resource: RESOURCE,
+        scope: defaultAuthorizationScope(),
+      },
+      NOW,
+    );
+    if (!pending.ok) throw new Error("request not created");
+    return pending.value.id;
+  }
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test("a new level is refused watches, with experimental mode off or the Lab opt-in off", () => {
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "");
+    setLabFlag(db, "watches", true);
+    expect(
+      createAccessLevel(db, { name: "Watching", rules: WATCHING_RULES, actorTokenId: ACTOR }, NOW),
+    ).toEqual({ ok: false, error: "invalid-selection" });
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+    setLabFlag(db, "watches", false);
+    expect(
+      createAccessLevel(db, { name: "Watching", rules: WATCHING_RULES, actorTokenId: ACTOR }, NOW),
+    ).toEqual({ ok: false, error: "invalid-selection" });
+    expect(listAccessOverview(db, NOW).levels).toEqual([]);
+  });
+
+  test("an edit cannot turn watches on for a level that has them off", () => {
+    const answering = level("Answering", ANSWER_RULES);
+    expect(
+      updateAccessLevel(
+        db,
+        { levelId: answering.id, expectedRevision: 1, rules: WATCHING_RULES, actorTokenId: ACTOR },
+        NOW + 1,
+      ),
+    ).toEqual({ ok: false, error: "invalid-selection" });
+    expect(currentLevel(answering.id)).toMatchObject({ revision: 1, rules: ANSWER_RULES });
+    const connection = connectOnLevel("orbit desk", answering.id);
+    expect(
+      updateAccessGrant(
+        db,
+        {
+          grantId: grantOf(connection.principalId)!.id,
+          expectedRevision: 1,
+          rules: WATCHING_RULES,
+          actorTokenId: ACTOR,
+        },
+        NOW + 20,
+      ),
+    ).toEqual({ ok: false, error: "invalid-selection" });
+    expect(grantOf(connection.principalId)).toMatchObject({ revision: 1, rules: ANSWER_RULES });
+  });
+
+  test("a level that already has watches on can still be edited, renamed and turn them off", () => {
+    const watching = watchingLevel("Watching");
+    const edited = updateAccessLevel(
+      db,
+      {
+        levelId: watching.id,
+        expectedRevision: 1,
+        name: "Still watching",
+        rules: [...WATCHING_RULES, ...DIRECT_RULES],
+        actorTokenId: ACTOR,
+      },
+      NOW + 1,
+    );
+    expect(edited).toMatchObject({ ok: true, value: { name: "Still watching", revision: 2 } });
+    expect(
+      updateAccessLevel(
+        db,
+        { levelId: watching.id, expectedRevision: 2, rules: ANSWER_RULES, actorTokenId: ACTOR },
+        NOW + 2,
+      ),
+    ).toMatchObject({ ok: true, value: { revision: 3, rules: ANSWER_RULES } });
+    expect(
+      updateAccessLevel(
+        db,
+        { levelId: watching.id, expectedRevision: 3, rules: WATCHING_RULES, actorTokenId: ACTOR },
+        NOW + 3,
+      ),
+    ).toEqual({ ok: false, error: "invalid-selection" });
+  });
+
+  test("approval refuses a new level with watches on but joins one that has them", () => {
+    const refused = pendingRequest();
+    expect(
+      decideAuthorizationRequest(
+        db,
+        {
+          approvalId: refused,
+          decision: "approve",
+          actorTokenId: ACTOR,
+          selection: {
+            kind: "new-connection",
+            name: "orbit desk",
+            level: { kind: "new", name: "Watching", rules: WATCHING_RULES },
+          },
+        },
+        NOW + 1,
+      ),
+    ).toEqual({ ok: false, error: "invalid-selection" });
+    expect(listAccessOverview(db, NOW + 1).levels).toEqual([]);
+
+    const watching = watchingLevel("Watching");
+    const connection = connectOnLevel("orbit desk", watching.id);
+    expect(grantOf(connection.principalId)?.rules).toEqual(WATCHING_RULES);
   });
 });
 

@@ -330,6 +330,20 @@ export function parseRoute() {
     };
   }
 
+  // /portal/watches/compiles/<runId> — how a watch request was compiled.
+  const watchCompileMatch = path.match(/^\/portal\/watches\/compiles\/([^/]+)\/?$/);
+  if (watchCompileMatch) {
+    const watchCompileId = decodePathSegment(watchCompileMatch[1]);
+    if (watchCompileId === null) return { view: "search" };
+    return {
+      view: "watches",
+      watchApprovalId: null,
+      watchId: null,
+      watchFiringId: null,
+      watchCompileId,
+    };
+  }
+
   // /portal/watches/<id>/firings/<firingId> — one firing's trusted audit.
   // Matched before the watch-detail pattern so the segments after `/firings/`
   // are not swallowed into the watch id.
@@ -428,6 +442,36 @@ export function parseRoute() {
       conversationId,
       taskId: null,
       directTab: false,
+      directSessionId: null,
+    };
+  }
+
+  // One watch review, opened from the Audit page's Watches tab.
+  const watchReviewMatch = path.match(/^\/portal\/audit\/watches\/reviews\/([^/]+)\/?$/);
+  if (watchReviewMatch) {
+    const watchReviewId = decodePathSegment(watchReviewMatch[1]);
+    if (watchReviewId === null) return { view: "search" };
+    return {
+      view: "privacy",
+      approvalId: null,
+      conversationId: null,
+      taskId: null,
+      directTab: false,
+      watchesTab: true,
+      watchReviewId,
+      directSessionId: null,
+    };
+  }
+
+  // Watch activity by connected agents: the Audit page's Watches tab.
+  if (/^\/portal\/audit\/watches\/?$/.test(path)) {
+    return {
+      view: "privacy",
+      approvalId: null,
+      conversationId: null,
+      taskId: null,
+      directTab: false,
+      watchesTab: true,
       directSessionId: null,
     };
   }

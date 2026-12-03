@@ -101,6 +101,7 @@ export function migrateAnswerOwnersToStableScope(db: Db): void {
               releaseMode: capability.release_mode,
               policyFamilyId: capability.policy_family_id,
               policyRevision: policy.revision,
+              watches: "off",
               privacyPolicy: policy.policy,
             },
           ],

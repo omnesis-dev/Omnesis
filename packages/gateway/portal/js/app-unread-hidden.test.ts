@@ -15,6 +15,7 @@
  */
 
 import { render } from "preact";
+import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
@@ -84,8 +85,8 @@ describe("portal conversation list — mounted while hidden", () => {
     );
   });
 
-  afterAll(() => {
-    render(null, host);
+  afterAll(async () => {
+    await act(() => render(null, host));
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else globalThis.document = originalDocument;
     if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;

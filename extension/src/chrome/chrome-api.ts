@@ -93,6 +93,14 @@ declare global {
       };
     }
 
+    namespace identity {
+      function getRedirectURL(path?: string): string;
+      function launchWebAuthFlow(details: {
+        url: string;
+        interactive: boolean;
+      }): Promise<string | undefined>;
+    }
+
     namespace alarms {
       interface Alarm {
         name: string;

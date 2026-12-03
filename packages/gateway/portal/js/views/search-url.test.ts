@@ -58,8 +58,8 @@ beforeEach(() => {
   api.getDocumentsPeopleBulk.mockResolvedValue({ docs: {} });
   api.search.mockImplementation(async (text) => ({ query: { original: text }, results: [] }));
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
 });
 

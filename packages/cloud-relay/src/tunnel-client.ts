@@ -19,6 +19,10 @@ const log = createLogger("gateway:cloud-relay");
 const DIRECT_HEADER = "x-omnesis-tunnel-direct";
 /** After a named address could not be reached, how long the relay's own address is used. */
 const DIRECT_RETRY_MS = 5 * 60_000;
+/** Bound outage load without delaying the first recovery attempt. */
+const RECONNECT_MAX_MS = 30_000;
+/** A briefly accepted socket is not evidence that an outage has ended. */
+const RECONNECT_STABLE_MS = 30_000;
 const controlMessage = z.discriminatedUnion("type", [
   z
     .object({
@@ -96,6 +100,7 @@ export class GatewayTunnel {
   private watchdog: ReturnType<typeof setTimeout> | undefined;
   private readonly maxChannels: number;
   private readonly reconnectMs: number;
+  private reconnectFailures = 0;
   private readonly cleanup = new OwnedCleanupLifecycle(() => this.stop());
   private sessionJoin: Promise<void> = Promise.resolve();
   private connectionAttempt: Promise<void> | undefined;
@@ -192,6 +197,7 @@ export class GatewayTunnel {
         this.control = control;
         let watchdogMs = 90_000;
         let ready = false;
+        let readyAt: number | undefined;
         let rejectChannels = false;
         const heartbeat = (): void => {
           clearTimeout(this.watchdog);
@@ -218,6 +224,7 @@ export class GatewayTunnel {
               return;
             }
             ready = true;
+            readyAt = performance.now();
             rejectChannels = message.rejectChannels === true;
             this.connectionState = "online";
             this.lastConnectedAt = new Date().toISOString();
@@ -280,6 +287,8 @@ export class GatewayTunnel {
           this.renewal?.stop();
           clearTimeout(this.watchdog);
           this.control = undefined;
+          if (readyAt !== undefined && performance.now() - readyAt >= RECONNECT_STABLE_MS)
+            this.reconnectFailures = 0;
           if (endpoint !== this.relay && !ready) {
             // The named address does not serve this gateway; the relay's own still does.
             this.direct = undefined;
@@ -445,10 +454,17 @@ export class GatewayTunnel {
     if (this.stopped || this.reconnect) return;
     this.connectionState = "offline";
     this.lastError = "tunnel-disconnected";
+    // Every failure widens the jitter window. The configured interval remains the floor,
+    // so an outage cannot produce a burst of zero-delay credential exchanges.
+    const ceiling = Math.min(
+      Math.max(this.reconnectMs, RECONNECT_MAX_MS),
+      this.reconnectMs * 2 ** Math.min(this.reconnectFailures++, 16),
+    );
+    const delay = this.reconnectMs + Math.floor(Math.random() * (ceiling - this.reconnectMs));
     this.reconnect = setTimeout(() => {
       this.reconnect = undefined;
       this.start();
-    }, this.reconnectMs);
+    }, delay);
   }
 
   stop(): void {

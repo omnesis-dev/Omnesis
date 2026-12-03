@@ -25,7 +25,7 @@ beforeEach(() => {
   api.getStorage.mockResolvedValue(snapshot);
   api.refreshStorage.mockResolvedValue(snapshot);
 });
-afterEach(() => { render(null, host); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(() => render(null, host)); vi.unstubAllGlobals(); });
 async function mount() { await act(async () => { render(h(StorageView, {}), host); }); await act(async () => {}); }
 async function input(selector: string, value: string) {
   const node = host.querySelector(selector) as HTMLInputElement;

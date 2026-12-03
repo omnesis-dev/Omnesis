@@ -19,7 +19,7 @@ beforeEach(() => {
   host = parsed.document.querySelector("main") as unknown as HTMLElement;
   api.startStorageCleanup.mockResolvedValue({job: {id: "cleanup-one", state: "queued"}});
 });
-afterEach(() => {render(null, host); vi.unstubAllGlobals();});
+afterEach(async () => {await act(() => render(null, host)); vi.unstubAllGlobals();});
 async function mount(target = "backups") {
   await act(async () => {render(h(StorageHistoryCleanupDialog, {target, onClose: close, onSaved: saved}), host);});
 }

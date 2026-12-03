@@ -141,6 +141,7 @@ function setup(ids: string[]): Harness {
       harness.holds.push({ watchId, note });
       return Promise.resolve();
     },
+    removeWatch: () => Promise.resolve(),
   });
   return harness;
 }

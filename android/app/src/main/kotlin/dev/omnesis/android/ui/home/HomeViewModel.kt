@@ -427,9 +427,13 @@ class HomeViewModel @Inject constructor(
 
     fun newConversation() = coordinator.newConversation()
 
-    fun askFromCapture(text: String) {
-        coordinator.newConversation()
-        coordinator.send(text)
+    fun askFromCapture(question: dev.omnesis.android.ui.capture.CaptureQuestion): Boolean {
+        val captured = session.session ?: return false
+        val owner = dev.omnesis.android.transport.gatewayCaptureOwnerKey(captured.pairing.url, captured.pairing.deviceId)
+        if (question.ownerKey == null || question.ownerKey != owner || session.current() == null) return false
+        return coordinator.sendFromCapture(question.text, captured.agent) {
+            session.session === captured && session.current() != null
+        }
     }
 
     fun resumeConversation(id: String) = coordinator.resumeConversation(id)

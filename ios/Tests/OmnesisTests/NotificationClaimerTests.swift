@@ -213,6 +213,12 @@ final class NotificationClaimerTests: XCTestCase {
                 ["kind": "watch-firing", "watchId": "watch-fictional", "firingKey": "watch-fictional:17"]
             ),
             (
+                "watch",
+                #"{"kind":"watch","watchId":"watch-fictional"}"#,
+                .watch(watchId: "watch-fictional", firingKey: nil, conversationId: nil),
+                ["kind": "watch", "targetId": "watch-fictional"]
+            ),
+            (
                 "needs-auth",
                 #"{"kind":"needs-auth","sourceId":"fictional:account"}"#,
                 .needsAuth(sourceId: "fictional:account", providerId: nil),

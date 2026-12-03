@@ -155,15 +155,23 @@ class RecordingInbox(
     }
 
     /** Whether this phone already finished with the recording [key] names. */
+    fun hasDurableRecording(key: String): Boolean = load(key) != null
+
     fun wasCompleted(key: String): Boolean = File(receipts, key).isFile
+
+    /** Old receipts also marked refusals/expiry, so they do not prove custody. */
+    fun hasCustodyReceipt(key: String): Boolean = runCatching {
+        val receipt = File(receipts, key).readText().trim()
+        receipt.startsWith("v1:") && receipt.removePrefix("v1:").toLongOrNull() != null
+    }.getOrDefault(false)
 
     /** Records that this phone finished with [key], and forgets receipts no copy can outlive. */
     fun complete(key: String) {
         receipts.mkdirs()
         val current = now()
-        File(receipts, key).writeText(current.toString())
+        File(receipts, key).writeText("v1:$current")
         receipts.listFiles()?.forEach { receipt ->
-            val completedAt = runCatching { receipt.readText().trim().toLong() }.getOrNull()
+            val completedAt = runCatching { receipt.readText().trim().removePrefix("v1:").toLong() }.getOrNull()
             if (completedAt == null || RecordingInboxPolicy.receiptIsExpired(completedAt, current)) receipt.delete()
         }
     }

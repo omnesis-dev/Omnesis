@@ -290,8 +290,11 @@ location rather than quoting it.
 
 For a real regression, investigate before filing and put the result in the issue:
 the suspect commit and why, and what a narrow local run of the test shows on that
-commit and on its parent. **Do not fix it.** A confirmed regression on `main` stops
-unrelated merges, so the operator needs to know now.
+commit and on its parent. **Do not fix it in this flake loop.** Report it promptly
+and identify the appropriate repair owner. Follow `AGENTS.md`'s evidence-based
+merge policy: diagnosed unrelated failures do not block a PR whose own required
+checks are green. Keep failures actively owned and tracked until repaired; do not
+turn monitoring into a global merge freeze or treat a green rerun as a fix.
 
 Notify the operator with the host's notification capability (in Claude Code,
 `PushNotification`), or in the session output if the host has none. Name the test,

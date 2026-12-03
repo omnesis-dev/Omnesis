@@ -14,13 +14,30 @@ export function subscriptionApprovalDocument(payload) {
   const approval = typeof payload?.id === "string" ? payload : payload?.approval;
   const nonEmpty = (value) => typeof value === "string" && value.trim().length > 0;
   const finite = (value) => typeof value === "number" && Number.isFinite(value);
+  // Exactly one owner: a paired device, consistent with the id beside it, or
+  // a connected app (an MCP access grant) with no device at all.
+  const deviceOwned = nonEmpty(approval?.integrationDeviceId)
+    && nonEmpty(approval?.integrationDevice?.id)
+    && approval.integrationDevice.id === approval.integrationDeviceId
+    && nonEmpty(approval.integrationDevice?.name)
+    // Any paired device holding the manage scope can author a watch — a CLI, a
+    // phone, an off-host agent — and the gateway reports that device's own kind
+    // here as display metadata. Requiring one particular kind would discard the
+    // whole approval, measurement included, for every watch the operator
+    // authored themselves.
+    && nonEmpty(approval.integrationDevice?.kind)
+    && !approval.connection;
+  const connectionOwned = approval?.integrationDeviceId == null
+    && approval?.integrationDevice == null
+    && nonEmpty(approval?.connection?.grantId)
+    && nonEmpty(approval?.connection?.name);
   if (
     !approval
     || !nonEmpty(approval.id)
     || !nonEmpty(approval.subscriptionId)
     || !nonEmpty(approval.workflowHandle)
     || !nonEmpty(approval.workflowId)
-    || !nonEmpty(approval.integrationDeviceId)
+    || !(deviceOwned || connectionOwned)
     || !["pending", "approved", "denied", "expired"].includes(approval.status)
     || !Number.isInteger(approval.revision)
     || approval.revision < 1
@@ -40,21 +57,13 @@ export function subscriptionApprovalDocument(payload) {
     || approval.interpretation.summary !== approval.interpretedCondition.summary
     || !nonEmpty(approval.integration?.displayName)
     || approval.integration?.source !== "token"
-    || !nonEmpty(approval.integrationDevice?.id)
-    || approval.integrationDevice.id !== approval.integrationDeviceId
-    || !nonEmpty(approval.integrationDevice?.name)
-    // Any paired device holding the manage scope can author a watch — a CLI, a
-    // phone, an off-host agent — and the gateway reports that device's own kind
-    // here as display metadata. Requiring one particular kind would discard the
-    // whole approval, measurement included, for every watch the operator
-    // authored themselves.
-    || !nonEmpty(approval.integrationDevice?.kind)
     || !nonEmpty(approval.workflow?.id)
     || approval.workflow.id !== approval.workflowId
     || !nonEmpty(approval.workflow?.name)
     || !nonEmpty(approval.workflow?.purpose)
+    // Empty for a watch compiled by the Watch V2 engine, which records no
+    // disclosure categories at compile time; the page shows none.
     || !Array.isArray(approval.categories)
-    || approval.categories.length === 0
     || !approval.categories.every(nonEmpty)
     || !nonEmpty(approval.policyRevision)
   ) return null;
@@ -93,6 +102,7 @@ export function subscriptionReactionText(reaction) {
 export function subscriptionIntegrationName(value) {
   return value?.integration?.displayName
     || value?.integrationDevice?.name
+    || value?.connection?.name
     || value?.workflow?.name
     || value?.workflowHandle
     || value?.workflowId
@@ -201,6 +211,24 @@ export function installedWatchStatusLabel(status) {
 }
 
 /**
+ * The status a watch shows, as a label and a tone.
+ *
+ * A watch an agent asked for evaluates from the moment it is compiled, but
+ * reaches nobody until its request is approved; until then its record, not the
+ * runtime, says what it is doing. Showing the runtime's "Active" there would
+ * tell the operator a watch they have not approved is already working.
+ */
+export function displayedWatchStatus(watch) {
+  const pending = watch?.disclosure?.status;
+  if (pending === "pending_approval") return { label: "Waiting for approval", tone: "warning" };
+  if (pending === "denied") return { label: "Denied", tone: "muted" };
+  return {
+    label: installedWatchStatusLabel(watch?.status),
+    tone: watch?.status === "active" ? "success" : "muted",
+  };
+}
+
+/**
  * One installed watch, bare or inside a `{ watch }` envelope.
  *
  * The three fields checked are the three the surface cannot do without: the id
@@ -271,6 +299,7 @@ export function watchDeliveryKind(watch) {
 export function watchDeliveryLabel(watch) {
   const kind = watchDeliveryKind(watch);
   if (kind === "omnesis-notify") return "Notifies you";
+  if (kind === "mcp-event") return "Tells a connected app";
   if (kind === "agent-wake") {
     const disclosure = watchDisclosure(watch);
     const agent =
@@ -335,6 +364,16 @@ export function installedWatchDelivery(watch) {
       text: words.length > 0
         ? `Notifies your devices: ${words.join(" — ")}`
         : "Notifies your devices.",
+      bindings: [],
+    };
+  }
+  if (delivery?.kind === "mcp-event") {
+    const label = typeof delivery.label === "string" && delivery.label.trim().length > 0
+      ? ` (${delivery.label})`
+      : "";
+    return {
+      delivers: true,
+      text: `Tells the connected app that asked for it${label}.`,
       bindings: [],
     };
   }
@@ -563,4 +602,18 @@ export function watchDiagnosticsList(diagnostics) {
       path: typeof entry.path === "string" ? entry.path : "",
     }))
     .filter((entry) => entry.code.length > 0 || entry.message.length > 0);
+}
+
+/**
+ * What the Watches page says when no model can compile a new watch.
+ *
+ * Compiling a watch's sentence runs the background-agent model; `/status`
+ * reports whether it is assigned and runnable under `brain.modelAssigned`,
+ * whether or not the Brain itself is switched on. Watches already running
+ * keep firing without it, so the notice speaks only about new ones. A missing
+ * or unreadable status is unknown, never a missing model.
+ */
+export function watchCompilerNotice(status) {
+  if (status?.brain?.modelAssigned !== false) return null;
+  return "No background-agent model is assigned, so Omnesis can't compile new watches, including ones a connected agent asks for. Watches already running keep firing.";
 }

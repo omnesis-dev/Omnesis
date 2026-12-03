@@ -141,8 +141,8 @@ license for each is listed below.
 | `style-mod.js`               | `style-mod`                | 4.1.4   | MIT                   | Copyright (C) 2018 by Marijn Haverbeke and others                                                                                                      |
 | `w3c-keyname.js`             | `w3c-keyname`              | 2.2.8   | MIT                   | Copyright (C) 2016 by Marijn Haverbeke and others                                                                                                      |
 | `marked.js`                  | `marked`                   | 18.0.14 | MIT                   | Copyright (c) 2018+ MarkedJS (https://github.com/markedjs/); Copyright (c) 2011-2018 Christopher Jeffrey (https://github.com/chjj/)                    |
-| `preact.js`                  | `preact`                   | 10.29.8 | MIT                   | Copyright (c) 2015-present Jason Miller                                                                                                                |
-| `preact-hooks.js`            | `preact` (`preact/hooks`)  | 10.29.8 | MIT                   | Copyright (c) 2015-present Jason Miller                                                                                                                |
+| `preact.js`                  | `preact`                   | 11.2.0  | MIT                   | Copyright (c) 2015-present Jason Miller                                                                                                                |
+| `preact-hooks.js`            | `preact` (`preact/hooks`)  | 11.2.0  | MIT                   | Copyright (c) 2015-present Jason Miller                                                                                                                |
 | `htm-preact.js`              | `htm` (`htm/preact`)       | 3.1.1   | Apache-2.0            | Copyright (c) Jason Miller and htm contributors                                                                                                        |
 | `qrcode.js`                  | `qrcode` (node-qrcode)     | 1.5.4   | MIT                   | Copyright (c) 2012 Ryan Day                                                                                                                            |
 | `sql-formatter.js`           | `sql-formatter`            | 15.9.0  | MIT                   | Copyright (c) 2016-2020 ZeroTurnaround LLC; 2020-2021 George Leslie-Waksman and other contributors; 2021-Present inferrinizzard and other contributors |
@@ -505,6 +505,13 @@ The patch also modifies the bundled NumKong ARM64 capability header to include
 `windows.h` before architecture-dependent SDK headers, and scopes MSVC x86
 capability detection to x86 targets. NumKong is Apache-2.0;
 its original copyright and license notices remain in the distribution.
+
+The WhatsApp provider installs `@whiskeysockets/baileys@7.0.0-rc14`
+(MIT, Rajeh Taher) modified by
+`patches/@whiskeysockets+baileys+7.0.0-rc14.patch`, applied by `patch-package`
+on install. The patch advertises the native macOS platform for full-history
+desktop pairing and the Windows hybrid web sub-platform. The package retains
+its upstream MIT license notice.
 
 ### Copyleft and weak-copyleft dependencies (individual callout)
 

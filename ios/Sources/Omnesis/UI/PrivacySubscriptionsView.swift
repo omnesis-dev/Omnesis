@@ -25,6 +25,9 @@ struct PrivacySubscriptionApprovalRow: View {
                     .scaledFont(size: 11)
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(2)
+                let display = privacyWatchDecisionDisplay(privacyWatchDecision(approval))
+                PrivacyChip(text: display.label, tone: display.tone)
+                    .accessibilityIdentifier("privacy-watch-request-decision")
                 Text(subscriptionRelativeDate(approval.createdAt))
                     .scaledFont(size: 10)
                     .foregroundStyle(Theme.textMuted)
@@ -91,11 +94,34 @@ struct PrivacySubscriptionApprovalDetailView: View {
             } else if let detail {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                        privacyBanner
+                        PrivacyWatchRequestHeader(detail: detail)
+                        if detail.status == "pending" {
+                            privacyBanner
+                        }
+                        if let task = detail.deliverTo {
+                            PrivacyWatchTaskSection(task: task)
+                        }
                         trustedTextSection(
                             title: "What to watch for",
                             text: detail.condition.description
                         )
+                        if let purpose = statedPurpose(detail) {
+                            trustedTextSection(title: "What the agent says it is for", text: purpose)
+                        }
+                        if let instructions = detail.instructions {
+                            trustedTextSection(
+                                title: "What the agent will do when it fires",
+                                text: instructions.instructions ?? "No instructions.",
+                                footnote: [
+                                    instructions.prefer?.text,
+                                    "The agent's own words. It reads them only by asking Omnesis about a firing, "
+                                        + "and changing them asks you again.",
+                                ].compactMap(\.self).joined(separator: " ")
+                            )
+                        }
+                        if let review = detail.privacyReview {
+                            PrivacyWatchCheckCard(review: review)
+                        }
                         trustedTextSection(
                             title: "What the agent says it will do",
                             text: detail.reaction.instruction,
@@ -118,7 +144,7 @@ struct PrivacySubscriptionApprovalDetailView: View {
                             .foregroundStyle(Theme.warning)
                         }
                         if detail.status == "pending" {
-                            actionButtons
+                            actionButtons(confirmsTask: detail.deliverTo?.awaitingOwner == true)
                         }
                     }
                     .padding(Theme.Spacing.lg)
@@ -138,9 +164,16 @@ struct PrivacySubscriptionApprovalDetailView: View {
         }
     }
 
+    /// The purpose the app gave when it asked, when it gave one.
+    private func statedPurpose(_ detail: PrivacySubscriptionApprovalDetail) -> String? {
+        let purpose = detail.workflow.purpose.trimmingCharacters(in: .whitespacesAndNewlines)
+        return purpose.isEmpty ? nil : purpose
+    }
+
     private var privacyBanner: some View {
         Label(
-            "Your privacy policy requires approval before this integration can learn that the condition occurred. Documents, titles, people, content, and private evidence stay inside Omnesis.",
+            "This integration can learn that the condition occurred only once you approve. "
+                + "Documents, titles, people, content, and private evidence stay inside Omnesis.",
             systemImage: "shield.lefthalf.filled"
         )
         .scaledFont(size: 12)
@@ -180,9 +213,12 @@ struct PrivacySubscriptionApprovalDetailView: View {
     private func metadata(_ detail: PrivacySubscriptionApprovalDetail) -> some View {
         FlatSection("Approval envelope") {
             metadataRow("Owner", detail.integration.displayName)
-            metadataRow("Owner device", detail.integrationDevice.name)
+            if let device = detail.integrationDevice {
+                metadataRow("Owner device", device.name)
+            } else if let connection = detail.connection {
+                metadataRow("Connected app", connection.name)
+            }
             metadataRow("Workflow", detail.workflow.name)
-            metadataRow("Workflow purpose", detail.workflow.purpose)
             metadataRow("Workflow handle", shortSubscriptionId(detail.workflowHandle))
             metadataRow("Disclosure", detail.interpretedCondition.pushDetail)
             metadataRow("Expires", detail.expiresAt > 0 ? subscriptionDate(detail.expiresAt) : "Never")
@@ -205,16 +241,18 @@ struct PrivacySubscriptionApprovalDetailView: View {
         .scaledFont(size: 12)
     }
 
-    private var actionButtons: some View {
+    /// Approve and deny. A request showing a task waiting for the owner
+    /// approves the watch and the task together.
+    private func actionButtons(confirmsTask: Bool) -> some View {
         VStack(spacing: Theme.Spacing.sm) {
             Button {
-                Task { await resolve(approve: true) }
+                Task { await resolve(approve: true, confirmTask: confirmsTask) }
             } label: {
                 Group {
                     if busy == "approve" {
                         ProgressView()
                     } else {
-                        Text("Approve watch")
+                        Text(confirmsTask ? "Approve watch and task" : "Approve watch")
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -251,7 +289,7 @@ struct PrivacySubscriptionApprovalDetailView: View {
         }
     }
 
-    private func resolve(approve: Bool) async {
+    private func resolve(approve: Bool, confirmTask: Bool = false) async {
         guard busy == nil else { return }
         guard let client = store.privacy else {
             actionError = URLError(.cannotConnectToHost)
@@ -265,7 +303,7 @@ struct PrivacySubscriptionApprovalDetailView: View {
             let outcome = try await resolveSubscriptionApprovalAndReconcile(
                 resolve: {
                     if approve {
-                        try await client.approveSubscription(id: approvalId)
+                        try await client.approveSubscription(id: approvalId, confirmTask: confirmTask)
                     } else {
                         try await client.denySubscription(id: approvalId)
                     }
@@ -311,6 +349,56 @@ private func subscriptionRelativeDate(_ millis: Int64) -> String {
     NavigationStack {
         PrivacySubscriptionApprovalDetailView(
             previewDetail: PreviewMocks.subscriptionApprovalRevisionDetail
+        )
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
+#Preview("Subscription approval - connected app") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(
+            previewDetail: PreviewMocks.subscriptionApprovalConnectionDetail
+        )
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
+#Preview("Subscription approval - policy allowed") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(
+            previewDetail: PreviewMocks.subscriptionApprovalPolicyAllowedDetail
+        )
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
+#Preview("Subscription approval - policy asked") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(
+            previewDetail: PreviewMocks.subscriptionApprovalPolicyAskedDetail
+        )
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
+#Preview("Subscription approval - policy refused") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(
+            previewDetail: PreviewMocks.subscriptionApprovalPolicyRefusedDetail
+        )
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
+#Preview("Subscription approval - Claude task") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(
+            previewDetail: PreviewMocks.subscriptionApprovalClaudeTaskDetail
         )
     }
     .environment(AppStore.preview())

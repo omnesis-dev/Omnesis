@@ -3,6 +3,7 @@
 
 import type {
   PrivacyCumulativeDisclosure,
+  SubscriptionApprovalInstructions,
   SubscriptionCondition,
   SubscriptionInterpretation,
 } from "@omnesis/types";
@@ -23,6 +24,8 @@ export interface WatchExistenceReviewInput {
   policyFamily?: PrivacyReviewPolicyFamily;
   workflowPurpose: string;
   cumulativeDisclosure: PrivacyCumulativeDisclosure;
+  /** What a connection's watch says to do when it fires, written by its agent. */
+  instructions?: SubscriptionApprovalInstructions;
 }
 
 export type WatchExistenceDecision = "allow" | "ask" | "deny";
@@ -65,6 +68,12 @@ export async function reviewWatchExistence(
         interpretation: input.interpretation.summary,
         categories: [...input.categories],
         expiresAt: input.expiresAt,
+        ...(input.instructions
+          ? {
+              instructions: input.instructions.instructions,
+              prefer: input.instructions.prefer,
+            }
+          : {}),
       },
     },
     signal,

@@ -24,6 +24,7 @@ import dev.omnesis.android.transport.dto.AccessAnswerRelease
 import dev.omnesis.android.transport.dto.AccessSourceBoundary
 import dev.omnesis.android.transport.dto.AccessSourceMode
 import dev.omnesis.android.transport.dto.AccessSourceInstance
+import dev.omnesis.android.transport.dto.AccessWatchApproval
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -123,6 +124,41 @@ class AccessAuthorizationScreenshotTest {
                 configuredForm().copy(directEnabled = false),
             )
         }
+
+    /**
+     * Answer's watches box on a gateway with Omnesis Lab's Watches on: checked with Answer over
+     * every source, and disabled with the reason while Answer is narrower. Tall because the box
+     * sits below the source list and the release choice.
+     */
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h1600dp-xxhdpi")
+    fun answer_watches_on_light() = capture("access_authorization_watches_light", false) {
+        content(readyState(), AccessAuthorizationStep.DATA, watchesForm())
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h1600dp-xxhdpi")
+    fun answer_watches_blocked_dark() = capture("access_authorization_watches_blocked_dark", true) {
+        content(
+            readyState(),
+            AccessAuthorizationStep.DATA,
+            watchesForm().copy(
+                watches = AccessWatchApproval.OFF,
+                answerSources = AccessSourceSelectionState().setAllowed("notes:fictional", true),
+            ),
+        )
+    }
+
+    @Test fun answer_watches_review_light() = capture("access_authorization_watches_review_light", false) {
+        content(readyState(), AccessAuthorizationStep.REVIEW, watchesForm())
+    }
+
+    /** The watches box checked with "Ask me for every watch" chosen beneath it. */
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h1600dp-xxhdpi")
+    fun answer_watches_ask_light() = capture("access_authorization_watches_ask_light", false) {
+        content(readyState(), AccessAuthorizationStep.DATA, watchesForm().copy(watches = AccessWatchApproval.ASK))
+    }
 
     /* ── The policy sheet's body: the chosen policy read without leaving the wizard ── */
 
@@ -533,6 +569,15 @@ class AccessAuthorizationScreenshotTest {
             directSources = initial.directSources.setAllowed("files:fictional", true),
         )
     }
+
+    /** Answer alone over every source, with the watches box offered and checked: the policy decides. */
+    private fun watchesForm(): AccessAuthorizationForm =
+        AccessAuthorizationForm.initial(request, overview, newLevelProposal, nowMillis = REFERENCE_NOW, offerWatches = true)
+            .copy(
+                answerSources = AccessSourceSelectionState()
+                    .setMode(AccessSourceMode.ALL, overview.sources.mapTo(mutableSetOf()) { it.id }),
+                watches = AccessWatchApproval.POLICY,
+            )
 
     /** The sheet body on the page ground it is presented over, at the sheet's own width. */
     @Composable

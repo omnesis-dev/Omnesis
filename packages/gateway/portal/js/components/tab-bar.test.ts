@@ -17,7 +17,7 @@ function mount(tabs: Array<Record<string, string>>, onSelect = vi.fn()) {
   act(() => render(h(TabBar, { tabs, active: "one", onSelect, label: "Settings" }), host));
   return onSelect;
 }
-afterEach(() => { render(null, host); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(() => render(null, host)); vi.unstubAllGlobals(); });
 
 test("route tabs expose links and current destination while retaining browser shortcuts", () => {
   const select = mount([{ key: "one", label: "First", href: "/portal/one" }, { key: "two", label: "Second", href: "/portal/two" }]);

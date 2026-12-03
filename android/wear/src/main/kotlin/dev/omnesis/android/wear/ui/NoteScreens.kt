@@ -101,8 +101,8 @@ fun VoiceNoteScreen(state: VoiceNoteState, elapsed: Duration, actions: WatchActi
         is VoiceNoteState.Sent -> Notice(
             icon = R.drawable.ic_check_circle,
             tint = WearPalette.Success,
-            title = WearLine.SENT_TO_PHONE.text,
-            detail = WearLine.GATEWAY_WILL_TRANSCRIBE.text.takeIf { state.recorded },
+            title = if (state.heldForPhoneUpdate) "Kept on your Watch." else WearLine.SENT_TO_PHONE.text,
+            detail = if (state.heldForPhoneUpdate) "Update Omnesis on your phone to send." else WearLine.GATEWAY_WILL_TRANSCRIBE.text.takeIf { state.recorded },
             onDismiss = actions.dismissNotice,
             modifier = modifier,
         )

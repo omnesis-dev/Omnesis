@@ -225,6 +225,23 @@ class VoiceAskRunnerTest {
         }
     }
 
+    @Test
+    fun a_bound_watch_runner_never_resolves_a_replacement_gateway() = runTest {
+        val original = FakeGateway()
+        val replacement = FakeGateway().apply { ownerKey = "gateway-b" }
+        var current: VoiceAskGateway? = original
+        val runner = VoiceAskRunner({ current }, FakeContinuity()) { 0L }
+        assertEquals(null, runner.bindToOwner(null))
+        assertEquals(null, runner.bindToOwner("gateway-b"))
+        val bound = requireNotNull(runner.bindToOwner("gateway-a"))
+        original.current = false
+        current = replacement
+        assertEquals(VoiceAskOutcome.NotPaired, bound.run("Keep the original question"))
+        assertEquals(0, original.createCount)
+        assertEquals(0, replacement.createCount)
+        assertEquals(0, replacement.sendCount)
+    }
+
     private class FakeGateway(
         private val created: CreateSessionResponse = CreateSessionResponse(sessionId = "session-a"),
         private val createFailure: GatewayException? = null,
@@ -237,6 +254,9 @@ class VoiceAskRunnerTest {
         private val holdAfterEvents: Boolean = false,
         private val onCreate: () -> Unit = {},
     ) : VoiceAskGateway {
+        override var ownerKey: String? = "gateway-a"
+        var current = true
+        override fun isCurrent() = current
         val order = mutableListOf<String>()
         val resumeIds = mutableListOf<String?>()
         var profile: AgentSessionProfile? = null

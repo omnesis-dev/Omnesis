@@ -55,8 +55,8 @@ beforeEach(() => {
   vi.stubGlobal("window", dom.window);
   host = dom.document.querySelector("main");
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });

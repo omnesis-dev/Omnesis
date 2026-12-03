@@ -71,20 +71,20 @@ extension GatewayRoutingProxyTests {
     }
 }
 
-/// Live connections, except that the `.ready` of the connection to `held` waits for the test, as on a runner
-/// slower than any attempt budget. Records each dialled port and the attempt deadline of the unreachable dial.
-private final class HeldReadinessNetwork: @unchecked Sendable {
+/// Live connections whose selected endpoint readiness waits for the test. An optional unreachable endpoint
+/// records its attempt deadline for explicit expiry.
+final class HeldReadinessNetwork: @unchecked Sendable {
     let unreachableDialled = XCTestExpectation(description: "The unreachable candidate is dialled")
     let heldReady = XCTestExpectation(description: "The reachable candidate is ready")
     private let lock = NSLock()
     private let clock: ScriptedGatewayClock
-    private let unreachable: Int
+    private let unreachable: Int?
     private let held: Int
     private var ports: [Int] = []
     private var attemptIndex: Int?
     private var pendingReady: (() -> Void)?
 
-    init(clock: ScriptedGatewayClock, unreachable: Int, held: Int) {
+    init(clock: ScriptedGatewayClock, unreachable: Int? = nil, held: Int) {
         self.clock = clock
         self.unreachable = unreachable
         self.held = held

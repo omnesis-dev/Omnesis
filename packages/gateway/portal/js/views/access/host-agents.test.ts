@@ -10,6 +10,10 @@ const api = vi.hoisted(() => ({
   clearHostAgentDefault: vi.fn(),
   setHostAgentLevel: vi.fn(),
   revokeHostAgent: vi.fn(),
+  // Watches is off in these tests, so each binding's hook section stays empty.
+  getConnectionHook: vi.fn(async (): Promise<{ hook: unknown }> => {
+    throw Object.assign(new Error("not found"), { status: 404 });
+  }),
 }));
 
 vi.mock("../../api.js", () => api);
@@ -96,6 +100,9 @@ describe("HostAgents", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    api.getConnectionHook.mockImplementation(async () => {
+      throw Object.assign(new Error("not found"), { status: 404 });
+    });
     onChanged = vi.fn().mockResolvedValue(undefined);
     originalDocument = globalThis.document;
     originalWindow = globalThis.window;
@@ -104,17 +111,17 @@ describe("HostAgents", () => {
     host = parsed.document.querySelector("#root") as unknown as HTMLElement;
   });
 
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else globalThis.document = originalDocument;
     if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
     else globalThis.window = originalWindow;
   });
 
-  async function mount(hostIdentity: unknown) {
+  async function mount(hostIdentity: unknown, offerWatches = false) {
     await act(async () => {
-      render(h(HostAgents, { hostIdentity, levels: LEVELS, entries: ENTRIES, onChanged }), host);
+      render(h(HostAgents, { hostIdentity, levels: LEVELS, entries: ENTRIES, onChanged, offerWatches }), host);
       await Promise.resolve();
     });
   }
@@ -157,6 +164,18 @@ describe("HostAgents", () => {
   test("renders nothing until a connection is bound to an agent host", async () => {
     await mount({ bindings: [] });
     expect(host.innerHTML).toBe("");
+  });
+
+  test("offers each binding a watch hook only while the Lab feature for watches is on", async () => {
+    api.getConnectionHook.mockImplementation(async () => ({ hook: null }));
+    await mount(identity(), false);
+    await settle();
+    expect(host.querySelector(".access-hook")).toBeNull();
+
+    await mount(identity(), true);
+    await settle();
+    expect(host.querySelector(".access-hook")).not.toBeNull();
+    expect(host.textContent).toContain("Watch hook");
   });
 
   test("marks an expired connection, and offers it no new default", async () => {
@@ -291,8 +310,8 @@ describe("AccessList with agent hosts", () => {
       expect(root.querySelector(".access-level-empty")?.textContent).toBe(
         "Used only by agent host grants and defaults (2).",
       );
-      render(null, root);
     } finally {
+      await act(() => render(null, root));
       Object.assign(globalThis, previous);
     }
   });
@@ -321,8 +340,8 @@ describe("naming agents and their reach in HostAgents", () => {
     root = parsed.document.querySelector("#root") as unknown as HTMLElement;
   });
 
-  afterEach(() => {
-    render(null, root);
+  afterEach(async () => {
+    await act(() => render(null, root));
     Object.assign(globalThis, previous);
   });
 
@@ -373,7 +392,7 @@ describe("naming agents and their reach in HostAgents", () => {
   }
 
   const optionValues = (select: Element | null) =>
-    [...(select?.querySelectorAll("option") ?? [])].map((option) => option.getAttribute("value"));
+    [...(select?.querySelectorAll("option") ?? [])].map((option) => option.value);
 
   test("normalizes an agent name the way the gateway saves it", () => {
     expect(hostAgentName("researcher-1")).toBe("instance:researcher-1");

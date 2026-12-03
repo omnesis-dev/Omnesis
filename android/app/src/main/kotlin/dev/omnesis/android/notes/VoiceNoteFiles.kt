@@ -7,7 +7,7 @@ import java.io.File
 import java.util.UUID
 
 /** The audio a note was dictated from, sent with it for the gateway to transcribe. */
-data class VoiceNoteAudio(val file: File, val mimeType: String)
+data class VoiceNoteAudio(val file: File, val mimeType: String, val ownerKey: String? = null)
 
 /**
  * The one folder that holds dictation audio: recordings in progress, and the audio of
@@ -33,13 +33,16 @@ class VoiceNoteFiles(private val directory: File) {
      */
     fun adopt(audio: VoiceNoteAudio, noteId: String): VoiceNoteAudio {
         directory.mkdirs()
-        val target = File(directory, "$NOTE_PREFIX$noteId.${audio.file.extension}")
-        if (audio.file.absolutePath == target.absolutePath) return audio
+        if (audio.file.parentFile?.canonicalFile == directory.canonicalFile &&
+            audio.file.name.startsWith("$NOTE_PREFIX$noteId-")) return audio
+        // A relayed id can arrive again under another pairing. Never overwrite
+        // audio a queued row already owns, even when its idempotency key repeats.
+        val target = File(directory, "$NOTE_PREFIX$noteId-${UUID.randomUUID()}.${audio.file.extension}")
         if (!audio.file.renameTo(target)) {
             audio.file.copyTo(target, overwrite = true)
             audio.file.delete()
         }
-        return VoiceNoteAudio(target, audio.mimeType)
+        return audio.copy(file = target)
     }
 
     /**

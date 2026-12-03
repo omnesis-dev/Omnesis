@@ -179,13 +179,15 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
     fun resolve(approve: Boolean) {
         if (_state.value.resolving || _state.value.detail?.status != "pending") return
         val request = ++generation
+        // A request showing a task waiting for the owner approves the watch and the task together.
+        val confirmTask = approve && _state.value.detail?.approvesTask() == true
         _state.value = _state.value.copy(resolving = true, error = null)
         viewModelScope.launch {
             val outcome = resolveSubscriptionApprovalAndReconcile(
                 resolve = {
                     val admin = session.requireSession().admin
                     if (approve) {
-                        admin.approvePrivacySubscription(approvalId)
+                        admin.approvePrivacySubscription(approvalId, confirmTask = confirmTask)
                     } else {
                         admin.denyPrivacySubscription(approvalId)
                     }
@@ -226,6 +228,7 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
 fun PrivacySubscriptionApprovalScreen(
     onBack: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onOpenPolicy: PrivacyPolicyOpener? = null,
     vm: PrivacySubscriptionApprovalViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -239,6 +242,7 @@ fun PrivacySubscriptionApprovalScreen(
         onApprove = { vm.resolve(true) },
         onDeny = { vm.resolve(false) },
         onOpenSettings = onOpenSettings,
+        onOpenPolicy = onOpenPolicy,
     )
 }
 
@@ -251,6 +255,7 @@ fun PrivacySubscriptionApprovalContent(
     onApprove: () -> Unit,
     onDeny: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onOpenPolicy: PrivacyPolicyOpener? = null,
 ) {
     Scaffold(
         topBar = {
@@ -287,6 +292,7 @@ fun PrivacySubscriptionApprovalContent(
                 error = state.error,
                 onApprove = onApprove,
                 onDeny = onDeny,
+                onOpenPolicy = onOpenPolicy,
                 modifier = Modifier.padding(padding),
             )
         }
@@ -300,6 +306,7 @@ private fun SubscriptionApprovalBody(
     error: Throwable?,
     onApprove: () -> Unit,
     onDeny: () -> Unit,
+    onOpenPolicy: PrivacyPolicyOpener?,
     modifier: Modifier = Modifier,
 ) {
     val c = OmTheme.colors
@@ -308,24 +315,50 @@ private fun SubscriptionApprovalBody(
         contentPadding = PaddingValues(OmSpacing.lg),
         verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
     ) {
-        item {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(c.warning.copy(alpha = 0.12f), RoundedCornerShape(OmRadius.medium))
-                    .padding(OmSpacing.md),
-                horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-            ) {
-                Icon(Icons.Outlined.Shield, contentDescription = null, tint = c.warning)
-                Text(
-                    "Your privacy policy requires approval before this integration can learn that the condition occurred. Documents, titles, people, content, and private evidence stay inside Omnesis.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.textPrimary,
-                    modifier = Modifier.weight(1f),
+        item { PrivacyWatchRequestHead(detail) }
+        if (detail.status == "pending") {
+            item {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(c.warning.copy(alpha = 0.12f), RoundedCornerShape(OmRadius.medium))
+                        .padding(OmSpacing.md),
+                    horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
+                ) {
+                    Icon(Icons.Outlined.Shield, contentDescription = null, tint = c.warning)
+                    Text(
+                        "This integration can learn that the condition occurred only once you approve. " +
+                            "Documents, titles, people, content, and private evidence stay inside Omnesis.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+        detail.deliverTo?.let { task ->
+            item { PrivacyWatchTaskCard(task) }
+        }
+        item { TrustedTextCard("What to watch for", detail.condition.description) }
+        detail.workflow.purpose.trim().takeIf { it.isNotEmpty() }?.let { purpose ->
+            item { TrustedTextCard("What the agent says it is for", purpose) }
+        }
+        detail.instructions?.let { instructions ->
+            item {
+                TrustedTextCard(
+                    "What the agent will do when it fires",
+                    instructions.instructions ?: "No instructions.",
+                    listOfNotNull(
+                        instructions.prefer?.text,
+                        "The agent's own words. It reads them only by asking Omnesis about a firing, " +
+                            "and changing them asks you again.",
+                    ).joinToString(" "),
                 )
             }
         }
-        item { TrustedTextCard("What to watch for", detail.condition.description) }
+        detail.privacyReview?.let { review ->
+            item { PrivacyWatchCheckCard(review, onOpenPolicy) }
+        }
         item {
             TrustedTextCard(
                 "What the agent says it will do",
@@ -342,11 +375,10 @@ private fun SubscriptionApprovalBody(
         }
         item {
             MetadataCard(
-                listOf(
+                listOfNotNull(
                     "Owner" to detail.integration.displayName,
-                    "Owner device" to detail.integrationDevice.name,
+                    subscriptionApprovalOwnerRow(detail),
                     "Workflow" to detail.workflow.name,
-                    "Workflow purpose" to detail.workflow.purpose,
                     "Workflow handle" to shortSubscriptionId(detail.workflowHandle),
                     "Disclosure" to subscriptionDisclosureLabel(detail.interpretedCondition.pushDetail),
                     "Expires" to if (detail.expiresAt > 0) TimeFormat.dateTime(detail.expiresAt) else "Never",
@@ -372,7 +404,7 @@ private fun SubscriptionApprovalBody(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (resolving) OmSpinner()
-                    Text("Approve watch")
+                    Text(if (detail.approvesTask()) "Approve watch and task" else "Approve watch")
                 }
             }
             item {
@@ -437,3 +469,13 @@ private fun MetadataCard(rows: List<Pair<String, String>>) {
 
 private fun shortSubscriptionId(value: String): String =
     if (value.length <= 18) value else "${value.take(8)}…${value.takeLast(6)}"
+
+/**
+ * The approval's owner row: the paired agent device that owns it, or the
+ * connected app (an MCP access grant) when no device does.
+ */
+internal fun subscriptionApprovalOwnerRow(detail: PrivacySubscriptionApprovalDetail): Pair<String, String>? {
+    detail.integrationDevice?.let { return "Owner device" to it.name }
+    detail.connection?.let { return "Connected app" to it.name }
+    return null
+}

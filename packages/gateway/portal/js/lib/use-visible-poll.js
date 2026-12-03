@@ -8,7 +8,7 @@
 //
 // Centralising the pattern here also gives us one place to add backoff,
 // jitter, error-pause behaviour later (currently none — caller logs).
-import { useEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 
 /**
  * Run `fn` on an interval, paused while the document is hidden
@@ -25,7 +25,7 @@ export function useVisiblePoll(fn, intervalMs, { enabled = true } = {}) {
   const fnRef = useRef(fn);
   fnRef.current = fn;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!enabled || intervalMs <= 0) return undefined;
     let timer = null;
     let alive = true;

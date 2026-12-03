@@ -24,7 +24,8 @@ import kotlinx.coroutines.CancellationException
 /**
  * Delivers the offline note queue without the app open: a note captured from the
  * Assistant or the Quick Settings tile while the gateway was unreachable reaches it once
- * the network is back, instead of waiting for the next visit to the app.
+ * the network is back under its original pairing, instead of waiting for the next visit to the app.
+ * Unknown-owner and recovery-only captures remain local for explicit recovery.
  *
  * Plain (non-Hilt) worker: the repository resolves through a Hilt [EntryPoint] against
  * the application component, which also works when WorkManager cold-starts the process

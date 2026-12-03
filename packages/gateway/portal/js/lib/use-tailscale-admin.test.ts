@@ -80,8 +80,8 @@ describe("useTailscaleAdmin polling", () => {
     Object.defineProperty(doc, "hidden", { configurable: true, get: () => hidden });
     host = dom.document.querySelector("main") as unknown as HTMLElement;
   });
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
@@ -134,8 +134,10 @@ describe("useTailscaleAdmin polling", () => {
     });
     await advance(2000);
     expect(signal?.aborted).toBe(false);
-    await act(async () => render(null, host));
-    expect(signal?.aborted).toBe(true);
+    await act(async () => {
+      render(null, host);
+      expect(signal?.aborted).toBe(true);
+    });
     await advance(20_000);
     expect(api.getTailscale).toHaveBeenCalledTimes(2);
   });

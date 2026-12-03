@@ -15,6 +15,8 @@ const api = vi.hoisted(() => ({
   getWatchV2Watch: vi.fn(),
   getPrivacySubscription: vi.fn(),
   restampWatchV2Watches: vi.fn(),
+  getStatus: vi.fn(),
+  listWatchAgentRequests: vi.fn(),
 }));
 const signals = vi.hoisted(() => ({ emit: (_topic: string | null) => {}, setHealthy: (_healthy: boolean) => {} }));
 vi.mock("../api.js", () => api);
@@ -41,12 +43,14 @@ beforeEach(() => {
   vi.stubGlobal("document", parsed.document);
   vi.stubGlobal("window", parsed.window);
   host = parsed.document.querySelector("main") as unknown as HTMLElement;
+  api.listWatchAgentRequests.mockReset().mockResolvedValue({ requests: [] });
+  api.getStatus.mockReset().mockResolvedValue({ brain: { modelAssigned: true } });
   api.listWatchV2Watches.mockReset().mockResolvedValue({ watches: [] });
   api.listSubscriptionApprovals.mockReset().mockResolvedValue({ approvals: [], nextCursor: null, totalCount: 0 });
   api.restampWatchV2Watches.mockReset();
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
 });
 
@@ -119,4 +123,53 @@ test("re-stamps all drifted watches from the list banner and refreshes the list"
   expect(api.listWatchV2Watches).toHaveBeenCalledTimes(2);
   expect(host.textContent).toContain("Re-stamped 1 watch (1 resumed).");
   expect(host.textContent).not.toContain("Re-stamp all");
+});
+
+test("says new watches cannot be compiled while no background-agent model can run", async () => {
+  api.getStatus.mockResolvedValue({ brain: { enabled: false, modelAssigned: false } });
+  await act(async () => render(h(WatchesView, {}), host));
+  await settle();
+  const notice = host.querySelector(".privacy-banner.warning");
+  expect(notice?.textContent).toContain("can't compile new watches");
+  expect(notice?.querySelector("a")?.getAttribute("href")).toBe("/portal/settings/models");
+});
+
+test("shows no compile notice while the model can run", async () => {
+  await act(async () => render(h(WatchesView, {}), host));
+  await settle();
+  expect(host.querySelector(".privacy-banner.warning")).toBeNull();
+});
+
+test("pins an agent's request while it compiles, linking nothing until it has a transcript", async () => {
+  api.listWatchAgentRequests.mockResolvedValue({
+    requests: [
+      {
+        id: "req-1",
+        status: "compiling",
+        condition: "A fictional parcel ships.",
+        externalAgent: { displayName: "Assistant", narrativeName: "Assistant" },
+        startedAt: Date.now() - 5_000,
+        compileRunId: null,
+        refusals: [],
+      },
+      {
+        id: "run_refused",
+        status: "refused",
+        condition: "An email from a fictional supplier arrives.",
+        externalAgent: { displayName: "Assistant", narrativeName: "Assistant" },
+        startedAt: Date.now() - 60_000,
+        compileRunId: "run_refused",
+        refusals: [{ code: "ambiguous_request", sentence: "The request is ambiguous." }],
+      },
+    ],
+  });
+  await act(async () => render(h(WatchesView, {}), host));
+  await settle();
+  const text = host.textContent ?? "";
+  expect(text).toContain("Assistant asked for a watch");
+  expect(text).toContain("A fictional parcel ships.");
+  expect(text).toContain("could not be compiled");
+  const links = [...host.querySelectorAll("a.privacy-approval-row")].map((a) => a.getAttribute("href"));
+  expect(links).toContain("/portal/watches/compiles/run_refused");
+  expect(host.querySelectorAll(".watch-request-compiling")).toHaveLength(1);
 });

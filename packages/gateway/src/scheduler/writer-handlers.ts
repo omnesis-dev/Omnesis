@@ -206,7 +206,45 @@ import {
   finalizeSubscriptionFiringAnswerEgress,
   expireSubscriptions,
   reconcileSubscriptionsPolicy,
+  retireConnectionSubscriptions,
+  finalizeConnectionFiringAnswerEgress,
 } from "../subscriptions/store-mutations.js";
+import {
+  claimFiringFollowUps,
+  recordFiringOwnerTold,
+  type FiringFollowUpReason,
+} from "../subscriptions/store-firing-delivery.js";
+import { removeConnectionHook, setConnectionHook } from "../mcp/events/connection-hook.js";
+import {
+  confirmWatchHook,
+  proposeWatchHook,
+  removeWatchHook,
+  setWatchHook,
+} from "../mcp/events/watch-hook.js";
+import {
+  decideWatchInstructionsChange,
+  removeWatchInstructions,
+  requestWatchInstructionsChange,
+  saveWatchInstructions,
+} from "../subscriptions/watch-instructions.js";
+import {
+  claimWebhookDeliveries,
+  pruneMcpEvents,
+  settleWebhookDelivery,
+  subscribeWebhook,
+  unsubscribeWebhook,
+  type ClaimedWebhookDelivery,
+  type WebhookSubscribeInput,
+  type WebhookSubscribeResult,
+} from "../mcp/events/store.js";
+import {
+  closeAllEventStreams,
+  closeEventStream,
+  issueEventTicket,
+  openEventStream,
+  recordStreamDeliveries,
+  revokeEventTickets,
+} from "../mcp/events/stream-store.js";
 import {
   pruneActivityRetentionBatch,
   reclaimActivityRetentionPages,
@@ -752,6 +790,9 @@ import type {
   ResolveSubscriptionApprovalMutation,
   RevokeSubscriptionMutation,
   ReviseSubscriptionMutation,
+  RetireConnectionSubscriptionsMutation,
+  FinalizeConnectionFiringAnswerEgressMutation,
+  SetSubscriptionStatusMutation,
   SettleSubscriptionEvaluationMutation,
   SettleSubscriptionDeliveryMutation,
   UseSubscriptionFiringAnswerAuthorityMutation,
@@ -1881,17 +1922,8 @@ export const writerHandlers = {
     settleAnswerCompletionDelivery(db, input),
   "subscriptions.create": (db: Db, input: CreateSubscriptionMutation) =>
     createSubscription(db, input),
-  "subscriptions.setStatus": (
-    db: Db,
-    input: {
-      subscriptionId: string;
-      integrationDeviceId: string;
-      expectedRevision: number;
-      status: "active" | "paused";
-      policyRevision: string;
-      updatedAt: number;
-    },
-  ) => setSubscriptionStatus(db, input),
+  "subscriptions.setStatus": (db: Db, input: SetSubscriptionStatusMutation) =>
+    setSubscriptionStatus(db, input),
   "subscriptions.resolveApproval": (db: Db, input: ResolveSubscriptionApprovalMutation) =>
     resolveSubscriptionApproval(db, input),
   "subscriptions.privacyReviewRecord": (db: Db, input: RecordSubscriptionPrivacyReviewMutation) =>
@@ -1931,6 +1963,66 @@ export const writerHandlers = {
     input: FinalizeSubscriptionFiringAnswerEgressMutation,
   ) => finalizeSubscriptionFiringAnswerEgress(db, input),
   "subscriptions.expire": (db: Db, now: number): number => expireSubscriptions(db, now),
+  "subscriptions.retireConnections": (db: Db, input: RetireConnectionSubscriptionsMutation) =>
+    retireConnectionSubscriptions(db, input),
+  "subscriptions.connectionAnswerEgressFinalize": (
+    db: Db,
+    input: FinalizeConnectionFiringAnswerEgressMutation,
+  ) => finalizeConnectionFiringAnswerEgress(db, input),
+  "mcpEvents.subscribe": (db: Db, input: WebhookSubscribeInput): WebhookSubscribeResult =>
+    subscribeWebhook(db, input),
+  "mcpEvents.unsubscribe": (db: Db, input: { id: string; grantId: string; now: number }) =>
+    unsubscribeWebhook(db, input),
+  "mcpEvents.setConnectionHook": (db: Db, input: Parameters<typeof setConnectionHook>[1]) =>
+    setConnectionHook(db, input),
+  "mcpEvents.removeConnectionHook": (db: Db, input: Parameters<typeof removeConnectionHook>[1]) =>
+    removeConnectionHook(db, input),
+  "mcpEvents.setWatchHook": (db: Db, input: Parameters<typeof setWatchHook>[1]) =>
+    setWatchHook(db, input),
+  "mcpEvents.proposeWatchHook": (db: Db, input: Parameters<typeof proposeWatchHook>[1]) =>
+    proposeWatchHook(db, input),
+  "mcpEvents.confirmWatchHook": (db: Db, input: Parameters<typeof confirmWatchHook>[1]) =>
+    confirmWatchHook(db, input),
+  "mcpEvents.removeWatchHook": (db: Db, input: Parameters<typeof removeWatchHook>[1]) =>
+    removeWatchHook(db, input),
+  "watchInstructions.save": (db: Db, input: Parameters<typeof saveWatchInstructions>[1]) =>
+    saveWatchInstructions(db, input),
+  "watchInstructions.requestChange": (
+    db: Db,
+    input: Parameters<typeof requestWatchInstructionsChange>[1],
+  ) => requestWatchInstructionsChange(db, input),
+  "watchInstructions.decide": (
+    db: Db,
+    input: Parameters<typeof decideWatchInstructionsChange>[1],
+  ) => decideWatchInstructionsChange(db, input),
+  "watchInstructions.remove": (db: Db, input: Parameters<typeof removeWatchInstructions>[1]) =>
+    removeWatchInstructions(db, input),
+  "mcpEvents.claim": (db: Db, input: { now: number; limit: number }): ClaimedWebhookDelivery[] =>
+    claimWebhookDeliveries(db, input),
+  "mcpEvents.settle": (db: Db, input: Parameters<typeof settleWebhookDelivery>[1]) =>
+    settleWebhookDelivery(db, input),
+  "mcpEvents.prune": (db: Db, input: { now: number; limit: number }) => pruneMcpEvents(db, input),
+  "mcpEvents.issueTicket": (db: Db, input: Parameters<typeof issueEventTicket>[1]) =>
+    issueEventTicket(db, input),
+  "mcpEvents.revokeTickets": (db: Db, input: Parameters<typeof revokeEventTickets>[1]) =>
+    revokeEventTickets(db, input),
+  "mcpEvents.openStream": (db: Db, input: Parameters<typeof openEventStream>[1]) =>
+    openEventStream(db, input),
+  "mcpEvents.closeStream": (db: Db, input: Parameters<typeof closeEventStream>[1]) =>
+    closeEventStream(db, input),
+  "mcpEvents.closeAllStreams": (db: Db, now: number) => closeAllEventStreams(db, now),
+  "mcpEvents.recordStreamDeliveries": (
+    db: Db,
+    input: Parameters<typeof recordStreamDeliveries>[1],
+  ) => recordStreamDeliveries(db, input),
+  "subscriptions.claimFiringFollowUps": (
+    db: Db,
+    input: { now: number; limit: number; streamClosedMs?: number },
+  ) => claimFiringFollowUps(db, input),
+  "subscriptions.recordFiringOwnerTold": (
+    db: Db,
+    input: { firingId: string; reason: FiringFollowUpReason; now: number },
+  ) => recordFiringOwnerTold(db, input),
   "subscriptions.reconcilePolicy": (db: Db, policyRevision: string, reconciledAt: number): number =>
     reconcileSubscriptionsPolicy(db, policyRevision, reconciledAt),
   "cognition.bootstrapMarkProcessed": (db: Db, docIds: readonly string[], nowIso: string): number =>

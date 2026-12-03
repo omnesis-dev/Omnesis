@@ -21,6 +21,7 @@ import {
 import {
   getGrantCapabilities,
   getLevelCapabilities,
+  addsWatchesWhileLabOff,
   normalizeGrantRules,
   storedRuleShape,
   type StoredGrantRules,
@@ -88,6 +89,7 @@ export function createAccessLevel(
     } catch {
       return { ok: false, error: "invalid-selection" };
     }
+    if (addsWatchesWhileLabOff(db, rules, [])) return { ok: false, error: "invalid-selection" };
     const level = insertLevel(db, name, rules, input.actorTokenId, now);
     return { ok: true, value: loadAccessLevelSummary(db, level.id, now)! };
   });
@@ -365,6 +367,9 @@ function applyLevelRules(
   } catch {
     throw new LevelChangeRefusedError("invalid-selection");
   }
+  if (addsWatchesWhileLabOff(db, rules, previous)) {
+    throw new LevelChangeRefusedError("invalid-selection");
+  }
   if (JSON.stringify(storedRuleShape(previous)) === JSON.stringify(rules)) return false;
   // A device asks the level for answers and nothing else: rules without Answer
   // would leave it with no way to ask, so they wait until it is moved off.
@@ -451,8 +456,8 @@ function replaceGrantRules(
   db.prepare("DELETE FROM access_grant_capabilities WHERE grant_id = ?").run(grant.id);
   const insert = db.prepare(
     `INSERT INTO access_grant_capabilities
-       (grant_id, capability, source_mode, source_ids, release_mode, policy_family_id)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+       (grant_id, capability, source_mode, source_ids, release_mode, policy_family_id, watches)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
   );
   for (const rule of rules) {
     insert.run(
@@ -462,6 +467,7 @@ function replaceGrantRules(
       JSON.stringify(rule.sourceIds),
       rule.releaseMode,
       rule.policyFamilyId,
+      rule.watches,
     );
   }
   const updatedCapabilities = getGrantCapabilities(db, grant.id);

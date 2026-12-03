@@ -13,7 +13,7 @@ beforeEach(() => {
   vi.stubGlobal("window", parsed.window);
   host = document.querySelector("#root")!;
 });
-afterEach(() => { render(null, host); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(() => render(null, host)); vi.unstubAllGlobals(); });
 const schema = { children: [
   { key: "search", kind: "object", description: "Search settings", children: [
     { key: "limit", kind: "number", description: "Maximum results", default: 20 },

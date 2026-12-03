@@ -1075,11 +1075,14 @@ export function DecisionSection({ decisions }) {
 // The mode is component state (a per-view default of Formatted; Raw is one
 // click away). The attempt-picker sits above the toggle and switches attempts
 // under BOTH modes.
-function TranscriptViewer({ refs }) {
+//
+// `loadTranscript` reads one transcript by file name: the Brain's own route by
+// default, or a watch compile's, which the Watches pages read without the Brain.
+export function TranscriptViewer({ refs, loadTranscript = getCognitionTranscript }) {
   const [fileName, setFileName] = useState(refs[0]?.fileName ?? null);
   const [mode, setMode] = useState("formatted");
   const { data, error, loading } = useLoader(
-    () => (fileName ? getCognitionTranscript(fileName) : Promise.resolve({ transcript: null })),
+    () => (fileName ? loadTranscript(fileName) : Promise.resolve({ transcript: null })),
     [fileName],
   );
   const t = data?.transcript;

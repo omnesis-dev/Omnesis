@@ -683,7 +683,7 @@ class CaptureFlowTest {
     @Test
     fun a_follow_up_keeps_the_answer_under_it_and_resumes_its_conversation() = capture {
         publishGate(decisionGate = true)
-        core.ask.answered(AskOutcome.Answered("The ferry leaves at 09:40."), conversationId = "conv-9")
+        core.ask.answered(AskOutcome.Answered("The ferry leaves at 09:40."), conversationId = "conv-9", ownerKey = "test-owner")
         record(followUp = true)
         assertEquals(CaptureButtons.ASK_ONLY, state().buttons)
         assertTrue("the answer stays under the recorder", core.ask.state.value is AskState.Answered)
@@ -693,9 +693,20 @@ class CaptureFlowTest {
     }
 
     @Test
+    fun a_follow_up_under_a_different_pairing_does_not_send_the_old_conversation_id() = capture {
+        publishGate(decisionGate = true)
+        core.ask.answered(AskOutcome.Answered("Earlier answer"), "gateway-a-conversation", ownerKey = "gateway-a")
+        record(followUp = true)
+        core.capture.send(CaptureRoute.ASK)
+        settle()
+        assertNull(sentRecording().conversationId)
+        assertEquals("test-owner", sentRecording().ownerKey)
+    }
+
+    @Test
     fun cancelling_a_follow_up_opened_from_a_surface_launch_stays_in_the_app() = capture {
         publishGate()
-        core.ask.answered(AskOutcome.Answered("The ferry leaves at 09:40."), conversationId = "conv-9")
+        core.ask.answered(AskOutcome.Answered("The ferry leaves at 09:40."), conversationId = "conv-9", ownerKey = "test-owner")
         record(followUp = true, fromSurface = true)
         core.capture.cancelByUser()
         settle()
@@ -706,7 +717,7 @@ class CaptureFlowTest {
     @Test
     fun a_new_recording_that_is_not_a_follow_up_clears_the_previous_answer() = capture {
         publishGate()
-        core.ask.answered(AskOutcome.Answered("The ferry leaves at 09:40."), conversationId = "conv-9")
+        core.ask.answered(AskOutcome.Answered("The ferry leaves at 09:40."), conversationId = "conv-9", ownerKey = "test-owner")
         record()
         assertEquals(AskState.Idle, core.ask.state.value)
         core.capture.send(CaptureRoute.ASK)
@@ -774,4 +785,18 @@ class CaptureFlowTest {
         settle()
         assertEquals(CapturePhase.Idle, capturePhase)
     }
+    @Test
+    fun original_owner_is_captured_before_permission_and_survives_a_gateway_change() = capture {
+        publishGate()
+        link.gate = link.gate!!.copy(ownerKey = "gateway-a")
+        permission.prompt = kotlinx.coroutines.CompletableDeferred()
+        record()
+        link.gate = link.gate!!.copy(ownerKey = "gateway-b")
+        permission.prompt!!.complete(true)
+        settle()
+        core.capture.send(CaptureRoute.NOTE)
+        settle()
+        assertEquals("gateway-a", sentRecording().ownerKey)
+    }
+
 }

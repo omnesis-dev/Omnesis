@@ -30,7 +30,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { createLogger, type Logger } from "@omnesis/core";
+import { assertNever, createLogger, type Logger } from "@omnesis/core";
 import { watchDslSchema } from "@omnesis/watch";
 import {
   isWatchV2Plan,
@@ -38,9 +38,17 @@ import {
   type WatchV2EvidenceKind,
 } from "../subscriptions/watch-v2-plan.js";
 import {
-  subscriptionOwnerId,
+  subscriptionOwnerIdOf,
+  subscriptionOwnerPredicate,
   subscriptionStatusForRequest,
 } from "../subscriptions/store-queries.js";
+import {
+  hostWatchAgentOfColumns,
+  sameHostWatchAgent,
+  watchKeeperLive,
+  type HostWatchAgent,
+} from "../subscriptions/host-watch-agent.js";
+import { CONNECTION_REVOKED_REASON } from "../subscriptions/store-connection-mutations.js";
 import {
   ANCHOR_ORDER,
   isSpentAnchorStatus,
@@ -48,9 +56,14 @@ import {
   STANDING_ANCHOR_SQL,
 } from "./anchor-order.js";
 import { wakeEvidenceKind } from "./wake-evidence.js";
-import { ANCHOR_DEVICE_GONE_NOTE, ANCHOR_UNMINTED_NOTE } from "./health.js";
+import {
+  ANCHOR_CONNECTION_GONE_NOTE,
+  ANCHOR_DEVICE_GONE_NOTE,
+  ANCHOR_UNMINTED_NOTE,
+} from "./health.js";
 import type { StoredWatch } from "./definitions.js";
 import type { SubscriptionService } from "../subscriptions/service.js";
+import type { SubscriptionOwner } from "../subscriptions/store-types.js";
 import type { WatchWakeAnchorPort } from "./wake.js";
 import type { Db } from "../data/types.js";
 
@@ -127,13 +140,150 @@ function parseBindings(json: string | null): WakeBindings {
   }
 }
 
+/**
+ * The instruction a connection's anchor carries.
+ *
+ * Fixed and written by the gateway: a connection is told through its event
+ * log, not woken with prose, but the record still carries an instruction
+ * because approval views show what was agreed to. It names no connection, so
+ * renaming one never reads as a changed wake and re-mints its record.
+ */
+export const CONNECTION_WAKE_INSTRUCTION =
+  "Tell the connected app that asked for this watch that it fired.";
+
+/**
+ * The instruction a connection's anchor carries for a watch the app said it
+ * wants for `purpose`. The purpose is fixed when the watch is made, and is
+ * part of what the owner and the privacy policy approve.
+ */
+export function connectionWakeInstruction(purpose: string | null): string {
+  return purpose === null
+    ? CONNECTION_WAKE_INSTRUCTION
+    : `${CONNECTION_WAKE_INSTRUCTION} The app says it wants the watch for: ${purpose}`;
+}
+
+/**
+ * Who an anchor wakes: a paired agent device, or a connected app told through
+ * its event log. The same union the subscriptions store holds a record's owner
+ * in.
+ */
+export type AnchorOwner = SubscriptionOwner;
+
+/** Whether two owners are the same device or the same connection. */
+function sameOwner(a: AnchorOwner, b: AnchorOwner): boolean {
+  switch (a.kind) {
+    case "device":
+      return b.kind === "device" && a.deviceId === b.deviceId;
+    case "connection":
+      return (
+        b.kind === "connection" && a.grantId === b.grantId && sameHostWatchAgent(a.agent, b.agent)
+      );
+    default:
+      return assertNever(a);
+  }
+}
+
+/**
+ * The target that re-mints a record for the owner it already had.
+ *
+ * A device is pinned by id rather than resolved from the harness: resolving
+ * picks whichever device holding that name paired most recently, which on a
+ * host running two of them is not reliably the agent that asked.
+ */
+function targetOf(owner: AnchorOwner): WakeTarget {
+  switch (owner.kind) {
+    case "device":
+      return { kind: "device", deviceId: owner.deviceId, harness: "" };
+    case "connection":
+      return {
+        kind: "connection",
+        grantId: owner.grantId,
+        ...(owner.agent ? { agent: owner.agent } : {}),
+      };
+    default:
+      return assertNever(owner);
+  }
+}
+
+/** The owner a stored row names. Exactly one column is set, as the table's CHECK holds. */
+function ownerOfRow(row: {
+  integration_device_id: string | null;
+  access_grant_id: string | null;
+  host_issuer: string | null;
+  host_person: string | null;
+  host_agent: string | null;
+}): AnchorOwner {
+  if (row.integration_device_id !== null) {
+    return { kind: "device", deviceId: row.integration_device_id };
+  }
+  const agent = hostWatchAgentOfColumns(row);
+  return { kind: "connection", grantId: row.access_grant_id ?? "", ...(agent ? { agent } : {}) };
+}
+
+/** The columns every anchor read selects, as one spelling. */
+const ANCHOR_COLUMNS = `s.id, s.current_revision, s.status, s.integration_device_id,
+              s.access_grant_id, s.host_issuer, s.host_person, s.host_agent, s.revoked_reason,
+              r.compiled_plan_json,
+              CASE WHEN json_valid(r.reaction_json)
+                   THEN json_extract(r.reaction_json, '$.instruction') END AS instruction,
+              CASE WHEN json_valid(r.reaction_json)
+                   THEN json_extract(r.reaction_json, '$.bindings') END AS bindings`;
+
+interface AnchorSqlRow {
+  id: string;
+  current_revision: number;
+  status: string;
+  integration_device_id: string | null;
+  access_grant_id: string | null;
+  host_issuer: string | null;
+  host_person: string | null;
+  host_agent: string | null;
+  revoked_reason: string | null;
+  compiled_plan_json: string;
+  instruction: string | null;
+  bindings: string | null;
+}
+
+/** One anchor read off its row, or null when the row is not a Watch V2 anchor this build reads. */
+function anchorOfRow(row: AnchorSqlRow): AnchorRow | null {
+  let plan: unknown;
+  try {
+    plan = JSON.parse(row.compiled_plan_json);
+  } catch {
+    // A row this build cannot read is not an anchor as far as it is
+    // concerned. Throwing here would take down every wake in the install
+    // because one unrelated subscription was written by a newer version.
+    return null;
+  }
+  if (!isPlanShaped(plan) || !isWatchV2Plan(plan)) return null;
+  return {
+    subscriptionId: row.id,
+    revision: row.current_revision,
+    watchId: plan.predicate.watchId,
+    status: row.status,
+    owner: ownerOfRow(row),
+    instruction: row.instruction ?? "",
+    bindings: parseBindings(row.bindings),
+    evidence: plan.predicate.evidence,
+    // Read defensively rather than through the schema. This is a shallow
+    // shape check by design, so the zod default never runs — and a record
+    // written before the field existed genuinely has no author. All of those
+    // are the operator's, which is what the default says too.
+    authoredBy: (plan.predicate as { authoredBy?: WatchV2Author }).authoredBy ?? "operator",
+    // False for every record that is not revoked: the reason describes a
+    // revocation, and a standing record has none.
+    machineRetired: row.status === "revoked" && row.revoked_reason === MACHINE_ANCHOR_RETIREMENT,
+    connectionRevoked: row.status === "revoked" && row.revoked_reason === CONNECTION_REVOKED_REASON,
+  };
+}
+
 /** An anchor as the subscriptions hold it, with everything a watch can change. */
 export interface AnchorRow {
   readonly subscriptionId: string;
   readonly revision: number;
   readonly watchId: string;
   readonly status: string;
-  readonly deviceId: string;
+  readonly owner: AnchorOwner;
   readonly instruction: string;
   /** The referents the instruction names; empty for a wake that names none. */
   readonly bindings: WakeBindings;
@@ -146,6 +296,12 @@ export interface AnchorRow {
    * one an upgraded install lands on without a backfill.
    */
   readonly machineRetired: boolean;
+  /**
+   * Whether the record was revoked because the connection that owned it is
+   * gone — its grant or principal revoked or expired. Such a watch has nobody
+   * left to tell and is removed rather than repaired.
+   */
+  readonly connectionRevoked: boolean;
 }
 
 /**
@@ -168,24 +324,8 @@ export interface AnchorRow {
  */
 export function readAnchors(db: Db): Map<string, AnchorRow> {
   const rows = db
-    .prepare<
-      [],
-      {
-        id: string;
-        current_revision: number;
-        status: string;
-        integration_device_id: string;
-        compiled_plan_json: string;
-        instruction: string | null;
-        bindings: string | null;
-      }
-    >(
-      `SELECT s.id, s.current_revision, s.status, s.integration_device_id,
-              r.compiled_plan_json,
-              CASE WHEN json_valid(r.reaction_json)
-                   THEN json_extract(r.reaction_json, '$.instruction') END AS instruction,
-              CASE WHEN json_valid(r.reaction_json)
-                   THEN json_extract(r.reaction_json, '$.bindings') END AS bindings
+    .prepare<[], AnchorSqlRow>(
+      `SELECT ${ANCHOR_COLUMNS}
          FROM subscriptions s
          JOIN subscription_revisions r
            ON r.subscription_id = s.id AND r.revision = s.current_revision
@@ -195,35 +335,9 @@ export function readAnchors(db: Db): Map<string, AnchorRow> {
     .all();
   const anchors = new Map<string, AnchorRow>();
   for (const row of rows) {
-    let plan: unknown;
-    try {
-      plan = JSON.parse(row.compiled_plan_json);
-    } catch {
-      // A row this build cannot read is not an anchor as far as it is
-      // concerned. Throwing here would take down every wake in the install
-      // because one unrelated subscription was written by a newer version.
-      continue;
-    }
-    if (!isPlanShaped(plan) || !isWatchV2Plan(plan)) continue;
-    if (anchors.has(plan.predicate.watchId)) continue;
-    anchors.set(plan.predicate.watchId, {
-      subscriptionId: row.id,
-      revision: row.current_revision,
-      watchId: plan.predicate.watchId,
-      status: row.status,
-      deviceId: row.integration_device_id,
-      instruction: row.instruction ?? "",
-      bindings: parseBindings(row.bindings),
-      evidence: plan.predicate.evidence,
-      // Read defensively rather than through the schema. This is a shallow
-      // shape check by design, so the zod default never runs — and a record
-      // written before the field existed genuinely has no author. All of those
-      // are the operator's, which is what the default says too.
-      authoredBy: (plan.predicate as { authoredBy?: WatchV2Author }).authoredBy ?? "operator",
-      // Always false here: this read excludes the revoked outright, so there
-      // is no revocation for a reason to describe.
-      machineRetired: false,
-    });
+    const anchor = anchorOfRow(row);
+    if (anchor === null || anchors.has(anchor.watchId)) continue;
+    anchors.set(anchor.watchId, anchor);
   }
   return anchors;
 }
@@ -245,26 +359,8 @@ export function readAnchors(db: Db): Map<string, AnchorRow> {
  */
 export function lastAnchorOf(db: Db, watchId: string): AnchorRow | null {
   const rows = db
-    .prepare<
-      [string],
-      {
-        id: string;
-        current_revision: number;
-        status: string;
-        integration_device_id: string;
-        compiled_plan_json: string;
-        instruction: string | null;
-        bindings: string | null;
-        revoked_reason: string | null;
-      }
-    >(
-      `SELECT s.id, s.current_revision, s.status, s.integration_device_id,
-              s.revoked_reason,
-              r.compiled_plan_json,
-              CASE WHEN json_valid(r.reaction_json)
-                   THEN json_extract(r.reaction_json, '$.instruction') END AS instruction,
-              CASE WHEN json_valid(r.reaction_json)
-                   THEN json_extract(r.reaction_json, '$.bindings') END AS bindings
+    .prepare<[string], AnchorSqlRow>(
+      `SELECT ${ANCHOR_COLUMNS}
          FROM subscriptions s
          JOIN subscription_revisions r
            ON r.subscription_id = s.id AND r.revision = s.current_revision
@@ -275,27 +371,39 @@ export function lastAnchorOf(db: Db, watchId: string): AnchorRow | null {
     )
     .all(watchId);
   for (const row of rows) {
-    let plan: unknown;
-    try {
-      plan = JSON.parse(row.compiled_plan_json);
-    } catch {
-      continue;
-    }
-    if (!isPlanShaped(plan) || !isWatchV2Plan(plan)) continue;
-    return {
-      subscriptionId: row.id,
-      revision: row.current_revision,
-      watchId,
-      status: row.status,
-      deviceId: row.integration_device_id,
-      instruction: row.instruction ?? "",
-      bindings: parseBindings(row.bindings),
-      evidence: plan.predicate.evidence,
-      authoredBy: (plan.predicate as { authoredBy?: WatchV2Author }).authoredBy ?? "operator",
-      machineRetired: row.revoked_reason === MACHINE_ANCHOR_RETIREMENT,
-    };
+    const anchor = anchorOfRow(row);
+    if (anchor !== null) return anchor;
   }
   return null;
+}
+
+/**
+ * The last record each watch held for one owner, standing or spent, by watch.
+ *
+ * {@link lastAnchorOf} for every watch an owner has, read through the owner's
+ * own index rather than by scanning every record for a watch id — what a
+ * connection listing its watches needs. Records another owner holds for the
+ * same watch are not this owner's and are not read.
+ */
+export function lastAnchorsOwnedBy(db: Db, owner: AnchorOwner): Map<string, AnchorRow> {
+  const predicate = subscriptionOwnerPredicate(owner);
+  const rows = db
+    .prepare<Array<string | null>, AnchorSqlRow>(
+      `SELECT ${ANCHOR_COLUMNS}
+         FROM subscriptions s
+         JOIN subscription_revisions r
+           ON r.subscription_id = s.id AND r.revision = s.current_revision
+        WHERE ${predicate.sql}
+        ${ANCHOR_ORDER}`,
+    )
+    .all(...predicate.params);
+  const anchors = new Map<string, AnchorRow>();
+  for (const row of rows) {
+    const anchor = anchorOfRow(row);
+    if (anchor === null || anchors.has(anchor.watchId)) continue;
+    anchors.set(anchor.watchId, anchor);
+  }
+  return anchors;
 }
 
 /**
@@ -309,24 +417,8 @@ export function lastAnchorOf(db: Db, watchId: string): AnchorRow | null {
  */
 export function standingAnchorsOf(db: Db, watchId: string): AnchorRow[] {
   const rows = db
-    .prepare<
-      [],
-      {
-        id: string;
-        current_revision: number;
-        status: string;
-        integration_device_id: string;
-        compiled_plan_json: string;
-        instruction: string | null;
-        bindings: string | null;
-      }
-    >(
-      `SELECT s.id, s.current_revision, s.status, s.integration_device_id,
-              r.compiled_plan_json,
-              CASE WHEN json_valid(r.reaction_json)
-                   THEN json_extract(r.reaction_json, '$.instruction') END AS instruction,
-              CASE WHEN json_valid(r.reaction_json)
-                   THEN json_extract(r.reaction_json, '$.bindings') END AS bindings
+    .prepare<[], AnchorSqlRow>(
+      `SELECT ${ANCHOR_COLUMNS}
          FROM subscriptions s
          JOIN subscription_revisions r
            ON r.subscription_id = s.id AND r.revision = s.current_revision
@@ -336,28 +428,8 @@ export function standingAnchorsOf(db: Db, watchId: string): AnchorRow[] {
     .all();
   const anchors: AnchorRow[] = [];
   for (const row of rows) {
-    let plan: unknown;
-    try {
-      plan = JSON.parse(row.compiled_plan_json);
-    } catch {
-      continue;
-    }
-    if (!isPlanShaped(plan) || !isWatchV2Plan(plan)) continue;
-    if (plan.predicate.watchId !== watchId) continue;
-    anchors.push({
-      subscriptionId: row.id,
-      revision: row.current_revision,
-      watchId,
-      status: row.status,
-      deviceId: row.integration_device_id,
-      instruction: row.instruction ?? "",
-      bindings: parseBindings(row.bindings),
-      evidence: plan.predicate.evidence,
-      authoredBy: (plan.predicate as { authoredBy?: WatchV2Author }).authoredBy ?? "operator",
-      // Always false here: this read is of standing records only, and a record
-      // that stands has not been revoked for any reason.
-      machineRetired: false,
-    });
+    const anchor = anchorOfRow(row);
+    if (anchor !== null && anchor.watchId === watchId) anchors.push(anchor);
   }
   return anchors;
 }
@@ -373,7 +445,8 @@ function isPlanShaped(value: unknown): value is { predicate: { kind: string } } 
 }
 
 /**
- * Whether a watch's definition declares an agent wake.
+ * Whether a watch's definition declares a wake that needs an anchor: an agent
+ * to wake, or a connected app to tell.
  *
  * Read from the DSL rather than from a column, because the delivery block is
  * the authority on what a watch does and a second marker could disagree with
@@ -387,20 +460,42 @@ export function wakesAnAgent(dsl: unknown): boolean {
 }
 
 /**
- * Whom a watch's definition says it wakes, with what instruction, and which
- * referents that instruction names.
+ * What a watch's definition says it wakes.
+ *
+ * An agent wake names a harness, an instruction and the referents it names; a
+ * connection's event names the access grant it tells and the label it gave.
+ */
+export type DeclaredWake =
+  | {
+      readonly kind: "agent";
+      readonly integration: string;
+      readonly instruction: string;
+      readonly bindings: WakeBindings;
+    }
+  | {
+      readonly kind: "connection";
+      readonly grantId: string;
+      readonly label: string | null;
+      readonly purpose: string | null;
+      /** The agent host's agent that keeps the watch, when one does. */
+      readonly agent: HostWatchAgent | null;
+      /** The host's name for the conversation the agent asked from. */
+      readonly thread: string | null;
+    };
+
+/**
+ * Whom a watch's definition says it wakes, and with what.
  *
  * Read shallowly, for the same reason {@link wakesAnAgent} is: a definition
  * that fails to validate for a reason having nothing to do with delivery — a
  * node type a newer build wrote — still wakes an agent, and a full parse would
  * answer "nobody" and retire the record of a watch that is working.
  *
- * An `agent-wake` block missing its integration is not a wake anybody can
- * carry out, so it reads as none rather than as a record pointing at nothing.
+ * A block missing whom it wakes — an `agent-wake` with no integration, an
+ * `mcp-event` with no connection — is not a wake anybody can carry out, so it
+ * reads as none rather than as a record pointing at nothing.
  */
-export function wakeDelivery(
-  dsl: unknown,
-): { integration: string; instruction: string; bindings: WakeBindings } | null {
+export function wakeDelivery(dsl: unknown): DeclaredWake | null {
   const delivery = (
     dsl as {
       watch?: {
@@ -409,14 +504,32 @@ export function wakeDelivery(
           integration?: unknown;
           instruction?: unknown;
           bindings?: unknown;
+          connection?: unknown;
+          label?: unknown;
+          purpose?: unknown;
+          agent?: unknown;
+          thread?: unknown;
         };
       };
     } | null
   )?.watch?.delivery;
+  if (delivery?.kind === "mcp-event") {
+    const connection = delivery.connection;
+    if (typeof connection !== "string" || connection.length === 0) return null;
+    return {
+      kind: "connection",
+      grantId: connection,
+      label: typeof delivery.label === "string" ? delivery.label : null,
+      purpose: typeof delivery.purpose === "string" ? delivery.purpose : null,
+      agent: readHostAgent(delivery.agent),
+      thread: typeof delivery.thread === "string" ? delivery.thread : null,
+    };
+  }
   if (delivery?.kind !== "agent-wake") return null;
   const integration = delivery.integration;
   if (typeof integration !== "string" || integration.length === 0) return null;
   return {
+    kind: "agent",
     integration,
     // An `agent-wake` block whose instruction is missing or not a string reads
     // as the empty string. Nothing valid produces one — the DSL requires it —
@@ -427,6 +540,15 @@ export function wakeDelivery(
     // most instructions are self-contained prose.
     bindings: readBindings(delivery.bindings),
   };
+}
+
+/** The agent a delivery block names, read shallowly; null unless all three are strings. */
+function readHostAgent(value: unknown): HostWatchAgent | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { issuer, person, agent } = value as Record<string, unknown>;
+  return typeof issuer === "string" && typeof person === "string" && typeof agent === "string"
+    ? { issuer, person, agent }
+    : null;
 }
 
 export interface WakeAnchorsDeps {
@@ -456,6 +578,17 @@ export interface WakeAnchorsDeps {
    * shape a feature ships in when nobody notices it is not connected.
    */
   readonly hold: (watchId: string, note: string) => Promise<void>;
+  /**
+   * Remove a watch whose record was revoked because the connection that owned
+   * it is gone: its grant or principal revoked or expired.
+   *
+   * Such a watch belongs to nobody who can still hear it, and nobody may
+   * re-point it, so it is removed rather than held. Reconciliation reaches it
+   * when the sweep that revoked the record could not finish removing it.
+   */
+  readonly removeWatch: (watchId: string) => Promise<void>;
+  /** The clock a connection's access is judged against; the wall clock when absent. */
+  readonly now?: () => number;
 }
 
 /**
@@ -513,7 +646,7 @@ function integrationDevice(db: Db, integration: string): string | null {
  */
 function anchorKey(
   watchId: string,
-  deviceId: string,
+  owner: AnchorOwner,
   instruction: string,
   bindings: WakeBindings,
   evidence: WatchV2EvidenceKind,
@@ -522,12 +655,26 @@ function anchorKey(
   // The referents join the digest only when there are any, so a wake that
   // names none keys exactly as one written before referents could be named —
   // the alternative re-mints every anchor on the install for a change none of
-  // those watches made.
+  // those watches made. A device is named by its bare id and a connection by
+  // its prefixed grant id, so no device id can collide with a connection's.
   const canonical = canonicalBindings(bindings);
-  const shape = [deviceId, instruction, evidence, authoredBy];
+  const ownerKey = anchorOwnerKey(owner);
+  const shape = [ownerKey, instruction, evidence, authoredBy];
   if (!noBindings(canonical)) shape.push(canonical);
   const digest = createHash("sha256").update(shape.join("\u0000")).digest("hex").slice(0, 16);
   return `watch2_${watchId}_${digest}`;
+}
+
+/** How an owner is spelled in an anchor's key. */
+function anchorOwnerKey(owner: AnchorOwner): string {
+  switch (owner.kind) {
+    case "device":
+      return owner.deviceId;
+    case "connection":
+      return `access-grant:${owner.grantId}`;
+    default:
+      return assertNever(owner);
+  }
 }
 
 /**
@@ -559,8 +706,8 @@ const MAX_ANCHOR_KEY_SLOTS = 1000;
  * caller's own name for its request, and a retry of it must return the record
  * it made — spent or not — rather than quietly minting a second one.
  */
-function freeAnchorKey(db: Db, deviceId: string, base: string): string | null {
-  const owner = subscriptionOwnerId(deviceId);
+function freeAnchorKey(db: Db, anchorOwner: AnchorOwner, base: string): string | null {
+  const owner = subscriptionOwnerIdOf(anchorOwner);
   for (let slot = 0; slot < MAX_ANCHOR_KEY_SLOTS; slot += 1) {
     const key = slot === 0 ? base : `${base}_${slot}`;
     const status = subscriptionStatusForRequest(db, owner, key);
@@ -601,31 +748,18 @@ export type WakeTarget =
        * survives that agent re-pairing under a new device id.
        */
       readonly harness: string;
+    }
+  /**
+   * A connected app, told through its event log. Named by the access grant it
+   * holds, which is also what its watch's delivery block names: there is no
+   * harness to resolve and no sibling to mistake it for.
+   */
+  | {
+      readonly kind: "connection";
+      readonly grantId: string;
+      /** The agent host's agent that asked, when the connection carries many. */
+      readonly agent?: HostWatchAgent;
     };
-
-/** What a watch does when it fires, and for whom. */
-export interface WakeDelivery {
-  readonly target: WakeTarget;
-  readonly instruction: string;
-  /**
-   * The referents the instruction names, transported without interpretation.
-   *
-   * Absent and empty mean the same thing — an instruction that stands on its
-   * own — and both key the anchor identically, so most watches carry neither.
-   */
-  readonly bindings?: WakeBindings;
-  /** Defaults to the operator; see {@link WatchV2Author}. */
-  readonly authoredBy?: WatchV2Author;
-  /**
-   * The key this record is identified by, when the asker supplied one.
-   *
-   * An operator's watch has no such key and gets one derived from the shape of
-   * the wake, so re-installing an unchanged watch converges. An integration
-   * brought its own and the record has to carry *that*, or two concurrent
-   * retries of one request each mint a watch.
-   */
-  readonly idempotencyKey?: string;
-}
 
 /** What only the asker knows, when the definition cannot say it. */
 export interface WakeAsker {
@@ -864,50 +998,18 @@ export function createWakeAnchors(deps: WakeAnchorsDeps): WakeAnchors {
       return null;
     }
 
-    // Refused before anything is retired, because a record carrying no
-    // instruction is one the store rejects when it reads it back — and by then
-    // the record this was replacing is gone. The DSL requires an instruction,
-    // so reaching here means a definition written by something that did not go
-    // through it.
-    if (declared.instruction.length === 0) {
-      log.warn(`watch ${watch.name} declares an agent wake with no instruction; none was minted`);
-      return null;
-    }
-
     const evidence = wakeEvidence(watch.dsl);
     const request = wakeRequest(watch.dsl);
-    const delivery: WakeDelivery = {
-      target: asker?.target ?? { kind: "harness", name: declared.integration },
-      instruction: declared.instruction,
-      ...(noBindings(canonicalBindings(declared.bindings)) ? {} : { bindings: declared.bindings }),
-      ...(asker?.authoredBy === undefined ? {} : { authoredBy: asker.authoredBy }),
-      ...(asker?.idempotencyKey === undefined ? {} : { idempotencyKey: asker.idempotencyKey }),
-    };
-
-    const target = delivery.target;
-    const deviceId =
-      target.kind === "device" ? target.deviceId : integrationDevice(deps.db, target.name);
-    if (!deviceId) {
-      // The watch is stopped, and the reason goes where an operator reads it.
-      // Left running it evaluates, judges, spends its budget and wakes nobody
-      // for as long as it exists, and that silence is indistinguishable from an agent that read
-      // every wake and did nothing — so the fact goes where an operator already
-      // looks. Nothing here can repair it: a wake needs a device, and choosing
-      // one on the operator's behalf is the sibling-waking mistake anchoring is
-      // built to be incapable of. Pairing the harness again and installing the
-      // watch from it is the answer, and the note says so.
-      log.warn(
-        `watch ${watch.name} names integration '${target.kind === "harness" ? target.name : target.deviceId}', which no paired device holds — holding it`,
-      );
-      await deps.hold(watch.id, ANCHOR_DEVICE_GONE_NOTE);
-      return null;
-    }
-    const authoredBy = delivery.authoredBy ?? "operator";
-    const bindings = delivery.bindings ?? {};
+    const resolved =
+      declared.kind === "connection"
+        ? await resolveConnectionWake(watch, declared.grantId, declared.agent, declared.purpose)
+        : await resolveAgentWake(watch, declared, asker);
+    if (resolved === null) return null;
+    const { owner, instruction, bindings, authoredBy, idempotencyKey: suppliedKey } = resolved;
     if (existing) {
       const unchanged =
-        existing.deviceId === deviceId &&
-        existing.instruction === delivery.instruction &&
+        sameOwner(existing.owner, owner) &&
+        existing.instruction === instruction &&
         // Compared like everything else the record carries. An instruction
         // whose words did not move but whose referents did is a wake at a
         // different thing, and a record left standing would go on handing the
@@ -941,23 +1043,23 @@ export function createWakeAnchors(deps: WakeAnchorsDeps): WakeAnchors {
       }
     }
 
-    let idempotencyKey = delivery.idempotencyKey;
+    let idempotencyKey = suppliedKey;
     if (idempotencyKey === undefined) {
       const free = freeAnchorKey(
         deps.db,
-        deviceId,
-        anchorKey(watch.id, deviceId, delivery.instruction, bindings, evidence, authoredBy),
+        owner,
+        anchorKey(watch.id, owner, instruction, bindings, evidence, authoredBy),
       );
       if (free === null) return null;
       idempotencyKey = free;
     }
 
     const anchor = await service.createWatchV2Anchor({
-      integrationDeviceId: deviceId,
+      owner,
       watchId: watch.id,
       watchName: watch.name,
       request,
-      instruction: delivery.instruction,
+      instruction,
       // Empty for the common case, and the record leaves the field out rather
       // than writing a map that names nothing — what an operator reads back is
       // what was authored.
@@ -983,8 +1085,105 @@ export function createWakeAnchors(deps: WakeAnchorsDeps): WakeAnchors {
       );
       return null;
     }
-    log.info(`watch ${watch.name} will wake device ${deviceId} when it fires`);
+    log.info(
+      owner.kind === "device"
+        ? `watch ${watch.name} will wake device ${owner.deviceId} when it fires`
+        : `watch ${watch.name} will tell connection ${owner.grantId} when it fires`,
+    );
     return anchor.id;
+  }
+
+  /** What an anchor minted for a watch is: whom it wakes, and with what. */
+  interface ResolvedWake {
+    readonly owner: AnchorOwner;
+    readonly instruction: string;
+    readonly bindings: WakeBindings;
+    readonly authoredBy: WatchV2Author;
+    readonly idempotencyKey?: string;
+  }
+
+  /**
+   * An agent wake, resolved to the device it wakes — or null, with the watch
+   * held when the reason is one an operator must act on.
+   */
+  async function resolveAgentWake(
+    watch: StoredWatch,
+    declared: Extract<DeclaredWake, { kind: "agent" }>,
+    asker: WakeAsker | undefined,
+  ): Promise<ResolvedWake | null> {
+    // Refused before anything is retired, because a record carrying no
+    // instruction is one the store rejects when it reads it back — and by then
+    // the record this was replacing is gone. The DSL requires an instruction,
+    // so reaching here means a definition written by something that did not go
+    // through it.
+    if (declared.instruction.length === 0) {
+      log.warn(`watch ${watch.name} declares an agent wake with no instruction; none was minted`);
+      return null;
+    }
+    // A connection target belongs to a connection's event, never to an agent
+    // wake: an asker naming one here is resolved by the harness instead.
+    const target =
+      asker?.target !== undefined && asker.target.kind !== "connection"
+        ? asker.target
+        : ({ kind: "harness", name: declared.integration } as const);
+    const deviceId =
+      target.kind === "device" ? target.deviceId : integrationDevice(deps.db, target.name);
+    if (!deviceId) {
+      // The watch is stopped, and the reason goes where an operator reads it.
+      // Left running it evaluates, judges, spends its budget and wakes nobody
+      // for as long as it exists, and that silence is indistinguishable from an agent that read
+      // every wake and did nothing — so the fact goes where an operator already
+      // looks. Nothing here can repair it: a wake needs a device, and choosing
+      // one on the operator's behalf is the sibling-waking mistake anchoring is
+      // built to be incapable of. Pairing the harness again and installing the
+      // watch from it is the answer, and the note says so.
+      log.warn(
+        `watch ${watch.name} names integration '${target.kind === "harness" ? target.name : target.deviceId}', which no paired device holds — holding it`,
+      );
+      await deps.hold(watch.id, ANCHOR_DEVICE_GONE_NOTE);
+      return null;
+    }
+    return {
+      owner: { kind: "device", deviceId },
+      instruction: declared.instruction,
+      bindings: noBindings(canonicalBindings(declared.bindings)) ? {} : declared.bindings,
+      authoredBy: asker?.authoredBy ?? "operator",
+      ...(asker?.idempotencyKey === undefined ? {} : { idempotencyKey: asker.idempotencyKey }),
+    };
+  }
+
+  /**
+   * A connection's event, resolved to the access grant it tells and the agent
+   * host's agent that keeps it — or null, with the watch held, when that
+   * connection, or that agent, may not own watches right now.
+   * The hold is what a connection whose watches were turned off reads until the
+   * access returns and the watch is resumed; one whose grant is gone is
+   * removed by the sweep instead.
+   *
+   * Always an integration's request, whoever is asking now: a connection asked
+   * for the watch, nobody has agreed to it on the operator's behalf, and an
+   * operator resuming it is not that agreement. The record waits for the
+   * operator's approval.
+   */
+  async function resolveConnectionWake(
+    watch: StoredWatch,
+    grantId: string,
+    agent: HostWatchAgent | null,
+    purpose: string | null,
+  ): Promise<ResolvedWake | null> {
+    if (!watchKeeperLive(deps.db, grantId, agent, (deps.now ?? Date.now)())) {
+      log.warn(
+        `watch ${watch.name} tells connection ${grantId}${agent ? ` for agent ${agent.agent}` : ""}, which can no longer own watches — holding it`,
+      );
+      await deps.hold(watch.id, ANCHOR_CONNECTION_GONE_NOTE);
+      return null;
+    }
+    return {
+      owner: { kind: "connection", grantId, ...(agent ? { agent } : {}) },
+      instruction: connectionWakeInstruction(purpose),
+      bindings: {},
+      authoredBy: "integration",
+    };
   }
 
   return {
@@ -1085,6 +1284,15 @@ export function createWakeAnchors(deps: WakeAnchorsDeps): WakeAnchors {
     if (breach.standing === 0) {
       agreed.add(breach.watchId);
       const prior = lastAnchorOf(deps.db, breach.watchId);
+      // A record revoked because its connection is gone leaves a watch
+      // nobody can hear and nobody may re-point. The sweep that revoked it
+      // removes the watch too; a crash between the two lands here, and
+      // finishing the removal is the repair.
+      if (prior?.connectionRevoked) {
+        await deps.removeWatch(breach.watchId);
+        log.warn(`watch ${breach.watchId} belonged to a connection that is gone; removed it`);
+        return 0;
+      }
       // A decision is not a fault to repair. `denied` is the operator saying
       // no and a person's `revoked` is them or its owner taking it back;
       // minting a replacement would overturn either, and a repair has
@@ -1119,10 +1327,7 @@ export function createWakeAnchors(deps: WakeAnchorsDeps): WakeAnchors {
           breach.watchId,
           prior === null
             ? undefined
-            : {
-                target: { kind: "device", deviceId: prior.deviceId, harness: "" },
-                authoredBy: prior.authoredBy,
-              },
+            : { target: targetOf(prior.owner), authoredBy: prior.authoredBy },
         ),
       );
       if (minted === null) {
@@ -1184,6 +1389,10 @@ export function createWakeAnchors(deps: WakeAnchorsDeps): WakeAnchors {
     if (!standing || watch === null) return 0;
     const declared = wakeDelivery(watch.dsl);
     if (!declared) return 0;
+    const expected =
+      declared.kind === "connection"
+        ? { instruction: connectionWakeInstruction(declared.purpose), bindings: {} }
+        : { instruction: declared.instruction, bindings: declared.bindings };
     // Whether the evidence rule agrees is only askable of a definition this
     // build can read. `wakeEvidence` answers `condition-only` for one it
     // cannot — a node type a newer build wrote, say — so comparing against it
@@ -1192,11 +1401,18 @@ export function createWakeAnchors(deps: WakeAnchorsDeps): WakeAnchors {
     // cannot make a working watch worse.
     if (!watchDslSchema.safeParse(watch.dsl).success) return 0;
     if (
-      standing.instruction === declared.instruction &&
+      standing.instruction === expected.instruction &&
       // The referents are half of what the instruction means. A record whose
       // words still match but whose bindings do not points the woken agent at
       // whatever the watch used to be about, and nothing else would notice.
-      canonicalBindings(standing.bindings) === canonicalBindings(declared.bindings) &&
+      canonicalBindings(standing.bindings) === canonicalBindings(expected.bindings) &&
+      // A connection's record must tell the connection the definition names.
+      (declared.kind !== "connection" ||
+        sameOwner(standing.owner, {
+          kind: "connection",
+          grantId: declared.grantId,
+          ...(declared.agent ? { agent: declared.agent } : {}),
+        })) &&
       standing.evidence === wakeEvidence(watch.dsl)
     ) {
       return 0;
@@ -1210,10 +1426,7 @@ export function createWakeAnchors(deps: WakeAnchorsDeps): WakeAnchors {
     // paired most recently. What is being repaired here is what the record
     // says, and nothing else about it may move with that.
     const replaced = await single(watchId, () =>
-      apply(watchId, {
-        target: { kind: "device", deviceId: standing.deviceId, harness: "" },
-        authoredBy: standing.authoredBy,
-      }),
+      apply(watchId, { target: targetOf(standing.owner), authoredBy: standing.authoredBy }),
     );
     if (replaced === null) {
       log.warn(`watch ${watchId} carries a stale wake record and could not be re-minted`);

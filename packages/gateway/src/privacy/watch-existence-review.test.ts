@@ -114,6 +114,26 @@ describe("watch existence privacy review", () => {
     expect(submitted!.candidateAnswer).toMatch(/repeatedly/);
   });
 
+  it("hands the reviewer a watch's instructions as untrusted watch text, and none without them", async () => {
+    const submitted: ReviewCandidateInput[] = [];
+    const reviewer = {
+      review: vi.fn(async (candidate: ReviewCandidateInput) => {
+        submitted.push(candidate);
+        return result("allow");
+      }),
+    };
+    await reviewWatchExistence(reviewer, {
+      ...input,
+      instructions: { instructions: "Summarize the fictional launch.", prefer: "fresh_run" },
+    });
+    await reviewWatchExistence(reviewer, input);
+    expect(submitted[0]!.watchDisclosure).toMatchObject({
+      instructions: "Summarize the fictional launch.",
+      prefer: "fresh_run",
+    });
+    expect(submitted[1]!.watchDisclosure).not.toHaveProperty("instructions");
+  });
+
   it("hands the reviewer the governing policy family, and none when the input names none", async () => {
     const submitted: ReviewCandidateInput[] = [];
     const reviewer = {

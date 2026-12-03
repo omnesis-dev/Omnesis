@@ -8,6 +8,7 @@ import dev.omnesis.android.wearprotocol.OutboxEntry
 import dev.omnesis.android.wearprotocol.RecordingFormat
 import dev.omnesis.android.wearprotocol.TextNote
 import dev.omnesis.android.wearprotocol.VoiceRecording
+import dev.omnesis.android.wearprotocol.AskRequest
 import dev.omnesis.android.wearprotocol.WearCodec
 import java.io.File
 import java.io.FileOutputStream
@@ -60,6 +61,12 @@ class OutboxStore(private val directory: File, private val now: () -> EpochMilli
         writeDurably(entryFile(note.ref), OutboxEntry(note, now()))
     }
 
+    /** Keep a question locally while the phone cannot enforce its original owner. */
+    fun add(question: AskRequest) = synchronized(lock) {
+        prepareDirectory()
+        writeDurably(entryFile(question.ref), OutboxEntry(question, now()))
+    }
+
     /**
      * The waiting notes. A recording without its entry, or a recorded note's
      * entry without its recording, is left over from a note that never made
@@ -99,6 +106,12 @@ class OutboxStore(private val directory: File, private val now: () -> EpochMilli
         } catch (_: IOException) {
             // The entry keeps its previous history and is retried sooner.
         }
+    }
+
+    /** An unsupported phone must not turn a retained capture into an age-based deletion later. */
+    fun holdForPhoneUpdate(ref: String) = synchronized(lock) {
+        val entry = read(ref) ?: return@synchronized
+        if (!entry.heldForPhoneUpdate) writeDurably(entryFile(ref), entry.copy(heldForPhoneUpdate = true))
     }
 
     /** Drop a note that waited too long, remembering it until the person has been told. */

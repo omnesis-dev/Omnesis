@@ -37,6 +37,7 @@ import kotlinx.coroutines.launch
 
 /** Narrow transport boundary, so the view model's sequencing is testable without a gateway. */
 internal interface TasksGateway {
+    fun captureAction(ownerKey: String?): (suspend (String, TaskAction) -> TaskMutationDto)? = null
     suspend fun view(view: TaskView, date: String): TaskViewDto
     suspend fun detail(id: String): TaskDetailDto
     suspend fun act(id: String, action: TaskAction): TaskMutationDto
@@ -44,8 +45,25 @@ internal interface TasksGateway {
     suspend fun conversation(id: String): ConversationSummary
 }
 
+/** A completion keeps its exact transport across coroutine dispatch and HTTP suspension. */
+internal fun capturedTaskAction(
+    client: dev.omnesis.android.transport.client.TasksClient,
+    isCurrent: () -> Boolean,
+): suspend (String, TaskAction) -> TaskMutationDto = { id, action ->
+    check(isCurrent()) { "Pairing changed" }
+    val result = client.act(id, action)
+    check(isCurrent()) { "Pairing changed" }
+    result
+}
+
 private class SessionTasksGateway(private val session: SessionManager) : TasksGateway {
     private val tasks get() = session.requireSession().tasks
+    override fun captureAction(ownerKey: String?): (suspend (String, TaskAction) -> TaskMutationDto)? {
+        val captured = session.session ?: return null
+        val owner = dev.omnesis.android.transport.gatewayCaptureOwnerKey(captured.pairing.url, captured.pairing.deviceId)
+        if (ownerKey == null || ownerKey != owner || session.current() == null) return null
+        return capturedTaskAction(captured.tasks) { session.session === captured && session.current() != null }
+    }
     override suspend fun view(view: TaskView, date: String) = tasks.view(view, date)
     override suspend fun detail(id: String) = tasks.detail(id)
     override suspend fun act(id: String, action: TaskAction) = tasks.act(id, action)
@@ -301,14 +319,22 @@ class TasksViewModel internal constructor(
      * it, or the sentence to show in the capture when it did not, so the note is never lost to a
      * refusal. Runs in the view model's scope: closing the capture does not cancel it.
      */
-    suspend fun saveNote(task: TaskDto, note: String): String? {
+    suspend fun saveCapturedNote(task: TaskDto, note: String, ownerKey: String?): String? {
+        val action = gateway.captureAction(ownerKey)
+            ?: return "Pairing changed. Your words remain here; restore their original pairing to save them."
+        return saveNoteUsing(task, note, action)
+    }
+
+    suspend fun saveNote(task: TaskDto, note: String): String? = saveNoteUsing(task, note, gateway::act)
+
+    private suspend fun saveNoteUsing(task: TaskDto, note: String, act: suspend (String, TaskAction) -> TaskMutationDto): String? {
         if (task.id in _state.value.pending) return null
         val action = if (task.isSuggestion) TaskAction.Accept(note = note, noteId = noteId) else TaskAction.Complete(note)
         generation++
         _state.update { TasksReducer.begin(it, task.id) }
         return viewModelScope.async {
             try {
-                val result = gateway.act(task.id, action)
+                val result = act(task.id, action)
                 tasksChanged()
                 _state.update { TasksReducer.mutated(it, task.id, result, ++receiptCounter) }
                 reread()

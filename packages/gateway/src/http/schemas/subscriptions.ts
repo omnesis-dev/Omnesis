@@ -93,7 +93,17 @@ export const updateSubscriptionSchema = z
   );
 
 export const subscriptionApprovalDecisionSchema = z
-  .object({ decision: z.enum(["approve", "deny"]) })
+  .object({
+    decision: z.enum(["approve", "deny"]),
+    /**
+     * Approve the watch together with the Claude task its agent supplied,
+     * which the request showed. Absent, the task keeps waiting for the owner.
+     */
+    confirmTask: z
+      .object({ askGrantId: z.string().trim().min(1).max(200).optional() })
+      .strict()
+      .optional(),
+  })
   .strict();
 
 /** A privacy-reviewed question bound to one delivered subscription firing. */

@@ -37,8 +37,12 @@ describe("installation telemetry notice", () => {
     });
   });
 
-  afterEach(() => {
-    render(null, host);
+  async function unmountFixture() {
+    await act(() => render(null, host));
+  }
+
+  afterEach(async () => {
+    await unmountFixture();
     vi.unstubAllGlobals();
   });
 
@@ -46,6 +50,27 @@ describe("installation telemetry notice", () => {
     await act(async () => { render(h(component, {}), host); });
     await vi.waitFor(() => expect(api.getTelemetryStatus).toHaveBeenCalled());
   }
+
+  test("unmount finishes passive cleanup before its browser globals are restored", async () => {
+    await mount();
+    const removeListener = vi.spyOn(document, "removeEventListener");
+    await unmountFixture();
+    expect(removeListener).toHaveBeenCalledWith("visibilitychange", expect.any(Function));
+    vi.unstubAllGlobals();
+  });
+
+  test("unmount reports a cleanup failure instead of swallowing it", async () => {
+    await mount();
+    const failure = new Error("Synthetic cleanup failure");
+    const removeListener = vi.spyOn(document, "removeEventListener").mockImplementationOnce(() => {
+      throw failure;
+    });
+    try {
+      await expect(unmountFixture()).rejects.toBe(failure);
+    } finally {
+      removeListener.mockRestore();
+    }
+  });
 
   test("shows a non-modal notice with both choices and exact collection limits", async () => {
     await mount();

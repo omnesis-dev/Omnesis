@@ -395,8 +395,9 @@ export function privacyExternalAgentIdentity(
  * authorise a disclosure.
  *
  * An owner names the OAuth principal and connection, the token a caller
- * presented, or the paired device a gateway-run answer was raised on behalf
- * of, and each form has to resolve: an
+ * presented, the paired device a gateway-run answer was raised on behalf
+ * of, or the MCP connection a watch firing's question belongs to, and each
+ * form has to resolve: an
  * approval that cannot say who receives the disclosure asks the operator to
  * decide the one question it withholds the answer to. Owners that resolve to
  * neither keep the generic label rather than a guess.
@@ -413,6 +414,7 @@ export function privacyExternalAgentIdentities(
   resolvePrincipalIdentities(db, uniqueOwnerIds, identities);
   resolveTokenIdentities(db, uniqueOwnerIds, identities);
   resolveIntegrationIdentities(db, uniqueOwnerIds, identities);
+  resolveGrantIdentities(db, uniqueOwnerIds, identities);
   return identities;
 }
 
@@ -631,6 +633,71 @@ function resolveIntegrationIdentities(
     identities.set(ownerId, {
       ...integrationAgentIdentity(row.name, harness),
       ...(row.kind ? { deviceKind: row.kind } : {}),
+    });
+  }
+}
+
+/**
+ * Owners shaped `access-grant:<id>`: a question about a watch firing, which an
+ * MCP connection asks inside the watch's own workflow, so the answer is owned
+ * by the connection's access grant rather than by the credential that asked.
+ *
+ * Named like the connection's other answers: the principal the owner approved,
+ * with the label and app of the grant's most recently used credential, which
+ * is the one the agent is calling through. A grant with no credential left
+ * still resolves to its principal.
+ */
+function resolveGrantIdentities(
+  db: PrivacyDb,
+  ownerIds: readonly string[],
+  identities: Map<string, PrivacyExternalAgentIdentity>,
+): void {
+  const ownerIdByGrantId = ownersByPrefix(ownerIds, "access-grant:");
+  if (ownerIdByGrantId.size === 0) return;
+  if (
+    !hasColumn(db, "access_principals", "name") ||
+    !hasColumn(db, "principal_credentials", "label")
+  ) {
+    return;
+  }
+  const withClients = probeColumns(db, [
+    ["principal_credentials", "oauth_client_id"],
+    ["oauth_clients", "client_name"],
+  ]).every(Boolean);
+  const placeholders = [...ownerIdByGrantId].map(() => "?").join(", ");
+  const rows = db
+    .prepare<
+      string[],
+      {
+        grant_id: string;
+        principal_name: string;
+        credential_label: string | null;
+        client_name: string | null;
+      }
+    >(
+      `SELECT g.id AS grant_id, p.name AS principal_name,
+              c.label AS credential_label,
+              ${withClients ? "oc.client_name" : "NULL"} AS client_name
+         FROM access_grants g
+         JOIN access_principals p ON p.id = g.principal_id
+         LEFT JOIN principal_credentials c ON c.id = (
+           SELECT latest.id FROM principal_credentials latest
+            WHERE latest.grant_id = g.id
+            ORDER BY latest.revoked_at IS NULL DESC,
+                     COALESCE(latest.last_used_at, latest.created_at) DESC, latest.id DESC
+            LIMIT 1
+         )
+         ${withClients ? "LEFT JOIN oauth_clients oc ON oc.client_id = c.oauth_client_id" : ""}
+        WHERE g.id IN (${placeholders})`,
+    )
+    .all(...ownerIdByGrantId.keys());
+  for (const row of rows) {
+    const ownerId = ownerIdByGrantId.get(row.grant_id);
+    if (!ownerId) continue;
+    identities.set(ownerId, {
+      ...externalAgentIdentity(row.principal_name, "principal"),
+      connectionName: row.credential_label?.trim() || null,
+      clientName: row.client_name?.trim() || null,
     });
   }
 }

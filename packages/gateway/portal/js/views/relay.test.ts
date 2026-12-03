@@ -111,8 +111,8 @@ beforeEach(() => {
   state.run.mockResolvedValue({});
   navigate.mockReset();
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   closeConnectWindow();
   acknowledge.mockClear();
   vi.unstubAllGlobals();

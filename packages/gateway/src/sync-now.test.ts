@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   SyncNowBadRequestError,
   SyncNowCoordinator,
@@ -243,18 +243,41 @@ describe("SyncNowCoordinator", () => {
   });
 
   it("bounds the caller's wait with timeoutMs while the sync keeps running", async () => {
-    const h = harness([GMAIL], { autoCompleteMs: 8_000 });
-    const co = new SyncNowCoordinator(h.ports, { cooldownMs: 0 });
-    const res = await co.syncNow({ sourceIds: [GMAIL.id], timeoutMs: 1_000 });
-    expect(res.timedOut).toBe(true);
-    expect(res.ok).toBe(false);
-    expect(res.sources[0]!.outcome).toBe("timeout");
-    expect(res.elapsedMs).toBeLessThan(5_000);
+    vi.useFakeTimers();
+    try {
+      const h = harness([GMAIL], { autoCompleteMs: 8_000 });
+      const co = new SyncNowCoordinator(h.ports, { cooldownMs: 0 });
+      let answered = false;
+      const pending = co.syncNow({ sourceIds: [GMAIL.id], timeoutMs: 1_000 });
+      void pending.then(() => (answered = true));
 
-    const joined = await co.syncNow({ sourceIds: [GMAIL.id], timeoutMs: 30_000 });
-    expect(joined.coalesced).toBe(true);
-    expect(joined.ok).toBe(true);
-    expect(h.dispatches).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1_000 / SCALE - 1);
+      expect(answered).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      const res = await pending;
+      expect(res.timedOut).toBe(true);
+      expect(res.ok).toBe(false);
+      expect(res.sources[0]!.outcome).toBe("timeout");
+      expect(res.elapsedMs).toBe(1_000);
+      expect(h.status.get(GMAIL.id)!.state).toBe("syncing");
+      expect(h.pendingDeadlines).toBe(0);
+
+      let joinedAnswered = false;
+      const joining = co.syncNow({ sourceIds: [GMAIL.id], timeoutMs: 30_000 });
+      void joining.then(() => (joinedAnswered = true));
+      await vi.advanceTimersByTimeAsync(7_000 / SCALE - 1);
+      expect(joinedAnswered).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      const joined = await joining;
+      expect(joined.coalesced).toBe(true);
+      expect(joined.ok).toBe(true);
+      expect(joined.elapsedMs).toBe(7_000);
+      expect(h.dispatches).toHaveLength(1);
+      expect(h.pendingDeadlines).toBe(0);
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
   });
 
   it("clamps timeoutMs into the supported range", () => {

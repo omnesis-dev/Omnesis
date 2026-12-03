@@ -28,6 +28,8 @@ import {
   sourceId,
   sourceScopeName,
   validateGrantRules,
+  keepsWatches,
+  watchesApprovalPhrase,
 } from "../../components/grant-builder-state.js";
 import { authorizationQrPayload } from "../../access-qr-payload.js";
 import {
@@ -228,6 +230,7 @@ function ConnectionReview({ approval, sources, policies }) {
         <dd class=${unreviewed ? "grant-review-risk" : undefined}>${answerPrivacySummary(rules.answer, policies)}</dd>
       </div>`}
       ${rules.notes && html`<div><dt>Notes</dt><dd>Save notes; the agent's name is recorded</dd></div>`}
+      ${keepsWatches(rules) && html`<div><dt>Watches</dt><dd>Answer · ${watchesApprovalPhrase(rules.answer).toLowerCase()}</dd></div>`}
     </dl>
     ${others > 0
       ? html`<p class="access-review-note">${`Also used by ${others} other connection${others === 1 ? "" : "s"}. Changing this access level later changes all of them.`}</p>`
@@ -273,6 +276,7 @@ export function RequestReview({
   request,
   connection,
   overview,
+  offerWatches = false,
   onDone,
   onConflict = async () => null,
   onClose = () => {},
@@ -439,6 +443,7 @@ export function RequestReview({
       onLinkSources=${setLinkSources}
       disabled=${busy}
       requiresAnswer=${request.requiresAnswer}
+      offerWatches=${offerWatches}
       idPrefix=${idPrefix}
       error=${error}
       copy=${{

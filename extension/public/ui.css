@@ -1,30 +1,68 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Copyright (c) 2026 Adrien Conrath */
 
-/*
- * Dark theme mirroring the Omnesis portal (packages/gateway/portal/css/style.css):
- * the same GitHub-dark palette, Inter type, and blue accent, so the extension
- * feels like part of the product rather than a bare browser dialog.
- */
+/* Dark semantic roles mirror the portal's css/tokens.css. The extension keeps
+   its compact layouts; shared action, control and feedback meanings stay aligned. */
 :root {
-  --bg: #0d1117;
-  --bg-card: #161b22;
-  --bg-inset: #010409;
-  --bg-hover: #30363d;
+  color-scheme: dark;
+  --surface-canvas: #0d1117;
+  --surface: #161b22;
+  --surface-inset: #1c232d;
+  --surface-input: #10161f;
+  --surface-popup: #161b22;
+  --surface-hover: #27323f;
+  --surface-selected: #1c3553;
   --border: #30363d;
   --border-light: #21262d;
-  --text: #e6edf3;
-  --text-secondary: #8b949e;
-  --text-muted: #6e7681;
-  --accent: #58a6ff;
-  --accent-hover: #79c0ff;
-  --on-accent: #ffffff;
-  --success: #3fb950;
-  --danger: #f85149;
-  --warning: #d29922;
-  --radius: 10px;
+  --border-control: #697a8f;
+  --text-primary: #e6edf3;
+  --text-secondary: #aab6c5;
+  --text-muted: #96a0ab;
+  --text-link: #58a6ff;
+  --accent: #75b5ff;
+  --accent-hover: #a1ceff;
+  --focus-ring: #75b5ff;
+  --action-primary: #2369c4;
+  --action-primary-hover: #2b75d0;
+  --on-action: #ffffff;
+  --success: #65d98b;
+  --success-soft: #142c21;
+  --success-border: #346f4a;
+  --danger: #ff8b86;
+  --danger-soft: #341e23;
+  --danger-border: #94515b;
+  --warning: #e7b75e;
+  --warning-soft: #302716;
+  --warning-border: #796237;
+  --accent-soft: #162d47;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-title: 24px;
+  --control-height: 36px;
+  --control-height-compact: 28px;
+  --motion-fast: 120ms;
+  --radius: 6px;
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Compatibility names used by the shared agent presentation. */
+  --bg: var(--surface-canvas);
+  --bg-primary: var(--surface-canvas);
+  --bg-secondary: var(--surface);
+  --bg-card: var(--surface);
+  --bg-inset: var(--surface-inset);
+  --bg-tertiary: var(--surface-inset);
+  --bg-hover: var(--surface-hover);
+  --text: var(--text-primary);
+  --font: var(--font-sans);
 }
 
 * {
@@ -34,12 +72,49 @@
 body {
   font-family: var(--font);
   color: var(--text);
-  background: var(--bg);
+  background: var(--surface-canvas);
   margin: 0;
   padding: 20px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Browser-native affordances use the same roles as the portal. */
+::selection {
+  background: var(--surface-selected);
+  color: var(--text-primary);
+}
+a {
+  color: var(--text-link);
+  text-underline-offset: 3px;
+}
+input,
+textarea {
+  caret-color: var(--accent);
+}
+* {
+  scrollbar-color: var(--border-control) transparent;
+  scrollbar-width: thin;
+}
+
+.account-gateway-list {
+  display: grid;
+  gap: 8px;
+}
+
+.account-gateway {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.account-verification-code {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  margin: 12px 0;
 }
 
 /* ── Brand header ─────────────────────────────────────────── */
@@ -68,13 +143,14 @@ button.icon-action {
   justify-content: center;
   width: 32px;
   height: 32px;
+  min-height: 32px;
   margin: 0;
   padding: 7px;
   background: transparent;
   color: var(--text-muted);
 }
 
-button.icon-action:hover {
+button.icon-action:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text);
 }
@@ -91,7 +167,7 @@ button.icon-action svg {
 }
 
 .brand-sub {
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   color: var(--text-secondary);
 }
 
@@ -103,16 +179,16 @@ h1 {
 
 .muted {
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   background: var(--bg-inset);
   border: 1px solid var(--border-light);
   border-radius: 5px;
   padding: 1px 5px;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   color: var(--text);
 }
 
@@ -123,7 +199,7 @@ code {
  * the popup by a scrollbar's width, but the fixed-width body does not reflow
  * into it, so a blank strip appears on the right. Capping the body at that
  * ceiling keeps the document inside the popup, and the body scrolls within its
- * own 288px instead. The viewport's overflow is set on <html> so the body's
+ * own 320px instead. The viewport's overflow is set on <html> so the body's
  * overflow applies to the body itself rather than propagating to the viewport.
  */
 html:has(> .popup) {
@@ -131,10 +207,16 @@ html:has(> .popup) {
 }
 
 .popup {
-  width: 288px;
+  width: 320px;
   max-height: 600px;
   overflow-y: auto;
-  padding: 16px;
+  padding: var(--space-4);
+  background: var(--surface-popup);
+}
+
+.popup #open-options {
+  display: block;
+  margin: 0 0 var(--space-4);
 }
 
 .popup .brand {
@@ -144,14 +226,10 @@ html:has(> .popup) {
 .status-pill {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 5px 11px;
-  font-size: 12.5px;
-  font-weight: 550;
-  margin-bottom: 12px;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  margin: 4px 0 18px;
 }
 
 .status-dot {
@@ -164,7 +242,6 @@ html:has(> .popup) {
 
 body[data-paired="true"] .status-dot {
   background: var(--success);
-  box-shadow: 0 0 0 3px rgba(63, 185, 80, 0.18);
 }
 
 /* Fail-loud banner: hidden unless the popup flags a server-side rejection. */
@@ -175,8 +252,8 @@ body[data-paired="true"] .status-dot {
   font-size: 12px;
   line-height: 1.4;
   color: var(--danger);
-  background: rgba(248, 81, 73, 0.1);
-  border: 1px solid var(--danger);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
   border-radius: var(--radius);
 }
 
@@ -186,20 +263,17 @@ body[data-warn="true"] .warn-banner {
 
 body[data-notice="true"] .warn-banner {
   color: var(--warning);
-  background: rgba(210, 153, 34, 0.1);
-  border-color: var(--warning);
+  background: var(--warning-soft);
+  border-color: var(--warning-border);
 }
 
 .kv {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 8px 14px;
-  margin: 0 0 14px;
-  font-size: 12.5px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 12px 14px;
+  gap: 10px 16px;
+  margin: 0 0 16px;
+  font-size: 12px;
+  padding: 0;
 }
 
 .kv dt {
@@ -209,23 +283,21 @@ body[data-notice="true"] .warn-banner {
 .kv dd {
   margin: 0;
   text-align: right;
-  word-break: break-all;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 
-/* When paused, tint the status dot amber so the pill reads "paused" at a glance. */
+/* When paused, tint the status dot amber so the status reads "paused" at a glance. */
 body[data-paused="true"] .status-dot {
-  background: var(--warning, #d29922);
-  box-shadow: 0 0 0 3px rgba(210, 153, 34, 0.18);
+  background: var(--warning);
 }
 
 /* A warning (bad token/scope, removed/paused source, offline) turns the dot red
-   so the pill can't read as a healthy green "Capturing" next to the error
+   so the status can't read as a healthy green "Capturing" next to the error
    banner. Declared last so it wins over the paired-green and paused-amber
    rules above. */
 body[data-warn="true"] .status-dot {
-  background: var(--danger, #f85149);
-  box-shadow: 0 0 0 3px rgba(248, 81, 73, 0.18);
+  background: var(--danger);
 }
 
 /* ── Capture controls (pause) ─────────────────────────────── */
@@ -234,13 +306,13 @@ body[data-warn="true"] .status-dot {
 }
 
 .controls-label {
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   margin-bottom: 6px;
 }
 
 .pause-line {
   font-weight: 600;
-  color: var(--warning, #d29922);
+  color: var(--warning);
   margin-bottom: 8px;
 }
 
@@ -251,6 +323,7 @@ body[data-warn="true"] .status-dot {
 
 /* A compact, equal-width button used in the pause row. */
 button.chip {
+  min-height: var(--control-height-compact);
   margin-top: 0;
   flex: 1;
   padding: 7px 6px;
@@ -301,83 +374,186 @@ button.chip {
   font-variant-numeric: tabular-nums;
 }
 
-/* ── Card (options page) ──────────────────────────────────── */
+/* ── Settings page ────────────────────────────────────────── */
+.options-page {
+  padding: 40px var(--space-5) 64px;
+  font-size: var(--text-md);
+}
+
 .card {
-  max-width: 30rem;
-  margin: 8px auto;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 24px;
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 0;
+}
+
+.options-page > .card + .card {
+  margin-top: 36px;
+  padding-top: 28px;
+  border-top: 1px solid var(--border-light);
 }
 
 .card .brand {
-  margin-bottom: 16px;
+  margin-bottom: 30px;
+}
+
+.options-page .brand-logo {
+  width: 28px;
+  height: 28px;
+}
+
+.page-title {
+  font-size: var(--text-title);
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+  margin: 0 0 var(--space-2);
+}
+
+.page-description {
+  color: var(--text-secondary);
+  margin: 0 0 28px;
+  max-width: 75ch;
+}
+
+h2 {
+  font-size: var(--text-lg);
+  line-height: 1.4;
+  font-weight: 600;
+  margin: 0 0 12px;
+  letter-spacing: -0.01em;
+}
+
+.settings-section,
+#pair-form {
+  border-top: 1px solid var(--border-light);
+  padding-top: 24px;
+  margin-top: 28px;
+}
+
+#profile-label {
+  max-width: 23rem;
+}
+
+#pair-form input {
+  max-width: 29rem;
+}
+
+.pairing-help {
+  margin-bottom: 18px;
+}
+
+summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+summary:hover {
+  color: var(--text);
+}
+
+.connection-details {
+  border-top: 1px solid var(--border-light);
+  padding-top: 12px;
+  margin: 0 0 18px;
+}
+
+.connection-details .kv {
+  margin-top: 14px;
+}
+
+@media (max-width: 600px) {
+  .options-page {
+    padding: 28px 20px 48px;
+  }
 }
 
 label {
   display: block;
   font-weight: 600;
   margin: 16px 0 6px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
-input {
+input:not([type="checkbox"]) {
   width: 100%;
   padding: 9px 11px;
-  background: var(--bg-inset);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 13px;
+  min-height: var(--control-height);
+  background: var(--surface-input);
+  color: var(--text-primary);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  font-size: var(--text-sm);
   font-family: inherit;
 }
 
-input::placeholder {
-  color: var(--text-muted);
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
 }
 
-input:focus {
+input:not([type="checkbox"]):focus,
+textarea:focus,
+.notes-panel textarea:focus {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.25);
+  border-color: color-mix(in srgb, var(--border-control) 65%, var(--accent));
+  box-shadow: none;
+}
+
+input[aria-invalid="true"],
+textarea[aria-invalid="true"] {
+  border-color: var(--danger);
 }
 
 .capture-disclosure {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.65;
+}
+
+.capture-disclosure h2 {
   color: var(--text);
-  padding: 12px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius);
-  background: rgba(88, 166, 255, 0.08);
 }
 
 .capture-disclosure p {
-  margin: 0;
+  margin: 0 0 10px;
 }
 
 .capture-disclosure a {
-  color: var(--accent-hover);
+  color: var(--text-link);
 }
 
-/* A checkbox with its label text beside it, box aligned to the first line. */
+.capture-details {
+  margin-top: 12px;
+}
+.capture-details p {
+  margin: 10px 0 0;
+}
+
 .consent {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-}
-
-.consent input[type="checkbox"] {
-  flex: none;
-  width: auto;
-  margin: 2px 0 0;
+  gap: 9px;
+  color: var(--text);
+  font-weight: 500;
+  font-size: 12px;
+  line-height: 1.55;
 }
 
 .capture-disclosure .consent {
-  margin: 12px 0 0;
+  margin: 18px 0 0;
+}
+
+input[type="checkbox"] {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 2px 0 0;
+  accent-color: var(--action-primary);
 }
 
 .hint {
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
   margin: 6px 0 0;
 }
@@ -385,43 +561,58 @@ input:focus {
 /* ── Buttons ──────────────────────────────────────────────── */
 button {
   margin-top: 18px;
-  width: 100%;
-  background: var(--accent);
-  color: var(--on-accent);
-  border: none;
-  border-radius: 8px;
-  padding: 9px 16px;
+  width: auto;
+  min-height: var(--control-height);
+  background: var(--action-primary);
+  color: var(--on-action);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  padding: 8px 14px;
   font-size: 13px;
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
-  transition: background 0.12s ease;
+  transition:
+    background var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out;
 }
 
-button:hover {
-  background: var(--accent-hover);
+button:where(:hover:not(:disabled)) {
+  background: var(--action-primary-hover);
+}
+button:where(:active:not(:disabled)) {
+  background: var(--action-primary);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+button:focus-visible,
+summary:focus-visible,
+a:focus-visible,
+input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
 }
 
 button.secondary {
-  background: transparent;
-  color: var(--text);
-  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-control);
 }
 
-button.secondary:hover {
-  background: var(--bg-hover);
+button.secondary:hover:not(:disabled) {
+  background: var(--surface-hover);
 }
-
-.options-page .controls button {
-  width: fit-content;
+button.secondary:active:not(:disabled) {
+  background: var(--surface-selected);
 }
 
 /* ── Paired block ─────────────────────────────────────────── */
 .paired {
-  background: var(--bg-inset);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 14px 16px;
+  border-top: 1px solid var(--border-light);
+  padding: 24px 0 0;
+  margin-top: 28px;
 }
 
 .paired p {
@@ -429,7 +620,17 @@ button.secondary:hover {
 }
 
 .paired .ok-line {
-  font-weight: 600;
+  font-weight: 500;
+}
+
+.paired .ok-line::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+  margin-right: 8px;
 }
 
 /* ── Shared exclusions (options page) ──────────────────────────────── */
@@ -447,7 +648,7 @@ button.secondary:hover {
   padding: 9px 0;
   border-top: 1px solid var(--border-light);
   font-size: 13px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
 }
 
 .exclusion-item button.chip {
@@ -461,16 +662,25 @@ button.secondary:hover {
 /* ── Form-feedback status line ────────────────────────────── */
 .status {
   margin-top: 14px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   min-height: 1.25rem;
 }
 
+.status-ok,
+.status-error {
+  padding: var(--space-3);
+  border: 1px solid;
+  border-radius: var(--radius);
+}
 .status-ok {
   color: var(--success);
+  background: var(--success-soft);
+  border-color: var(--success-border);
 }
-
 .status-error {
   color: var(--danger);
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
 }
 
 .status-info {
@@ -496,7 +706,7 @@ button.secondary:hover {
   overflow-wrap: anywhere;
 }
 .note-context a {
-  color: var(--accent);
+  color: var(--text-link);
   font-size: 12px;
 }
 .notes-panel textarea {
@@ -507,9 +717,9 @@ button.secondary:hover {
   resize: vertical;
   font: inherit;
   color: inherit;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  background: var(--surface-input);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
 }
 .notes-panel blockquote {
   margin: 12px 0;
@@ -532,18 +742,28 @@ button.secondary:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
   padding: 3px 10px;
-  background: var(--bg-card);
+  background: var(--surface-input);
 }
 .find-search-box:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.12);
+  border-color: color-mix(in srgb, var(--border-control) 65%, var(--accent));
 }
+.find-search-box input:focus {
+  border: 0;
+  box-shadow: none;
+}
+.find-search-box button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.find-search-box svg {
+  display: block;
+}
+
 .find-search-box > span {
-  font-size: 26px;
-  color: var(--accent);
+  display: inline-flex;
+  color: var(--text-secondary);
 }
 .find-search-box input {
   flex: 1;
@@ -592,8 +812,8 @@ button.secondary:hover {
   border-radius: 12px;
 }
 .find-result.selected {
-  background: rgba(88, 166, 255, 0.07);
-  border-color: rgba(88, 166, 255, 0.22);
+  background: var(--surface-selected);
+  border-color: var(--border-control);
 }
 .find-result-open {
   text-decoration: none;
@@ -610,15 +830,15 @@ button.secondary:hover {
   background: transparent;
   box-shadow: none;
 }
-.find-result:hover {
-  background: rgba(88, 166, 255, 0.04);
+.find-result:hover:not(.selected) {
+  background: var(--surface-hover);
 }
 .find-result-open:focus {
   outline: none;
 }
 .find-result:focus-within {
-  background: rgba(88, 166, 255, 0.07);
-  border-color: rgba(88, 166, 255, 0.22);
+  background: var(--surface-selected);
+  border-color: var(--border-control);
 }
 .find-icon {
   position: relative;
@@ -628,7 +848,7 @@ button.secondary:hover {
   display: grid;
   place-items: center;
   margin-top: 1px;
-  background: rgba(88, 166, 255, 0.1);
+  background: var(--accent-soft);
   color: var(--accent);
   border-radius: 8px;
   font-size: 12px;
@@ -665,7 +885,7 @@ button.secondary:hover {
 }
 .find-open-badge {
   border-radius: 4px;
-  background: rgba(63, 185, 80, 0.1);
+  background: var(--success-soft);
   color: var(--success);
   padding: 1px 5px;
   font-size: 10px;
@@ -682,7 +902,7 @@ button.secondary:hover {
   overflow-wrap: anywhere;
 }
 .find-result mark {
-  background: rgba(88, 166, 255, 0.22);
+  background: var(--surface-selected);
   color: inherit;
   border-radius: 2px;
   font-weight: 600;
@@ -767,7 +987,7 @@ button.secondary:hover {
 
 #saved-note-url {
   display: block;
-  color: var(--accent);
+  color: var(--text-link);
   font-size: 12px;
   overflow-wrap: anywhere;
   margin: 6px 0;
@@ -777,7 +997,7 @@ button.secondary:hover {
 }
 .saved-note-item[aria-current="true"] {
   border-color: var(--accent);
-  background: rgba(88, 166, 255, 0.07);
+  background: var(--surface-selected);
 }
 
 .find-brand-mark,
@@ -795,21 +1015,205 @@ button.secondary:hover {
   flex-shrink: 0;
   width: 32px;
   height: 32px;
-  background-color: #58a6ff;
+  background-color: var(--accent);
   -webkit-mask: url(icons/omnesis-mark.svg) no-repeat center / contain;
   mask: url(icons/omnesis-mark.svg) no-repeat center / contain;
 }
 .find-page .brand-title {
   font-size: 14px;
   font-weight: 700;
-  letter-spacing: 1px;
+  letter-spacing: -0.01em;
   color: var(--text);
 }
 .find-page .find-brand-sub {
   display: block;
   font-size: 10px;
   color: var(--text-muted);
-  letter-spacing: 0.5px;
+  letter-spacing: 0;
   margin-top: 2px;
-  text-transform: uppercase;
+}
+
+/* Keep setup actions distinct from the compact capture controls. */
+#account-pairing > .hint {
+  margin-top: 8px;
+}
+#account-status:empty,
+#status:empty {
+  display: none;
+}
+#account-verification {
+  padding: var(--space-4);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+#account-gateways {
+  margin-top: 22px;
+}
+.account-gateway {
+  margin-top: 0;
+}
+.popup #open-options {
+  margin-top: 4px;
+}
+.popup .btn-row {
+  gap: 6px;
+}
+.popup .controls {
+  margin-bottom: 18px;
+}
+.popup .brand-logo {
+  width: 30px;
+  height: 30px;
+}
+.popup #exclude-site {
+  white-space: normal;
+  text-align: left;
+}
+.notes-panel .brand {
+  margin-bottom: 24px;
+}
+.notes-panel .btn-row {
+  flex-wrap: wrap;
+}
+.notes-panel .btn-row button {
+  margin-top: 8px;
+}
+
+#pair-submit {
+  display: block;
+}
+.popup-connect-intro {
+  color: var(--text-secondary);
+  font-size: 12px;
+  margin: 0 0 18px;
+}
+.popup[data-paired="false"] .kv,
+.popup[data-paired="false"] .connection-details,
+.popup[data-paired="false"] .popup-paired-label,
+.popup[data-paired="true"] .popup-connect-intro,
+.popup[data-paired="true"] .popup-unpaired-label,
+.find-page .notes-brand-sub {
+  display: none;
+}
+.popup[data-paired="false"] #open-options {
+  background: var(--action-primary);
+  color: var(--on-action);
+  border-color: transparent;
+}
+.popup[data-paired="false"] .status-pill {
+  margin-bottom: 8px;
+}
+
+/* The destination gets a full line; secondary status values stay easy to scan. */
+.popup > .kv > dt:first-child,
+.popup > .kv > dd:first-of-type {
+  grid-column: 1 / -1;
+}
+.popup > .kv > dd:first-of-type {
+  text-align: left;
+  margin-top: -7px;
+  margin-bottom: 3px;
+  color: var(--text);
+}
+.note-context strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.notes-panel blockquote {
+  color: var(--text-secondary);
+  border-left-color: var(--accent);
+}
+
+/* Setup is a sequence: connect first, choose capture settings second. */
+.options-page:has(#onboarding-connect:not([hidden])) .card,
+.options-page:has(#capture-setup-actions:not([hidden])) .card {
+  max-width: 32rem;
+}
+#account-pairing {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border-light);
+}
+.manual-connection #pair-form {
+  border: 0;
+  margin-top: 0;
+  padding-top: 0;
+}
+#capture-setup-form > label:first-child {
+  margin-top: 24px;
+}
+.setup-actions {
+  margin-top: 20px;
+  gap: 8px;
+}
+.setup-actions button {
+  margin-top: 0;
+}
+[hidden] {
+  display: none !important;
+}
+
+.setup-destination {
+  color: var(--text-secondary);
+  font-size: 12px;
+  margin: -10px 0 28px;
+  overflow-wrap: anywhere;
+}
+
+.connection-guidance {
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius);
+  background: var(--warning-soft);
+  padding: var(--space-4);
+  margin: 20px 0 28px;
+  color: var(--warning);
+}
+.connection-guidance h2 {
+  font-size: 13px;
+  margin: 0 0 8px;
+}
+.connection-guidance p {
+  margin: 8px 0;
+}
+.connection-guidance a {
+  color: var(--text-link);
+}
+
+.paired strong,
+.exclusion-item span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.connection-permissions {
+  margin: 12px 0 0;
+}
+.connection-permissions > .hint {
+  margin-top: 10px;
+}
+.popup-recovery-label {
+  display: none;
+}
+.popup[data-paired="true"][data-warn="true"] .popup-recovery-label {
+  display: inline;
+}
+.popup[data-paired="true"][data-warn="true"] .popup-paired-label {
+  display: none;
+}
+.popup[data-paired="true"][data-warn="true"] #open-options {
+  background: var(--action-primary);
+  color: var(--on-action);
+  border-color: transparent;
+}
+
+.popup[data-paired="false"] #open-options:hover:not(:disabled),
+.popup[data-paired="true"][data-warn="true"] #open-options:hover:not(:disabled) {
+  background: var(--action-primary-hover);
+}
+@media (prefers-reduced-motion: reduce) {
+  button {
+    transition: none;
+  }
 }
