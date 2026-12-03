@@ -31,6 +31,7 @@ import {
   isClaudeTaskToken,
 } from "../mcp/events/claude-task.js";
 import { connectionGrantLive } from "./connection-owner.js";
+import { TestSpacing } from "./test-spacing.js";
 import { connectionWatchRoute, type WatchRoute } from "./watch-route.js";
 import {
   hostWatchAgentOfColumns,
@@ -232,8 +233,6 @@ export interface ConnectionWatchServiceDeps {
 }
 
 const MAX_CONDITION_CHARS = 4_000;
-/** The least time between two route tests of one watch. */
-export const ROUTE_TEST_SPACING_MS = 10_000;
 /**
  * How long `start` waits for a compile before answering that it is still
  * compiling. Agents give up on a tool call long before a compile can take, and
@@ -327,8 +326,8 @@ export class ConnectionWatchService {
   /** Compiles in progress or recently finished, by request key and by sentence. */
   private readonly compiles = new Map<string, CompileInFlight>();
   private readonly compilesByCondition = new Map<string, string>();
-  /** When each watch last had a route test sent, to space them. Bounded by the watches kept. */
-  private readonly lastRouteTestAt = new Map<string, number>();
+  /** Route tests of each watch, spaced. */
+  private readonly routeTests = new TestSpacing();
   /**
    * The request keys of creates carrying a destination while they compile.
    * The watch's record is made before the destination can be stored against
@@ -574,7 +573,11 @@ export class ConnectionWatchService {
         authoredBy: "integration",
         requestKey,
       });
+      // Only the request that made the watch proposes its task: a retry of a
+      // request that already made it never puts a task back after the owner
+      // removed one, or swaps in another while the owner is reading.
       if (
+        retried === null &&
         deliverTo !== undefined &&
         (result.status === "installed" || result.status === "unarmed")
       ) {
@@ -717,17 +720,12 @@ export class ConnectionWatchService {
     ) {
       return { route: watch.route, results: [] };
     }
-    // Each test makes the gateway POST to the app's own address; spacing them
-    // keeps an agent from turning that into a stream.
-    const now = this.now();
-    const last = this.lastRouteTestAt.get(watch.watchId);
-    if (last !== undefined && now - last < ROUTE_TEST_SPACING_MS) {
+    if (!this.routeTests.take(watch.watchId, this.now())) {
       throw new ConnectionWatchError(
         "busy",
         "A test of this watch was just sent. Try again in a few seconds.",
       );
     }
-    this.lastRouteTestAt.set(watch.watchId, now);
     const results = await this.deps.sendRouteTest({
       grantId,
       agent: keeper.agent,

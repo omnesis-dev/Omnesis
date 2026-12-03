@@ -893,7 +893,6 @@ export function claudeTaskRetries(outcome: Extract<WebhookAttemptOutcome, { kind
 /** A hook whose deliveries a settle just suspended, so its owner can be told. */
 export interface SuspendedWebhook {
   subscriptionId: string;
-  grantId: string;
   /** The watch, when the endpoint is a watch's own hook. */
   watchId: string | null;
 }
@@ -1031,15 +1030,20 @@ export function settleWebhookDelivery(
         row.event_subscription_id,
         input.now - timing.suspendAfterMs,
       ).changes;
+    if (suspended > 0 && row.watch_id !== null) {
+      // A watch's own hook takes no new firings while suspended (they go to
+      // the watch's next route), and what it still held is given up on now,
+      // so saving the hook again never sends a backlog in one burst.
+      cancelOpenWebhookDeliveries(db, {
+        subscriptionId: row.event_subscription_id,
+        now: input.now,
+        lastError: "hook suspended",
+        eventsOnly: true,
+      });
+    }
     return {
       suspended:
-        suspended > 0
-          ? {
-              subscriptionId: row.event_subscription_id,
-              grantId: row.access_grant_id,
-              watchId: row.watch_id,
-            }
-          : null,
+        suspended > 0 ? { subscriptionId: row.event_subscription_id, watchId: row.watch_id } : null,
     };
   })();
 }

@@ -157,6 +157,9 @@ describe("a connection's hook, from Settings → Access", () => {
       body: post!.body,
     });
     expect(post!.headers["webhook-signature"]).toBe(expected);
+    // A second test straight after is refused, and nothing more is sent.
+    expect((await call("POST", "/test")).status).toBe(429);
+    expect(sent).toHaveLength(1);
   });
 
   test("is removed, and every route says so after", async () => {

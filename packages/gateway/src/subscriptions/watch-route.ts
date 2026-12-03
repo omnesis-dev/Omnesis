@@ -81,7 +81,8 @@ const ENDPOINT_COLUMNS = "e.id, e.url, e.dialect, e.suspended_at, e.active, e.ho
 /**
  * The route a connection's watch takes at `now`, and every endpoint on it.
  *
- * The watch's own hook comes first, once it is confirmed. Then the keeper's
+ * The watch's own hook comes first, once it is confirmed and while it is not
+ * suspended. Then the keeper's
  * own webhooks: every live one that receives this
  * watch, a working one before a suspended one. A connection's webhook only
  * ever receives its own keeper's firings — an agent's webhook its agent's, a
@@ -103,6 +104,7 @@ export function connectionWatchReceivers(
     .prepare<[string, string, number, string], EndpointRow>(
       `SELECT ${ENDPOINT_COLUMNS} ${LIVE_ENDPOINTS}
           AND e.watch_id = ? AND e.awaiting_owner = 0
+          AND e.active = 1 AND e.suspended_at IS NULL
         LIMIT 1`,
     )
     .get(input.grantId, WATCH_FIRED_EVENT, input.now, input.watchId);

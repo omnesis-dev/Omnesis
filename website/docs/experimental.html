@@ -3417,6 +3417,7 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           it to call <code>ask_omnesis</code> with that <code>firingId</code>. Nothing the watch saw
           is in the message; the answer is reviewed and recorded like any other answer about a
           firing, and only that connection may ask about the watch's firings beside the watch's own.
+          The answer follows the watch's access level, not the asking connection's.
         </p>
         <p>
           An agent may name a Claude task itself, with <code>deliverTo</code> in
@@ -3442,9 +3443,10 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           already have started it; otherwise Omnesis gives up on that firing and tells you. A task's
           firing counts as handled once the allowed connection asks about it. An answer of
           <code>410</code> or <code>413</code> ends a delivery at once. A hook that has failed for a
-          whole day is suspended and Omnesis notifies you once; saving it again resumes it. While
-          Watches is off in Omnesis Lab, nothing is sent to a watch's hook and it cannot be set,
-          confirmed or tested.
+          whole day is suspended and Omnesis notifies you once. While it is suspended, what it still
+          held is given up on and new firings take the watch's next route; saving it again resumes
+          it. While Watches is off in Omnesis Lab, nothing is sent to a watch's hook and it cannot
+          be set, confirmed or tested.
         </p>
         <p>
           The gateway speaks both the published extension

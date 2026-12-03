@@ -19,7 +19,8 @@ import { getConnectionGrant } from "../../access/store-levels.js";
 import { getConnectionHook, newConnectionHookSecret } from "../../mcp/events/connection-hook.js";
 import { sendWebhookTest } from "../../mcp/events/delivery-service.js";
 import { webhookTestTarget } from "../../mcp/events/store.js";
-import { BadRequestError, NotFoundError } from "../errors.js";
+import { TestSpacing } from "../../subscriptions/test-spacing.js";
+import { BadRequestError, HttpError, NotFoundError } from "../errors.js";
 import { oauthApprovalId } from "../schemas/oauth-access.js";
 import { scope } from "../scope.js";
 import { requireStepUp } from "../step-up.js";
@@ -50,6 +51,8 @@ export interface ConnectionHookRoutesDeps {
 export function mountConnectionHookRoutes(app: RouteApp, deps: ConnectionHookRoutesDeps): void {
   const now = deps.now ?? Date.now;
   const stepUp = requireStepUp();
+  /** Tests of each connection's hook, spaced as route tests are. */
+  const hookTests = new TestSpacing();
 
   /**
    * The connection's live grant id, or a 404 for anything else. Only reading
@@ -152,6 +155,13 @@ export function mountConnectionHookRoutes(app: RouteApp, deps: ConnectionHookRou
     const hook = getConnectionHook(deps.db, grantId, at);
     const target = hook ? webhookTestTarget(deps.db, hook.id, grantId, at) : null;
     if (!target) throw new NotFoundError("This connection has no hook.");
+    if (!hookTests.take(grantId, at)) {
+      throw new HttpError(
+        429,
+        "TOO_MANY_REQUESTS",
+        "A test of this connection's hook was just sent. Try again in a few seconds.",
+      );
+    }
     const result = await sendWebhookTest(deps.transport, target, {
       watchId: "test",
       condition: "A test firing sent from Omnesis.",

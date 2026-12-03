@@ -25,6 +25,7 @@ import { setConnectionHook } from "../mcp/events/connection-hook.js";
 import {
   confirmWatchHook,
   getWatchHook,
+  removeWatchHook,
   setWatchHook,
   watchHookApprovalDestination,
   isAskConnection,
@@ -46,12 +47,12 @@ import {
   ConnectionWatchError,
   ConnectionWatchService,
   MAX_CONNECTION_WATCHES,
-  ROUTE_TEST_SPACING_MS,
   connectionFiringAnswerRequestId,
   type ConnectionCaller,
   type ConnectionWatchView,
 } from "./connection-watches.js";
 import { SubscriptionService } from "./service.js";
+import { ROUTE_TEST_SPACING_MS } from "./test-spacing.js";
 import type { HostWatchAgent } from "./host-watch-agent.js";
 import type { StoredWatch } from "../watch/definitions.js";
 import type { Ontology } from "@omnesis/watch";
@@ -1512,6 +1513,33 @@ describe("a watch delivered to a Claude task", () => {
     if (first.status !== "ready" || plain.status !== "ready") throw new Error("not ready");
     expect(plain.watch.watchId).not.toBe(first.watch.watchId);
     expect(plain.watch.deliverTo).toBeNull();
+  });
+
+  it("never puts back a task the owner removed when the agent retries its request", async () => {
+    h.verdict = "allow";
+    const request = {
+      condition: "A fictional invoice arrives.",
+      idempotencyKey: "task",
+      deliverTo: { kind: "claude_task" as const, url: TRIGGER, token: TOKEN },
+    };
+    const view = await h.service.create(maya, request);
+    expect(getWatchHook(h.db, view.watchId, h.now)?.awaitingOwner).toBe(true);
+    removeWatchHook(h.db, {
+      watchId: view.watchId,
+      reason: "removed by the owner",
+      actorTokenId: null,
+      now: h.now,
+    });
+    const retried = await h.service.create(maya, {
+      ...request,
+      deliverTo: {
+        kind: "claude_task",
+        url: TRIGGER.replace("trig_01ConnTask", "trig_01OtherTask"),
+        token: TOKEN,
+      },
+    });
+    expect(retried.watchId).toBe(view.watchId);
+    expect(getWatchHook(h.db, view.watchId, h.now)).toBeNull();
   });
 
   it("waits for the owner, though the policy would allow it, and names the task but never its token", async () => {

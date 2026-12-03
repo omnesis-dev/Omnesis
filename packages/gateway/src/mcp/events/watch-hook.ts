@@ -487,20 +487,32 @@ export interface AskConnectionChoice {
 /** Most connections offered as the one allowed to ask. */
 const ASK_CHOICES_LIMIT = 100;
 
+const LIVE_ASK_CONNECTIONS = `
+         FROM access_grants g
+         JOIN access_principals p ON p.id = g.principal_id
+        WHERE p.kind = 'interactive' AND p.revoked_at IS NULL AND g.revoked_at IS NULL
+          AND (g.expires_at IS NULL OR g.expires_at > ?)`;
+
 /** The live connections the owner may pick as the one allowed to ask, by name. A read. */
 export function askConnectionChoices(db: Db, now: number): AskConnectionChoice[] {
   return db
     .prepare<[number, number], { grant_id: string; name: string }>(
-      `SELECT g.id AS grant_id, p.name
-         FROM access_grants g
-         JOIN access_principals p ON p.id = g.principal_id
-        WHERE p.kind = 'interactive' AND p.revoked_at IS NULL AND g.revoked_at IS NULL
-          AND (g.expires_at IS NULL OR g.expires_at > ?)
+      `SELECT g.id AS grant_id, p.name ${LIVE_ASK_CONNECTIONS}
         ORDER BY p.name COLLATE NOCASE, g.id
         LIMIT ?`,
     )
     .all(now, ASK_CHOICES_LIMIT)
     .map((row) => ({ grantId: row.grant_id, name: row.name }));
+}
+
+/** One live connection the owner may name as the one allowed to ask, or null. A read. */
+function askConnection(db: Db, grantId: string, now: number): AskConnectionChoice | null {
+  const row = db
+    .prepare<[number, string], { grant_id: string; name: string }>(
+      `SELECT g.id AS grant_id, p.name ${LIVE_ASK_CONNECTIONS} AND g.id = ?`,
+    )
+    .get(now, grantId);
+  return row ? { grantId: row.grant_id, name: row.name } : null;
 }
 
 /**
@@ -521,14 +533,11 @@ export function watchHookApprovalDestination(
     awaitingOwner: hook.awaitingOwner,
     askGrantId: hook.askGrantId,
     askConnectionName:
-      hook.askGrantId === null
-        ? null
-        : (askConnectionChoices(db, now).find((choice) => choice.grantId === hook.askGrantId)
-            ?.name ?? null),
+      hook.askGrantId === null ? null : (askConnection(db, hook.askGrantId, now)?.name ?? null),
   };
 }
 
 /** Whether a connection may be named as the one allowed to ask: a live one. */
 export function isAskConnection(db: Db, grantId: string, now: number): boolean {
-  return askConnectionChoices(db, now).some((choice) => choice.grantId === grantId);
+  return askConnection(db, grantId, now) !== null;
 }

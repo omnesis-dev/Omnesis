@@ -580,6 +580,8 @@ describe("settling a watch hook's deliveries", () => {
   it("suspends a hook that has failed for a day and names its watch once", () => {
     setSigned();
     fire("watch-1");
+    // A second firing still waiting behind the first when the hook suspends.
+    fire("watch-1");
     const timing = { suspendAfterMs: 1000, watchHookRetryDelaysMs: [10, 10, 10, 10, 10, 10, 10] };
     const [first] = claimWebhookDeliveries(db, { now: NOW, limit: 5 });
     expect(
@@ -599,11 +601,32 @@ describe("settling a watch hook's deliveries", () => {
       now: NOW + 1000,
       timing,
     });
-    expect(settled.suspended).toMatchObject({ grantId: "grant-a", watchId: "watch-1" });
+    expect(settled.suspended).toEqual({ subscriptionId: expect.any(String), watchId: "watch-1" });
     expect(getWatchHook(db, "watch-1", NOW + 1000)?.suspended).toBe(true);
+    // Nothing is left waiting to go out in one burst once the hook is saved again.
+    expect(deliveryStatus()).toEqual(["cancelled", "cancelled"]);
+    // While suspended, new firings take the watch's next route.
+    expect(
+      connectionWatchReceivers(db, {
+        grantId: "grant-a",
+        watchId: "watch-1",
+        agent: null,
+        now: NOW + 1000,
+        limit: 5,
+      }).kind,
+    ).toBe("none");
     // Saving it again resumes it.
     setSigned();
     expect(getWatchHook(db, "watch-1", NOW + 2000)?.suspended).toBe(false);
+    expect(
+      connectionWatchReceivers(db, {
+        grantId: "grant-a",
+        watchId: "watch-1",
+        agent: null,
+        now: NOW + 2000,
+        limit: 5,
+      }).kind,
+    ).toBe("watch_hook");
   });
 });
 

@@ -25,7 +25,7 @@ import {
 import { claudeTaskTriggerId, isClaudeTaskToken } from "../../mcp/events/claude-task.js";
 import { sendWebhookTest } from "../../mcp/events/delivery-service.js";
 import { webhookTestTarget } from "../../mcp/events/store.js";
-import { ROUTE_TEST_SPACING_MS } from "../../subscriptions/connection-watches.js";
+import { TestSpacing } from "../../subscriptions/test-spacing.js";
 import { BadRequestError, HttpError, NotFoundError } from "../errors.js";
 import { scope } from "../scope.js";
 import { requireStepUp } from "../step-up.js";
@@ -71,11 +71,8 @@ export interface WatchHookRoutesDeps {
 export function mountWatchHookRoutes(app: RouteApp, deps: WatchHookRoutesDeps): void {
   const now = deps.now ?? Date.now;
   const stepUp = requireStepUp();
-  /**
-   * When each watch's hook last had a test sent, to space them as route tests
-   * are. Bounded by the watches kept.
-   */
-  const lastTestAt = new Map<string, number>();
+  /** Tests of each watch's hook, spaced as route tests are. */
+  const hookTests = new TestSpacing();
 
   const service = (): ConnectionWatchService => {
     const watches = deps.connectionWatches();
@@ -253,15 +250,13 @@ export function mountWatchHookRoutes(app: RouteApp, deps: WatchHookRoutesDeps): 
     const hook = getWatchHook(deps.db, watchId, at);
     const target = hook ? webhookTestTarget(deps.db, hook.id, subject.grantId, at) : null;
     if (!hook || !target) throw new NotFoundError("This watch has no hook.");
-    const last = lastTestAt.get(watchId);
-    if (last !== undefined && at - last < ROUTE_TEST_SPACING_MS) {
+    if (!hookTests.take(watchId, at)) {
       throw new HttpError(
         429,
         "TOO_MANY_REQUESTS",
         "A test of this watch was just sent. Try again in a few seconds.",
       );
     }
-    lastTestAt.set(watchId, at);
     const result = await sendWebhookTest(deps.transport, target, {
       watchId,
       condition: "A test firing sent from Omnesis.",
