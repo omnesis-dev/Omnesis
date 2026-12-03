@@ -4,4 +4,4 @@
 /** Exact managed policy candidate. Advance only with reviewed source and compiled native qualification.
  * This must not follow the ordinary package pin automatically: headless compatibility is independent.
  */
-export const MANAGED_CODEX_QUALIFIED_VERSION = "0.171.0";
+export const MANAGED_CODEX_QUALIFIED_VERSION = "0.172.0";

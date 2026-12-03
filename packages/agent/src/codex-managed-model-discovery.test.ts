@@ -6,6 +6,7 @@ import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { MANAGED_CODEX_QUALIFIED_VERSION } from "./codex-managed-policy-version.js";
 import {
   prepareManagedCodexModelCatalog,
   assertManagedCodexStaticCatalog,
@@ -39,7 +40,7 @@ async function fixture() {
   };
   const bytes = Buffer.from(
     JSON.stringify({
-      client_version: "0.171.0",
+      client_version: MANAGED_CODEX_QUALIFIED_VERSION,
       fetched_at: new Date().toISOString(),
       identity: "a".repeat(64),
       models: [model],
@@ -57,7 +58,7 @@ async function fixture() {
       stateHome: state,
       command: "/example/sdk",
       args: ["app-server"],
-      version: "0.171.0",
+      version: MANAGED_CODEX_QUALIFIED_VERSION,
       timeoutMs: 5000,
     },
   };

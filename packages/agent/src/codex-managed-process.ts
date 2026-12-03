@@ -9,7 +9,7 @@ import {
   type PreparedManagedCodexCatalog,
 } from "./codex-managed-model-discovery.js";
 
-// Inspected against the pinned 0.171.0 runtime's recognized feature catalog.
+// Inspected against the pinned 0.172.0 runtime's recognized feature catalog.
 // ShellSnapshot is independently enabled by default even when ShellTool is disabled.
 export const MANAGED_CODEX_PROCESS_FEATURES = Object.freeze({
   shell_tool: false,
@@ -36,7 +36,6 @@ export const MANAGED_CODEX_PROCESS_FEATURES = Object.freeze({
   current_time_reminder: false,
   sleep_tool: false,
   code_mode_host: false,
-  code_mode_host_grpc: false,
   code_mode_prewarm: false,
   executor_capability_discovery: false,
   executor_capability_discovery_v2: false,

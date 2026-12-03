@@ -6,6 +6,7 @@ import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, test } from "vitest";
+import { MANAGED_CODEX_QUALIFIED_VERSION } from "./codex-managed-policy-version.js";
 import {
   readManagedCodexCatalogFile,
   managedCodexCatalogFromCache,
@@ -47,7 +48,7 @@ test.each([null, "code_mode", "code_mode_only"])(
     const sanitized = sanitizeManagedCodexModelCatalog(
       original,
       ["fixture-model", "fixture-second"],
-      "0.171.0",
+      MANAGED_CODEX_QUALIFIED_VERSION,
     );
     expect(sanitized.models).toHaveLength(2);
     expect(sanitized.models[0]).toMatchObject({
@@ -71,15 +72,23 @@ test.each([null, "code_mode", "code_mode_only"])(
 
 test("unknown fields, versions and model fallback are refused without exposing cache details", () => {
   for (const [value, selected, version] of [
-    [{ models: [model()], identity: "fixture-private-metadata" }, ["fixture-model"], "0.171.0"],
-    [{ models: [{ ...model(), unknown_tool_policy: true }] }, ["fixture-model"], "0.171.0"],
-    [{ models: [model()] }, ["missing-model"], "0.171.0"],
+    [
+      { models: [model()], identity: "fixture-private-metadata" },
+      ["fixture-model"],
+      MANAGED_CODEX_QUALIFIED_VERSION,
+    ],
+    [
+      { models: [{ ...model(), unknown_tool_policy: true }] },
+      ["fixture-model"],
+      MANAGED_CODEX_QUALIFIED_VERSION,
+    ],
+    [{ models: [model()] }, ["missing-model"], MANAGED_CODEX_QUALIFIED_VERSION],
     [{ models: [model()] }, ["fixture-model"], "0.170.0"],
-    [{ models: [model(), model()] }, ["fixture-model"], "0.171.0"],
+    [{ models: [model(), model()] }, ["fixture-model"], MANAGED_CODEX_QUALIFIED_VERSION],
     [
       { models: [{ ...model(), multi_agent_tools_in_code_mode: "unreviewed" }] },
       ["fixture-model"],
-      "0.171.0",
+      MANAGED_CODEX_QUALIFIED_VERSION,
     ],
   ] as const) {
     expect(() => sanitizeManagedCodexModelCatalog(value, selected, version)).toThrow(
@@ -114,11 +123,16 @@ test("fresh vendor cache metadata is validated in memory and omitted from the de
     fetched_at: new Date(startedAt).toISOString(),
     etag: "fixture-cache-tag",
     identity: "a".repeat(64),
-    client_version: "0.171.0",
+    client_version: MANAGED_CODEX_QUALIFIED_VERSION,
     models: [model()],
   };
   const bytes = Buffer.from(JSON.stringify(cache));
-  const catalog = managedCodexCatalogFromCache(bytes, ["fixture-model"], null, "0.171.0");
+  const catalog = managedCodexCatalogFromCache(
+    bytes,
+    ["fixture-model"],
+    null,
+    MANAGED_CODEX_QUALIFIED_VERSION,
+  );
   expect(Object.keys(catalog)).toEqual(["models"]);
   expect(JSON.stringify(catalog)).not.toContain(cache.identity);
   expect(JSON.stringify(catalog)).not.toContain(cache.etag);
@@ -127,7 +141,7 @@ test("fresh vendor cache metadata is validated in memory and omitted from the de
       bytes,
       ["fixture-model"],
       createHash("sha256").update(bytes).digest("hex"),
-      "0.171.0",
+      MANAGED_CODEX_QUALIFIED_VERSION,
     ),
   ).toThrow(/model metadata/u);
   expect(() =>
@@ -135,7 +149,7 @@ test("fresh vendor cache metadata is validated in memory and omitted from the de
       Buffer.from("{fixture-malformed"),
       ["fixture-model"],
       null,
-      "0.171.0",
+      MANAGED_CODEX_QUALIFIED_VERSION,
     ),
   ).toThrow(/model metadata/u);
 });

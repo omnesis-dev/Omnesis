@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { expect, test, vi } from "vitest";
 import { z } from "zod";
+import { MANAGED_CODEX_QUALIFIED_VERSION } from "./codex-managed-policy-version.js";
 import { CodexAppServerRuntime } from "./codex-app-server-backend.js";
 import { resolveManagedCodexNativeCommand } from "./codex-managed-native-command.js";
 import { managedCodexArgs, assertManagedCodexPolicy } from "./codex-managed-auth.js";
@@ -209,7 +210,7 @@ test.skipIf(!nativeFixtureSupported).each([null, "code_mode_only"])(
       source: "managed",
       command: codex,
       packageName: "@openai/codex",
-      packageVersion: "0.171.0",
+      packageVersion: MANAGED_CODEX_QUALIFIED_VERSION,
     });
     const env = {
       PATH: process.env.PATH,
@@ -265,7 +266,7 @@ test.skipIf(!nativeFixtureSupported).each([null, "code_mode_only"])(
         stateHome: state,
         command: native.command,
         args,
-        version: "0.171.0",
+        version: MANAGED_CODEX_QUALIFIED_VERSION,
         timeoutMs: 10000,
         // Source-host fixture seam; kernel EX/witness behavior has its own admitted macOS tests.
         platform: {
@@ -329,7 +330,7 @@ test.skipIf(!nativeFixtureSupported).each([null, "code_mode_only"])(
       await assertManagedCodexEffectiveFeatures(
         (params) => worker.request("experimentalFeature/list", params),
         undefined,
-        "0.171.0",
+        MANAGED_CODEX_QUALIFIED_VERSION,
       );
       const finished = worker.completed();
       worker.tool = async (params) => {
@@ -634,7 +635,7 @@ class FixtureRPC {
       await assertManagedCodexEffectiveFeatures(
         (params) => client.request("experimentalFeature/list", params),
         undefined,
-        "0.171.0",
+        MANAGED_CODEX_QUALIFIED_VERSION,
       );
       return client;
     } catch (error) {

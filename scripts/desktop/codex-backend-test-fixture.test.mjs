@@ -42,7 +42,7 @@ test("owned compiled inputs are rehashed and repaired instead of trusting stale 
   await prepareCodexBackendTestFixture({ output });
   const metadata = JSON.parse(await readFile(join(output, "backend-fixture.json"), "utf8"));
   expect(metadata.owner).toBe("omnesis-desktop-codex-backend-test-fixture");
-  expect(metadata.qualifiedRuntimeVersion).toBe("0.171.0");
+  expect(metadata.qualifiedRuntimeVersion).toBe("0.172.0");
   expect(
     createHash("sha256")
       .update(await readFile(join(output, "program.mjs")))

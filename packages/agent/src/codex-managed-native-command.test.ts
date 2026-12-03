@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "vitest";
+import { MANAGED_CODEX_QUALIFIED_VERSION } from "./codex-managed-policy-version.js";
 import { resolveManagedCodexNativeCommand } from "./codex-managed-native-command.js";
 
 const execute = promisify(execFile);
@@ -30,7 +31,7 @@ test.skipIf(!nativeFixtureSupported)(
         source: "managed",
         command,
         packageName: "@openai/codex",
-        packageVersion: "0.171.0",
+        packageVersion: MANAGED_CODEX_QUALIFIED_VERSION,
       });
       expect(info.command).not.toBe(command);
       expect(info.command.endsWith("/bin/codex")).toBe(true);
@@ -39,7 +40,7 @@ test.skipIf(!nativeFixtureSupported)(
         env: { PATH: process.env.PATH, HOME: root, CODEX_HOME: root },
         timeout: 10000,
       });
-      expect(result.stdout.trim()).toBe("codex-cli 0.171.0");
+      expect(result.stdout.trim()).toBe(`codex-cli ${MANAGED_CODEX_QUALIFIED_VERSION}`);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -62,7 +63,7 @@ test.skipIf(nativeFixtureSupported)(
         source: "managed",
         command,
         packageName: "@openai/codex",
-        packageVersion: "0.171.0",
+        packageVersion: MANAGED_CODEX_QUALIFIED_VERSION,
       }),
     ).rejects.toThrow(/pinned native Codex executable/u);
   },

@@ -79,7 +79,7 @@ test.skipIf(process.platform === "win32")(
   async () => {
     const f = await fixture();
     const actualSpec = await codexKeychainFixtureSpec("arm64");
-    expect(actualSpec.version).toBe("0.171.0");
+    expect(actualSpec.version).toBe("0.172.0");
     const distribution = join(f.root, "reviewed-layout");
     const executable = join(distribution, "package/vendor/aarch64-apple-darwin/bin/codex");
     await mkdir(join(distribution, "package/vendor/aarch64-apple-darwin/bin"), { recursive: true });
