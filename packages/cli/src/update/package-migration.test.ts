@@ -418,10 +418,11 @@ describe("source-to-package migration", () => {
   test("revalidates service-manager overrides after package installation", async () => {
     const { deps, events } = harness(true);
     const baseInspect = deps.supervisor.inspectDefinition.bind(deps.supervisor);
-    let inspections = 0;
     deps.supervisor.inspectDefinition = async (component, instance) => ({
       ...(await baseInspect(component, instance)),
-      overridePaths: ++inspections > 2 ? ["/run/user/1000/systemd/transient.conf"] : [],
+      overridePaths: events.some((event) => event.startsWith("inherit:npm install"))
+        ? ["/run/user/1000/systemd/transient.conf"]
+        : [],
     });
 
     await expect(
@@ -448,10 +449,11 @@ describe("source-to-package migration", () => {
   test("external definition drift makes rollback refuse reload and package removal", async () => {
     const { deps, events } = harness(true);
     const baseInspect = deps.supervisor.inspectDefinition.bind(deps.supervisor);
-    let inspections = 0;
     deps.supervisor.inspectDefinition = async (component, instance) => ({
       ...(await baseInspect(component, instance)),
-      overridePaths: ++inspections > 4 ? ["/run/user/1000/systemd/late.conf"] : [],
+      overridePaths: events.includes("reload:collector")
+        ? ["/run/user/1000/systemd/late.conf"]
+        : [],
     });
 
     await expect(

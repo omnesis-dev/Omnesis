@@ -12,6 +12,7 @@ export async function assertPublishedTargetNode(
   run: CommandRunner,
   target: string,
   registry?: string,
+  checkServices?: (range: string) => Promise<void>,
 ): Promise<void> {
   const args = ["view", `${CLI_PACKAGE}@${target}`, "engines", "--json"];
   if (registry) args.push("--registry", registry);
@@ -51,4 +52,5 @@ export async function assertPublishedTargetNode(
       EXIT_USER_ERROR,
     );
   }
+  await checkServices?.(range);
 }
