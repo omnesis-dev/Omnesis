@@ -406,6 +406,13 @@ describe("watches kept by the agents of an agent host", () => {
       labFeatures: { watches: true },
       universe: "default",
       agentBackend: "replay",
+      // The watches also fire on mail the corpus already holds, in one burst.
+      // Under the default wake allowance (10 a watch a day) that burst can
+      // spend it before the test's own mail arrives, and that firing is then
+      // suppressed rather than delivered.
+      extraGatewayConfig: {
+        gateway: { watch: { wake: { dailyCap: 10_000, perWatchDailyCap: 10_000 } } },
+      },
       extraInference: {
         backends: {
           "watch-compiler": { type: "http", url: compiler.url },
