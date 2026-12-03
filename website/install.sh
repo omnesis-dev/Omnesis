@@ -8,7 +8,7 @@
 #
 # What it does, in order:
 #   1. Detect OS/arch (macOS + Linux; everything else gets an honest refusal).
-#   2. Ensure Node >= 24; source builds need >=24.16 <25 or >=26.1.
+#   2. Ensure Node >=24.22.1 <25 or >=26.12.1.
 #      Uses Homebrew on macOS, NodeSource via apt/dnf on Linux, or the
 #      distro's own Node 24 LTS package via pacman on Arch Linux.
 #   3. Install the `omnesis` CLI from the newest stable source tag. `--method
@@ -898,25 +898,17 @@ find_brew() {
   return 1
 }
 
-# Source installs resolve development dependencies with a narrower Node range
-# than the compiled runtime. Keep this aligned with the root package engines.
+# Both the published runtime and source tooling must satisfy mandatory
+# production dependencies. Keep this aligned with the root package engines.
 node_install_compatible() {
   CHECK_NODE="${1:-node}"
   command -v "$CHECK_NODE" >/dev/null 2>&1 || return 1
-  if [ "${NODE_INSTALL_REQUIREMENT:-runtime}" = source ]; then
-    "$CHECK_NODE" -e 'const version = process.versions.node; const [major, minor] = version.split(".").map(Number); process.exit(/^\d+\.\d+\.\d+$/.test(version) && ((major === 24 && minor >= 16) || (major === 26 && minor >= 1) || major > 26) ? 0 : 1)' 2>/dev/null
-  else
-    [ "$("$CHECK_NODE" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 24 ]
-  fi
+  "$CHECK_NODE" -e 'const version = process.versions.node; const [major, minor, patch] = version.split(".").map(Number); process.exit(/^\d+\.\d+\.\d+$/.test(version) && ((major === 24 && (minor > 22 || (minor === 22 && patch >= 1))) || (major === 26 && (minor > 12 || (minor === 12 && patch >= 1))) || major > 26) ? 0 : 1)' 2>/dev/null
 }
 
 ensure_node() {
   NODE_INSTALL_REQUIREMENT="${1:-runtime}"
-  if [ "$NODE_INSTALL_REQUIREMENT" = source ]; then
-    NODE_INSTALL_RANGE=">=24.16.0 <25 || >=26.1.0 (source development dependencies)"
-  else
-    NODE_INSTALL_RANGE=">=24"
-  fi
+  NODE_INSTALL_RANGE=">=24.22.1 <25 || >=26.12.1"
   if node_install_compatible; then
     # A source install checks twice, for the runtime and then for the build;
     # the same Node is reported once.
@@ -2095,20 +2087,23 @@ export OMNESIS_RUNTIME_MODE
 SOURCE_ROOT=$SOURCE_ROOT_LITERAL
 DEFAULT_CONFIG_DIR=$CONFIG_DIR_LITERAL
 UPDATE_LOCK_HELPER=$UPDATE_LOCK_HELPER_LITERAL
-# Homebrew installs node@24 keg-only. When the caller's PATH has no Node 24 or
-# newer, run that keg instead.
-case "\$(node --version 2>/dev/null)" in
-  v2[4-9].*|v[3-9][0-9].*|v[1-9][0-9][0-9].*) ;;
-  *)
-    for HOMEBREW_NODE_PREFIX in "\${HOMEBREW_PREFIX:-}" /opt/homebrew /usr/local /home/linuxbrew/.linuxbrew; do
-      if [ -n "\$HOMEBREW_NODE_PREFIX" ] && [ -x "\$HOMEBREW_NODE_PREFIX/opt/node@24/bin/node" ]; then
-        PATH="\$HOMEBREW_NODE_PREFIX/opt/node@24/bin:\$PATH"
-        export PATH
-        break
-      fi
-    done
-    ;;
-esac
+# Prefer a supported Node, including Homebrew's keg-only Node 24.
+omnesis_node_supported() {
+  "\$1" -e 'const v=process.versions.node; const [a,b,c]=v.split(".").map(Number); process.exit(/^\d+\.\d+\.\d+\$/.test(v) && ((a===24 && (b>22 || (b===22 && c>=1))) || (a===26 && (b>12 || (b===12 && c>=1))) || a>26) ? 0 : 1)' >/dev/null 2>&1
+}
+if ! omnesis_node_supported node; then
+  for HOMEBREW_NODE_PREFIX in "\${HOMEBREW_PREFIX:-}" /opt/homebrew /usr/local /home/linuxbrew/.linuxbrew; do
+    if [ -n "\$HOMEBREW_NODE_PREFIX" ] && omnesis_node_supported "\$HOMEBREW_NODE_PREFIX/opt/node@24/bin/node"; then
+      PATH="\$HOMEBREW_NODE_PREFIX/opt/node@24/bin:\$PATH"
+      export PATH
+      break
+    fi
+  done
+fi
+if ! omnesis_node_supported node; then
+  printf '%s\n' "Omnesis requires Node >=24.22.1 <25 or >=26.12.1. Upgrade Node, select it on PATH, and retry. No update has been started." >&2
+  exit 1
+fi
 ${SOURCE_RUNTIME_AUTHORITY}RUNTIME_CONFIG_DIR="\${OMNESIS_CONFIG_DIR:-\$DEFAULT_CONFIG_DIR}"
 UPDATE_LOCK_ACQUIRED=0
 UPDATE_LOCK_HANDOFF=0

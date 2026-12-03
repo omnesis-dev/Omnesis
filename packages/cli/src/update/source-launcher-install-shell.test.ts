@@ -249,7 +249,7 @@ writeFileSync(${JSON.stringify(pendingReady)},String(process.pid));renameSync(${
       const { launcher, env, tsx, bin } = kegFixture();
       writeFileSync(
         join(bin, "node"),
-        '#!/bin/sh\n[ "$1" = --version ] && echo v20.11.1 && exit 0\necho old node\n',
+        '#!/bin/sh\n[ "$1" = -e ] && exit 1\n[ "$1" = --version ] && echo v20.11.1 && exit 0\necho old node\n',
         {
           mode: 0o755,
         },
@@ -262,11 +262,11 @@ writeFileSync(${JSON.stringify(pendingReady)},String(process.pid));renameSync(${
       ).toBe(true);
     });
 
-    test("but keeps a Node 24 or newer that is already on PATH", () => {
+    test("but keeps a supported Node that is already on PATH", () => {
       const { launcher, env, bin } = kegFixture();
       writeFileSync(
         join(bin, "node"),
-        '#!/bin/sh\n[ "$1" = --version ] && echo v25.2.0 && exit 0\necho path node\n',
+        '#!/bin/sh\n[ "$1" = -e ] && exit 0\n[ "$1" = --version ] && echo v26.12.1 && exit 0\necho path node\n',
         {
           mode: 0o755,
         },

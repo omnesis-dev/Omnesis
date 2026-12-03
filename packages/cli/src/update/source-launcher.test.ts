@@ -44,7 +44,7 @@ describe("source recovery launcher", () => {
       writeFileSync(join(root, "node_modules/tsx/dist/loader.mjs"), "");
       writeFileSync(
         join(bin, "node"),
-        '#!/bin/sh\nif [ "$1" = --version ]; then echo v24.0.0; else printf "%s" "$OMNESIS_RUNTIME_MODE"; fi\n',
+        '#!/bin/sh\nif [ "$1" = -e ]; then exit 0; elif [ "$1" = --version ]; then echo v24.22.1; else printf "%s" "$OMNESIS_RUNTIME_MODE"; fi\n',
         { mode: 0o755 },
       );
       const launcher = join(dir, "omnesis");

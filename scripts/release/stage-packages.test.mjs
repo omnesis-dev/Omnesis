@@ -408,7 +408,7 @@ describe("release package runtime assets", () => {
         "zod",
       ]);
       expect(manifest.dependencies).toEqual(entry.pkg.dependencies);
-      expect(manifest.engines).toEqual({ node: ">=24.0.0" });
+      expect(manifest.engines).toEqual({ node: ">=24.22.1 <25 || >=26.12.1" });
       expect(manifest.dependencies).not.toHaveProperty("@omnesis/core");
       expect(manifest.dependencies).not.toHaveProperty("@omnesis/platform");
       expect(existsSync(join(staged, "dist", "private-platform", "windows-private-file.js"))).toBe(

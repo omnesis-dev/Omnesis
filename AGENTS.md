@@ -309,7 +309,7 @@ Read `docs/releasing.md` before touching anything publish-related. The essential
 ## Shell commands
 
 - Use `rm -f` (not bare `rm`). The sandbox runs `rm` interactively, which appears to succeed but silently skips deletion. Verify with `ls`.
-- Node 24 is required. Ensure `node` and `npm` resolve to that toolchain before running repository scripts.
+- Node 24.22.1 or newer within Node 24, or Node 26.12.1 or newer, is required. Ensure `node` and `npm` resolve to that toolchain before running repository scripts.
 - Environment footguns (sandbox-blocked foreground `sleep`, `pkill -f` self-match, zsh `noclobber` `>!`, Playwright `networkidle` on SSE/WS pages, the worktree symlink-farm) are consolidated in [`docs/agent-gotchas.md`](docs/agent-gotchas.md). To kill throwaway processes by pattern without killing yourself or no-op'ing on a wrong pattern, source `scripts/lib/safe_kill` (drops `$$`/`$PPID`, fail-loud on a zero/self-only match) instead of bare `pkill -f`.
 
 ## Source roadmap process

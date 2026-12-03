@@ -12,6 +12,7 @@ import {
   serviceGatewayBind,
   serviceGatewayPort,
 } from "../service/rebind.js";
+import { assertPublishedTargetNode } from "./package-node.js";
 import { CliError, EXIT_FAILURE, EXIT_USER_ERROR } from "../utils.js";
 import {
   CLI_PACKAGE,
@@ -460,6 +461,7 @@ export async function buildMigrationPlan(
     );
   }
 
+  await assertPublishedTargetNode(deps.run, version, opts.registry);
   assertSupportedRoles(deps.roles);
   const prefix = await selectPrefix(deps, rootDir);
   const packageExecutable = join(prefix, "bin", "omnesis");

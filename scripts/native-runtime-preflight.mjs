@@ -5,6 +5,28 @@
 import { fileURLToPath } from "node:url";
 import { realpathSync } from "node:fs";
 
+export const SUPPORTED_NODE_RANGE = ">=24.22.1 <25 || >=26.12.1";
+
+/** Dependency-free so npm can enforce this before installing runtime dependencies. */
+export function assertNodeRuntimeSupported(version = process.versions.node) {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/u.exec(version);
+  if (match) {
+    const [, majorText, minorText, patchText] = match;
+    const major = Number(majorText),
+      minor = Number(minorText),
+      patch = Number(patchText);
+    if (
+      (major === 24 && (minor > 22 || (minor === 22 && patch >= 1))) ||
+      (major === 26 && (minor > 12 || (minor === 12 && patch >= 1))) ||
+      major > 26
+    )
+      return;
+  }
+  throw new Error(
+    `Node ${version} is unsupported. Omnesis requires Node ${SUPPORTED_NODE_RANGE}. Upgrade Node, select it on PATH, and retry the installation.`,
+  );
+}
+
 export const MINIMUM_GLIBC = Object.freeze({ major: 2, minor: 35 });
 
 function parseVersion(version) {
@@ -39,6 +61,7 @@ if (
   realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
 ) {
   try {
+    assertNodeRuntimeSupported();
     assertNativeRuntimeSupported();
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
