@@ -23,7 +23,7 @@
  */
 
 import { html } from "htm/preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -48,7 +48,7 @@ export function Modal({ open, onClose, title, ariaLabel, subtitle, size = "md", 
   // this and yank focus back to the first field while the user is typing in a
   // later one. Closing hands focus back to the element that opened the modal;
   // an element gone from the document with the page behind it is skipped.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return undefined;
     const opener = document.activeElement;
     const panel = panelRef.current;
@@ -63,7 +63,7 @@ export function Modal({ open, onClose, title, ariaLabel, subtitle, size = "md", 
   // Esc-to-close and the Tab focus-trap. Separate effect so it can depend on
   // `onClose` (re-registering the listener when it changes is cheap) without
   // re-triggering the focus-on-open above.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return undefined;
     const panel = panelRef.current;
 

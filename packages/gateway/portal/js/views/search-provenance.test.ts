@@ -57,6 +57,16 @@ beforeEach(() => {
 afterEach(() => { render(null, host); vi.unstubAllGlobals(); });
 
 describe("direct search graph diagnostics", () => {
+  it("saves the departing search's state and scroll before another route owns the window", async () => {
+    await mount(); await submit("agreement");
+    Object.defineProperty(window, "scrollY", { configurable: true, writable: true, value: 240 });
+    await act(async () => {
+      render(null, host);
+      expect(JSON.parse(sessionStorage.getItem("omnesis_search_cache"))).toMatchObject({ query: "agreement", scrollY: 240 });
+      window.scrollY = 0;
+    });
+    expect(JSON.parse(sessionStorage.getItem("omnesis_search_cache"))).toMatchObject({ query: "agreement", scrollY: 240 });
+  });
   it("preserves ordinary snippets and displays only additional human connections", async () => {
     await mount(); await submit("agreement");
     expect(api.search).toHaveBeenCalledWith("agreement", { verbose: false });

@@ -107,6 +107,23 @@ describe("Modal", () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  test("unmount returns focus and releases keyboard ownership before passive effects flush", async () => {
+    const opener = document.querySelector("#opener") as HTMLElement;
+    opener.focus();
+    const onClose = vi.fn();
+    await act(async () => {
+      render(h(Modal, { open: true, title: "Notice", onClose }, body()), host);
+    });
+    await act(async () => {
+      render(null, host);
+      expect(document.activeElement).toBe(opener);
+      const escape = new window.Event("keydown", { bubbles: true });
+      Object.assign(escape, { key: "Escape" });
+      window.dispatchEvent(escape);
+      expect(onClose).not.toHaveBeenCalled();
+    });
+  });
+
   test("leaves focus alone when the element that opened it is gone", async () => {
     const opener = document.createElement("button");
     document.body.appendChild(opener);
