@@ -24,16 +24,20 @@ struct PendingNotesDiagnosticSheet: View {
                     )
                 } else {
                     List {
-                        Text("These notes are stored securely on this phone until the gateway accepts them.")
-                            .font(.footnote)
-                            .foregroundStyle(Theme.textSecondary)
-                            .listRowBackground(Theme.bgPrimary)
-                            .listRowSeparator(.hidden)
+                        Text(
+                            "Notes stay with their pairing. Unknown captures stay local: copy text or export audio to recover them."
+                        )
+                        .font(.footnote)
+                        .foregroundStyle(Theme.textSecondary)
+                        .listRowBackground(Theme.bgPrimary)
+                        .listRowSeparator(.hidden)
 
                         ForEach(store.notes.pending) { note in
-                            PendingNoteDiagnosticRow(note: note) {
-                                Task { await store.notes.deletePending(id: note.id) }
-                            }
+                            PendingNoteDiagnosticRow(
+                                note: note,
+                                loadAudio: { await store.notes.pendingAudio(id: note.id) },
+                                onDiscard: { Task { await store.notes.deletePending(id: note.id) } }
+                            )
                             .listRowBackground(Theme.bgPrimary)
                             .listRowSeparator(.visible, edges: .bottom)
                             .listRowSeparatorTint(Theme.borderLight)
@@ -85,18 +89,24 @@ struct PendingNotesDiagnosticSheet: View {
 @available(iOS 17.0, *)
 private struct PendingNoteDiagnosticRow: View {
     let note: PendingNote
+    let loadAudio: () async -> URL?
     let onDiscard: () -> Void
+    @State private var audioURL: URL?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text(note.text)
+            Text(note.text.isEmpty && note.voice != nil ? "Voice recording" : note.text)
                 .scaledFont(size: 15)
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(8)
+                .textSelection(.enabled)
 
             VStack(alignment: .leading, spacing: 5) {
                 detail("Captured", note.capturedAt.formatted(date: .abbreviated, time: .shortened))
                 detail("Surface", surfaceLabel(note.surface))
+                if note.owner == nil {
+                    detail("Pairing", "Unknown; copy or export to recover locally")
+                }
                 if let diagnostics = note.deliveryDiagnostics {
                     detail("Last failure", failureLabel(diagnostics.lastFailure))
                     detail("Attempts", "\(diagnostics.attemptCount)")
@@ -113,12 +123,19 @@ private struct PendingNoteDiagnosticRow: View {
                     .truncationMode(.middle)
             }
 
+            if let audioURL {
+                ShareLink(item: audioURL) {
+                    Label("Export recording", systemImage: "square.and.arrow.up")
+                }
+                .font(.footnote.weight(.medium))
+            }
             Button(role: .destructive, action: onDiscard) {
                 Label("Discard from this phone", systemImage: "trash")
                     .font(.footnote.weight(.medium))
             }
         }
         .padding(.vertical, Theme.Spacing.xs)
+        .task { audioURL = await loadAudio() }
     }
 
     private func detail(_ label: String, _ value: String) -> some View {
@@ -134,6 +151,10 @@ private struct PendingNoteDiagnosticRow: View {
 
     private func failureLabel(_ failure: PendingNoteDeliveryFailure) -> String {
         let reason = switch failure.kind {
+        case .ownerUnknown: "Original pairing unknown; kept on this phone"
+        case .manualRecovery: "Kept for manual recovery; copy text or export audio"
+        case .recordingTooLarge: "Recording exceeds the gateway limit; export to recover"
+        case .pairingChanged: "Reconnect the original pairing to send"
         case .unpaired: "Phone is not paired"
         case .unreachable: "Gateway unreachable"
         case .featureOff: "Feature unavailable"

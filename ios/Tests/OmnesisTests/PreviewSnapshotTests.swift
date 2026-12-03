@@ -9577,8 +9577,8 @@ final class PreviewSnapshotTests: XCTestCase {
 
     func testPendingNotesDiagnosticSheetPopulated() {
         let store = AppStore.preview()
-        store.notes.installPreviewState(pending: PreviewMocks.pendingNotes)
-        snapshot(
+        PreviewMocks.installVoiceRecovery(in: store)
+        voiceSnapshot(
             PendingNotesDiagnosticSheet().environment(store),
             name: "145-unsent-notes-diagnostics",
             size: CGSize(width: 393, height: 852)

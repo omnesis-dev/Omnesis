@@ -64,7 +64,13 @@ final class WatchComplicationCapture: NSObject, AVAudioRecorderDelegate {
         do {
             let ref = UUID().uuidString
             let file = try WatchVoiceOutbox.shared.recordingURL(ref: ref)
-            recording = WatchVoiceRecording(ref: ref, captureTime: .now(), locale: Locale.current.identifier, conversationId: resume)
+            recording = WatchVoiceRecording(
+                ref: ref,
+                captureTime: .now(),
+                locale: Locale.current.identifier,
+                conversationId: resume,
+                owner: gate?.owner
+            )
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.record, mode: .default)
             try session.setActive(true)
@@ -199,7 +205,8 @@ final class WatchComplicationCapture: NSObject, AVAudioRecorderDelegate {
                 captureTime: recording.captureTime,
                 locale: recording.locale,
                 route: route,
-                conversationId: recording.conversationId
+                conversationId: recording.conversationId,
+                owner: recording.owner
             ))
             // The outbox owns the file now. Never remove it on dismissal.
             recorder?.delegate = nil
@@ -327,12 +334,16 @@ struct WatchComplicationCaptureView: View {
         case .saving:
             ProgressView().tint(accent)
         case .sent(let route):
-            Text("Got it.").font(.headline)
-            Text(route == .ask ? (capture.activity?.label ?? "Waiting for your answer…") : route == .automatic ?
+            Text(WatchVoiceCapture.shared.waitingForPhoneUpdate ? "Kept on your Watch." : "Got it.").font(.headline)
+            Text(WatchVoiceCapture.shared
+                .waitingForPhoneUpdate ? "Update & open\nthe iPhone app." : route == .ask ?
+                (capture.activity?.label ?? "Waiting for your answer…") : route == .automatic ?
                 "Working out what you need…" : "I'll deal with it.")
-                .font(.caption)
+                .font(WatchVoiceCapture.shared.waitingForPhoneUpdate ? .caption2 : .caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+                .lineLimit(WatchVoiceCapture.shared.waitingForPhoneUpdate ? 2 : 1)
+                .fixedSize(horizontal: false, vertical: WatchVoiceCapture.shared.waitingForPhoneUpdate)
             Button("Done") { capture.cancel() }.buttonStyle(.plain).font(.caption2)
         case .failed:
             Text("Couldn't record").font(.headline)

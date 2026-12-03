@@ -35,6 +35,15 @@ final class WatchVoiceCapture: NSObject, AVAudioRecorderDelegate {
     }
 
     private(set) var state: State = .idle
+    private(set) var waitingForPhoneUpdate = false
+
+    func phoneCaptureSupportChanged(_ supported: Bool, hasPending: Bool) {
+        waitingForPhoneUpdate = !supported && hasPending
+        if waitingForPhoneUpdate, !isRecording {
+            dismissal?.cancel()
+            state = .sent(recorded: false)
+        }
+    }
 
     var isShowingSent: Bool {
         if case .sent = state { return true }
@@ -73,6 +82,7 @@ final class WatchVoiceCapture: NSObject, AVAudioRecorderDelegate {
     /// start. A second start while recording is absorbed.
     func start(limit: TimeInterval) async -> Bool {
         if isRecording { return true }
+        let captureOwner = WatchLink.shared.captureOwner
         startGeneration += 1
         let current = startGeneration
         let allowed = await AVAudioApplication.requestRecordPermission()
@@ -107,7 +117,8 @@ final class WatchVoiceCapture: NSObject, AVAudioRecorderDelegate {
         pending[ObjectIdentifier(recorder)] = WatchVoiceRecording(
             ref: ref,
             captureTime: .now(),
-            locale: Locale.current.identifier
+            locale: Locale.current.identifier,
+            owner: captureOwner
         )
         observeInterruptions()
         dismissal?.cancel()
@@ -334,10 +345,16 @@ struct WatchVoiceCaptureView: View {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 34))
                 .foregroundStyle(.green)
-            Text("Sent to your iPhone.")
+            Text(capture.waitingForPhoneUpdate ? "Kept on your Watch." : "Sent to your iPhone.")
                 .font(.headline)
                 .multilineTextAlignment(.center)
-            if recorded {
+            if capture.waitingForPhoneUpdate {
+                Text("Update & open\nthe iPhone app.")
+                    .font(.footnote)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(.secondary)
+            } else if recorded {
                 Text("Your gateway will transcribe it.")
                     .font(.footnote)
                     .multilineTextAlignment(.center)
@@ -413,6 +430,11 @@ struct WatchVoiceCaptureView: View {
 #Preview("Couldn't save") {
     WatchVoiceCaptureView()
         .onAppear { WatchVoiceCapture.shared.stage(.failed) }
+}
+
+#Preview("Update iPhone for delivery") {
+    WatchVoiceCaptureView()
+        .onAppear { WatchVoiceCapture.shared.phoneCaptureSupportChanged(false, hasPending: true) }
 }
 
 #Preview("Notes dropped") {

@@ -61,7 +61,18 @@ final class WatchAskRouter {
         WatchSpeaker.shared.stop()
     }
 
-    func submit(question: String) {
+    func showRecoveryFailure() {
+        guard state == .idle, WatchVoiceCapture.shared.state == .idle,
+              WatchComplicationCapture.shared.state == .idle else { return }
+        WatchPresenter.shared.screen = .ask
+        state = .answered(
+            text: "An older capture could not be copied locally. Its original transfer is kept. Free storage and reopen Omnesis.",
+            kind: .failure,
+            statusTitle: "Capture needs recovery"
+        )
+    }
+
+    func submit(question: String, owner: NotePairingOwner?) {
         WatchComplicationCapture.shared.cancel()
         let ref = UUID().uuidString
         conversationId = nil
@@ -69,7 +80,14 @@ final class WatchAskRouter {
         activity = nil
         relay?.cancel()
         relay = Task {
-            let outcome = await WatchLink.shared.relayAsk(question: question, ref: ref)
+            let outcome: SiriAskOutcome
+            do {
+                outcome = try await WatchLink.shared.relayAsk(question: question, ref: ref, owner: owner)
+            } catch {
+                guard !Task.isCancelled else { return }
+                retainUnsavedQuestion(question)
+                return
+            }
             // A newer question owns the screen now; committing this one
             // would replace its answer, speak the wrong reply, and buzz for
             // a question already gone.
@@ -82,6 +100,16 @@ final class WatchAskRouter {
             // Siri hand-over retains its spoken reply. Audio-only captures
             // present via answered() directly and require explicit playback.
             WatchSpeaker.shared.speak(SiriAskDialog.text(for: outcome))
+        }
+    }
+
+    func retainUnsavedQuestion(_ question: String, announce: Bool = true) {
+        state = .answered(text: WatchAskRecovery.visibleText(question), kind: .failure, statusTitle: "Question not saved")
+        activity = nil
+        WatchSpeaker.shared.prepare(WatchAskRecovery.spokenInstruction)
+        if announce {
+            WatchSpeaker.shared.speak(WatchAskRecovery.spokenInstruction)
+            WKInterfaceDevice.current().play(.failure)
         }
     }
 

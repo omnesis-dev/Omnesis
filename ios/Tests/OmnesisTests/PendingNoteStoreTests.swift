@@ -286,3 +286,47 @@ final class PendingNoteStoreTests: XCTestCase {
         XCTAssertTrue(retried.warrantsDeliveryWarning(now: now))
     }
 }
+
+extension PendingNoteStoreTests {
+    func testPairingOwnerIsCanonicalAndIndependentOfTokenAndRoutePath() throws {
+        let owner = try XCTUnwrap(try NotePairingOwner(
+            baseURL: XCTUnwrap(URL(string: "https://GATEWAY.example.test:443/path?route=local")),
+            deviceId: "device-a"
+        ))
+        XCTAssertEqual(owner, try NotePairingOwner(baseURL: XCTUnwrap(URL(string: "https://gateway.example.test")), deviceId: "device-a"))
+        XCTAssertNotEqual(
+            owner,
+            try NotePairingOwner(baseURL: XCTUnwrap(URL(string: "https://gateway.example.test")), deviceId: "device-b")
+        )
+        XCTAssertNotEqual(owner, try NotePairingOwner(baseURL: XCTUnwrap(URL(string: "https://other.example.test")), deviceId: "device-a"))
+        XCTAssertNil(try NotePairingOwner(baseURL: XCTUnwrap(URL(string: "https://secret@gateway.example.test")), deviceId: "device-a"))
+    }
+
+    func testOwnerSurvivesPersistenceAndDiagnosticUpdatesWhileLegacyStaysUnowned() async throws {
+        let store = PendingNoteStore(directory: directory)
+        let owner = try XCTUnwrap(try NotePairingOwner(
+            baseURL: XCTUnwrap(URL(string: "https://gateway.example.test")),
+            deviceId: "device-a"
+        ))
+        let owned = PendingNote(owner: owner, text: "Owned capture", surface: "ios-app")
+        let legacy = PendingNote(text: "Legacy capture", surface: "ios-app")
+        try await store.enqueue(owned)
+        try await store.enqueue(legacy)
+        try await store.recordFailedRedelivery(id: owned.id, failure: .init(kind: .pairingChanged))
+        let reloaded = await PendingNoteStore(directory: directory).list()
+        XCTAssertEqual(reloaded.first { $0.id == owned.id }?.owner, owner)
+        XCTAssertNil(reloaded.first { $0.id == legacy.id }?.owner)
+    }
+
+    func testInvalidatedDeliverySessionCannotAcknowledgeDurableNote() async throws {
+        let store = PendingNoteStore(directory: directory)
+        let note = PendingNote(text: "Keep locally", surface: "ios-app")
+        try await store.enqueue(note)
+        let session = NoteDeliverySession()
+        session.invalidate()
+        let removed = try await store.remove(id: note.id, deliverySession: session)
+        XCTAssertFalse(removed)
+        let remaining = await store.count()
+        XCTAssertEqual(remaining, 1)
+    }
+}

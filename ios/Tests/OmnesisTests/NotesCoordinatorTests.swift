@@ -188,6 +188,7 @@ final class NotesCoordinatorTests: XCTestCase {
         let store = PendingNoteStore(directory: directory)
         try await store.enqueue(
             PendingNote(
+                owner: NotePairingOwner(baseURL: base, deviceId: "dev_1"),
                 text: "queued in London",
                 capturedTimeZoneId: "Europe/London",
                 capturedUtcOffsetSeconds: 3600,
@@ -335,12 +336,17 @@ final class NotesCoordinatorTests: XCTestCase {
         XCTAssertEqual(outcome, .queued(.unreachable))
         XCTAssertEqual(coordinator.pending.count, 1)
         XCTAssertEqual(coordinator.pending.first?.deliveryDiagnostics?.attemptCount, 0)
-        XCTAssertEqual(coordinator.pending.first?.deliveryDiagnostics?.lastFailure.kind, .unpaired)
+        XCTAssertEqual(coordinator.pending.first?.deliveryDiagnostics?.lastFailure.kind, .ownerUnknown)
+        XCTAssertEqual(coordinator.warnedPending().count, 1)
     }
 
     func testSaveSuccessDrainsEarlierQueuedNotes() async throws {
         let store = PendingNoteStore(directory: directory)
-        try await store.enqueue(PendingNote(text: "queued earlier offline", surface: "ios-siri"))
+        try await store.enqueue(PendingNote(
+            owner: NotePairingOwner(baseURL: base, deviceId: "dev_1"),
+            text: "queued earlier offline",
+            surface: "ios-siri"
+        ))
 
         let session = MockSession()
         var postedTexts: [String] = []
@@ -372,7 +378,13 @@ extension NotesCoordinatorTests {
     func testDrainPostsOriginalCapturedAtAndIdempotencyKeyAndClearsQueue() async throws {
         let store = PendingNoteStore(directory: directory)
         let capturedAt = try XCTUnwrap(NotesTime.date(fromISO: "2026-03-08T22:15:00.000Z"))
-        let note = PendingNote(text: "spoken yesterday offline", capturedAt: capturedAt, surface: "ios-siri", taskId: "task_example")
+        let note = PendingNote(
+            owner: NotePairingOwner(baseURL: base, deviceId: "dev_1"),
+            text: "spoken yesterday offline",
+            capturedAt: capturedAt,
+            surface: "ios-siri",
+            taskId: "task_example"
+        )
         try await store.enqueue(note)
 
         let session = MockSession()
@@ -404,6 +416,7 @@ extension NotesCoordinatorTests {
         let t0 = Date(timeIntervalSince1970: 1_772_000_000)
         for index in 0 ..< 3 {
             try await store.enqueue(PendingNote(
+                owner: NotePairingOwner(baseURL: base, deviceId: "dev_1"),
                 id: PendingNote.makeId(now: t0.addingTimeInterval(Double(index))),
                 text: "note \(index)",
                 surface: "ios-app"
@@ -440,6 +453,7 @@ extension NotesCoordinatorTests {
         let t0 = Date(timeIntervalSince1970: 1_772_000_000)
         for index in 0 ..< 3 {
             try await store.enqueue(PendingNote(
+                owner: NotePairingOwner(baseURL: base, deviceId: "dev_1"),
                 id: PendingNote.makeId(now: t0.addingTimeInterval(Double(index))),
                 text: "note \(index)",
                 surface: "ios-app"
@@ -470,7 +484,7 @@ extension NotesCoordinatorTests {
 
     func testDrainWithoutClientIsANoOp() async throws {
         let store = PendingNoteStore(directory: directory)
-        try await store.enqueue(PendingNote(text: "waiting", surface: "ios-app"))
+        try await store.enqueue(PendingNote(owner: NotePairingOwner(baseURL: base, deviceId: "dev_1"), text: "waiting", surface: "ios-app"))
         let coordinator = NotesCoordinator(store: store)
 
         await coordinator.drainPending()
@@ -481,7 +495,7 @@ extension NotesCoordinatorTests {
 
     func testDeletePendingWaitsForInFlightDrainMutation() async throws {
         let store = PendingNoteStore(directory: directory)
-        let note = PendingNote(text: "Queued before retry", surface: "ios-app")
+        let note = PendingNote(owner: NotePairingOwner(baseURL: base, deviceId: "dev_1"), text: "Queued before retry", surface: "ios-app")
         try await store.enqueue(note)
         let blocker = RequestBlocker()
         let session = MockSession()
@@ -517,7 +531,11 @@ extension NotesCoordinatorTests {
 
     func testRefreshPendingWaitsForInFlightDrainMutation() async throws {
         let store = PendingNoteStore(directory: directory)
-        try await store.enqueue(PendingNote(text: "Queued before retry", surface: "ios-app"))
+        try await store.enqueue(PendingNote(
+            owner: NotePairingOwner(baseURL: base, deviceId: "dev_1"),
+            text: "Queued before retry",
+            surface: "ios-app"
+        ))
         let blocker = RequestBlocker()
         let session = MockSession()
         session.responder = { [weak self] req in
@@ -552,11 +570,13 @@ extension NotesCoordinatorTests {
         let now = Date(timeIntervalSince1970: 1_772_001_000)
         let store = PendingNoteStore(directory: directory)
         try await store.enqueue(PendingNote(
+            owner: NotePairingOwner(baseURL: base, deviceId: "dev_1"),
             text: "Newer queued note",
             capturedAt: now.addingTimeInterval(-30),
             surface: "ios-app"
         ))
         try await store.enqueue(PendingNote(
+            owner: NotePairingOwner(baseURL: base, deviceId: "dev_1"),
             text: "Older queued note",
             capturedAt: now.addingTimeInterval(-120),
             surface: "ios-app"
@@ -572,7 +592,11 @@ extension NotesCoordinatorTests {
 
     func testTeardownAndWipeQueueDropsPendingNotes() async throws {
         let store = PendingNoteStore(directory: directory)
-        try await store.enqueue(PendingNote(text: "gone on unpair", surface: "ios-app"))
+        try await store.enqueue(PendingNote(
+            owner: NotePairingOwner(baseURL: base, deviceId: "dev_1"),
+            text: "gone on unpair",
+            surface: "ios-app"
+        ))
         let coordinator = NotesCoordinator(store: store)
         coordinator.rebuild(baseURL: base, token: "omn_t", deviceId: "dev_1", session: MockSession())
 
@@ -585,5 +609,177 @@ extension NotesCoordinatorTests {
         XCTAssertEqual(count, 0)
         // The client is gone too: a post-teardown drain must not POST.
         await coordinator.drainPending()
+    }
+}
+
+extension NotesCoordinatorTests {
+    func testChangedPairingHoldsOriginalAndLegacyNotesWithoutNetwork() async throws {
+        let store = PendingNoteStore(directory: directory)
+        let owner = try XCTUnwrap(NotePairingOwner(baseURL: base, deviceId: "dev_1"))
+        let original = PendingNote(owner: owner, text: "Original gateway note", surface: "ios-app")
+        let legacy = PendingNote(text: "Legacy local note", surface: "ios-app")
+        try await store.enqueue(original)
+        try await store.enqueue(legacy)
+        let session = MockSession()
+        let coordinator = NotesCoordinator(store: store)
+        try coordinator.rebuild(
+            baseURL: XCTUnwrap(URL(string: "https://other.example.test")),
+            token: "different",
+            deviceId: "dev_2",
+            session: session
+        )
+        await coordinator.drainPending()
+        XCTAssertTrue(session.requests.isEmpty)
+        let notes = await store.list()
+        XCTAssertEqual(notes.count, 2)
+        XCTAssertEqual(notes.first { $0.id == original.id }?.owner, owner)
+        XCTAssertEqual(notes.first { $0.id == original.id }?.deliveryDiagnostics?.lastFailure.kind, .pairingChanged)
+        XCTAssertEqual(notes.first { $0.id == legacy.id }?.deliveryDiagnostics?.lastFailure.kind, .ownerUnknown)
+    }
+
+    func testTokenRotationAndProcessRestartPreserveOwnerAndDrain() async throws {
+        let owner = try XCTUnwrap(NotePairingOwner(baseURL: base, deviceId: "dev_1"))
+        let store = PendingNoteStore(directory: directory)
+        try await store.enqueue(PendingNote(owner: owner, text: "Queued before restart", surface: "ios-app"))
+        let session = MockSession()
+        session.responder = { [self] req in ok(entryJSON(id: "saved", text: "Queued before restart"), status: 201, url: req.url!) }
+        let coordinator = NotesCoordinator(store: PendingNoteStore(directory: directory))
+        coordinator.rebuild(baseURL: base, token: "rotated-token", deviceId: "dev_1", session: session)
+        await coordinator.drainPending()
+        XCTAssertEqual(session.requests.count, 1)
+        XCTAssertEqual(session.requests.first?.value(forHTTPHeaderField: "Authorization"), "Bearer rotated-token")
+        let remaining = await store.count()
+        XCTAssertEqual(remaining, 0)
+    }
+
+    func testInFlightOldGatewayAcknowledgementCannotDeleteQueuedAudioAfterRePair() async throws {
+        let owner = try XCTUnwrap(NotePairingOwner(baseURL: base, deviceId: "dev_1"))
+        let store = PendingNoteStore(directory: directory)
+        let file = directory.appendingPathComponent("capture.m4a")
+        try Data([1, 2, 3]).write(to: file)
+        let note = PendingNote(owner: owner, text: "Keep this recording", surface: "ios-app", voice: PendingNoteVoice(locale: "en_GB"))
+        try await store.enqueue(note, audio: file)
+        let blocker = RequestBlocker()
+        let oldSession = MockSession()
+        oldSession.responder = { [self] req in
+            await blocker.block()
+            return ok(entryJSON(id: "saved", text: "Keep this recording"), status: 201, url: req.url!)
+        }
+        let coordinator = makeCoordinator(session: oldSession)
+        let draining = Task { await coordinator.drainPending() }
+        await blocker.waitUntilStarted()
+        let newSession = MockSession()
+        try coordinator.rebuild(
+            baseURL: XCTUnwrap(URL(string: "https://other.example.test")),
+            token: "different",
+            deviceId: "dev_2",
+            session: newSession
+        )
+        await blocker.release()
+        await draining.value
+        let remaining = await store.list()
+        XCTAssertEqual(remaining.map(\.id), [note.id])
+        let retainedAudio = await store.audioFile(for: note.id)
+        XCTAssertNotNil(retainedAudio)
+        XCTAssertTrue(newSession.requests.isEmpty)
+        XCTAssertEqual(coordinator.historyRevision, 0)
+    }
+}
+
+extension NotesCoordinatorTests {
+    private struct WaitingLocation: NoteLocationProviding {
+        let blocker: RequestBlocker
+        func current(promptIfNeeded: Bool) async -> NoteLocation? {
+            await blocker.block()
+            return nil
+        }
+    }
+
+    func testPairingSwitchWhileResolvingLocationQueuesForOriginalOwnerWithoutPosting() async throws {
+        let store = PendingNoteStore(directory: directory)
+        let blocker = RequestBlocker()
+        let coordinator = NotesCoordinator(store: store, locationProvider: WaitingLocation(blocker: blocker))
+        let original = MockSession()
+        coordinator.rebuild(baseURL: base, token: "original", deviceId: "dev_1", session: original)
+        let saving = Task { await coordinator.save(text: "Captured before pairing changed", surface: .app) }
+        await blocker.waitUntilStarted()
+        let replacement = MockSession()
+        try coordinator.rebuild(
+            baseURL: XCTUnwrap(URL(string: "https://other.example.test")),
+            token: "replacement",
+            deviceId: "dev_2",
+            session: replacement
+        )
+        await blocker.release()
+        let result = await saving.value
+        XCTAssertEqual(result, .queued(.unreachable))
+        XCTAssertTrue(original.requests.isEmpty)
+        XCTAssertTrue(replacement.requests.isEmpty)
+        let retained = await store.list()
+        XCTAssertEqual(retained.first?.owner, NotePairingOwner(baseURL: base, deviceId: "dev_1"))
+        await coordinator.drainPending()
+        XCTAssertTrue(replacement.requests.isEmpty)
+    }
+}
+
+extension NotesCoordinatorTests {
+    func testPhoneDraftStartedOnOnePairingIsNotSentAfterRePair() async throws {
+        let store = PendingNoteStore(directory: directory)
+        let coordinator = makeCoordinator(session: MockSession())
+        let capture = coordinator.beginCapture()
+        XCTAssertTrue(coordinator.isCurrent(capture))
+        let audio = directory.appendingPathComponent("started-on-original.m4a")
+        let bytes = Data([7, 8, 9])
+        try bytes.write(to: audio)
+        let replacement = MockSession()
+        try coordinator.rebuild(
+            baseURL: XCTUnwrap(URL(string: "https://other.example.test")),
+            token: "replacement",
+            deviceId: "dev_2",
+            session: replacement
+        )
+        XCTAssertFalse(coordinator.isCurrent(capture))
+        let result = await coordinator.save(
+            text: "Dictated before re-pair",
+            surface: .app,
+            audio: NoteAudio(file: audio, locale: "en_GB"),
+            captureContext: capture
+        )
+        XCTAssertEqual(result, .queued(.unreachable))
+        XCTAssertTrue(replacement.requests.isEmpty)
+        let notes = await store.list()
+        let note = try XCTUnwrap(notes.first)
+        XCTAssertEqual(note.owner, capture.owner)
+        let retained = await store.audioFile(for: note.id)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(retained)), bytes)
+        await coordinator.drainPending()
+        XCTAssertTrue(replacement.requests.isEmpty)
+    }
+
+    func testUnpairedPhoneDraftCannotBeAdoptedByPairingAtSave() async {
+        let store = PendingNoteStore(directory: directory)
+        let coordinator = NotesCoordinator(store: store)
+        let capture = coordinator.beginCapture()
+        XCTAssertNil(capture.owner)
+        let session = MockSession()
+        coordinator.rebuild(baseURL: base, token: "new-pairing", deviceId: "dev_1", session: session)
+        let result = await coordinator.save(text: "Draft without an owner", surface: .app, captureContext: capture)
+        XCTAssertEqual(result, .queued(.unreachable))
+        XCTAssertTrue(session.requests.isEmpty)
+        let notes = await store.list()
+        XCTAssertNil(notes.first?.owner)
+        XCTAssertEqual(notes.first?.deliveryDiagnostics?.lastFailure.kind, .ownerUnknown)
+    }
+
+    func testPhoneDraftUsesRefreshedTokenForSamePairing() async {
+        let coordinator = makeCoordinator(session: MockSession())
+        let capture = coordinator.beginCapture()
+        let session = MockSession()
+        session.responder = { [self] request in ok(entryJSON(id: "saved", text: "Same original pairing"), status: 201, url: request.url!) }
+        coordinator.rebuild(baseURL: base, token: "refreshed", deviceId: "dev_1", session: session)
+        XCTAssertTrue(coordinator.isCurrent(capture))
+        let result = await coordinator.save(text: "Same original pairing", surface: .app, captureContext: capture)
+        XCTAssertEqual(result, .saved)
+        XCTAssertEqual(session.requests.first?.value(forHTTPHeaderField: "Authorization"), "Bearer refreshed")
     }
 }
