@@ -171,6 +171,9 @@ class NotesRepository(
         require(normalizedText.length <= MAX_TEXT_LENGTH) {
             "Too long — notes are capped at $MAX_TEXT_LENGTH characters. Shorten it and try again."
         }
+        audio?.let {
+            requireNotNull(audioFiles) { "voice notes need an audio folder" }.retainForCapture(it)
+        }
         val capturedGateway = gateway()?.takeIf { it.isCurrent() }
         val captureOwner = when {
             audio != null && audio.ownerKey != ownerKey -> null
@@ -420,8 +423,8 @@ class NotesRepository(
     /**
      * Deletes dictation audio no queued note references, left behind by a process that
      * died mid-recording or mid-delivery. Runs with every drain — at each app start and
-     * foreground — and keeps every file this process's [VoiceNoteFiles] named, which may
-     * still be recording or on their way into the queue.
+     * foreground — while the shared audio owner protects new recordings and incoming
+     * captures before any suspension. File modification times do not establish custody.
      */
     private suspend fun sweepOrphanAudioUnlocked() {
         val files = audioFiles ?: return

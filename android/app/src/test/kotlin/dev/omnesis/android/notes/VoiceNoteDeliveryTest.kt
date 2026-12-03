@@ -64,11 +64,9 @@ class VoiceNoteDeliveryTest {
     )
 
     private fun recording(): VoiceNoteAudio =
-        VoiceNoteAudio(files.newRecording("wav").apply { writeText(AUDIO) }, "audio/wav", ownerKey = "test-owner")
-
-    /** Audio an earlier process left in the folder: its own [VoiceNoteFiles] named it. */
-    private fun leftByAnEarlierProcess(): File =
-        VoiceNoteFiles(folder).newRecording("wav").apply { writeText(AUDIO) }
+        VoiceNoteAudio(files.newRecording("wav").apply {
+            writeText(AUDIO)
+        }, "audio/wav", ownerKey = "test-owner")
 
     private fun accepted() = MockResponse().setResponseCode(202).setBody("""{"id":"n1","transcription":"pending"}""")
 
@@ -283,9 +281,10 @@ class VoiceNoteDeliveryTest {
 
     @Test
     fun held_capture_preserves_audio_without_draining_unrelated_files() = runTest {
+        val orphan = File(folder, "recording-prior.wav").apply { writeText(AUDIO) }
+        files = VoiceNoteFiles(folder)
         val repo = repo(paired = false)
         val audio = recording()
-        val orphan = leftByAnEarlierProcess()
 
         assertEquals(CaptureOutcome.Queued(QueueReason.PAIRING_CHANGED), repo.capture("", "android-app", audio))
 
@@ -297,13 +296,15 @@ class VoiceNoteDeliveryTest {
 
     @Test
     fun a_drain_deletes_only_earlier_audio_no_queued_note_needs() = runTest {
-        val repo = repo(paired = false)
-        repo.capture("", "android-app", recording())
-        val kept = store.readAll().single().audio!!.file
-        val orphan = leftByAnEarlierProcess()
+        val initial = repo(paired = false)
+        initial.capture("", "android-app", recording())
+        val kept = store.readAll().single().audio!!.file.apply { setLastModified(1_000) }
+        val orphan = File(folder, "recording-prior.wav").apply { writeText(AUDIO) }
+        files = VoiceNoteFiles(folder)
+        val restarted = repo(paired = false)
         val inProgress = recording().file
 
-        repo.drain()
+        restarted.drain()
 
         assertTrue(kept.exists())
         assertFalse(orphan.exists())

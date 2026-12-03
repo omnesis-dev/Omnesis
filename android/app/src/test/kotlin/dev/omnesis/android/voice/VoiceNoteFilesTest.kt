@@ -46,25 +46,43 @@ class VoiceNoteFilesTest {
     }
 
     @Test
-    fun the_sweep_keeps_referenced_files_and_every_file_this_process_named() {
-        val earlierProcess = VoiceNoteFiles(dir)
-        val referenced = earlierProcess.newRecording("wav").apply { writeText("a") }
-        val orphan = earlierProcess.newRecording("wav").apply { writeText("b") }
-        // Timestamps are no guide: these read as older than everything else in the folder.
-        val recording = files.newRecording("wav").apply { writeText("c"); setLastModified(1_000) }
-        val adopted = files.adopt(
-            VoiceNoteAudio(files.newRecording("wav").apply { writeText("d") }, "audio/wav"), "note-id-2",
-        ).file.apply { setLastModified(1_000) }
-        val notYetWritten = files.newRecording("wav")
-
-        files.sweepOrphans(setOf(referenced.absolutePath))
-        notYetWritten.writeText("e")
-        files.sweepOrphans(setOf(referenced.absolutePath))
-
+    fun the_sweep_only_removes_unreferenced_files_present_at_startup() {
+        val referenced = File(dir, "note-referenced.wav").apply { writeText("a"); setLastModified(1_000) }
+        val orphan = File(dir, "recording-abandoned.wav").apply {
+            writeText("b")
+            assertTrue(setLastModified(System.currentTimeMillis() + 86_400_000))
+        }
+        val restarted = VoiceNoteFiles(dir)
+        val current = restarted.newRecording("wav").apply { writeText("c"); setLastModified(1_000) }
+        restarted.sweepOrphans(setOf(referenced.absolutePath))
         assertTrue(referenced.exists())
         assertFalse(orphan.exists())
-        assertTrue(recording.exists())
-        assertTrue(adopted.exists())
-        assertTrue(notYetWritten.exists())
+        assertEquals("c", current.readText())
+    }
+
+    @Test
+    fun claimed_incoming_audio_stays_with_its_caller_before_adoption() {
+        val original = File(dir, "recording-incoming.wav").apply { writeText("original"); setLastModified(1_000) }
+        val restarted = VoiceNoteFiles(dir)
+        restarted.retainForCapture(VoiceNoteAudio(original, "audio/wav", "owner-a"))
+        restarted.sweepOrphans(emptySet())
+        restarted.sweepOrphans(emptySet())
+        assertEquals("original", original.readText())
+    }
+
+    @Test
+    fun named_and_adopted_audio_survive_before_their_queue_row_exists() {
+        val notYetWritten = files.newRecording("wav")
+        files.sweepOrphans(emptySet())
+        notYetWritten.writeText("new recording")
+        val adopted = files.adopt(
+            VoiceNoteAudio(files.newRecording("wav").apply { writeText("adopted audio") }, "audio/wav", "owner-a"),
+            "unqueued-note",
+        )
+        assertTrue(adopted.file.setLastModified(1_000))
+        files.sweepOrphans(emptySet())
+        assertEquals("new recording", notYetWritten.readText())
+        assertEquals("adopted audio", adopted.file.readText())
+        assertEquals("owner-a", adopted.ownerKey)
     }
 }

@@ -2,4 +2,4 @@
 "omnesis": patch
 ---
 
-Android no longer deletes a voice recording made in the running app when it clears leftover audio before saving a note. The cleanup used to judge recordings by file timestamps, so a recording whose timestamp read earlier than the app's start, for example after the phone's clock stepped back, could be removed before its note was saved and the dictation lost.
+Prevent Android queued-note cleanup from removing audio that is being captured or saved, even when filesystem timestamps appear older than the app's clock. An interrupted sync of older notes leaves the incoming recording intact.

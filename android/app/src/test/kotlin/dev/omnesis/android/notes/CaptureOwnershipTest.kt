@@ -8,6 +8,7 @@ import dev.omnesis.android.transport.client.NotesClient
 import dev.omnesis.android.transport.http.GatewayHttp
 import java.io.File
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -16,6 +17,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -111,6 +113,55 @@ class CaptureOwnershipTest {
         assertTrue(store.readAll().isEmpty())
         assertFalse(queued.audio!!.file.exists())
         assertTrue(a.takeRequest(5, TimeUnit.SECONDS)!!.body.readUtf8().contains(queued.noteId))
+    }
+
+    @Test fun incomingAudioWithAnOlderFilesystemTimestampSurvivesThePreCaptureDrain() = runTest {
+        val original = audio()
+        assertTrue(original.file.setLastModified(1_000))
+        a.enqueue(MockResponse().setResponseCode(503))
+
+        assertEquals(CaptureOutcome.Queued(QueueReason.UNREACHABLE), repo().capture("", "android-app", original))
+
+        val retained = store.readAll().single()
+        assertEquals("gateway-a", retained.ownerKey)
+        assertEquals("RIFF-invented-audio", retained.audio!!.file.readText())
+        assertEquals("/notes/voice", a.takeRequest(5, TimeUnit.SECONDS)!!.path)
+    }
+
+    @Test fun incomingAudioIsClaimedBeforeBacklogAndRemainsWithItsCallerOnCancellation() = runTest {
+        val original = audio()
+        assertTrue(original.file.setLastModified(1_000))
+        // Simulate audio already present when the shared file owner starts.
+        files = VoiceNoteFiles(original.file.parentFile!!)
+        store.insert("backlog", "Older invented note", "2030-01-02T08:00:00Z", "android-app", ownerKey = "gateway-a")
+        val release = CountDownLatch(1)
+        a.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                check(release.await(10, TimeUnit.SECONDS)) { "backlog response was not released" }
+                return response()
+            }
+        }
+        val repository = repo()
+        val capture = async(Dispatchers.IO) { repository.capture("", "android-app", original) }
+        try {
+            withContext(Dispatchers.IO) { assertNotNull(a.takeRequest(5, TimeUnit.SECONDS)) }
+            // Another repository user shares the DI-owned audio directory, but
+            // has no gateway and must not sweep this not-yet-adopted input.
+            NotesRepository(store, gateway = { null }, audioFiles = files).drain()
+            assertEquals("RIFF-invented-audio", original.file.readText())
+            capture.cancel()
+            release.countDown()
+            capture.join()
+            assertTrue(capture.isCancelled)
+            assertEquals("RIFF-invented-audio", original.file.readText())
+            assertEquals(listOf("backlog"), store.readAll().map { it.noteId })
+            assertEquals(1, a.requestCount)
+            assertEquals(0, b.requestCount)
+        } finally {
+            release.countDown()
+            capture.cancel()
+            capture.join()
+        }
     }
 
     @Test fun switchingWhileTextFallbackIsAwaitingAckRetainsTheOriginalAudio() = runTest {
