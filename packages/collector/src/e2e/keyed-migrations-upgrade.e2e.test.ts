@@ -134,7 +134,8 @@ describe.each(["1", "0"])("Keyed migration upgrades (search workers: %s)", (sear
       .split(/\W+/)
       .find((word) => word.length >= 4)!;
     expect(probeWord).toBeTruthy();
-    // See #1496 — sync completes before indexing; capture a fully indexed baseline.
+    // Sync returns before the indexer has caught up, so wait for every document to be
+    // indexed before recording the baseline the restarts are compared against.
     await vi.waitFor(
       async () => {
         const stats = await harness.gatewayJson<{
