@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { login } from "../api.js";
 import { accountAuthorizationUrl } from "../lib/cloud-relay-api.js";
 import { cloudPairingConfig } from "../lib/cloud-pairing-api.js";
@@ -107,7 +107,8 @@ export function CloudPairingLogin({ onReady } = {}) {
     attempt.current.controller.abort();
     attempt.current = { controller: new AbortController(), polling: false };
   }
-  useEffect(() => {
+  // Sign-in authority ends during unmount, before a queued response can continue.
+  useLayoutEffect(() => {
     let active = true;
     cloudPairingConfig()
       .then(async (value) => {

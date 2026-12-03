@@ -55,6 +55,7 @@ class AssistantActionViewModel @Inject constructor(
     val state = _state.asStateFlow()
 
     private var request: AssistantActionRequest? = null
+    private var captureOwnerKey: String? = null
     private var finalTranscript = ""
     private var deliveredInThisProcess = false
     private var requestGeneration = 0L
@@ -102,6 +103,7 @@ class AssistantActionViewModel @Inject constructor(
             return
         }
         request = parsed
+        captureOwnerKey = notes.currentOwnerKey()
         deliveredInThisProcess = true
         savedState[KEY_HANDLED] = true
         parsed.text?.let {
@@ -133,6 +135,10 @@ class AssistantActionViewModel @Inject constructor(
     fun startListening() {
         val listening = _state.value as? AssistantActionUiState.Listening ?: return
         if (request == null) return
+        if (listening.kind == AssistantActionKind.CAPTURE && captureOwnerKey != notes.currentOwnerKey()) {
+            finish("Pairing changed", "Start a new capture for the current pairing.", successful = false)
+            return
+        }
         if (speechWarmUp.isActive) {
             _preparing.value = true
             if (deferredListening?.isActive == true) return
@@ -205,6 +211,7 @@ class AssistantActionViewModel @Inject constructor(
         cancelRecognition()
         _state.value = AssistantActionUiState.Working(kind, text)
         val generation = requestGeneration
+        val owner = captureOwnerKey
         viewModelScope.launch {
             when (kind) {
                 AssistantActionKind.ASK -> {
@@ -217,7 +224,7 @@ class AssistantActionViewModel @Inject constructor(
                     )
                 }
                 AssistantActionKind.CAPTURE -> runCatching {
-                    notes.capture(text, CaptureSurface.ASSISTANT, audio)
+                    notes.capture(text, CaptureSurface.ASSISTANT, audio, ownerKey = owner)
                 }.fold(
                     onSuccess = { outcome ->
                         val message = when (outcome) {
@@ -429,8 +436,10 @@ private fun joinSpeech(committed: String, partial: String): String =
     listOf(committed.trim(), partial.trim()).filter(String::isNotEmpty).joinToString(" ")
 
 internal fun queuedCaptureMessage(reason: QueueReason): String = when (reason) {
-    QueueReason.UNPAIRED -> "Saved on this phone. Pair Omnesis with your gateway to sync it."
-    QueueReason.FEATURE_OFF -> "Saved on this phone. Update your gateway to sync it."
+    QueueReason.UNPAIRED -> "Saved on this phone without a gateway owner. Open unsent notes to recover or discard this local copy."
+    QueueReason.PAIRING_CHANGED -> "Saved on this phone for its original pairing. Open unsent notes to recover it or restore that pairing."
+    QueueReason.RECOVERY_ONLY -> "Saved on this phone for recovery. Open unsent notes to copy text, save audio, or discard it."
+    QueueReason.FEATURE_OFF -> "Saved on this phone. Enable the feature or update your gateway to sync it."
     QueueReason.UNREACHABLE -> "Saved on this phone. It will sync when the gateway is reachable."
-    QueueReason.UNAUTHORIZED -> "Saved on this phone. Pair Omnesis again to sync it."
+    QueueReason.UNAUTHORIZED -> "Saved on this phone. Restore its original gateway and device pairing to sync it."
 }

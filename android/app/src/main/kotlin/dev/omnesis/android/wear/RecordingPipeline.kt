@@ -61,7 +61,7 @@ class RecordingPipeline(
     private class Refused : Exception()
 
     /** An answer offered to the watch that it has not said it showed, by the watch's ref. */
-    private data class OfferedAnswer(val conversationId: String, val messageId: String)
+    private data class OfferedAnswer(val conversationId: String, val messageId: String, val ownerKey: String)
 
     private val offered = LinkedHashMap<String, OfferedAnswer>()
 
@@ -78,7 +78,7 @@ class RecordingPipeline(
             attempt { gateway.deleteItem(item.path, item.sourceNodeId) }
             return
         }
-        if (inbox.wasCompleted(key)) {
+        if (inbox.hasCustodyReceipt(key)) {
             confirm(item.sourceNodeId, metadata.ref)
             attempt { gateway.deleteItem(item.path, item.sourceNodeId) }
             return
@@ -90,7 +90,7 @@ class RecordingPipeline(
             // The watch keeps its copy and offers it again.
             RecordingInbox.Admission.Failed -> Unit
             // An earlier delivery of the same item is being processed; the phone owns the audio.
-            RecordingInbox.Admission.Busy -> confirm(item.sourceNodeId, metadata.ref)
+            RecordingInbox.Admission.Busy -> if (inbox.hasDurableRecording(key)) confirm(item.sourceNodeId, metadata.ref)
             // An earlier delivery was processed and kept for retry; this copy has nothing to add.
             RecordingInbox.Admission.Kept -> {
                 confirm(item.sourceNodeId, metadata.ref)
@@ -126,35 +126,48 @@ class RecordingPipeline(
     suspend fun onDisplayed(receipt: DisplayedReceipt) {
         val ref = receipt.ref ?: return
         val answer = synchronized(offered) { offered.remove(ref) } ?: return
-        if (receipt.displayed) attempt { backend.markSeen(answer.conversationId, answer.messageId) }
+        if (receipt.displayed) attempt { backend.forOwner(answer.ownerKey)?.markSeen(answer.conversationId, answer.messageId) }
     }
 
     private suspend fun process(item: RecordingInbox.Item) {
         val recording = item.state.metadata.toRecording()
-        if (recording == null || inbox.wasCompleted(item.key)) {
+        if (recording == null || inbox.hasCustodyReceipt(item.key)) {
             inbox.discard(item)
             return
         }
+        if (inbox.wasCompleted(item.key)) {
+            // A historical receipt may mean an expired/refused capture or
+            // an ambiguous ASK. Retain its original; never replay the ask.
+            holdForRecovery(item, recording)
+            return
+        }
+        val authority = backend.forOwner(recording.ownerKey)
+        val ownerAsker = asker.forOwner(recording.ownerKey)
+        if (authority == null || ownerAsker == null) {
+            holdForRecovery(item, recording)
+            return
+        }
         if (RecordingInboxPolicy.recordingIsExpired(recording.captureTime.capturedAt, now())) {
-            finish(item, RelayNotice.captureExpired)
+            holdForRecovery(item, recording)
             return
         }
         // The process ended between handing the question to the gateway and hearing how
         // that went. Asking again could ask twice.
         if (item.state.askStarted) {
-            finish(item, RelayNotice.askInterrupted)
+            holdForRecovery(item, recording)
             return
         }
         // Counts the runs that started and never came back: only a process that died mid-run leaves
         // the count raised, and a recording that keeps doing that is given up.
         val unfinished = item.state.attempts
         if (unfinished >= RecordingInboxPolicy.MAX_ATTEMPTS) {
-            finish(item, if (recording.route == null) RelayNotice.voiceNoteFailed else RelayNotice.captureAbandoned)
+            holdForRecovery(item, recording)
             return
         }
         try {
             update(item) { it.copy(attempts = unfinished + 1) }
-            carryOut(item, recording)
+            carryOut(item, recording, authority, ownerAsker)
+            requireCurrent(authority)
             inbox.complete(item.key)
             inbox.discard(item)
         } catch (cancelled: CancellationException) {
@@ -163,7 +176,7 @@ class RecordingPipeline(
             inbox.release(item)
             throw cancelled
         } catch (_: Refused) {
-            finish(item, RelayNotice.voiceNoteFailed)
+            holdForRecovery(item, recording)
         } catch (_: Exception) {
             val tell = !item.state.failureNotified
             item.state = item.state.copy(attempts = unfinished, failureNotified = true)
@@ -178,22 +191,27 @@ class RecordingPipeline(
         }
     }
 
-    private suspend fun carryOut(item: RecordingInbox.Item, recording: VoiceRecording) {
+    private suspend fun carryOut(item: RecordingInbox.Item, recording: VoiceRecording, authority: CaptureBackend, ownerAsker: WatchAsker) {
+        requireCurrent(authority)
         val audio = inbox.audioFile(item.key)
-        val status = backend.status()
+        val status = authority.status()
+        requireCurrent(authority)
         val requested = recording.route
         val tell = requested == null || requested == CaptureRoute.NOTE
         if (tell && status.gatewayDictation) {
             if (requested != null) resolved(item, recording, CaptureRoute.NOTE)
+            requireCurrent(authority)
             save("", item, recording, withAudio = true)
+            requireCurrent(authority)
             return
         }
         val text = item.state.transcript ?: run {
             val heard = if (status.gatewayDictation) {
-                backend.transcribe(audio, recording.locale)
+                authority.transcribe(audio, recording.locale)
             } else {
                 transcriber.transcribe(audio, recording.locale)
             }
+            requireCurrent(authority)
             val transcript = heard?.trim().orEmpty().ifEmpty { throw Retryable("no transcript") }
             update(item) { it.copy(transcript = transcript) }
             transcript
@@ -202,19 +220,24 @@ class RecordingPipeline(
             val decided = when (requested) {
                 null, CaptureRoute.NOTE -> CaptureRoute.NOTE
                 CaptureRoute.ASK -> CaptureRoute.ASK
-                CaptureRoute.AUTOMATIC -> backend.classify(text).also {
+                CaptureRoute.AUTOMATIC -> authority.classify(text).also {
+                    requireCurrent(authority)
                     if (it == CaptureRoute.AUTOMATIC) throw Retryable("no route")
                 }
             }
             update(item) { it.copy(route = decided) }
             decided
         }
+        requireCurrent(authority)
         if (requested != null) resolved(item, recording, route)
+        requireCurrent(authority)
         if (route == CaptureRoute.NOTE) {
             save(text, item, recording, withAudio = false)
+            requireCurrent(authority)
         } else {
             update(item) { it.copy(askStarted = true) }
-            answer(text, item, recording, status)
+            answer(text, item, recording, status, authority, ownerAsker)
+            requireCurrent(authority)
         }
     }
 
@@ -225,6 +248,7 @@ class RecordingPipeline(
             item.key,
             audio = inbox.audioFile(item.key).takeIf { withAudio },
             locale = recording.locale.takeIf { withAudio },
+            ownerKey = recording.ownerKey,
         )
         when (outcome) {
             NoteOutcome.SAVED, NoteOutcome.QUEUED_ON_PHONE -> Unit
@@ -238,26 +262,30 @@ class RecordingPipeline(
         item: RecordingInbox.Item,
         recording: VoiceRecording,
         status: CaptureGatewayStatus,
+        authority: CaptureBackend,
+        ownerAsker: WatchAsker,
     ) {
+        requireCurrent(authority)
         val node = watchNode(item)
         val run = if (status.completionNotifications) {
             AskProgressReporter.reporting(gateway, node, recording.ref) { report ->
-                asker.capture(question, recording.conversationId, report)
+                ownerAsker.capture(question, recording.conversationId, report)
             }
         } else {
             // A gateway that leaves the announcement to the phone: any outcome the watch
             // does not show is the phone's to notify, and no message is marked seen.
-            asker.handOff(question, recording.conversationId).copy(messageId = null, notifyLocally = true)
+            ownerAsker.handOff(question, recording.conversationId).copy(messageId = null, notifyLocally = true)
         }
+        requireCurrent(authority)
         val answer = CaptureAnswer.of(run.outcome, recording.ref, run.conversationId, run.messageId)
         val seen = run.conversationId?.let { conversation ->
-            run.messageId?.takeIf { run.outcome is AskOutcome.Answered }?.let { OfferedAnswer(conversation, it) }
+            run.messageId?.takeIf { run.outcome is AskOutcome.Answered }?.let { OfferedAnswer(conversation, it, recording.ownerKey!!) }
         }
         if (seen != null) remember(recording.ref, seen)
         val displayed = node != null && offer(node, answer)
         if (displayed && seen != null) {
             synchronized(offered) { offered.remove(recording.ref) }
-            attempt { backend.markSeen(seen.conversationId, seen.messageId) }
+            attempt { requireCurrent(authority); authority.markSeen(seen.conversationId, seen.messageId) }
         }
         if (!displayed && run.notifyLocally) {
             RelayNotice.queuedAsk(run.outcome, run.conversationId)?.let(notifier::post)
@@ -290,14 +318,29 @@ class RecordingPipeline(
 
     private suspend fun confirm(nodeId: String?, ref: String) {
         val node = nodeId ?: attempt { gateway.watchNodes() }?.firstOrNull()?.id ?: return
-        attempt { gateway.sendMessage(node, WearDataLayer.RECORDING_RECEIVED_PATH, RecordingReceipt(ref)) }
+        attempt { gateway.sendMessage(node, WearDataLayer.RECORDING_RECEIVED_PATH, RecordingReceipt(ref, dev.omnesis.android.wearprotocol.CAPTURE_OWNERSHIP_VERSION)) }
     }
 
-    /** Ends a recording that will not be processed, telling the person why. */
-    private fun finish(item: RecordingInbox.Item, notice: RelayNotice) {
-        notifier.post(notice)
-        inbox.complete(item.key)
-        inbox.discard(item)
+    /** Keeps audio in the visible local recovery queue, never adopting another gateway. */
+    private suspend fun holdForRecovery(item: RecordingInbox.Item, recording: VoiceRecording) {
+        val outcome = attempt {
+            notes.save(item.state.transcript.orEmpty(), recording.captureTime, item.key,
+                audio = inbox.audioFile(item.key), locale = recording.locale,
+                ownerKey = recording.ownerKey, holdForRecovery = true)
+        }
+        if (outcome == NoteOutcome.SAVED || outcome == NoteOutcome.QUEUED_ON_PHONE) {
+            inbox.complete(item.key)
+            inbox.discard(item)
+            notifier.post(RelayNotice.captureHeld)
+        } else {
+            inbox.release(item)
+            retry.retryLater()
+            notifier.post(RelayNotice.captureDelayed)
+        }
+    }
+
+    private fun requireCurrent(authority: CaptureBackend) {
+        if (!authority.isCurrent()) throw Retryable("pairing changed")
     }
 
     /** Applies [change] to an owned item and persists it; a step that cannot record its progress does not go on. */

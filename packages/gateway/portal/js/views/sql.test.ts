@@ -21,7 +21,7 @@ vi.mock("../api.js", () => ({
   querySqlite: vi.fn(), queryDuckdb: vi.fn(),
 }));
 let host: HTMLElement;
-afterEach(() => { render(null, host); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+afterEach(async () => { await act(() => render(null, host)); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 test("schema expansion and insertion are separate named buttons and retain the editor selection", async () => {
   const dom = parseHTML("<html><body><div id='test'></div></body></html>");

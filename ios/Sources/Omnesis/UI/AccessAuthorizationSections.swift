@@ -94,6 +94,74 @@ struct AccessAnswerReleaseSection: View {
     }
 }
 
+/// Whether Answer's connections may keep watches: ask Omnesis to tell them
+/// when something happens. Turning it on lets the privacy policy decide each
+/// watch, and the choice beneath it can instead bring every watch to the
+/// owner; turning it off removes the option. Watches need Answer over every
+/// source, so the toggle is disabled, with the reason, while Answer is
+/// narrower and watches are off; with watches on, a narrower Answer shows the
+/// refusal.
+struct AccessAnswerWatchesSection: View {
+    @Binding var form: AccessAuthorizationFormState
+    let everySource: Bool
+    let error: String?
+
+    var body: some View {
+        let blocked = !everySource && !form.keepsWatches
+        Section("Watches") {
+            Toggle(isOn: Binding(
+                get: { form.keepsWatches },
+                set: { form.setKeepsWatches($0) }
+            )) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Let agents keep watches").fontWeight(.semibold)
+                    Text(blocked ? accessWatchesBlockedDetail : accessWatchesDetail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .disabled(blocked)
+            .accessibilityIdentifier("access-answer-watches")
+            if form.keepsWatches {
+                ForEach(accessWatchApprovalOptions, id: \.value) { option in
+                    approvalChoice(option)
+                }
+            }
+            if let error {
+                Text(error)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.danger)
+            }
+        }
+        .listRowBackground(Theme.bgSecondary)
+    }
+
+    /// One way of approving each watch, drawn like Answer's privacy choice
+    /// so the two radio groups on this step read alike.
+    private func approvalChoice(_ option: AccessWatchApprovalOption) -> some View {
+        let selected = form.watches == option.value
+        return Button {
+            form.watches = option.value
+        } label: {
+            HStack(alignment: .top, spacing: Theme.Spacing.sm) {
+                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(Theme.accent)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(option.title)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Theme.textPrimary)
+                    Text(option.detail)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("access-answer-watches-\(option.value.rawValue)")
+    }
+}
+
 /// The final review of what approval connects: the connection, the access
 /// level it uses, and the permissions that come with it.
 struct AccessAuthorizationReviewSection: View {
@@ -128,6 +196,11 @@ struct AccessAuthorizationReviewSection: View {
                     .foregroundStyle(
                         form.answerRelease == .unreviewed ? Theme.warning : Theme.textPrimary
                     )
+                if let watches = accessWatchesReviewSummary(form.watches) {
+                    Text(watches)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.textSecondary)
+                }
             }
             if form.notesEnabled {
                 LabeledContent("Notes", value: "Save notes; the agent’s name is recorded")

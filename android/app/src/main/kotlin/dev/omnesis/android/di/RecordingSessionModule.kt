@@ -11,6 +11,7 @@ import dev.omnesis.android.feature.recording.OutboxChunk
 import dev.omnesis.android.feature.recording.OutboxSession
 import dev.omnesis.android.feature.recording.RecordingSessionProvider
 import dev.omnesis.android.feature.recording.RecordingsGateway
+import dev.omnesis.android.feature.recording.recordingOwnerKey
 import dev.omnesis.android.feature.recording.ui.RecordingAvailability
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.transport.client.GatewayClient
@@ -37,7 +38,10 @@ class ClientRecordingsGateway(
     private val gateway: GatewayClient,
     private val search: SearchClient,
     private val deviceId: String?,
+    override val ownerKey: String?,
+    private val currentSession: () -> Boolean,
 ) : RecordingsGateway {
+    override fun isCurrent(): Boolean = currentSession()
     override suspend fun accepting(): Boolean = gateway.status().let { it.experimental && it.recordings }
 
     override suspend fun start(session: OutboxSession) {
@@ -103,7 +107,11 @@ object RecordingSessionModule {
     @Provides
     fun provideRecordingSessionProvider(sessionManager: SessionManager): RecordingSessionProvider =
         RecordingSessionProvider {
-            sessionManager.session?.let { ClientRecordingsGateway(it.recordings, it.gateway, it.search, it.pairing.deviceId) }
+            sessionManager.session?.let { session ->
+                ClientRecordingsGateway(session.recordings, session.gateway, session.search, session.pairing.deviceId,
+                    recordingOwnerKey(session.pairing.url, session.pairing.deviceId),
+                    currentSession = { sessionManager.session === session && sessionManager.current() != null })
+            }
         }
 
     @Provides

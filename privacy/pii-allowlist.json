@@ -1789,6 +1789,11 @@
       "value": "14155550177@s.whatsapp.net",
       "paths": ["packages/providers/whatsapp/src/contact-names-rerender.test.ts"],
       "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "user@api.anthropic.com",
+      "paths": ["packages/gateway/src/mcp/events/watch-hook.test.ts"],
+      "reason": "URL userinfo the Claude task address check must refuse; not a mailbox"
     }
   ],
   "phones": [
@@ -2085,7 +2090,8 @@
         "packages/gateway/portal/js/views/models-decision.test.ts",
         "packages/gateway/src/http/client-ip.test.ts",
         "packages/gateway/src/http/services/PairingQrService.test.ts",
-        "packages/gateway/src/inference/registry.test.ts"
+        "packages/gateway/src/inference/registry.test.ts",
+        "packages/gateway/src/mcp/events/webhook-transport.test.ts"
       ],
       "reason": "invented private-address fixture for the RFC 1918 10/8 range"
     },
@@ -4111,6 +4117,7 @@
       "value": "Studio Northstar",
       "paths": [
         "evals/universes/sacha-bellamy/_build/media_test.py",
+        "packages/collector/src/e2e/mcp-watch-events.e2e.test.ts",
         "packages/providers/notion/src/broker.test.ts"
       ],
       "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
@@ -6483,6 +6490,8 @@
       "paths": [
         "packages/collector/src/e2e/brain-adjudication.e2e.test.ts",
         "packages/collector/src/e2e/brain-annotations.e2e.test.ts",
+        "packages/collector/src/e2e/brain-decision-gate.e2e.test.ts",
+        "packages/collector/src/e2e/brain-decision-replay.e2e.test.ts",
         "packages/collector/src/e2e/brain-engine.e2e.test.ts",
         "packages/collector/src/e2e/brain-loops.e2e.test.ts",
         "packages/collector/src/e2e/brain-observability.e2e.test.ts",
@@ -6490,8 +6499,7 @@
         "packages/collector/src/e2e/brain-smoke.e2e.test.ts",
         "packages/collector/src/e2e/brain-time-index.e2e.test.ts",
         "packages/collector/src/e2e/brain-verification.e2e.test.ts",
-        "packages/collector/src/e2e/brain-decision-gate.e2e.test.ts",
-        "packages/collector/src/e2e/brain-decision-replay.e2e.test.ts"
+        "packages/collector/src/e2e/mcp-watch-events.e2e.test.ts"
       ],
       "reason": "product name — the brain end-to-end test kit, not a person"
     },
@@ -7935,15 +7943,20 @@
     {
       "value": "Halden Press",
       "paths": [
-        "packages/collector/src/e2e/fixtures/citation-link-review/delivery-review.jsonl",
         "evals/universes/default/agent-demos/privacy-delivery-window-review.jsonl",
         "evals/universes/default/agent-demos/privacy-delivery-window.jsonl",
         "evals/universes/default/agent-demos/privacy-requests.json",
         "packages/collector/src/e2e/agent-integration-connect.e2e.test.ts",
         "packages/collector/src/e2e/agent-integration-graduated.e2e.test.ts",
+        "packages/collector/src/e2e/fixtures/citation-link-review/delivery-review.jsonl",
         "packages/collector/src/e2e/mcp-answer.e2e.test.ts",
         "packages/collector/src/e2e/mcp-host-identity.e2e.test.ts",
-        "packages/collector/src/e2e/restart-durability.e2e.test.ts"
+        "packages/collector/src/e2e/mcp-watch-events.e2e.test.ts",
+        "packages/collector/src/e2e/restart-durability.e2e.test.ts",
+        "packages/collector/src/e2e/watch-agent-host.e2e.test.ts",
+        "packages/collector/src/e2e/watch-connection-delivery.e2e.test.ts",
+        "packages/collector/src/e2e/watch-hooks.e2e.test.ts",
+        "packages/collector/src/e2e/watch-instructions.e2e.test.ts"
       ],
       "reason": "reviewed: invented organisation in the synthetic privacy fixtures"
     },
@@ -10394,12 +10407,13 @@
     {
       "value": "Ridgeway Logistics",
       "paths": [
-        "packages/collector/src/e2e/fixtures/citation-link-review/delivery-review.jsonl",
         "evals/universes/default/agent-demos/privacy-delivery-window-review.jsonl",
         "evals/universes/default/agent-demos/privacy-delivery-window.jsonl",
         "packages/collector/src/e2e/agent-integration-connect.e2e.test.ts",
         "packages/collector/src/e2e/agent-integration-graduated.e2e.test.ts",
-        "packages/collector/src/e2e/mcp-answer.e2e.test.ts"
+        "packages/collector/src/e2e/fixtures/citation-link-review/delivery-review.jsonl",
+        "packages/collector/src/e2e/mcp-answer.e2e.test.ts",
+        "packages/collector/src/e2e/mcp-watch-events.e2e.test.ts"
       ],
       "reason": "reviewed: invented organisation in the synthetic privacy fixtures"
     },
@@ -11509,12 +11523,13 @@
     {
       "value": "The Halden Press",
       "paths": [
-        "packages/collector/src/e2e/fixtures/citation-link-review/delivery-review.jsonl",
         "evals/universes/default/agent-demos/privacy-delivery-window-review.jsonl",
         "evals/universes/default/agent-demos/privacy-delivery-window.jsonl",
         "packages/collector/src/e2e/agent-integration-connect.e2e.test.ts",
         "packages/collector/src/e2e/agent-integration-graduated.e2e.test.ts",
-        "packages/collector/src/e2e/mcp-answer.e2e.test.ts"
+        "packages/collector/src/e2e/fixtures/citation-link-review/delivery-review.jsonl",
+        "packages/collector/src/e2e/mcp-answer.e2e.test.ts",
+        "packages/collector/src/e2e/mcp-watch-events.e2e.test.ts"
       ],
       "reason": "reviewed: invented organisation in the synthetic privacy fixtures"
     },
@@ -11593,7 +11608,8 @@
       "value": "The Studio Northstar",
       "paths": [
         "evals/universes/japan-trip/agent-demos/japan-trip-spend.jsonl",
-        "packages/collector/src/e2e/brain-rhythm.e2e.test.ts"
+        "packages/collector/src/e2e/brain-rhythm.e2e.test.ts",
+        "packages/collector/src/e2e/mcp-watch-events.e2e.test.ts"
       ],
       "reason": "reviewed existing fixture"
     },
@@ -12175,7 +12191,8 @@
       "value": "Your Studio Northstar",
       "paths": [
         "evals/universes/loops-test-life/decision-cassettes/worth-gate.jsonl",
-        "packages/collector/src/e2e/brain-bench/worth-gate-mail.ts"
+        "packages/collector/src/e2e/brain-bench/worth-gate-mail.ts",
+        "packages/collector/src/e2e/mcp-watch-events.e2e.test.ts"
       ],
       "reason": "invented worth-gate fixture"
     },
@@ -13216,6 +13233,44 @@
       "value": "Jamie Lopez",
       "paths": ["packages/gateway/src/recordings/service.test.ts"],
       "reason": "Invented cast for recording participant tests; no personal-corpus provenance."
+    },
+    {
+      "value": "Standard Webhooks",
+      "paths": [
+        "packages/collector/src/e2e/mcp-watch-events.e2e.test.ts",
+        "packages/gateway/src/mcp/events/webhook-transport.test.ts"
+      ],
+      "reason": "title-case prose or a protocol, product or invented fixture name in a test; not corpus data"
+    },
+    {
+      "value": "Raw Events",
+      "paths": ["packages/collector/src/e2e/mcp-watch-events.e2e.test.ts"],
+      "reason": "title-case prose or a protocol, product or invented fixture name in a test; not corpus data"
+    },
+    {
+      "value": "The Answer",
+      "paths": ["packages/collector/src/e2e/mcp-watch-events.e2e.test.ts"],
+      "reason": "title-case prose or a protocol, product or invented fixture name in a test; not corpus data"
+    },
+    {
+      "value": "Missing Continue",
+      "paths": ["packages/gateway/portal/js/views/access/grant-wizard.test.ts"],
+      "reason": "title-case prose or a protocol, product or invented fixture name in a test; not corpus data"
+    },
+    {
+      "value": "Lab Watches",
+      "paths": ["packages/gateway/src/access/store-levels.test.ts"],
+      "reason": "title-case prose or a protocol, product or invented fixture name in a test; not corpus data"
+    },
+    {
+      "value": "An Answer",
+      "paths": ["packages/gateway/src/subscriptions/connection-watches.test.ts"],
+      "reason": "title-case prose or a protocol, product or invented fixture name in a test; not corpus data"
+    },
+    {
+      "value": "Juniper Notes",
+      "paths": ["ios/Sources/Omnesis/UI/PreviewMocks.swift"],
+      "reason": "invented connected-app name in an iOS preview mock; not corpus data"
     },
     {
       "value": "United Kingdom",

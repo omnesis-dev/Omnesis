@@ -11,6 +11,7 @@ import { appendAudit, getActiveCredential, hashSecret, issueTokenPair } from "./
 import { parseStringArray } from "./store-rules.js";
 import type {
   AccessCapability,
+  WatchApprovalMode,
   AccessGrantCapability,
   OAuthClientCredentials,
   OAuthTokenSet,
@@ -182,6 +183,7 @@ export function lookupPrincipalAccessToken(
         source_ids: string;
         release_mode: "reviewed" | "unreviewed" | null;
         policy_family_id: string | null;
+        watches: WatchApprovalMode;
         policy_revision: string | null;
         policy_archived_at: number | null;
       }
@@ -192,7 +194,7 @@ export function lookupPrincipalAccessToken(
          c.id AS credential_id, c.oauth_client_id, c.execution_device_id,
          g.id AS grant_id, p.id AS principal_id, p.name AS principal_name,
          cap.capability, cap.source_mode, cap.source_ids,
-         cap.release_mode, cap.policy_family_id,
+         cap.release_mode, cap.policy_family_id, cap.watches,
          ps.revision AS policy_revision, pf.archived_at AS policy_archived_at
        FROM oauth_access_tokens t
        JOIN principal_credentials c ON c.id = t.credential_id
@@ -215,6 +217,7 @@ export function lookupPrincipalAccessToken(
       sourceIds === null ||
       (row.source_mode === "all" && sourceIds.length !== 0) ||
       (row.capability === "notes" && (row.source_mode !== "all" || sourceIds.length !== 0)) ||
+      (row.capability !== "answer" && row.watches !== "off") ||
       (row.capability !== "answer"
         ? row.release_mode !== null || row.policy_family_id !== null
         : !(
@@ -234,6 +237,7 @@ export function lookupPrincipalAccessToken(
       releaseMode: row.release_mode,
       policyFamilyId: row.policy_family_id,
       policyRevision: row.policy_revision,
+      watches: row.watches,
       privacyPolicy:
         row.policy_family_id === DEFAULT_PRIVACY_POLICY_FAMILY_ID
           ? "default"

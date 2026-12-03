@@ -97,7 +97,7 @@ object WearRelayModule {
             scope = scope,
             gateway = gateway,
             gate = GatePublisher(gateway, store, clock),
-            asks = TextAskRelay(gateway, asker, handled),
+            asks = TextAskRelay(gateway, asker, handled, notes, clock),
             notes = textNotes,
             queued = QueuedRelayHandler(gateway, asker, textNotes, handled, notifier, clock),
             recordings = RecordingPipeline(

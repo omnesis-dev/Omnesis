@@ -1077,7 +1077,17 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
 
     // MARK: - User actions
 
-    fun send(text: String, deepResearch: Boolean = false) {
+    /** Admit deferred capture only into the client its original pairing supplied. */
+    fun sendFromCapture(text: String, expectedClient: AgentClient, isCurrent: () -> Boolean): Boolean {
+        if (client !== expectedClient || !isCurrent()) return false
+        newConversation()
+        sendWithCaptureGuard(text, false) { client === expectedClient && isCurrent() }
+        return true
+    }
+
+    fun send(text: String, deepResearch: Boolean = false) = sendWithCaptureGuard(text, deepResearch, null)
+
+    private fun sendWithCaptureGuard(text: String, deepResearch: Boolean, captureIsCurrent: (() -> Boolean)?) {
         val c = client ?: return
         if (_state.value.terminalFailure != null) return
         val cleaned = text.trim()
@@ -1097,6 +1107,7 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
         val sendOperation = ++sendOperationGeneration
 
         scope.launch {
+            if (captureIsCurrent?.invoke() == false) return@launch
             // Claim the transcript before any network suspension. On a fresh conversation this
             // moves the surface off the landing page while POST /agent/sessions is still in
             // flight; established-session sends retain the same optimistic ordering as before.
@@ -1131,6 +1142,7 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
                     titleWasEmpty = titleWasEmpty,
                 )
                 pendingSessionMint = mint
+                if (captureIsCurrent?.invoke() == false) return@launch
                 val minted = runCatching { c.createSession(null) }.getOrElse { error ->
                     if (pendingSessionMint == mint) pendingSessionMint = null
                     if (
@@ -1177,6 +1189,7 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
             val sendSessionChoice = sessionChoice
             val sendAccount = composerAccount
 
+            if (captureIsCurrent?.invoke() == false) return@launch
             runCatching { c.sendMessage(liveSid, cleaned, deepResearch) }.fold(
                 onSuccess = { resp ->
                     val draft = composerStore.read(sendAccount, liveSid)

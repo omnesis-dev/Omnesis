@@ -74,12 +74,15 @@ sealed interface SaveState {
     data class Failed(val message: String) : SaveState
 }
 
+/** A deferred Ask keeps the destination established by its capture. */
+data class CaptureQuestion(val text: String, val ownerKey: String?)
+
 /** Everything the capture screen renders. Pure data so screenshot tests can drive any state. */
 data class CaptureUiState(
     val unified: Boolean = false,
     val automaticRouting: Boolean = false,
     /** Consumed by navigation, with the microphone stopped before handoff. */
-    val questionToAsk: String? = null,
+    val questionToAsk: CaptureQuestion? = null,
     /** Committed (final + user-edited) text. */
     val text: String = "",
     /** In-flight partial recognition, displayed after [text] while listening. */
@@ -96,7 +99,7 @@ data class CaptureUiState(
      * In task-completion mode, the note handed over to complete the task with, while the
      * completion is in flight. Null otherwise.
      */
-    val completionNote: String? = null,
+    val completionNote: CaptureQuestion? = null,
     val taskContext: TaskNoteContext? = null,
 )
 

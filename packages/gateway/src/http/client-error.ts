@@ -5,6 +5,9 @@ import { REQUEST_BODY_INCOMPLETE, REQUEST_BODY_INCOMPLETE_MESSAGE } from "./inco
 import type { ServerType } from "@hono/node-server";
 import type { Duplex } from "node:stream";
 
+/** Parser-error replies are small; a peer that cannot accept one must not retain its socket. */
+const ERROR_FLUSH_TIMEOUT_MS = 1_000;
+
 /**
  * Answer a request whose body was cut off by the client closing its side of
  * the connection with 408 instead of Node's default 400.
@@ -21,8 +24,21 @@ export function attachClientErrorResponses(server: ServerType): void {
   server.on("clientError", (err: NodeJS.ErrnoException, socket: Duplex) => {
     // As Node does: answer only while nothing of a response has gone out.
     const response = (socket as Duplex & { _httpMessage?: { headersSent?: boolean } })._httpMessage;
-    if (socket.writable && !response?.headersSent) socket.write(responseFor(err.code));
-    socket.destroy(err);
+    if (socket.writable && !response?.headersSent) {
+      // Ending flushes queued TLS/socket writes; destroying immediately after
+      // write() can discard the response before the peer receives it.
+      const deadline = setTimeout(() => socket.destroy(), ERROR_FLUSH_TIMEOUT_MS);
+      deadline.unref();
+      const clearDeadline = () => clearTimeout(deadline);
+      socket.once("close", clearDeadline);
+      socket.end(responseFor(err.code), () => {
+        socket.off("close", clearDeadline);
+        clearDeadline();
+        socket.destroy();
+      });
+    } else {
+      socket.destroy(err);
+    }
   });
 }
 

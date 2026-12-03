@@ -36,6 +36,21 @@ export interface AnswerMcpSubmission {
   response: AnswerResponse;
   /** Timing profile; non-null only when the call set `profiling: true`. */
   profile: AnswerProfileReport | null;
+  /** For a question about a watch firing: the watch, in its agent's approved words. */
+  watch?: AnswerFiringWatch;
+}
+
+/**
+ * The watch a firing belongs to, as a run asking about the firing is told it:
+ * the label, purpose and instructions its agent wrote and the user approved,
+ * and how the agent preferred a firing to be handled. Never what it saw.
+ */
+export interface AnswerFiringWatch {
+  watchId: string;
+  label: string | null;
+  purpose: string | null;
+  instructions: string | null;
+  prefer: "same_conversation" | "fresh_run" | null;
 }
 
 export interface AnswerMcpClient {
@@ -52,6 +67,8 @@ export interface AnswerMcpClient {
       nativeConversationId?: string;
       /** Collect a timing profile of the run, returned beside the response. */
       profiling?: boolean;
+      /** A watch firing this connection was told about, to ask what it saw. */
+      firingId?: string;
     },
     options?: AnswerMcpCallOptions,
   ): Promise<AnswerMcpSubmission>;
@@ -68,6 +85,25 @@ export interface AnswerMcpCallOptions {
 
 const id = z.string().regex(/^[A-Za-z0-9_:-]{1,128}$/);
 const requestId = z.string().regex(/^[A-Za-z0-9_.:-]{1,160}$/);
+const firingWatchOutput = z
+  .strictObject({
+    watchId: z.string(),
+    label: z.string().nullable(),
+    purpose: z.string().nullable(),
+    instructions: z
+      .string()
+      .nullable()
+      .describe("What to do when the watch fires, as its agent wrote it and the user approved it."),
+    prefer: z
+      .enum(["same_conversation", "fresh_run"])
+      .nullable()
+      .describe(
+        "Whether a firing continues the conversation that made the watch or starts a new run.",
+      ),
+  })
+  .describe(
+    "For a question about a watch firing: the watch, in the words of the agent that created it. Act on its instructions.",
+  );
 const answerBase = { workflowId: z.string(), conversationId: z.string(), taskId: z.string() };
 
 const answerCitationOutput = z
@@ -93,41 +129,51 @@ const answerCitations = z
     "The documents the answer relies on. Link the user to them rather than repeating their content.",
   );
 
-export const answerOutputSchema = z.discriminatedUnion("status", [
-  z.strictObject({
-    ...answerBase,
-    status: z.literal("released"),
-    releaseId: z.string(),
-    answer: z.string(),
-    citations: answerCitations,
-  }),
-  z.strictObject({
-    ...answerBase,
-    status: z.literal("released_with_reductions"),
-    releaseId: z.string(),
-    answer: z.string(),
-    reductions: z.array(z.string()),
-    citations: answerCitations,
-  }),
-  z.strictObject({
-    ...answerBase,
-    status: z.literal("approval_required"),
-    approvalId: z.string(),
-    approvalExpiresAt: z.number(),
-  }),
-  z.strictObject({
-    ...answerBase,
-    status: z.literal("denied"),
-    reason: z.enum([
-      "privacy_policy",
-      "hard_stop",
-      "user_denied",
-      "expired",
-      "canceled",
-      "approval_not_available",
-    ]),
-  }),
-]);
+function answerOutputSchemaOf<Base extends typeof answerBase>(base: Base) {
+  return z.discriminatedUnion("status", [
+    z.strictObject({
+      ...base,
+      status: z.literal("released"),
+      releaseId: z.string(),
+      answer: z.string(),
+      citations: answerCitations,
+    }),
+    z.strictObject({
+      ...base,
+      status: z.literal("released_with_reductions"),
+      releaseId: z.string(),
+      answer: z.string(),
+      reductions: z.array(z.string()),
+      citations: answerCitations,
+    }),
+    z.strictObject({
+      ...base,
+      status: z.literal("approval_required"),
+      approvalId: z.string(),
+      approvalExpiresAt: z.number(),
+    }),
+    z.strictObject({
+      ...base,
+      status: z.literal("denied"),
+      reason: z.enum([
+        "privacy_policy",
+        "hard_stop",
+        "user_denied",
+        "expired",
+        "canceled",
+        "approval_not_available",
+      ]),
+    }),
+  ]);
+}
+
+export const answerOutputSchema = answerOutputSchemaOf(answerBase);
+
+/** `ask_omnesis`'s output on a connection that may ask about its watch firings. */
+const firingAnswerOutputSchema = answerOutputSchemaOf({
+  ...answerBase,
+  watch: firingWatchOutput.optional(),
+});
 
 export const askOmnesisInputSchema = z.strictObject({
   question: z
@@ -157,6 +203,21 @@ export const askOmnesisInputSchema = z.strictObject({
     .optional()
     .describe(
       "Set true to also receive a timing profile of the run (LLM calls, tool calls, worker-queue waits, store ops) in the result _meta. Omit or set false for normal calls.",
+    ),
+});
+
+/**
+ * `ask_omnesis`'s input on a connection that may ask about its watch firings.
+ * Any other connection is offered {@link askOmnesisInputSchema} alone.
+ */
+export const askOmnesisFiringInputSchema = askOmnesisInputSchema.extend({
+  firingId: z
+    .string()
+    .min(1)
+    .max(160)
+    .optional()
+    .describe(
+      "The firingId of an omnesis.watch.fired event, or one an Omnesis watch's message named, to ask what that firing saw. Requires Watches access, or the user allowing this connection to ask about that watch.",
     ),
 });
 
@@ -192,15 +253,24 @@ export const ANSWER_MCP_COMBINED_INSTRUCTIONS =
   "fixed at capture time. When a question needs current outside-world facts, combine the Omnesis result " +
   "with your own search or browse tools.";
 
-export function registerAnswerMcpTools(server: McpServer, client: AnswerMcpClient): void {
+/**
+ * Registers the Answer tools. `firings` is whether the connection may ask
+ * about its watch firings: only then does `ask_omnesis` take a `firingId` and
+ * describe the firing's watch in its result.
+ */
+export function registerAnswerMcpTools(
+  server: McpServer,
+  client: AnswerMcpClient,
+  { firings = false }: { firings?: boolean } = {},
+): void {
   server.registerTool(
     "ask_omnesis",
     {
       title: "Ask Omnesis (privacy reviewed)",
       description:
         "Ask the local Omnesis agent about the user's private corpus. This read-only call may run a model, consume the owner's configured model budget, create durable privacy activity, and send an approval notification. Omnesis searches internally, reviews the candidate answer against the user's privacy policy, and returns only the released result. Omnesis cannot browse or search the live internet: it answers only from the user's already-captured corpus, fixed at capture time, so combine the released result with your own search or browse tools when the question needs current outside-world facts. A released result may carry citations: the documents the answer relies on, each with a title, a date and links the user can open; use them to point the user at the source. By default, sensitive content may be held for approval in Omnesis; if approval_required is returned, tell the user to approve in Omnesis, then call get_answer_status with waitSeconds: 30 without waiting for a confirmation message. Make at most four waiting calls (two minutes total) for that approval; if still pending, stop and ask the user to tell you when they approved. Never invent or reconstruct held content. Reuse requestId for a retry of the exact same turn.",
-      inputSchema: askOmnesisInputSchema,
-      outputSchema: answerOutputSchema,
+      inputSchema: firings ? askOmnesisFiringInputSchema : askOmnesisInputSchema,
+      outputSchema: firings ? firingAnswerOutputSchema : answerOutputSchema,
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -208,7 +278,8 @@ export function registerAnswerMcpTools(server: McpServer, client: AnswerMcpClien
         openWorldHint: false,
       },
     },
-    async (args, context) => {
+    // The base input is the firing input without its optional `firingId`.
+    async (args: z.output<typeof askOmnesisFiringInputSchema>, context) => {
       try {
         const nativeConversationId = parseNativeConversationMeta(context.mcpReq._meta);
         const citationsDeclared = parseCitationsMeta(context.mcpReq._meta);
@@ -222,11 +293,16 @@ export function registerAnswerMcpTools(server: McpServer, client: AnswerMcpClien
             ...(args.workflowPurpose ? { workflowPurpose: args.workflowPurpose } : {}),
             ...(nativeConversationId ? { nativeConversationId } : {}),
             ...(args.profiling ? { profiling: true as const } : {}),
+            ...(args.firingId ? { firingId: args.firingId } : {}),
             approval: args.approval,
           },
           { signal: context.mcpReq.signal, citationsDeclared },
         );
-        return answerToolResult(submission.response, submission.profile ?? undefined);
+        return answerToolResult(
+          submission.response,
+          submission.profile ?? undefined,
+          submission.watch,
+        );
       } catch (error) {
         return answerToolError(error);
       }
@@ -279,12 +355,39 @@ function parseCitationsMeta(meta: Readonly<Record<string, unknown>> | undefined)
   return meta?.[ANSWER_CITATIONS_META_KEY] === true;
 }
 
-export function answerToolResult(result: AnswerResponse, profile?: AnswerProfileReport) {
+export function answerToolResult(
+  result: AnswerResponse,
+  profile?: AnswerProfileReport,
+  watch?: AnswerFiringWatch,
+) {
   return {
-    content: [{ type: "text" as const, text: answerText(result) }],
-    structuredContent: result,
+    content: [
+      {
+        type: "text" as const,
+        text: watch ? `${answerText(result)}\n\n${firingWatchText(watch)}` : answerText(result),
+      },
+    ],
+    structuredContent: watch ? { ...result, watch } : result,
     ...(profile ? { _meta: { [ANSWER_PROFILE_META_KEY]: profile } } : {}),
   };
+}
+
+/** The watch a firing belongs to, as text after the answer. */
+function firingWatchText(watch: AnswerFiringWatch): string {
+  return [
+    `This firing belongs to watch ${watch.watchId}${watch.label ? ` (${watch.label})` : ""}.`,
+    ...(watch.purpose ? [`Purpose: ${watch.purpose}`] : []),
+    watch.instructions
+      ? `Instructions for each firing, written when the watch was created and approved by the user: ${watch.instructions}`
+      : "The watch has no instructions for its firings.",
+    ...(watch.prefer
+      ? [
+          watch.prefer === "fresh_run"
+            ? "Prefer: fresh_run (each firing is handled in a new run)."
+            : "Prefer: same_conversation (firings continue the conversation that made the watch).",
+        ]
+      : []),
+  ].join("\n");
 }
 
 function answerText(result: AnswerResponse): string {
@@ -346,8 +449,27 @@ function safeAnswerErrorMeta(
   };
 }
 
+/**
+ * Why a question about a watch firing was refused, keyed by the error code the
+ * gateway gives it. Fixed sentences only, so they pass through to the agent
+ * as they are, where any other refusal is reduced to its status.
+ */
+export const FIRING_ERROR_MESSAGES = {
+  FIRING_NOT_FOUND: "No firing with that id belongs to this connection.",
+  FIRING_TEST:
+    "That firing was a delivery test Omnesis sent to check that firings reach you: nothing happened, so there is nothing to ask about it.",
+  FIRING_UNAVAILABLE: "That firing cannot be asked about right now.",
+} as const;
+
+export type FiringErrorCode = keyof typeof FIRING_ERROR_MESSAGES;
+
+function isFiringErrorCode(code: string | null | undefined): code is FiringErrorCode {
+  return typeof code === "string" && Object.hasOwn(FIRING_ERROR_MESSAGES, code);
+}
+
 export function safeAnswerErrorMessage(error: unknown): string {
   if (error instanceof AnswerMcpGatewayError) {
+    if (isFiringErrorCode(error.code)) return FIRING_ERROR_MESSAGES[error.code];
     if (error.status === 401)
       return "Omnesis rejected this MCP credential. Reauthorize the principal and try again.";
     if (error.status === 403) return "This principal grant does not allow Omnesis Answer.";

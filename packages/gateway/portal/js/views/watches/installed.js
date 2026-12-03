@@ -22,7 +22,9 @@ import {
   listPrivacySubscriptionFirings,
   listWatchV2Firings,
   restampWatchV2Watch,
+  testWatchV2Route,
 } from "../../api.js";
+import { WatchDeliverySection } from "./delivery.js";
 import { purgePrivacySubscription, revokePrivacySubscriptionRequest } from "./revoke.js";
 import { CopyIconButton } from "../../components/copy-button.js";
 import { ConfirmModal } from "../../components/confirm-modal.js";
@@ -52,6 +54,7 @@ import {
   watchAskedBy,
   watchDeliveryLabel,
   watchDiagnosticsList,
+  displayedWatchStatus,
   watchDisclosure,
   watchDriftEntries,
   watchInstant,
@@ -136,8 +139,8 @@ export function InstalledWatchList({ watches }) {
           <span class="privacy-conversation-meta">
             Added ${formatPrivacyRelativeDate(watchInstant(watch.addedAt))}
           </span>
-          <span class=${`privacy-item-status ${watch.status === "active" ? "success" : "muted"}`}>
-            ${installedWatchStatusLabel(watch.status)}
+          <span class=${`privacy-item-status ${displayedWatchStatus(watch).tone}`}>
+            ${displayedWatchStatus(watch).label}
           </span>
         </a>
       </li>`;
@@ -184,7 +187,11 @@ function firingDeliveryLabel(firing) {
   const delivery = firing.delivery;
   if (!delivery) return null;
   if (delivery.delivered > 0) {
-    const where = delivery.kind === "agent-wake" ? "Woke an agent" : "Notified you";
+    const where = delivery.kind === "agent-wake"
+      ? "Woke an agent"
+      : delivery.kind === "mcp-event"
+        ? "Told a connected app"
+        : "Notified you";
     return html`<span class="privacy-item-status success">${where}</span>`;
   }
   return html`<span class="privacy-item-status error" title=${delivery.error ?? ""}>
@@ -503,9 +510,16 @@ export function InstalledWatchDetail({
   dslLoading = false,
   dslError = null,
   onShowDefinition = () => {},
+  // A connected app's watch: its route, latest firings and Send test.
+  onTestRoute = null,
+  routeTesting = false,
+  routeTest = null,
+  routeTestError = null,
+  // Re-read the watch once its own hook changes, so the route line follows.
+  onHookChanged = () => {},
 }) {
   const request = installedWatchRequest(watch);
-  const delivery = installedWatchDelivery(watch);
+  const pushDelivery = installedWatchDelivery(watch);
   const disclosure = watchDisclosure(watch);
   const addedAt = watchInstant(watch.addedAt);
   const drifted = isDriftedWatch(watch);
@@ -525,7 +539,7 @@ export function InstalledWatchDetail({
   // added from a hand-written DSL document, and for one compiled before
   // compiles were recorded.
   const compileRunHref = watch.compileRunId
-    ? `/portal/debug/brain/runs/${encodeURIComponent(watch.compileRunId)}`
+    ? `/portal/watches/compiles/${encodeURIComponent(watch.compileRunId)}`
     : null;
   const rows = mergeWatchFirings(firings, egress);
   return html`<div class="privacy-conversation-detail privacy-subscription-detail">
@@ -552,8 +566,8 @@ export function InstalledWatchDetail({
             : null}
         </p>
       </div>
-      <span class=${`privacy-item-status ${watch.status === "active" ? "success" : "muted"}`}>
-        ${installedWatchStatusLabel(watch.status)}
+      <span class=${`privacy-item-status ${displayedWatchStatus(watch).tone}`}>
+        ${displayedWatchStatus(watch).label}
       </span>
     </header>
     ${watch.note || drifted
@@ -617,15 +631,15 @@ export function InstalledWatchDetail({
           // integration.
           html`<${WatchDisclosureSection}
             disclosure=${disclosure}
-            bindings=${delivery.bindings}
+            bindings=${pushDelivery.bindings}
             onRevoke=${onRevoke}
             onPurge=${onPurge}
           />`
         : html`<section class="privacy-section">
             <header class="privacy-section-head"><h2>When it fires</h2></header>
-            <p class="privacy-subscription-exact">${delivery.text}</p>
-            <${WatchWakeBindings} bindings=${delivery.bindings} />
-            ${delivery.delivers
+            <p class="privacy-subscription-exact">${pushDelivery.text}</p>
+            <${WatchWakeBindings} bindings=${pushDelivery.bindings} />
+            ${pushDelivery.delivers
               ? null
               : html`<p class="privacy-subscription-note">
                   Delivery is off by default. Turn it on for this watch with
@@ -633,6 +647,15 @@ export function InstalledWatchDetail({
                 </p>`}
           </section>`}
     </div>
+    <${WatchDeliverySection}
+      watchId=${watch.id}
+      delivery=${watch.delivery ?? null}
+      onHookChanged=${onHookChanged}
+      onTest=${onTestRoute}
+      testing=${routeTesting}
+      test=${routeTest}
+      testError=${routeTestError}
+    />
     <${WatchDefinition}
       dsl=${dsl}
       loading=${dslLoading}
@@ -747,6 +770,9 @@ export function InstalledWatchRoute({ watch }) {
   const [egressError, setEgressError] = useState(null);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [confirmPurge, setConfirmPurge] = useState(false);
+  const [routeTesting, setRouteTesting] = useState(false);
+  const [routeTest, setRouteTest] = useState(null);
+  const [routeTestError, setRouteTestError] = useState(null);
   // A generation guard belongs to the read it guards: it may only discard a
   // result of its own read. These two start together on mount, so each carries
   // its own counter.
@@ -822,6 +848,34 @@ export function InstalledWatchRoute({ watch }) {
       if (egressGeneration.current === current) egressGeneration.current += 1;
     };
   }, [subscriptionId]);
+
+  async function testRoute() {
+    setRouteTesting(true);
+    setRouteTest(null);
+    setRouteTestError(null);
+    try {
+      const payload = await testWatchV2Route(watchId);
+      if (!mounted.current) return;
+      setRouteTest(payload?.test ?? null);
+    } catch (err) {
+      if (mounted.current) setRouteTestError(errorMessage(err));
+    } finally {
+      if (mounted.current) setRouteTesting(false);
+    }
+    // The test may have resumed a suspended webhook or found it gone.
+    await rereadWatch();
+  }
+
+  // Re-reads the watch so its route line is current. A failed re-read leaves
+  // the page as it was.
+  async function rereadWatch() {
+    try {
+      const refreshed = await getWatchV2Watch(watchId);
+      if (mounted.current && refreshed?.watch) setCurrentWatch(refreshed.watch);
+    } catch {
+      // The next load shows the current route.
+    }
+  }
 
   async function revoke() {
     if (!subscriptionId) return;
@@ -945,6 +999,11 @@ export function InstalledWatchRoute({ watch }) {
       egressError=${egressError}
       onRevoke=${subscriptionId ? () => setConfirmRevoke(true) : null}
       onPurge=${subscriptionId ? () => setConfirmPurge(true) : null}
+      onTestRoute=${testRoute}
+      routeTesting=${routeTesting}
+      routeTest=${routeTest}
+      routeTestError=${routeTestError}
+      onHookChanged=${rereadWatch}
     />
     <${ConfirmModal}
       open=${confirmRevoke}

@@ -109,7 +109,7 @@ fun CaptureScreen(
     onOpenAgentSettings: () -> Unit = {},
     taskContext: TaskNoteContext? = null,
     onOpenConversation: (String) -> Unit = {},
-    onAsk: (String) -> Unit = {},
+    onAsk: (CaptureQuestion) -> Boolean = { false },
 ) {
     if (taskContext != null) {
         DisposableEffect(vm, taskContext) {
@@ -133,7 +133,7 @@ fun CaptureScreen(
             // The conversation opens on the answer; the keyboard that typed the question would cover it.
             focusManager.clearFocus(force = true)
             keyboard?.hide()
-            onAsk(question)
+            vm.completeAskHandoff(question, onAsk(question))
         }
     }
     val context = LocalContext.current
@@ -164,6 +164,7 @@ fun CaptureScreen(
     LaunchedEffect(Unit) {
         lifecycle.withResumed {
             if (!historyOpen) {
+                vm.prepareMicrophoneCapture()
                 if (micGranted()) vm.onMicPermission(true) else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
         }
@@ -172,7 +173,7 @@ fun CaptureScreen(
     // A completion's note goes to the task; the Tasks screen says what happened, with Undo.
     val completionNote = state.completionNote
     if (completion != null && completionNote != null) {
-        LaunchedEffect(completionNote) { vm.completionFinished(completion.save(completionNote)) }
+        LaunchedEffect(completionNote) { vm.completionFinished(vm.saveCompletion(completionNote, completion)) }
     }
 
     // Linger on the confirmation just long enough to read it, then close. A completion has no
@@ -194,7 +195,10 @@ fun CaptureScreen(
                 SpeechState.PREPARING, SpeechState.LISTENING, SpeechState.RECORDING -> vm.stopListening()
                 SpeechState.IDLE -> vm.startListening()
                 // A tap on the muted mic re-asks; the system remembers a hard denial.
-                SpeechState.DENIED -> permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                SpeechState.DENIED -> {
+                    vm.prepareMicrophoneCapture()
+                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
                 // Neither has an in-app remedy: the language pack is installed
                 // from system settings, which no public intent can deep-link to.
                 SpeechState.LANGUAGE_NOT_DOWNLOADED, SpeechState.UNAVAILABLE -> Unit
@@ -510,6 +514,8 @@ private fun SavedConfirmation(queued: QueueReason?) {
             when (queued) {
                 null -> "Told Omnesis"
                 QueueReason.UNPAIRED -> "Saved on this phone"
+                QueueReason.PAIRING_CHANGED -> "Saved on this phone"
+                QueueReason.RECOVERY_ONLY -> "Saved on this phone"
                 QueueReason.UNREACHABLE -> "Saved on this phone"
                 QueueReason.UNAUTHORIZED -> "Saved on this phone"
                 QueueReason.FEATURE_OFF -> "Saved on device"
@@ -522,13 +528,17 @@ private fun SavedConfirmation(queued: QueueReason?) {
             Text(
                 when (queued) {
                     QueueReason.UNPAIRED ->
-                        "Pair this phone with your gateway to sync this note."
+                        "This note has no original gateway pairing. Open unsent notes to recover it or discard this local copy."
+                    QueueReason.PAIRING_CHANGED ->
+                        "This note stays with its original pairing. Open unsent notes to recover it or restore that pairing."
+                    QueueReason.RECOVERY_ONLY ->
+                        "Open unsent notes to copy text, save audio, or discard this local capture. Retry leaves it local."
                     QueueReason.UNREACHABLE ->
                         "The gateway isn't reachable right now — this note will sync automatically."
                     QueueReason.UNAUTHORIZED ->
-                        "Pair this phone with your gateway again to sync this note."
+                        "Restore this note’s original gateway and device pairing to sync it."
                     QueueReason.FEATURE_OFF ->
-                        "Update your gateway to sync quick captures."
+                        "This gateway cannot accept this capture yet. Enable the feature or update the gateway; it stays on this phone."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textSecondary,

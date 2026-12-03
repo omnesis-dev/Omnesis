@@ -3,6 +3,7 @@
 
 // @ts-nocheck — renders the plain-JS search card in a lightweight DOM.
 import { h, render } from "preact";
+import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ResultCard } from "./result-card.js";
@@ -14,7 +15,7 @@ beforeEach(() => {
   vi.stubGlobal("window", dom.window);
   host = dom.document.querySelector("main");
 });
-afterEach(() => { render(null, host); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(() => render(null, host)); vi.unstubAllGlobals(); });
 
 it("presents the indexed snippet as a quote while retaining its result link and score", () => {
   render(h(ResultCard, { result: {

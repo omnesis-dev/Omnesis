@@ -336,8 +336,8 @@ describe("AccessView", () => {
     host = parsed.document.querySelector("#root") as unknown as HTMLElement;
   });
 
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     vi.useRealTimers();
     restoreFocus();
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
@@ -2316,6 +2316,42 @@ describe("AccessView", () => {
       expect(host.querySelector(".access-impact strong")?.textContent).toBe("No connections use this access level yet");
       expect(host.querySelector(".access-impact li")).toBeNull();
       expect(saveButton().textContent).toBe("Save changes");
+    });
+
+    test("says that turning watches off holds the connections' watches", async () => {
+      const watching = (rules: Array<{ capability: string }>) =>
+        rules.map((rule) =>
+          rule.capability === "answer"
+            ? { ...rule, sources: { mode: "all", sourceIds: [] }, watches: "ask" }
+            : rule,
+        );
+      api.getAccessOverview.mockResolvedValue({
+        ...levelOverview,
+        levels: levelOverview.levels.map((level) =>
+          level.id === "level-research" ? { ...level, rules: watching(level.rules) } : level,
+        ),
+        principals: levelOverview.principals.map((principal) => ({
+          ...principal,
+          grants: principal.grants.map((grant) => ({
+            ...grant,
+            rules: watching(grant.rules as Array<{ capability: string }>),
+          })),
+        })),
+      });
+      await mount({ levelId: "level-research" });
+      const notice =
+        "Their watches are held while watches are off, and resume once you turn watches back on for this access level.";
+      await act(async () => continueButton().click());
+      const box = host.querySelector<HTMLInputElement>(".grant-builder-watches input")!;
+      expect(Object.hasOwn(box, "checked") ? box.checked : box.hasAttribute("checked")).toBe(true);
+      await act(async () => continueButton().click());
+      expect(host.querySelector(".access-impact")?.textContent).not.toContain(notice);
+
+      await act(async () => [...host.querySelectorAll<HTMLButtonElement>("button")]
+        .find((candidate) => candidate.textContent === "Back")!.click());
+      await check(host.querySelector<HTMLInputElement>(".grant-builder-watches input")!, false);
+      await act(async () => continueButton().click());
+      expect(host.querySelector(".access-impact-watches")?.textContent).toBe(notice);
     });
 
     test("names the devices an edit reaches alongside the connections", async () => {

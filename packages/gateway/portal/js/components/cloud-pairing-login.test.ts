@@ -65,8 +65,8 @@ beforeEach(() => {
   api.loadDeviceKey.mockResolvedValue(null);
   transport.mockReset();
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -188,7 +188,7 @@ test("a failed start or unsafe authorization destination never navigates away", 
       expect(host.querySelector('[role="alert"]')).not.toBeNull();
     });
     expect(location.assign).not.toHaveBeenCalled();
-    render(null, host);
+    await act(() => render(null, host));
   }
 });
 test("a callback without this tab's private challenge fails closed", async () => {
@@ -342,18 +342,20 @@ test("unmounting while the code is worked out from the gateway's answer cannot r
   // Nothing is shown while the answer is still being checked.
   expect(host.querySelector(".cloud-pairing-code")).toBeNull();
   expect(norm(host.textContent)).toContain("Checking this browser with your gateway.");
-  render(null, host);
-  release(new ArrayBuffer(32));
   await act(async () => {
-    await Promise.resolve();
+    render(null, host);
+    release(new ArrayBuffer(32));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    release(new ArrayBuffer(32));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(host.textContent).toBe("");
+    expect(transport).toHaveBeenCalledOnce();
+    expect(api.login).not.toHaveBeenCalled();
   });
-  release(new ArrayBuffer(32));
-  await act(async () => {
-    await Promise.resolve();
-  });
-  expect(host.textContent).toBe("");
-  expect(transport).toHaveBeenCalledOnce();
-  expect(api.login).not.toHaveBeenCalled();
 });
 
 test("polling is single-flight and a cancelled response cannot approve or overwrite a later attempt", async () => {
@@ -429,11 +431,13 @@ test("unmount aborts in-flight sign-in and polling, and late failures cannot upd
   );
   await act(async () => button("Continue with Google").click());
   const authorizationSignal = transport.mock.calls[0]![1]!.signal!;
-  render(null, host);
-  expect(authorizationSignal.aborted).toBe(true);
-  fail(new Error("Abandoned authorization"));
   await act(async () => {
-    await Promise.resolve();
+    render(null, host);
+    expect(authorizationSignal.aborted).toBe(true);
+    fail(new Error("Abandoned authorization"));
+    await act(async () => {
+      await Promise.resolve();
+    });
   });
   await show();
   expect(host.textContent).not.toContain("Abandoned authorization");
@@ -456,14 +460,16 @@ test("unmount aborts in-flight sign-in and polling, and late failures cannot upd
     expect(transport).toHaveBeenCalledOnce();
   });
   const pollingSignal = transport.mock.calls[0]![1]!.signal!;
-  render(null, host);
-  expect(pollingSignal.aborted).toBe(true);
-  fail(new Error("Abandoned polling"));
   await act(async () => {
-    await Promise.resolve();
+    render(null, host);
+    expect(pollingSignal.aborted).toBe(true);
+    fail(new Error("Abandoned polling"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(host.textContent).toBe("");
+    expect(api.login).not.toHaveBeenCalled();
   });
-  expect(host.textContent).toBe("");
-  expect(api.login).not.toHaveBeenCalled();
 });
 
 test("a late authorization response after unmount cannot save a challenge or navigate", async () => {
@@ -476,22 +482,24 @@ test("a late authorization response after unmount cannot save a challenge or nav
   );
   await show();
   await act(async () => button("Continue with Google").click());
-  render(null, host);
-  release(
-    new Response(
-      JSON.stringify({
-        authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?state=abandoned",
-      }),
-    ),
-  );
-  await vi.waitFor(async () => {
-    await act(async () => {
-      await Promise.resolve();
+  await act(async () => {
+    render(null, host);
+    release(
+      new Response(
+        JSON.stringify({
+          authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?state=abandoned",
+        }),
+      ),
+    );
+    await vi.waitFor(async () => {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(transport).toHaveBeenCalledOnce();
     });
-    expect(transport).toHaveBeenCalledOnce();
+    expect(location.assign).not.toHaveBeenCalled();
+    expect(storage.has(GOOGLE_PAIRING_STORAGE_KEY)).toBe(false);
   });
-  expect(location.assign).not.toHaveBeenCalled();
-  expect(storage.has(GOOGLE_PAIRING_STORAGE_KEY)).toBe(false);
 });
 
 test("an old request's late answer cannot restore it over a new Google authorization", async () => {
@@ -707,7 +715,7 @@ test("a browser that cannot keep a key, or a gateway without a TLS key fingerpri
       "devicePublicKey",
     );
     location.assign.mockClear();
-    render(null, host);
+    await act(() => render(null, host));
   }
 });
 test("a trusted sign-in joins at once: the browser signs the gateway's challenge and logs in with no comparison", async () => {
@@ -990,7 +998,7 @@ test("every failure in the browser join stops safely with a readable error and f
     expect(storage.has(GOOGLE_PAIRING_STORAGE_KEY)).toBe(false);
     expect(location.reload).not.toHaveBeenCalled();
     expect(button("Continue with Google")).toBeDefined();
-    render(null, host);
+    await act(() => render(null, host));
   }
 });
 test("leaving the page during the join cannot sign in or show a late result", async () => {
@@ -1007,23 +1015,25 @@ test("leaving the page during the join cannot sign in or show a late result", as
       }),
   );
   await vi.waitFor(() => expect(transport).toHaveBeenCalledTimes(2));
-  render(null, host);
-  release(
-    new Response(
-      JSON.stringify({
-        status: "approved",
-        verificationCode: code,
-        codeNonce: NONCE,
-        expiresAt: Date.now() + 60_000,
-        pairingCode: "LATE",
-      }),
-    ),
-  );
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    render(null, host);
+    release(
+      new Response(
+        JSON.stringify({
+          status: "approved",
+          verificationCode: code,
+          codeNonce: NONCE,
+          expiresAt: Date.now() + 60_000,
+          pairingCode: "LATE",
+        }),
+      ),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(api.login).not.toHaveBeenCalled();
+    expect(location.reload).not.toHaveBeenCalled();
   });
-  expect(api.login).not.toHaveBeenCalled();
-  expect(location.reload).not.toHaveBeenCalled();
   // A failure that arrives after the page moved on leaves no error behind.
   let fail!: (reason: Error) => void;
   location.href = `https://gateway.example.test/portal/?googlePairing=${pending.requestId}`;
@@ -1037,13 +1047,15 @@ test("leaving the page during the join cannot sign in or show a late result", as
   );
   await show();
   await vi.waitFor(() => expect(transport).toHaveBeenCalledOnce());
-  render(null, host);
-  fail(new Error("Abandoned join"));
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    render(null, host);
+    fail(new Error("Abandoned join"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(host.textContent).toBe("");
+    expect(storage.has(GOOGLE_PAIRING_STORAGE_KEY)).toBe(true);
   });
-  expect(host.textContent).toBe("");
-  expect(storage.has(GOOGLE_PAIRING_STORAGE_KEY)).toBe(true);
 });
 
 test("a nonce that changes after the code is on screen ends the attempt and takes the code away", async () => {

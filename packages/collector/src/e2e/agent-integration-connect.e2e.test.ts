@@ -203,7 +203,7 @@ describe("managed agent integration enrollment — spawned gateway", () => {
       id: "sub_fictional_reconnect_e2e",
       approvalId: "sapp_fictional_reconnect_e2e",
       workflowId: "wf_fictional_reconnect_e2e",
-      integrationDeviceId: deviceId,
+      owner: { kind: "device", deviceId },
       ownerId: `device:${deviceId}`,
       clientRequestId: "request-fictional-reconnect-e2e",
       requestFingerprint: "fingerprint-fictional-reconnect-e2e",

@@ -21,8 +21,9 @@ sealed interface AskState {
     data class Asking(val question: String, val ref: String) : AskState
 
     /**
-     * The settled ask. The question is not carried into this state: a screen
-     * showing an answer shows only the answer.
+     * The settled ask normally shows only the answer. If local recovery
+     * storage fails, its text also keeps the unsaved original question visible;
+     * speech still uses only the outcome explanation.
      */
     data class Answered(val text: String, val kind: AskOutcome.Kind, val statusTitle: String) : AskState
 }
@@ -62,6 +63,9 @@ class AskRouter(
     var conversationId: String? = null
         private set
 
+    var conversationOwnerKey: String? = null
+        private set
+
     private var inFlight: Job? = null
 
     val isAsking: Boolean get() = _state.value is AskState.Asking
@@ -73,13 +77,14 @@ class AskRouter(
         if (!preserveAnswer || _state.value is AskState.Asking) {
             _state.value = AskState.Idle
             conversationId = null
+            conversationOwnerKey = null
         }
         _activity.value = null
         speaker.stop()
     }
 
     /** Relay a question entered as text, then show its answer and, when the app is still on screen, read it aloud. */
-    fun submit(question: String) {
+    fun submit(question: String, ownerKey: String? = null) {
         cancelCapture()
         val ref = environment.newRef()
         conversationId = null
@@ -87,10 +92,14 @@ class AskRouter(
         _activity.value = null
         inFlight?.cancel()
         inFlight = scope.launch {
-            val settlement = relay.relay(AskRequest(question, ref)) {
+            val settlement = relay.relay(AskRequest(question, ref, ownerKey = ownerKey)) {
                 report(AskActivitySnapshot(AskActivity.wakingPhoneLabel), ref)
             }
-            answered(settlement.outcome, settlement.conversationId)
+            answered(settlement.outcome, settlement.conversationId, ownerKey)
+            settlement.unsavedQuestion?.let { original ->
+                val answer = _state.value as? AskState.Answered
+                if (answer != null) _state.value = answer.copy(text = answer.text + "\n\nYour original question:\n" + original)
+            }
             // The wrist is often down through a long wait, so the result
             // announces itself through the one channel that reaches it.
             haptics.play(hapticFor(settlement.outcome.kind))
@@ -108,8 +117,9 @@ class AskRouter(
     }
 
     /** Present [outcome], keeping its text ready for Speak answer without speaking it. */
-    fun answered(outcome: AskOutcome, conversationId: String? = null) {
+    fun answered(outcome: AskOutcome, conversationId: String? = null, ownerKey: String? = null) {
         this.conversationId = conversationId
+        conversationOwnerKey = ownerKey
         val text = WearLine.forOutcome(outcome)
         speaker.prepare(text)
         _state.value = AskState.Answered(text, outcome.kind, WearLine.statusTitle(outcome))

@@ -51,7 +51,7 @@ describe("source storage history graph", () => {
     vi.stubGlobal("document", parsed.document); vi.stubGlobal("window", parsed.window);
     host = parsed.document.querySelector("main") as unknown as HTMLElement;
   });
-  afterEach(() => { render(null, host); vi.unstubAllGlobals(); });
+  afterEach(async () => { await act(() => render(null, host)); vi.unstubAllGlobals(); });
 
   test("renders monthly bars and a cumulative line, and selecting a point sets its exclusive cutoff", async () => {
     const onSelectCutoff = vi.fn();
@@ -137,7 +137,7 @@ describe("source history hover card", () => {
     vi.stubGlobal("document", parsed.document); vi.stubGlobal("window", parsed.window);
     host = parsed.document.querySelector("main") as unknown as HTMLElement;
   });
-  afterEach(() => { render(null, host); vi.unstubAllGlobals(); });
+  afterEach(async () => { await act(() => render(null, host)); vi.unstubAllGlobals(); });
 
   test("shows cumulative storage on hover in a read-only chart and stays inside the plot's right edge", async () => {
     await act(async () => { render(h(StorageHistory, { months, now }), host); });

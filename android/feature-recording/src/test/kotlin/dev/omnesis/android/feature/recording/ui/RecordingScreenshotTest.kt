@@ -88,6 +88,18 @@ class RecordingScreenshotTest {
         assertEquals("Transcribed", gatewayStateLine("done"))
     }
 
+    @Test fun held_pairing_light() = capture(
+        "recording_held_pairing_light", false,
+        ready.copy(recent = listOf(RecentRecording("held", "Design discussion", "Mon 2 Mar, 09:00",
+            RecentRecording.Status.Refused("Pair with this recording’s original gateway to upload it. Its audio stays on this phone.")))),
+    )
+
+    @Test fun unowned_audio_light() = capture(
+        "recording_unowned_audio_light", false,
+        ready.copy(recent = listOf(RecentRecording("legacy", "Design discussion", "Mon 2 Mar, 09:00",
+            RecentRecording.Status.Refused("This recording was saved without a gateway identity. Its audio stays on this phone; delete this local copy or make a new recording.")))),
+    )
+
     private val recent = listOf(
         RecentRecording("r1", "Q4 budget review", "Mon 2 Mar, 09:00", RecentRecording.Status.Uploading(3)),
         RecentRecording("r2", "Quarterly planning", "Fri 27 Feb, 15:30", RecentRecording.Status.Sent),

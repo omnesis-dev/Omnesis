@@ -5,7 +5,7 @@ import { html } from "htm/preact";
 import { sourceTypeOf } from "../lib/source-id.js";
 import { sourceIcon, sourceIconResolves, sourceIsExperimental, sourceLabel } from "../lib/format.js";
 import { buildSourceChips, hasSourceFilter, toggleSourceFilter } from "../lib/search-source-filter.js";
-import { useState, useEffect, useRef, useCallback } from "preact/hooks";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "preact/hooks";
 import {
   search,
   getSearchReadiness,
@@ -112,14 +112,11 @@ export function SearchView({ initialQuery = "" } = {}) {
   const [chipInputs, setChipInputs] = useState(null);
   const inputRef = useRef(null);
 
-  // Use a ref to track current state for the unmount cleanup
-  const stateRef = useRef({ query: cached?.query || "", verbose: cached?.verbose || false, results: cached?.results || null, response: cached?.response || null });
-
-  // Keep stateRef in sync with state changes
-  useEffect(() => { stateRef.current.query = query; }, [query]);
-  useEffect(() => { stateRef.current.verbose = verbose; }, [verbose]);
-  useEffect(() => { stateRef.current.results = results; }, [results]);
-  useEffect(() => { stateRef.current.response = response; }, [response]);
+  // The unmount snapshot reads the latest committed search state.
+  const stateRef = useRef({ query, verbose, results, response });
+  useLayoutEffect(() => {
+    stateRef.current = { query, verbose, results, response };
+  }, [query, verbose, results, response]);
 
   // Pick corpus-anchored example values once at mount. Best-effort:
   // any failure leaves `exampleAnchors` null and the help block falls
@@ -161,10 +158,11 @@ export function SearchView({ initialQuery = "" } = {}) {
 
   // Auto-focus search input on mount; restore scroll position from cache
   // Save scroll position + state to sessionStorage on unmount
-  useEffect(() => {
+  useLayoutEffect(() => {
     inputRef.current?.focus();
+    let restoreScrollFrame;
     if (cached?.scrollY != null && (!initialQuery || initialQuery === cached?.query)) {
-      requestAnimationFrame(() => window.scrollTo(0, cached.scrollY));
+      restoreScrollFrame = requestAnimationFrame(() => window.scrollTo(0, cached.scrollY));
     }
     // Backfill people-bubbles when restoring from cache (the bubble
     // map isn't persisted). Fire-and-forget; bubbles are optional.
@@ -177,6 +175,7 @@ export function SearchView({ initialQuery = "" } = {}) {
       }
     }
     return () => {
+      if (restoreScrollFrame !== undefined) cancelAnimationFrame(restoreScrollFrame);
       searchSequence.current++;
       const s = stateRef.current;
       if (s.results) {

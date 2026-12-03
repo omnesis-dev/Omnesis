@@ -34,6 +34,7 @@ class RecordingEntryPointsTest {
             outbox = InMemoryRecordingOutbox(),
             files = RecordingFiles(context.cacheDir.resolve("rec")),
             onWorkQueued = {},
+            ownerKey = { "test-owner" },
             speechCheck = { ChunkSpeech(SpeechVerdict.Speech, speechAtEnd = false) },
         )
         return RecordingEntryPoints(context, availability, controller)

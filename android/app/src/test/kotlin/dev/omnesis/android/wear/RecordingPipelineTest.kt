@@ -30,6 +30,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -63,7 +64,7 @@ class RecordingPipelineTest {
         route: CaptureRoute? = CaptureRoute.AUTOMATIC,
         conversationId: String? = null,
         ref: String = this.ref,
-    ) = VoiceRecording(ref, CAPTURE_TIME, "en_GB", route, conversationId).toMetadata()
+    ) = VoiceRecording(ref, CAPTURE_TIME, "en_GB", route, conversationId, "test-owner").toMetadata()
 
     private fun item(
         metadata: RecordingMetadata? = metadata(),
@@ -71,7 +72,7 @@ class RecordingPipelineTest {
         copy: (suspend (File) -> Boolean)? = { file -> file.writeBytes(audio); true },
     ) = WearItem(path, WATCH, metadata, copy)
 
-    private val receipt = Sent.Message(WATCH, WearDataLayer.RECORDING_RECEIVED_PATH, RecordingReceipt(ref))
+    private val receipt = Sent.Message(WATCH, WearDataLayer.RECORDING_RECEIVED_PATH, RecordingReceipt(ref, captureOwnershipVersion = 1))
     private val deleted = Sent.Deleted(path, WATCH)
     private fun routed(route: CaptureRoute) =
         Sent.Message(WATCH, WearDataLayer.CAPTURE_UPDATE_PATH, CaptureRouteUpdate(ref, route))
@@ -83,6 +84,28 @@ class RecordingPipelineTest {
     }
 
     // Tell.
+
+    @Test
+    fun a_released_failed_recording_receipt_requires_original_audio_custody_before_new_ack() = runTest {
+        val legacy = File(folder.root, "inbox/receipts/$ref")
+        legacy.parentFile!!.mkdirs()
+        legacy.writeText(now.toString())
+        assertTrue(inbox().wasCompleted(ref))
+        assertFalse(inbox().hasCustodyReceipt(ref))
+        pipeline().onItem(item(metadata().copy(ownerKey = null), copy = { false }))
+        assertTrue("a failed copy cannot mint a new custody ACK", gateway.sent.isEmpty())
+        assertTrue(notes.saved.isEmpty())
+        pipeline().onItem(item(metadata().copy(ownerKey = null)))
+        assertEquals(listOf(true), notes.recoveryOnly)
+        assertNull(notes.ownerKeys.single())
+        assertArrayEquals(audio, notes.saved.single().audio)
+        assertTrue(asker.asked.isEmpty())
+        assertEquals(0, backend.statusCalls)
+        assertTrue(inbox().hasCustodyReceipt(ref))
+        assertEquals(receipt, gateway.sent.first())
+        pipeline().onItem(item(metadata().copy(ownerKey = null)))
+        assertEquals(1, notes.saved.size)
+    }
 
     @Test
     fun a_note_recording_goes_to_the_gateway_as_audio_when_it_transcribes() = runTest {
@@ -349,7 +372,7 @@ class RecordingPipelineTest {
         pipeline().resume(retryKept = false)
 
         assertEquals(0, inbox().count())
-        assertEquals(listOf(RelayNotice.captureDelayed, RelayNotice.voiceNoteFailed), notifier.posted)
+        assertEquals(listOf(RelayNotice.captureDelayed, RelayNotice.captureHeld), notifier.posted)
         assertTrue(inbox().wasCompleted(ref))
     }
 
@@ -362,9 +385,9 @@ class RecordingPipelineTest {
         transcriber.transcript = "Remember the blue folder"
         pipeline().resume(retryKept = false)
 
-        assertEquals(listOf(RelayNotice.captureDelayed, RelayNotice.captureExpired), notifier.posted)
+        assertEquals(listOf(RelayNotice.captureDelayed, RelayNotice.captureHeld), notifier.posted)
         assertEquals(0, inbox().count())
-        assertTrue(notes.saved.isEmpty() && asker.asked.isEmpty())
+        assertTrue(notes.recoveryOnly.single() && asker.asked.isEmpty())
         assertTrue(inbox().wasCompleted(ref))
     }
 
@@ -380,7 +403,7 @@ class RecordingPipelineTest {
         pipeline().resume(retryKept = false)
 
         assertTrue(asker.asked.isEmpty())
-        assertEquals(listOf(RelayNotice.askInterrupted), notifier.posted)
+        assertEquals(listOf(RelayNotice.captureHeld), notifier.posted)
         assertEquals(0, inbox().count())
         assertTrue(inbox().wasCompleted(ref))
     }
@@ -395,8 +418,8 @@ class RecordingPipelineTest {
 
         pipeline().resume(retryKept = false)
 
-        assertEquals(listOf(RelayNotice.voiceNoteFailed), notifier.posted)
-        assertTrue(notes.saved.isEmpty())
+        assertEquals(listOf(RelayNotice.captureHeld), notifier.posted)
+        assertTrue(notes.recoveryOnly.single())
         assertEquals(0, inbox().count())
     }
 
@@ -466,7 +489,7 @@ class RecordingPipelineTest {
                 deleted,
                 receipt,
                 deleted,
-                Sent.Message(WATCH, WearDataLayer.RECORDING_RECEIVED_PATH, RecordingReceipt("not-a-uuid")),
+                Sent.Message(WATCH, WearDataLayer.RECORDING_RECEIVED_PATH, RecordingReceipt("not-a-uuid", captureOwnershipVersion = 1)),
                 Sent.Deleted(named, WATCH),
             ),
             gateway.sent,
@@ -486,4 +509,62 @@ class RecordingPipelineTest {
         assertEquals(VoiceKind.NOTE, metadata(route = null).voiceKind)
         assertEquals(VoiceKind.CAPTURE, metadata(route = CaptureRoute.AUTOMATIC).voiceKind)
     }
+    @Test
+    fun legacy_ownerless_audio_is_kept_on_disk_when_local_recovery_cannot_accept_it() = runTest {
+        notes.outcome = NoteOutcome.CAPTURE_FAILED
+        pipeline().onItem(item(metadata().copy(ownerKey = null)))
+        assertEquals(0, backend.statusCalls)
+        assertTrue(asker.asked.isEmpty() && transcriber.heard.isEmpty())
+        assertEquals(listOf<String?>(null), notes.ownerKeys)
+        assertEquals(listOf(true), notes.recoveryOnly)
+        assertArrayEquals(audio, inbox().audioFile(ref).readBytes())
+        assertFalse(inbox().wasCompleted(ref))
+        val restarted = inbox().claimLeftovers(includingKept = true).single()
+        assertEquals(null, restarted.state.metadata.ownerKey)
+    }
+
+    @Test
+    fun a_different_owner_receives_no_question_or_transcription_and_original_owner_survives_restart() = runTest {
+        notes.outcome = NoteOutcome.CAPTURE_FAILED
+        backend.ownerKey = "other-owner"
+        asker.ownerKey = "other-owner"
+        pipeline().onItem(item())
+        assertEquals(0, backend.statusCalls)
+        assertTrue(asker.asked.isEmpty() && backend.transcribed.isEmpty())
+        assertEquals(listOf("test-owner"), notes.ownerKeys)
+        val reopened = inbox()
+        val held = reopened.claimLeftovers(includingKept = true).single()
+        assertEquals("test-owner", held.state.metadata.ownerKey)
+        assertArrayEquals(audio, reopened.audioFile(ref).readBytes())
+        reopened.release(held)
+        backend.ownerKey = "test-owner"
+        asker.ownerKey = "test-owner"
+        notes.outcome = NoteOutcome.SAVED
+        pipeline(reopened).resume(retryKept = true)
+        assertEquals(1, asker.asked.size)
+        assertEquals(0, reopened.count())
+    }
+
+    @Test
+    fun switching_pairing_while_status_returns_stops_later_stages_and_retains_audio() = runTest {
+        backend.afterStatus = { backend.current = false }
+        pipeline().onItem(item())
+        assertTrue(backend.transcribed.isEmpty() && backend.classified.isEmpty())
+        assertTrue(notes.saved.isEmpty() && asker.asked.isEmpty())
+        assertFalse(inbox().wasCompleted(ref))
+        assertArrayEquals(audio, inbox().audioFile(ref).readBytes())
+    }
+
+    @Test
+    fun permanent_refusal_moves_original_audio_to_recovery_without_losing_its_owner() = runTest {
+        notes.outcome = NoteOutcome.REJECTED
+        backend.gatewayDictation = true
+        pipeline().onItem(item(metadata(route = CaptureRoute.NOTE)))
+        assertEquals(listOf(false, true), notes.recoveryOnly)
+        assertEquals(listOf("test-owner", "test-owner"), notes.ownerKeys)
+        assertArrayEquals(audio, notes.saved.last().audio)
+        assertTrue(inbox().wasCompleted(ref))
+        assertEquals(0, inbox().count())
+    }
+
 }

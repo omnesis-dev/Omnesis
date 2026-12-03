@@ -12,7 +12,12 @@ import {
   type VerifiedHostCaller,
 } from "./host-identity.js";
 import type { Db } from "../data/types.js";
-import type { AccessCapability, AccessGrantCapability, HostCallerAudit } from "./types.js";
+import type {
+  AccessCapability,
+  AccessGrantCapability,
+  HostCallerAudit,
+  WatchApprovalMode,
+} from "./types.js";
 
 /**
  * What one MCP request through a connection may do once its agent host's
@@ -113,6 +118,10 @@ type SourceRule = Pick<AccessGrantCapability, "sourceMode" | "sourceIds">;
  * or every reviewed set naming the same policy. Two different policies have
  * no common release, so Answer is dropped rather than released under either.
  * A capability left with no source at all is dropped too.
+ *
+ * Answer keeps watches only when every set has them on and the intersected
+ * Answer still reads every source, as watches require; the stricter approval
+ * wins, so `ask` from any set beats `policy`.
  */
 export function intersectCapabilities(
   sets: readonly (readonly AccessGrantCapability[])[],
@@ -134,12 +143,20 @@ export function intersectCapabilities(
         releaseMode: null,
         policyFamilyId: null,
         policyRevision: null,
+        watches: "off",
         privacyPolicy: null,
       });
       continue;
     }
     const release = commonRelease(present);
-    if (release) result.push({ capability, ...sources, ...release });
+    if (release) {
+      result.push({
+        capability,
+        ...sources,
+        ...release,
+        watches: sources.sourceMode === "all" ? commonWatches(present) : "off",
+      });
+    }
   }
   return result;
 }
@@ -198,6 +215,11 @@ function normalized(mode: SourceRule["sourceMode"], ids: readonly string[]): Sou
   const sourceIds = [...new Set(ids)].sort((a, b) => a.localeCompare(b));
   if (mode === "denylist" && sourceIds.length === 0) return { sourceMode: "all", sourceIds: [] };
   return { sourceMode: mode, sourceIds };
+}
+
+function commonWatches(rules: readonly AccessGrantCapability[]): WatchApprovalMode {
+  if (rules.some((rule) => rule.watches === "off")) return "off";
+  return rules.some((rule) => rule.watches === "ask") ? "ask" : "policy";
 }
 
 function commonRelease(

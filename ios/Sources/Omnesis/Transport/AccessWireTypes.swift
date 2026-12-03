@@ -52,14 +52,26 @@ extension AccessAnswerRelease: Codable {
     }
 }
 
+/// Whether an Answer rule lets its connections keep watches, and who approves
+/// each watch: `off` keeps none, `ask` waits for the owner, `policy` is
+/// approved by the privacy policy. Absent on the wire means `off`, and `off`
+/// is never sent.
+public enum AccessWatchApproval: String, Codable, Equatable, Sendable {
+    case off
+    case policy
+    case ask
+}
+
 public enum AccessGrantRule: Equatable, Sendable {
     case notes
     case direct(sources: AccessSourceBoundary)
-    case answer(sources: AccessSourceBoundary, release: AccessAnswerRelease)
+    /// `watches` is an option on Answer rather than a capability of its own:
+    /// a connection learns what a watch saw only by asking Answer.
+    case answer(sources: AccessSourceBoundary, release: AccessAnswerRelease, watches: AccessWatchApproval = .off)
 }
 
 extension AccessGrantRule: Codable {
-    private enum CodingKeys: String, CodingKey { case capability, sources, release }
+    private enum CodingKeys: String, CodingKey { case capability, sources, release, watches }
     private enum Capability: String, Codable { case direct, answer, notes }
 
     public init(from decoder: Decoder) throws {
@@ -78,9 +90,13 @@ extension AccessGrantRule: Codable {
         case .direct:
             self = .direct(sources: sources)
         case .answer:
+            // A value this app does not know reads as off, as the portal reads it.
+            let watches = try values.decodeIfPresent(String.self, forKey: .watches)
+                .flatMap(AccessWatchApproval.init(rawValue:)) ?? .off
             self = try .answer(
                 sources: sources,
-                release: values.decode(AccessAnswerRelease.self, forKey: .release)
+                release: values.decode(AccessAnswerRelease.self, forKey: .release),
+                watches: watches
             )
         }
     }
@@ -94,10 +110,13 @@ extension AccessGrantRule: Codable {
         case .direct(let sources):
             try values.encode(Capability.direct, forKey: .capability)
             try values.encode(sources, forKey: .sources)
-        case .answer(let sources, let release):
+        case .answer(let sources, let release, let watches):
             try values.encode(Capability.answer, forKey: .capability)
             try values.encode(sources, forKey: .sources)
             try values.encode(release, forKey: .release)
+            if watches != .off {
+                try values.encode(watches, forKey: .watches)
+            }
         }
     }
 }

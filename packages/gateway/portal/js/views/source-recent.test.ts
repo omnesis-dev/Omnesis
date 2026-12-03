@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { h, render } from "preact";
+import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { describe, expect, test, vi } from "vitest";
 
@@ -134,7 +135,7 @@ describe("DocumentList read-only Notes rows", () => {
 });
 
 describe("DocumentList previews", () => {
-  test("a list with no previews reserves no thumbnail slot", () => {
+  test("a list with no previews reserves no thumbnail slot", async () => {
     const dom = parseHTML("<html><body><main></main></body></html>");
     vi.stubGlobal("document", dom.document);
     vi.stubGlobal("window", dom.window);
@@ -150,12 +151,12 @@ describe("DocumentList previews", () => {
       );
       expect(host.querySelector(".source-recent-item-thumb")).toBeNull();
     } finally {
-      render(null, host);
+      await act(() => render(null, host));
       vi.unstubAllGlobals();
     }
   });
 
-  test("a document with a preview shows its thumbnail; one without shows none", () => {
+  test("a document with a preview shows its thumbnail; one without shows none", async () => {
     const dom = parseHTML("<html><body><main></main></body></html>");
     vi.stubGlobal("document", dom.document);
     vi.stubGlobal("window", dom.window);
@@ -185,7 +186,7 @@ describe("DocumentList previews", () => {
       // The row without one keeps an empty slot, so titles line up.
       expect(items[1].querySelector(".source-recent-item-thumb-empty")).not.toBeNull();
     } finally {
-      render(null, host);
+      await act(() => render(null, host));
       vi.unstubAllGlobals();
     }
   });

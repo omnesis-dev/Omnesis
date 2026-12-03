@@ -59,8 +59,8 @@ beforeEach(() => {
   signals = fakePortalSignals();
   seen = {};
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -117,10 +117,12 @@ describe("what is read, by feature", () => {
     let deliver!: (value: unknown) => void;
     api.cloudPairingConfig.mockReturnValue(new Promise((resolve) => { deliver = resolve; }));
     await show();
-    render(null, host);
-    deliver({ clientId: "fictional-client" });
-    await settle();
-    expect(api.cloudPairingRequests).not.toHaveBeenCalled();
+    await act(async () => {
+      render(null, host);
+      deliver({ clientId: "fictional-client" });
+      await settle();
+      expect(api.cloudPairingRequests).not.toHaveBeenCalled();
+    });
   });
 
   test("both kinds of device count together; answered and lapsed requests do not", async () => {

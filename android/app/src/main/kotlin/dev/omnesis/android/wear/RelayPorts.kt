@@ -23,6 +23,8 @@ data class AskRun(
 
 /** Asks the paired gateway on the watch's behalf. */
 interface WatchAsker {
+    /** Null means this original capture has no authority on the current pairing. */
+    fun forOwner(ownerKey: String?): WatchAsker? = null
     /** A question the watch is waiting on, with its milestones reported as they happen. */
     suspend fun ask(question: String, resuming: String?, onActivity: (AskActivityEvent) -> Unit): AskRun
 
@@ -37,7 +39,7 @@ interface WatchAsker {
 }
 
 /** Saves a note the watch relayed through the phone's own note pipeline. */
-fun interface WatchNoteSaver {
+interface WatchNoteSaver {
     /**
      * Saves [text] captured at [captureTime], which carries the watch's own
      * time zone. [ref] is the relay's ref, the note's idempotency key when it
@@ -49,7 +51,7 @@ fun interface WatchNoteSaver {
      * [NoteOutcome.REJECTED] says the gateway will never take this note;
      * [NoteOutcome.CAPTURE_FAILED] that it could not be kept this time.
      */
-    suspend fun save(text: String, captureTime: NoteCaptureTime, ref: String, audio: File?, locale: String?): NoteOutcome
+    suspend fun save(text: String, captureTime: NoteCaptureTime, ref: String, audio: File?, locale: String?, ownerKey: String? = null, holdForRecovery: Boolean = false): NoteOutcome
 }
 
 /** What the paired gateway says about recordings, read when one is processed. */
@@ -62,6 +64,10 @@ data class CaptureGatewayStatus(
 
 /** The gateway calls a recording's processing makes. Every call throws when it cannot be made. */
 interface CaptureBackend {
+    val ownerKey: String? get() = null
+    fun isCurrent(): Boolean = true
+    fun forOwner(ownerKey: String?): CaptureBackend? =
+        takeIf { ownerKey != null && this.ownerKey == ownerKey && isCurrent() }
     suspend fun status(): CaptureGatewayStatus
 
     /** The gateway's transcript of [audio], null when it has none. */

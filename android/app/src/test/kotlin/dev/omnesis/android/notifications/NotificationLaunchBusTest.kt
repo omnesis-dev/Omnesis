@@ -66,6 +66,17 @@ class NotificationLaunchBusTest {
         assertNull(bus.watchFiring.value)
     }
 
+    @Test
+    fun preserves_a_watch_launch_that_names_no_firing() {
+        val bus = NotificationLaunchBus()
+        bus.postWatchFiring("watch_example", null)
+        assertEquals("watch_example", bus.watchFiring.value?.watchId)
+        assertNull(bus.watchFiring.value?.firingKey)
+        bus.postWatchFiring("watch_example", "bad\nkey")
+        assertEquals("watch_example", bus.watchFiring.value?.watchId)
+        assertNull(bus.watchFiring.value?.firingKey)
+    }
+
     @Test fun source_permission_accepts_bounded_source_identity_and_consumes_it() {
         val bus = NotificationLaunchBus()
         bus.postSourcePermission("photos:local")

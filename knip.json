@@ -12,7 +12,9 @@
         "scripts/blog/*.{mjs,ts}",
         "bench/*.ts",
         "evals/universes/*/_build/*.mjs",
-        "evals/universes/*/agent-demos/_build/*.mjs"
+        "evals/universes/*/agent-demos/_build/*.mjs",
+        "plugins/omnesis-watches/hooks/register.ts",
+        "scripts/release/omnesis-watches/*.engine-test.ts"
       ]
     },
     "packages/agent": {

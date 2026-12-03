@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { h, render } from "preact";
+import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, expect, it } from "vitest";
 // @ts-expect-error — portal is plain JavaScript.
@@ -17,8 +18,8 @@ beforeEach(() => {
   globalThis.document = document as unknown as Document;
   host = globalThis.document.querySelector("main")!;
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
   else globalThis.document = originalDocument;
 });

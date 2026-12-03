@@ -75,7 +75,7 @@ class PendingNotesStoreTest {
     @Test
     fun warning_starts_at_five_minutes_or_after_a_failed_retry() {
         val capturedAt = "2026-07-13T08:00:00Z"
-        val fresh = PendingNote(1, "key", "text", capturedAt, "android-app")
+        val fresh = PendingNote(1, "key", "text", capturedAt, "android-app", ownerKey = "test-owner")
         assertFalse(pendingNoteNeedsAttention(fresh, Instant.parse("2026-07-13T08:04:59Z")))
         assertTrue(pendingNoteNeedsAttention(fresh, Instant.parse("2026-07-13T08:05:00Z")))
         assertTrue(
@@ -210,8 +210,9 @@ class PendingNotesStoreTest {
         assertNull(typed.audio)
         assertNull(typed.language)
 
-        s.dropAudio(voice.id)
-        assertNull(s.readAll().first().audio)
+        s.markRecoveryOnly(voice.id, "2026-07-13T08:02:00.000Z", NotesRepository.RECOVERY_NOTE)
+        assertEquals(audio, s.readAll().first().audio)
+        assertTrue(s.readAll().first().recoveryOnly)
         assertEquals("fr-FR", s.readAll().first().language)
     }
 

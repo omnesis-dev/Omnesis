@@ -132,6 +132,8 @@
                 <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/omnesis/recording/" />
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/omnesis/queued/" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/omnesis/capture-v1/recording/" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/omnesis/capture-v1/queued/" />
             </intent-filter>
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.CAPABILITY_CHANGED" />

@@ -847,6 +847,28 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           instead of running on the current gateway.
         </p>
         <p>
+          Android notes and dictated audio stay with the gateway and device pairing that captured
+          them. Pairing with another gateway never sends those queued captures there. Restore the
+          original pairing to resume delivery. Token renewal and connection-route changes keep the
+          same owner; changing the saved gateway address holds existing captures conservatively.
+          Older queued captures without an ownership identity, captures made while unpaired, and
+          items retained only for recovery stay local. In <strong>Unsent notes</strong>, copy their
+          text, choose <strong>Save audio</strong> to save a copy of a recording, or discard the
+          local item. Recovery copies are for export or discard; Retry leaves them local, even after
+          restoring a pairing. Local queue migrations are forward-only: older Android builds cannot
+          reopen newer pending-note or recording queues.
+        </p>
+        <p>
+          Wear OS captures keep the pairing present before microphone permission or system dictation
+          starts. Update the phone app first, then the watch app: a new watch keeps captures on the
+          watch when the phone cannot acknowledge their ownership and asks you to update the phone.
+          Those held captures are not discarded for age. Captures from an older watch without an
+          ownership identity stay on the phone for local recovery. Expired, ambiguous, or
+          permanently refused watch recordings and queued questions become recovery copies in
+          <strong>Unsent notes</strong>; they never retry automatically, even if the original
+          pairing returns. Ordinary retryable captures resume only with their original pairing.
+        </p>
+        <p>
           With a model assigned to <strong>Agent</strong> (under
           <strong>Settings → Models</strong>), Omnesis also reads each note you capture from your
           own clients: the portal, the apps and the CLI. Notes that external agents add through
@@ -1059,10 +1081,11 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
         </p>
         <p>
           <strong>Type a question</strong> opens the watch's own text input, keyboard or dictation.
-          Its answer is shown and read aloud while the app is on screen. A question the phone app
-          does not take within about twenty seconds is queued for it, and its answer arrives as a
-          phone notification. A queued question that reaches the phone more than ten minutes later
-          is reported on the phone, not asked.
+          Its answer is shown and read aloud while the app is on screen. A question that cannot
+          reach the phone within about twenty seconds can be queued for it, with an answer arriving
+          as a phone notification. A queued question that reaches the phone more than ten minutes
+          later is kept for local recovery, not asked. When a live handoff ends without a reliable
+          result, its recovery copy is not asked automatically; check the phone before asking again.
         </p>
         <p>
           <strong>Omnesis note</strong> opens the note screen. With gateway dictation on,
@@ -1070,9 +1093,12 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           opens the watch's text input. Either way the watch confirms with “Sent to your phone.” as
           soon as the note is stored on the watch, and keeps handing it to the phone until the phone
           confirms it. Notes and recordings are filed under the time and time zone of the watch at
-          the moment of capture, however late they arrive. One that reaches no phone for a week is
-          removed, and the watch says so the next time the app is opened. A note the phone receives
-          but cannot save produces a notification on the phone.
+          the moment of capture, however late they arrive. During ordinary delivery, a text note
+          with a known original pairing expires after a week without reaching the phone; the watch
+          reports that on the next visit. Recordings, queued questions, captures with no known
+          original pairing, and captures held for a phone update stay on the watch until the phone
+          confirms that it has stored the capture. A note the phone cannot save produces a
+          notification; a failed save does not release the watch's only copy.
         </p>
         <p>
           Gateway transcription applies to every recording from the watch. When it is disabled, the
@@ -1084,9 +1110,12 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           it. A recording the phone cannot process yet is kept on the phone and tried again when the
           phone app next starts, from time to time while a network is available, and when you choose
           the retry action the Watch section shows while recordings are waiting; one notification
-          says it is delayed. Pending recordings expire after a week, with a notification. The Watch
-          section appears on phones whose Google Play services include the wearable Data Layer, and
-          shows whether a watch is connected and whether Omnesis is installed on it.
+          says it is delayed. A recording older than a week, permanently refused, or left with an
+          uncertain question handoff is retained for local recovery instead of being discarded or
+          asked again. Open <strong>Unsent notes</strong> to copy its text, save its audio, or
+          discard the recovery copy; Retry leaves recovery-only items local. The Watch section
+          appears on phones whose Google Play services include the wearable Data Layer, and shows
+          whether a watch is connected and whether Omnesis is installed on it.
         </p>
         <p>
           Voice questions wait a bounded time in the foreground. If the answer takes longer, the
@@ -1128,6 +1157,15 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           dictation off, these entry points use the phone's recognition. Existing agent
           conversations, explicit Ask Omnesis, Siri and assistant requests that already carry their
           words keep the phone's or the system's recognition.
+        </p>
+
+        <p>
+          Android keeps a voice note's audio until voice delivery or its text fallback is
+          acknowledged. If the phone has no transcript and the transcriber is temporarily
+          unavailable, the original pairing retries later. A missing or disabled transcription
+          feature leaves the audio waiting for that gateway to support it. Audio refused as too
+          large stays in <strong>Unsent notes</strong> for explicit recovery; Retry does not send
+          that recovery copy again. These local recordings remain outside a gateway backup.
         </p>
 
         <h3 id="gateway-dictation-turning-on">Turning it on and off</h3>

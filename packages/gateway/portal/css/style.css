@@ -1256,6 +1256,31 @@ a:hover { text-decoration: underline; }
 .access-host-binding select:focus { outline: none; border-color: var(--accent); }
 .access-host-binding input:focus-visible,
 .access-host-binding select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.access-hook { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border-light); font-size: 12.5px; }
+.access-hook-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
+.access-hook-url { overflow-wrap: anywhere; min-width: 0; }
+.access-hook-note,
+.access-hook-facts { margin: 0; color: var(--text-secondary); font-size: 12px; }
+.access-hook-form,
+.access-hook-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.access-hook-form input {
+  flex: 1 1 260px;
+  min-width: 0;
+  max-width: 460px;
+  padding: 6px 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+}
+.access-hook-form input:focus { outline: none; border-color: var(--accent); }
+.access-hook-form input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.access-hook-actions .btn-secondary { padding: 5px 10px; font-size: 12px; }
+.access-hook-secret { display: grid; gap: 8px; justify-items: start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-secondary); }
+.access-hook-secret p { margin: 0; }
+.access-hook-secret .copy-block { justify-self: stretch; }
 .access-host-check { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 12.5px; }
 .access-host-check-ok { color: var(--success); }
 .access-host-check-failed { color: var(--danger); }
@@ -1442,6 +1467,7 @@ a:hover { text-decoration: underline; }
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 .access-revoked { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, var(--border)); }
 .access-state-pending { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 50%, var(--border)); }
@@ -1692,7 +1718,8 @@ a:hover { text-decoration: underline; }
 .grant-builder-rule { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(300px, .55fr); gap: 16px; }
 .grant-builder-rule-direct { grid-template-columns: 1fr; }
 .grant-builder-boundary,
-.grant-builder-release {
+.grant-builder-release,
+.grant-builder-watches {
   min-width: 0;
   margin: 0;
   padding: 16px;
@@ -1701,7 +1728,8 @@ a:hover { text-decoration: underline; }
   background: var(--bg-secondary);
 }
 .grant-builder-boundary legend,
-.grant-builder-release legend { padding: 0 5px; color: var(--text-primary); font-size: 13px; font-weight: 700; }
+.grant-builder-release legend,
+.grant-builder-watches legend { padding: 0 5px; color: var(--text-primary); font-size: 13px; font-weight: 700; }
 .grant-builder-guidance { margin: 0 0 11px; color: var(--text-muted); font-size: 12px; }
 /* A boundary's refusal sits with the list that earns it, not at the foot of
    the step, so the owner reads it where the fix is. */
@@ -1783,6 +1811,21 @@ a:hover { text-decoration: underline; }
 .grant-builder-future span { display: grid; gap: 2px; }
 .grant-builder-future strong { color: var(--text-primary); font-size: 12px; }
 .grant-builder-future small { color: var(--text-muted); font-size: 11.5px; line-height: 1.4; }
+/* Who approves a connection's watches, once watches are on. */
+.grant-builder-watch-approval { display: grid; gap: 7px; margin: 10px 0 0 26px; }
+.grant-builder-watch-approval label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 6px;
+}
+.grant-builder-watch-approval label:has(input:checked) { background: var(--bg-tertiary); }
+.grant-builder-watch-approval input { margin-top: 2px; accent-color: var(--accent); }
+.grant-builder-watch-approval span { display: grid; gap: 2px; }
+.grant-builder-watch-approval strong { color: var(--text-primary); font-size: 12px; }
+.grant-builder-watch-approval small { color: var(--text-muted); font-size: 11.5px; line-height: 1.4; }
 .grant-builder-release { display: flex; flex-direction: column; gap: 9px; }
 .grant-builder-release-choice {
   display: grid;
@@ -1795,6 +1838,7 @@ a:hover { text-decoration: underline; }
   color: var(--text-primary);
 }
 .grant-builder-release-choice input { width: 14px; height: 14px; margin: 2px 0 0; }
+.grant-builder-watches .grant-builder-release-choice:has(input:disabled) { color: var(--text-muted); }
 .grant-builder-release-choice small { color: var(--text-muted); font-size: 11.5px; line-height: 1.4; }
 /* The reviewed choice names a policy, so the radio and the policy it names sit
    on one row. The select is a sibling of the label, not inside it: nested, a
@@ -6641,6 +6685,10 @@ p.devices-pair-expiry {
   color: var(--text-muted, var(--text-secondary));
 }
 
+.privacy-item-status.warning {
+  color: var(--warning);
+}
+
 .privacy-conflict-actions .btn-secondary {
   padding: 5px 10px;
   white-space: nowrap;
@@ -7373,7 +7421,6 @@ p.devices-pair-expiry {
   white-space: pre-wrap;
 }
 
-.privacy-subscription-interpretation,
 .privacy-subscription-note {
   margin: 10px 0 0;
   color: var(--text-secondary);
@@ -20775,6 +20822,34 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
 .device-forget-source-name { min-width: 0; }
 
 .source-history-label { color: var(--text-secondary); font-size: 12px; margin-top: 4px; }
+
+/* Audit → Watches: the webhook and activity rows are records, not links, so
+   they drop the feed row's chevron column. */
+.privacy-watch-audit-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.privacy-watch-audit-row:hover {
+  background: none;
+}
+
+.privacy-watch-audit-heading {
+  margin: 28px 0 6px;
+  padding: 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.privacy-watch-audit .privacy-feed-meta {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.privacy-watch-audit .privacy-feed-day-heading {
+  margin-top: 8px;
+}
+
 /* Sources → a source's settings dialog: one card per setting. */
 .source-settings { display: flex; flex-direction: column; gap: 12px; }
 .source-setting {
@@ -20807,4 +20882,173 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
   background: rgba(248, 81, 73, 0.08);
   border: 1px solid var(--danger);
   color: var(--text-primary);
+}
+
+/* Watches → an agent's request that is not a watch yet. */
+.watch-request-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.watch-request-detail {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.watch-request-compiling {
+  cursor: default;
+}
+
+/* Watches → how a request was compiled. The banner stacks its heading, the
+   reasons and the note rather than laying them out in a row. */
+.watch-compile-refusals {
+  display: block;
+}
+
+.watch-compile-refusals ul {
+  margin: 6px 0;
+  padding-left: 18px;
+}
+
+.watch-compile-refusals span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* A held watch's banner: the reason, what re-stamping does, and the button. */
+.watch-held-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.watch-held-review {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* A connected app's watch: its route, Send test, and latest firings. */
+.watch-delivery-test {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 8px 0 12px;
+}
+.watch-delivery-test .privacy-item-status { white-space: normal; }
+.watch-delivery-firings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.watch-delivery-firings li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+.watch-delivery-firings li:first-child { border-top: none; }
+
+/* A watch's own hook, "Deliver to a URL", inside its Delivery section. */
+.watch-hook {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 14px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-light);
+  border-bottom: 1px solid var(--border-light);
+  font-size: 13px;
+}
+.watch-hook-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.watch-hook-head h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.watch-hook-kind { color: var(--text-secondary); font-size: 12px; }
+.watch-hook-url { overflow-wrap: anywhere; min-width: 0; }
+.watch-hook-note,
+.watch-hook-facts { margin: 0; color: var(--text-secondary); font-size: 12.5px; }
+.watch-hook-form { display: grid; gap: 10px; max-width: 560px; }
+.watch-hook-formats { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; border: none; }
+.watch-hook-formats legend { padding: 0; margin-bottom: 4px; color: var(--text-secondary); font-size: 12px; }
+.watch-hook-formats label { display: inline-flex; align-items: center; gap: 6px; }
+.watch-hook-field { display: grid; gap: 4px; color: var(--text-secondary); font-size: 12px; }
+.watch-hook-field input,
+.watch-hook-field select {
+  min-width: 0;
+  padding: 6px 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+}
+.watch-hook-field input:focus,
+.watch-hook-field select:focus { outline: none; border-color: var(--accent); }
+.watch-hook-field input:focus-visible,
+.watch-hook-field select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.watch-hook-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.watch-hook-secret { display: grid; gap: 8px; justify-items: start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-secondary); }
+.watch-hook-secret p { margin: 0; }
+.watch-hook-secret .copy-block { justify-self: stretch; }
+/* What a connection's watch says to do when it fires, and a change that waits. */
+.watch-instructions {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--border-light);
+  font-size: 13px;
+}
+.watch-instructions-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.watch-instructions-head h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.watch-instructions-version { display: grid; gap: 6px; }
+.watch-instructions-text {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--border);
+  background: var(--bg-secondary);
+  border-radius: 0 6px 6px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.watch-instructions-facts { margin: 0; color: var(--text-secondary); font-size: 12.5px; }
+.watch-instructions-change {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.watch-instructions--approval {
+  max-width: 640px;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-secondary);
+}
+.watch-instructions--approval h2 { margin: 0; font-size: 14px; }
+.watch-instructions--approval .watch-instructions-text { background: var(--bg-primary); }
+.watch-approval-destination {
+  display: grid;
+  gap: 8px;
+  max-width: 640px;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-secondary);
+  font-size: 13px;
+}
+.watch-approval-destination h2 { margin: 0; font-size: 14px; }
+.watch-approval-destination p { margin: 0; }
+
+/* A watch review: the record's identifiers sit under the spine, clear of the
+   last card. */
+.watch-review-facts {
+  margin-top: 28px;
 }

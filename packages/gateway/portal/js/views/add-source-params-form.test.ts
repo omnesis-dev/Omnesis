@@ -56,7 +56,7 @@ async function renderForm(params: unknown[]) {
     value: host.querySelector(".form-hint code")?.textContent,
     copyLabel: host.querySelector(".form-hint .agent-value-copy-btn")?.getAttribute("aria-label"),
   };
-  render(null, host);
+  await act(() => render(null, host));
   globalThis.document = originalDocument;
   globalThis.window = originalWindow;
   return { hints, labels, richHints };

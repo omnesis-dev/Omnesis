@@ -5,9 +5,13 @@ import { html } from "htm/preact";
 import { useRef, useState } from "preact/hooks";
 import { sourceIcon } from "../lib/format.js";
 import {
+  answerReadsEverySource,
   copyRuleSources,
   defaultPolicyFamilyId,
   isSourceAllowed,
+  keepsWatches,
+  ruleWatches,
+  watchesApprovalPhrase,
   NO_CAPABILITY_MESSAGE,
   newGrantRule,
   policyFamilyId,
@@ -22,10 +26,15 @@ import {
   sourceScopeName,
   releaseError,
   validateGrantRules,
+  watchesError,
+  WATCHES_NEED_ANSWER_MESSAGE,
+  withWatches,
 } from "./grant-builder-state.js";
 
+const CAPABILITY_NAMES = { answer: "Answer", direct: "Direct", notes: "Notes" };
+
 function capabilityName(capability) {
-  return capability === "notes" ? "Notes" : capability === "direct" ? "Direct" : "Answer";
+  return CAPABILITY_NAMES[capability] ?? "Answer";
 }
 
 /**
@@ -36,12 +45,13 @@ function capabilityName(capability) {
  * about to approve is the thing the list will show them afterwards.
  *
  * `off` renders the withheld state: the word kept in place and gone faint.
+ * `watches` marks an Answer that also lets its connections keep watches.
  */
-export function CapabilityBadge({ capability, off = false, unreviewed = false }) {
+export function CapabilityBadge({ capability, off = false, unreviewed = false, watches = false }) {
   return html`<span
     class=${`access-badge access-badge-${capability}${off ? " is-off" : ""}${unreviewed ? " is-unreviewed" : ""}`}
-  >${capabilityName(capability)}<span class="sr-only"
-    >${off ? " not granted" : " granted"}${unreviewed ? ", released without privacy review" : ""}</span
+  >${capabilityName(capability)}${watches && !off ? " · watches" : ""}<span class="sr-only"
+    >${off ? " not granted" : " granted"}${unreviewed ? ", released without privacy review" : ""}${watches && !off ? ", keeps watches" : ""}</span
   ></span>`;
 }
 
@@ -57,6 +67,9 @@ export function CapabilityBadge({ capability, off = false, unreviewed = false })
  * its own badge amber — a state the owner chose, in the warning colour rather
  * than the danger one, which is kept for Direct.
  *
+ * An Answer that lets its connections keep watches says so inside its own
+ * badge, since watches are an option on Answer rather than a capability.
+ *
  * `live` is false for a row whose access has ended; the triad then fades as
  * one.
  */
@@ -65,10 +78,11 @@ export function CapabilityTriad({ rules, live = true }) {
     ${["answer", "direct", "notes"].map((capability) => {
       const held = Boolean(rules[capability]);
       const unreviewed = capability === "answer" && held && rules.answer.release.mode === "unreviewed";
+      const watches = capability === "answer" && held && keepsWatches(rules);
       return html`<span
         key=${capability}
         title=${unreviewed ? "Answers are released without privacy review" : undefined}
-      ><${CapabilityBadge} capability=${capability} off=${!held} unreviewed=${unreviewed} /></span>`;
+      ><${CapabilityBadge} capability=${capability} off=${!held} unreviewed=${unreviewed} watches=${watches} /></span>`;
     })}
   </div>`;
 }
@@ -178,6 +192,45 @@ export function AnswerRelease({ rule, policies, disabled, onChange, idPrefix }) 
 }
 
 /**
+ * Whether Answer's connections may keep watches: ask Omnesis to tell them when
+ * something happens. Turned on, each watch an agent creates is decided by the
+ * privacy policy, or brought to the owner when they ask to approve every one
+ * themselves. Offered only where `offerWatches` says the gateway has Omnesis
+ * Lab's Watches on, and kept wherever watches are already on so they can be
+ * turned off. Watches need Answer over every source, so the box is disabled,
+ * with the reason, while Answer is narrower.
+ */
+export function AnswerWatches({ rule, everySource, disabled, onChange, idPrefix }) {
+  const on = keepsWatches({ answer: rule });
+  const mode = ruleWatches(rule);
+  const blocked = !everySource && !on;
+  const helpId = `${idPrefix}-watches-help`;
+  return html`<fieldset class="grant-builder-watches" disabled=${disabled}>
+    <legend>Watches</legend>
+    <label class="grant-builder-release-choice" for=${`${idPrefix}-watches`}>
+      <input id=${`${idPrefix}-watches`} type="checkbox" checked=${on} disabled=${blocked}
+        aria-describedby=${helpId}
+        onChange=${(event) => onChange(withWatches(rule, event.currentTarget.checked ? "policy" : "off"))} />
+      <span><strong>Let agents keep watches</strong><small id=${helpId}>${blocked
+        ? `${WATCHES_NEED_ANSWER_MESSAGE} Allow every source above and choose “Allow it automatically” for new sources.`
+        : "An agent can ask Omnesis to tell it when something happens."}</small></span>
+    </label>
+    ${on && html`<div class="grant-builder-watch-approval" role="radiogroup" aria-label="Who approves each watch">
+      <label>
+        <input type="radio" name=${`${idPrefix}-watch-approval`} checked=${mode === "policy"}
+          onChange=${() => onChange(withWatches(rule, "policy"))} />
+        <span><strong>Follow the privacy policy</strong><small>Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you.</small></span>
+      </label>
+      <label>
+        <input type="radio" name=${`${idPrefix}-watch-approval`} checked=${mode === "ask"}
+          onChange=${() => onChange(withWatches(rule, "ask"))} />
+        <span><strong>Ask me for every watch</strong><small>Nothing an agent creates starts watching until you approve it.</small></span>
+      </label>
+    </div>`}
+  </fieldset>`;
+}
+
+/**
  * Turn one capability on or off.
  *
  * Answer and Direct read the same corpus, so switching one on while the other
@@ -270,7 +323,11 @@ export function CapabilityPicker({ value, onChange, policies = [], disabled = fa
   </fieldset>`;
 }
 
-export function GrantDataPrivacy({ value, onChange, sources = [], policies = [], disabled = false, linkSources = true, onLinkSources = () => {}, idPrefix = "grant-data" }) {
+export function GrantDataPrivacy({ value, onChange, sources = [], policies = [], disabled = false, offerWatches = false, linkSources = true, onLinkSources = () => {}, idPrefix = "grant-data" }) {
+  // Watches stay on offer once shown, so turning them off on a gateway whose
+  // Lab feature has since gone off does not make the box vanish under the cursor.
+  const watchesShown = useRef(false);
+  if (value.answer && (offerWatches || keepsWatches(value))) watchesShown.current = true;
   const both = Boolean(value.answer && value.direct);
   const updateRule = (capability) => (rule) => onChange({ ...value, [capability]: rule });
   const updateShared = (rule) => onChange({
@@ -306,6 +363,9 @@ export function GrantDataPrivacy({ value, onChange, sources = [], policies = [],
           onChange=${updateRule(capability)} idPrefix=${idPrefix} />`)}
     ${value.answer && html`<${AnswerRelease} rule=${value.answer} policies=${policies} disabled=${disabled}
       onChange=${updateRule("answer")} idPrefix=${idPrefix} />`}
+    ${value.answer && watchesShown.current && html`<${AnswerWatches} rule=${value.answer}
+      everySource=${answerReadsEverySource(value)} disabled=${disabled}
+      onChange=${updateRule("answer")} idPrefix=${idPrefix} />`}
   </div>`;
 }
 
@@ -338,21 +398,26 @@ export function EffectiveAccessSummary({ rules, sources, policies, heading = "Ef
         <${CapabilityBadge} capability=${capability} unreviewed=${detail.privacyRisk} />
         <span>${detail.allowed.length} of ${detail.total} connected source${detail.total === 1 ? "" : "s"}. <span class=${detail.privacyRisk ? "grant-review-risk" : undefined}>${detail.privacy}</span></span>
         <small>${detail.future}</small>
+        ${capability === "answer" && keepsWatches(rules)
+          ? html`<small class="grant-review-watches">${watchesApprovalPhrase(rules.answer)}.</small>`
+          : null}
       </div>`];
     })}
     ${rules.notes && html`<div class="grant-review-row"><${CapabilityBadge} capability="notes" /><span>Save notes with the agent's name recorded.</span><small>Does not grant access to read existing notes.</small></div>`}
   </section>`;
 }
 
-export function GrantBuilder({ value, onChange, sources = [], policies = [], disabled = false, requiresAnswer = false, idPrefix = "grant-builder" }) {
+export function GrantBuilder({ value, onChange, sources = [], policies = [], disabled = false, requiresAnswer = false, offerWatches = false, idPrefix = "grant-builder" }) {
   const [linkSources, setLinkSources] = useState(rulesShareSources(value));
   const error = validateGrantRules(value, sources);
   return html`<div class="grant-builder" data-valid=${error ? "false" : "true"}>
     <${CapabilityPicker} value=${value} onChange=${onChange} policies=${policies} disabled=${disabled}
       requiresAnswer=${requiresAnswer} />
     <${GrantDataPrivacy} value=${value} onChange=${onChange} sources=${sources} policies=${policies}
-      disabled=${disabled} linkSources=${linkSources} onLinkSources=${setLinkSources} idPrefix=${idPrefix} />
+      disabled=${disabled} offerWatches=${offerWatches} linkSources=${linkSources}
+      onLinkSources=${setLinkSources} idPrefix=${idPrefix} />
     <${EffectiveAccessSummary} rules=${value} sources=${sources} policies=${policies} />
+    ${watchesError(value) && html`<p class="access-field-error" role="alert">${watchesError(value)}</p>`}
     ${releaseError(value) && html`<p class="access-field-error" role="alert">${releaseError(value)}</p>`}
   </div>`;
 }

@@ -19,6 +19,34 @@ class AccessTest {
         }
     }
 
+    @Test fun answer_watches_round_trip_exactly_and_off_is_never_sent() {
+        val head = """{"capability":"answer","sources":{"mode":"all","sourceIds":[]},"release":{"mode":"unreviewed"}"""
+        for (value in listOf("policy", "ask")) {
+            val json = """$head,"watches":"$value"}"""
+            val rule = OmnesisJson.decodeFromString<AccessGrantRule>(json)
+            assertEquals(value, rule.watches.wire)
+            assertEquals(
+                OmnesisJson.parseToJsonElement(json),
+                OmnesisJson.parseToJsonElement(OmnesisJson.encodeToString(AccessGrantRule.serializer(), rule)),
+            )
+        }
+        val absent = OmnesisJson.decodeFromString<AccessGrantRule>("$head}")
+        assertEquals(AccessWatchApproval.OFF, absent.watches)
+        assertEquals(
+            OmnesisJson.parseToJsonElement("$head}"),
+            OmnesisJson.parseToJsonElement(OmnesisJson.encodeToString(AccessGrantRule.serializer(), absent)),
+        )
+        // A value this app does not know reads as off, as the portal reads it.
+        assertEquals(absent, OmnesisJson.decodeFromString<AccessGrantRule>("""$head,"watches":"later"}"""))
+        assertThrows(IllegalArgumentException::class.java) {
+            AccessGrantRule(
+                AccessCapability.DIRECT,
+                AccessSourceBoundary(AccessSourceMode.ALL, emptyList()),
+                watches = AccessWatchApproval.ASK,
+            )
+        }
+    }
+
     private val allowlist = AccessSourceBoundary(AccessSourceMode.ALLOWLIST, listOf("notes:fictional"))
     private val denylist = AccessSourceBoundary(AccessSourceMode.DENYLIST, listOf("files:fictional"))
 

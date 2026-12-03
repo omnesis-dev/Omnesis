@@ -16,6 +16,7 @@ import dev.omnesis.android.voice.GatewayVoiceNoteSessions
 import dev.omnesis.android.voice.SpeechReadiness
 import dev.omnesis.android.voice.SpeechVocabulary
 import dev.omnesis.android.voice.VoiceNoteSessions
+import dev.omnesis.android.transport.gatewayCaptureOwnerKey
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -25,7 +26,11 @@ object VoiceNoteModule {
         @ApplicationContext context: Context,
         session: SessionManager,
         files: VoiceNoteFiles,
-    ): VoiceNoteSessions = GatewayVoiceNoteSessions(context, session.dictation, files)
+    ): VoiceNoteSessions = GatewayVoiceNoteSessions(context, session.dictation, files) {
+        session.session?.takeIf { session.current() != null }?.let {
+            gatewayCaptureOwnerKey(it.pairing.url, it.pairing.deviceId)
+        }
+    }
 
     @Provides
     fun provideSpeechReadiness(session: SessionManager, vocabulary: SpeechVocabulary): SpeechReadiness =

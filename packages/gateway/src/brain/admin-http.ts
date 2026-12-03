@@ -26,6 +26,7 @@ import { mountCognitionObservationAdminRoutes } from "./admin-http-observation-r
 import { mountCognitionListAdminRoutes } from "./admin-http-list-routes.js";
 import { mountCognitionLoopAdminRoutes } from "./admin-http-loop-routes.js";
 import { mountCognitionRunAdminRoutes } from "./admin-http-run-routes.js";
+import { mountWatchCompileRoutes } from "./admin-http-watch-compile-routes.js";
 import { mountCognitionSweepAdminRoutes } from "./admin-http-sweep-routes.js";
 import { mountCognitionTranscriptAdminRoutes } from "./admin-http-transcript-routes.js";
 import { CognitionAdminQueryService } from "./cognition-admin-query-service.js";
@@ -103,6 +104,12 @@ export interface MountBrainAdminRoutesOpts {
    * the event loop, and with it the lane being observed.
    */
   io?: (BootstrapBacklogReader & BootstrapTimelineReader) | undefined;
+  /**
+   * Whether Watches is enabled in Omnesis Lab. Serves watch compile runs and
+   * their transcripts under `/admin/watch/compiles/*` whether or not the Brain
+   * is visible. Omitted, those routes are not mounted.
+   */
+  isWatchesEnabled?: (() => boolean) | undefined;
 }
 
 export function mountBrainAdminRoutes(
@@ -181,6 +188,7 @@ export function mountBrainAdminRoutes(
   });
   mountCognitionLoopAdminRoutes(context);
   mountCognitionRunAdminRoutes(context);
+  if (opts.isWatchesEnabled) mountWatchCompileRoutes(app, query, opts.isWatchesEnabled);
   mountCognitionTranscriptAdminRoutes(context);
   mountCognitionObservationAdminRoutes(context);
   if (opts.interest)

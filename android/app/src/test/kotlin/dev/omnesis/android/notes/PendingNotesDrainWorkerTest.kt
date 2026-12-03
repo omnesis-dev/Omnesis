@@ -20,6 +20,7 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import dev.omnesis.android.ui.home.HomeScaffoldHarnessEntryPoint
 import dev.omnesis.android.ui.home.MockGateway
+import dev.omnesis.android.transport.gatewayCaptureOwnerKey
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -44,7 +45,7 @@ class PendingNotesDrainWorkerTest {
     val hilt = HiltAndroidRule(this)
 
     private val context: Context get() = ApplicationProvider.getApplicationContext<HiltTestApplication>()
-    private val gateway = MockGateway()
+    private val gateway = MockGateway(pairedDeviceId = "00000000-0000-4000-8000-000000000001")
     private val graph: HomeScaffoldHarnessEntryPoint
         get() = EntryPoints.get(context, HomeScaffoldHarnessEntryPoint::class.java)
 
@@ -81,8 +82,9 @@ class PendingNotesDrainWorkerTest {
 
     @Test
     fun the_worker_posts_the_queue_to_the_paired_gateway() = runBlocking {
-        pair()
-        PendingNotesStore(context).insert("key-a", "Water the ferns", "2026-07-13T08:00:00.000Z", "android-tile")
+        val paired = pair()
+        PendingNotesStore(context).insert("key-a", "Water the ferns", "2026-07-13T08:00:00.000Z", "android-tile",
+            ownerKey = requireNotNull(gatewayCaptureOwnerKey(paired.url, paired.deviceId)))
 
         val result = runWorker()
 
@@ -96,8 +98,9 @@ class PendingNotesDrainWorkerTest {
 
     @Test
     fun the_worker_retries_while_the_gateway_is_unreachable_and_stays_scheduled() = runBlocking {
-        pair()
-        PendingNotesStore(context).insert("key-a", "Water the ferns", "2026-07-13T08:00:00.000Z", "android-tile")
+        val paired = pair()
+        PendingNotesStore(context).insert("key-a", "Water the ferns", "2026-07-13T08:00:00.000Z", "android-tile",
+            ownerKey = requireNotNull(gatewayCaptureOwnerKey(paired.url, paired.deviceId)))
         gateway.close()
 
         assertEquals(ListenableWorker.Result.retry(), runWorker())

@@ -1183,6 +1183,84 @@ export const revokeHostAgent = (grantId, { fallback } = {}) =>
     query: fallback ? { fallback } : undefined,
   });
 
+/** A connection's hook for watch firings, or `{ hook: null }`; 404 while Watches is off. */
+export const getConnectionHook = (connectionId) =>
+  request("GET", `/admin/access/connections/${encodeURIComponent(connectionId)}/hook`, {
+    cache: "no-store",
+  });
+
+/**
+ * Set a connection's hook at `url`, or move it there. A new hook's answer
+ * carries its signing secret, the only time it is shown.
+ */
+export const setConnectionHook = (connectionId, url) =>
+  request("PUT", `/admin/access/connections/${encodeURIComponent(connectionId)}/hook`, {
+    body: { url },
+  });
+
+/** A new signing secret for a connection's hook, shown once; the old one signs for a day more. */
+export const rotateConnectionHookSecret = (connectionId) =>
+  request("POST", `/admin/access/connections/${encodeURIComponent(connectionId)}/hook/rotate`);
+
+/** Remove a connection's hook. */
+export const removeConnectionHook = (connectionId) =>
+  request("DELETE", `/admin/access/connections/${encodeURIComponent(connectionId)}/hook`);
+
+/** Send one signed test firing to a connection's hook and say whether it was accepted. */
+export const testConnectionHook = (connectionId) =>
+  request("POST", `/admin/access/connections/${encodeURIComponent(connectionId)}/hook/test`);
+
+const watchHookPath = (watchId, suffix = "") =>
+  `/admin/watch/watches/${encodeURIComponent(watchId)}/hook${suffix}`;
+
+/**
+ * A watch's own hook and the connections that may be allowed to ask about a
+ * Claude task's firings: `{ hook, askConnections }`, `hook` null when unset.
+ */
+export const getWatchHook = (watchId) => request("GET", watchHookPath(watchId), { cache: "no-store" });
+
+/**
+ * Set a watch's hook: `{ format: "signed", url }` or
+ * `{ format: "claude_task", url, token, askGrantId? }`. A new signed hook's
+ * answer carries its signing secret, the only time it is shown; a task's token
+ * is never sent back.
+ */
+export const setWatchHook = (watchId, body) => request("PUT", watchHookPath(watchId), { body });
+
+/** A new signing secret for a watch's signed hook, shown once; the old one signs for a day more. */
+export const rotateWatchHookSecret = (watchId) => request("POST", watchHookPath(watchId, "/rotate"));
+
+/** Confirm the Claude task an agent supplied, naming the connection that may ask about its firings. */
+export const confirmWatchHook = (watchId, askGrantId) =>
+  request("POST", watchHookPath(watchId, "/confirm"), {
+    body: askGrantId ? { askGrantId } : {},
+  });
+
+/** Remove a watch's hook. */
+export const removeWatchHook = (watchId) => request("DELETE", watchHookPath(watchId));
+
+/** Send one test through a watch's hook and say whether it was accepted. */
+export const testWatchHook = (watchId) => request("POST", watchHookPath(watchId, "/test"));
+
+const watchInstructionsPath = (watchId, suffix = "") =>
+  `/admin/watch/watches/${encodeURIComponent(watchId)}/instructions${suffix}`;
+
+/**
+ * What a connection's watch says to do when it fires:
+ * `{ instructions, prefer, change }`, `change` the version its agent asked
+ * for since, waiting for the owner, or null. 404 for a watch no connection keeps.
+ */
+export const getWatchInstructions = (watchId) =>
+  request("GET", watchInstructionsPath(watchId), { cache: "no-store" });
+
+/**
+ * Decide the change that waits: `approve` makes it the watch's instructions,
+ * `keep` leaves the current ones. Names the change read, so a newer one is
+ * never decided unseen.
+ */
+export const decideWatchInstructions = (watchId, changeId, decision) =>
+  request("POST", watchInstructionsPath(watchId, "/decide"), { body: { changeId, decision } });
+
 /** Clear a person's default, so a host agent no grant names gets nothing again. */
 export const clearHostAgentDefault = (connectionId, person) =>
   request("DELETE", `/admin/access/connections/${encodeURIComponent(connectionId)}/host-agent-default`, {
@@ -1501,15 +1579,19 @@ export const getSubscriptionApproval = (approvalId) =>
     `/admin/privacy/subscription-approvals/${encodeURIComponent(approvalId)}`,
   );
 
-export const resolveSubscriptionApproval = (approvalId, decision) =>
+export const resolveSubscriptionApproval = (approvalId, decision, confirmTask) =>
   privacyRequest(
     "POST",
     `/admin/privacy/subscription-approvals/${encodeURIComponent(approvalId)}/resolve`,
-    { body: { decision } },
+    { body: confirmTask ? { decision, confirmTask } : { decision } },
   );
 
-export const approveSubscriptionApproval = (approvalId) =>
-  resolveSubscriptionApproval(approvalId, "approve");
+/**
+ * Approve a watch request. `confirmTask` approves the Claude task its agent
+ * supplied in the same decision, naming the connection allowed to ask.
+ */
+export const approveSubscriptionApproval = (approvalId, confirmTask) =>
+  resolveSubscriptionApproval(approvalId, "approve", confirmTask);
 
 export const denySubscriptionApproval = (approvalId) =>
   resolveSubscriptionApproval(approvalId, "deny");
@@ -1572,6 +1654,26 @@ const watchV2Request = (method, path, opts = {}) =>
 
 export const listWatchV2Watches = () => watchV2Request("GET", "/admin/watch/watches");
 
+// Agents' watch requests that are not a watch yet: compiling, or not compiled.
+export const listWatchAgentRequests = () => watchV2Request("GET", "/admin/watch/agents/requests");
+
+// One watch compile and its transcripts, readable without the Brain.
+export const getWatchCompile = (runId) =>
+  watchV2Request("GET", `/admin/watch/compiles/${encodeURIComponent(runId)}`);
+export const getWatchCompileTranscript = (runId, fileName) =>
+  watchV2Request(
+    "GET",
+    `/admin/watch/compiles/${encodeURIComponent(runId)}/transcripts/${encodeURIComponent(fileName)}`,
+  );
+
+// What connected agents did with watches (Audit → Watches). Ids, outcomes and
+// webhook hosts only.
+export const listWatchAgentWebhooks = () => watchV2Request("GET", "/admin/watch/agents/webhooks");
+export const listWatchAgentActivity = ({ limit = 50, cursor = null } = {}) =>
+  watchV2Request("GET", "/admin/watch/agents/activity", {
+    query: { limit, ...(cursor ? { cursor } : {}) },
+  });
+
 export const getWatchV2Watch = (watchId) =>
   watchV2Request("GET", `/admin/watch/watches/${encodeURIComponent(watchId)}`);
 
@@ -1609,11 +1711,17 @@ export const getWatchV2JudgeExchanges = (watchId, { limit = 20 } = {}) =>
     query: { limit },
   });
 
-export const deleteWatchV2Watch = (watchId) =>
-  watchV2Request("DELETE", `/admin/watch/watches/${encodeURIComponent(watchId)}`);
-
+// Re-check one watch held because what it reads changed, and resume it if it
+// still validates.
 export const restampWatchV2Watch = (watchId) =>
   watchV2Request("POST", `/admin/watch/watches/${encodeURIComponent(watchId)}/restamp`);
+
+/** Send a test event through a connected app's watch route now. */
+export const testWatchV2Route = (watchId) =>
+  watchV2Request("POST", `/admin/watch/watches/${encodeURIComponent(watchId)}/route-test`);
+
+export const deleteWatchV2Watch = (watchId) =>
+  watchV2Request("DELETE", `/admin/watch/watches/${encodeURIComponent(watchId)}`);
 
 export const restampWatchV2Watches = () =>
   watchV2Request("POST", "/admin/watch/restamp");

@@ -677,6 +677,17 @@ export const cognitionSubscriptionCompileRunPayloadSchema = z
     /** Who asked for the watch — the operator's surface, or an agent's. */
     authoredBy: z.enum(["operator", "integration"]),
     /**
+     * Which agent asked, when one did: the connection's access grant, or the
+     * paired device. Lets the Watches page show an agent's request while it
+     * compiles and after a refusal, before any watch exists to carry the name.
+     */
+    requester: z
+      .discriminatedUnion("kind", [
+        z.object({ kind: z.literal("connection"), grantId: z.string().min(1) }).strict(),
+        z.object({ kind: z.literal("device"), deviceId: z.string().min(1) }).strict(),
+      ])
+      .optional(),
+    /**
      * Which compile ran.
      *
      * `session` — an agent turn holding the gateway's read surface, so the

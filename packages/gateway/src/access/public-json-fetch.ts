@@ -84,6 +84,23 @@ for (const [network, prefix] of [
 }
 
 /**
+ * Whether every answer for a host is a globally routable address, per the
+ * IANA special-purpose registries. An empty answer is not.
+ */
+export function allPubliclyRoutable(addresses: readonly ResolvedAddress[]): boolean {
+  return (
+    addresses.length > 0 &&
+    addresses.every(
+      ({ address, family }) =>
+        isIP(address) === family &&
+        !(family === 4
+          ? specialIpv4Addresses.check(address, "ipv4")
+          : specialIpv6Addresses.check(address, "ipv6")),
+    )
+  );
+}
+
+/**
  * Fetch and parse one JSON document. `label` names the document in every
  * error message ("Client metadata", "Client JWKS"), which is what the route
  * logs when it refuses the client.
@@ -99,16 +116,7 @@ export async function fetchPublicJson(
     PUBLIC_FETCH_TIMEOUT_MS,
     label,
   );
-  if (
-    addresses.length === 0 ||
-    addresses.some(
-      ({ address, family }) =>
-        isIP(address) !== family ||
-        (family === 4
-          ? specialIpv4Addresses.check(address, "ipv4")
-          : specialIpv6Addresses.check(address, "ipv6")),
-    )
-  ) {
+  if (!allPubliclyRoutable(addresses)) {
     throw new Error(`${label} host is not publicly routable.`);
   }
   // The transport is pinned to an address from this validated answer. It

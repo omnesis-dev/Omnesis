@@ -120,8 +120,8 @@ beforeEach(() => {
   sheet.confirmStepUp.mockReset();
   sheet.confirmStepUp.mockResolvedValue(true);
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
 });
 

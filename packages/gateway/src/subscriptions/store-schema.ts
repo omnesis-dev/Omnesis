@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import {
+  createMcpEventTables,
+  createSubscriptionOwnerIndexes,
+  subscriptionTableColumns,
+} from "../data/migration-mcp-watch-events.js";
+import { addFiringDeliveryColumns } from "../data/migration-watch-firing-delivery.js";
+import { addWatchAgentHostColumns } from "../data/migration-watch-agent-hosts.js";
+import { addWatchHookColumns } from "../data/migration-watch-hooks.js";
+import { createMcpEventStreamTables } from "../data/migration-mcp-event-streams.js";
+import { createWatchInstructionsTable } from "../data/migration-watch-instructions.js";
 import type { Db } from "../data/types.js";
 
 /**
@@ -10,31 +20,9 @@ import type { Db } from "../data/types.js";
  * intentionally have no public DTO counterpart.
  */
 export function createSubscriptionTables(db: Db): void {
+  const columns = subscriptionTableColumns(db);
   db.exec(`
-    CREATE TABLE IF NOT EXISTS subscriptions (
-      id TEXT PRIMARY KEY,
-      integration_device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
-      owner_id TEXT NOT NULL,
-      workflow_id TEXT NOT NULL REFERENCES answer_workflows(id) ON DELETE CASCADE,
-      client_request_id TEXT NOT NULL,
-      request_fingerprint TEXT NOT NULL,
-      current_revision INTEGER NOT NULL DEFAULT 1,
-      status TEXT NOT NULL DEFAULT 'pending_approval'
-        CHECK (status IN (
-          'pending_approval', 'active', 'paused', 'denied', 'revoked', 'expired'
-        )),
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL,
-      expires_at INTEGER,
-      revoked_at INTEGER,
-      -- Why the record was revoked, when something other than a person revoked
-      -- it. NULL is a person's decision — the operator taking a watch back, or
-      -- the integration withdrawing its own — and no repair may overturn one.
-      -- A machine revoking as a step of a larger change stamps its own reason,
-      -- so a change interrupted between the two steps can be recognised and
-      -- finished instead of read as somebody's answer.
-      revoked_reason TEXT,
-      UNIQUE(owner_id, client_request_id)
+    CREATE TABLE IF NOT EXISTS subscriptions (${columns.subscriptions}
     );
     CREATE INDEX IF NOT EXISTS idx_subscriptions_device
       ON subscriptions(integration_device_id, updated_at DESC);
@@ -92,24 +80,7 @@ export function createSubscriptionTables(db: Db): void {
     CREATE INDEX IF NOT EXISTS idx_subscription_approvals_status
       ON subscription_approvals(status, created_at DESC);
 
-    CREATE TABLE IF NOT EXISTS subscription_grants (
-      id TEXT PRIMARY KEY,
-      subscription_id TEXT NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
-      revision INTEGER NOT NULL,
-      integration_device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
-      workflow_id TEXT NOT NULL REFERENCES answer_workflows(id) ON DELETE CASCADE,
-      approval_id TEXT NOT NULL REFERENCES subscription_approvals(id) ON DELETE CASCADE,
-      policy_revision TEXT NOT NULL,
-      push_detail TEXT NOT NULL DEFAULT 'existence'
-        CHECK (push_detail = 'existence'),
-      categories_json TEXT NOT NULL DEFAULT '[]',
-      disclosure_categories_json TEXT NOT NULL DEFAULT '[]',
-      created_at INTEGER NOT NULL,
-      expires_at INTEGER NOT NULL,
-      revoked_at INTEGER,
-      UNIQUE(subscription_id, revision),
-      FOREIGN KEY (subscription_id, revision)
-        REFERENCES subscription_revisions(subscription_id, revision) ON DELETE CASCADE
+    CREATE TABLE IF NOT EXISTS subscription_grants (${columns.grants}
     );
     CREATE INDEX IF NOT EXISTS idx_subscription_grants_active
       ON subscription_grants(subscription_id, revoked_at, expires_at);
@@ -308,6 +279,13 @@ export function createSubscriptionTables(db: Db): void {
       ON subscription_audit_events(created_at, sequence);
   `);
   createSubscriptionApprovalListIndexes(db);
+  createSubscriptionOwnerIndexes(db);
+  createMcpEventTables(db);
+  addFiringDeliveryColumns(db);
+  addWatchAgentHostColumns(db);
+  addWatchHookColumns(db);
+  createMcpEventStreamTables(db);
+  createWatchInstructionsTable(db);
 }
 
 export function createSubscriptionApprovalListIndexes(db: Db): void {

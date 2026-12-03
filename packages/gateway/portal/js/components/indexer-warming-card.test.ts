@@ -4,6 +4,7 @@
 // @ts-nocheck — exercises the plain-JS portal renderer in a lightweight DOM.
 import { parseHTML } from "linkedom";
 import { h, render } from "preact";
+import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { IndexerWarmingCard } from "./indexer-warming-card.js";
 
@@ -17,8 +18,8 @@ beforeEach(() => {
   host = document.querySelector("main");
   navigate.mockReset();
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
 });
 

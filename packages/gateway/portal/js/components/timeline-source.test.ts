@@ -3,6 +3,7 @@
 
 // @ts-nocheck — the portal renderer is plain JavaScript.
 import { h, render } from "preact";
+import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -32,8 +33,8 @@ beforeEach(() => {
   Object.assign(globalThis, { document: parsed.document, window: parsed.window });
   host = parsed.document.querySelector("#host");
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   if (originalDocument === undefined) delete globalThis.document;
   else globalThis.document = originalDocument;
   if (originalWindow === undefined) delete globalThis.window;

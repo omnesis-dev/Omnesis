@@ -28,7 +28,7 @@
 
 import { randomUUID } from "node:crypto";
 
-import { createLogger, type Logger } from "@omnesis/core";
+import { assertNever, createLogger, type Logger } from "@omnesis/core";
 import {
   watchDslSchema,
   type LoopBacktest,
@@ -39,6 +39,7 @@ import {
 } from "@omnesis/watch";
 import { ANCHOR_UNMINTED_NOTE, holdUnarmed, isUnarmedNote } from "./health.js";
 import { wakesAnAgent, type WakeBindings, type WakeTarget } from "./anchors.js";
+import type { WatchCompileRequester } from "./compile-run.js";
 import type { InFlightRequests } from "./in-flight-requests.js";
 import type { StoredWatch, WatchDefinitionStore } from "./definitions.js";
 import type { WatchJournalStore } from "./store.js";
@@ -60,6 +61,8 @@ export type CompileRequest = (input: {
   request: string;
   ontology: Ontology;
   authoredBy: WatchV2Author;
+  /** Which agent asked, when one did. Recorded on the run, never shown to the compiler. */
+  requester?: WatchCompileRequester;
   replaces?: string;
   /** Whether the caller wants the document rather than a running watch. */
   compileOnly?: boolean;
@@ -91,6 +94,18 @@ export type CompileRequest = (input: {
  * A copy rather than a mutation, so the caller keeps holding what it passed in
  * and one step's output is never another step's surprise.
  */
+/** The agent a request came from, read off the delivery it asked for. */
+function requesterOf(delivery: AuthorWatchDelivery | undefined): {
+  requester?: WatchCompileRequester;
+} {
+  if (!delivery || !("wake" in delivery)) return {};
+  const wake = delivery.wake;
+  if (wake.kind === "connection")
+    return { requester: { kind: "connection", grantId: wake.grantId } };
+  if (wake.kind === "device") return { requester: { kind: "device", deviceId: wake.deviceId } };
+  return {};
+}
+
 function withDelivery(document: unknown, delivery: WatchDelivery): unknown {
   const copy = JSON.parse(JSON.stringify(document)) as { watch?: Record<string, unknown> } | null;
   if (copy?.watch) copy.watch["delivery"] = delivery;
@@ -140,28 +155,51 @@ function documentFor(compiled: unknown, input: PreviewWatchRequest): unknown {
   // belonging to a watch that wakes no one.
   const stripped = withoutModelDelivery(compiled, input.authoredBy);
   if (input.delivery === undefined) return stripped;
-  return withDelivery(
-    stripped,
-    input.delivery.kind === "omnesis-notify"
-      ? {
-          kind: "omnesis-notify",
-          ...(input.delivery.title === undefined ? {} : { title: input.delivery.title }),
-          ...(input.delivery.body === undefined ? {} : { body: input.delivery.body }),
-        }
-      : {
-          kind: "agent-wake",
-          integration: harnessName(input.delivery.wake),
-          instruction: input.delivery.instruction,
-          // Written into the definition beside the instruction they belong to,
-          // because the definition is what the anchor is read from: referents
-          // that lived only in the request would be lost the first time the
-          // record was re-minted from the block.
-          ...(input.delivery.bindings === undefined ||
-          Object.keys(input.delivery.bindings).length === 0
-            ? {}
-            : { bindings: input.delivery.bindings }),
-        },
-  );
+  return withDelivery(stripped, deliveryBlock(input.delivery));
+}
+
+/** The delivery block an asker's delivery is written into the definition as. */
+function deliveryBlock(delivery: AuthorWatchDelivery): WatchDelivery {
+  switch (delivery.kind) {
+    case "omnesis-notify":
+      return {
+        kind: "omnesis-notify",
+        ...(delivery.title === undefined ? {} : { title: delivery.title }),
+        ...(delivery.body === undefined ? {} : { body: delivery.body }),
+      };
+    case "agent-wake":
+      return {
+        kind: "agent-wake",
+        integration: harnessName(delivery.wake),
+        instruction: delivery.instruction,
+        // Written into the definition beside the instruction they belong to,
+        // because the definition is what the anchor is read from: referents
+        // that lived only in the request would be lost the first time the
+        // record was re-minted from the block.
+        ...(delivery.bindings === undefined || Object.keys(delivery.bindings).length === 0
+          ? {}
+          : { bindings: delivery.bindings }),
+      };
+    case "mcp-event":
+      return {
+        kind: "mcp-event",
+        connection: delivery.wake.grantId,
+        ...(delivery.label === undefined ? {} : { label: delivery.label }),
+        ...(delivery.purpose === undefined ? {} : { purpose: delivery.purpose }),
+        ...(delivery.wake.agent === undefined
+          ? {}
+          : {
+              agent: {
+                issuer: delivery.wake.agent.issuer,
+                person: delivery.wake.agent.person,
+                agent: delivery.wake.agent.agent,
+              },
+            }),
+        ...(delivery.thread === undefined ? {} : { thread: delivery.thread }),
+      };
+    default:
+      return assertNever(delivery);
+  }
 }
 
 /**
@@ -172,7 +210,7 @@ function documentFor(compiled: unknown, input: PreviewWatchRequest): unknown {
  * anybody the day that happened. The anchor is still minted against the
  * resolved device, so a wake travels that agent's own connection.
  */
-function harnessName(target: WakeTarget): string {
+function harnessName(target: Exclude<WakeTarget, { kind: "connection" }>): string {
   return target.kind === "harness" ? target.name : target.harness;
 }
 
@@ -212,19 +250,20 @@ export interface AuthorWatchDeps {
 /**
  * What a watch does when it fires, as the asker described it.
  *
- * A union rather than a set of optional fields, because the two kinds differ
- * in everything that follows: an agent wake needs a device to travel over, a
- * record to be approved against and an instruction to carry, and a push to the
- * operator's own phones needs none of those — it crosses no egress boundary
- * and there is nobody to ask.
+ * A union rather than a set of optional fields, because the kinds differ in
+ * everything that follows: an agent wake needs a device to travel over, a
+ * record to be approved against and an instruction to carry; a connection's
+ * event needs a record to be approved against and the connection to tell; and
+ * a push to the operator's own phones needs none of those — it crosses no
+ * egress boundary and there is nobody to ask.
  *
- * Absent altogether is the third case and the default: a firing is a row and a
- * trace, and nothing interrupts anyone.
+ * Absent altogether is the default: a firing is a row and a trace, and nothing
+ * interrupts anyone.
  */
 export type AuthorWatchDelivery =
   | {
       readonly kind: "agent-wake";
-      readonly wake: WakeTarget;
+      readonly wake: Exclude<WakeTarget, { kind: "connection" }>;
       /**
        * What the woken agent is told to do, carried verbatim: the watch
        * decides *when*, deterministically, and this decides *what*, in prose.
@@ -236,8 +275,22 @@ export type AuthorWatchDelivery =
        * {@link WakeBindings}.
        */
       readonly bindings?: WakeBindings;
-      /** The asker's own key, when they have one. See {@link WakeDelivery}. */
+      /** The asker's own key, when they have one. See {@link WakeAsker}. */
       readonly idempotencyKey?: string;
+    }
+  | {
+      /**
+       * Tell a connected app through its event log. The connection is the
+       * authenticated caller that asked, never a value from a request body.
+       */
+      readonly kind: "mcp-event";
+      readonly wake: Extract<WakeTarget, { kind: "connection" }>;
+      /** The connection's own short name for the watch. */
+      readonly label?: string;
+      /** What the connection wants the watch for. */
+      readonly purpose?: string;
+      /** The host's name for the conversation an agent host's agent asked from. */
+      readonly thread?: string;
     }
   | {
       readonly kind: "omnesis-notify";
@@ -471,6 +524,7 @@ export async function previewWatch(
       request: input.request,
       ontology,
       authoredBy: input.authoredBy,
+      ...requesterOf(input.delivery),
       compileOnly: true,
       ...(input.replaces === undefined ? {} : { replaces: input.replaces }),
       ...(input.withoutBacktest === true ? { withoutBacktest: true } : {}),
@@ -575,6 +629,7 @@ async function authorOneWatch(
     request: input.request,
     ontology: await deps.ontology(),
     authoredBy: input.authoredBy,
+    ...requesterOf(input.delivery),
     ...(input.replaces === undefined ? {} : { replaces: input.replaces }),
   });
   if (result.status === "timed-out") return { status: "timed-out" };
@@ -671,7 +726,9 @@ async function armInstalled(
   let anchorSubscriptionId: string | null;
   try {
     anchorSubscriptionId = await deps.setWakeAnchor(stored.id, {
-      ...(input.delivery?.kind === "agent-wake" ? { target: input.delivery.wake } : {}),
+      ...(input.delivery?.kind === "agent-wake" || input.delivery?.kind === "mcp-event"
+        ? { target: input.delivery.wake }
+        : {}),
       authoredBy: input.authoredBy,
       ...(input.delivery?.kind === "agent-wake" && input.delivery.idempotencyKey !== undefined
         ? { idempotencyKey: input.delivery.idempotencyKey }
