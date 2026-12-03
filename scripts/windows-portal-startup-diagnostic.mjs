@@ -11,14 +11,20 @@ if (isMainThread) {
   const started = Date.now();
   function probe(hostname, path) {
     return new Promise((resolve) => {
-      const request = get({ hostname, port, path, rejectUnauthorized: false }, (response) => {
-        let body = "";
-        response.setEncoding("utf8");
-        response.on("data", (chunk) => {
-          if (body.length < 8192) body += chunk;
-        });
-        response.on("end", () => resolve({ hostname, path, status: response.statusCode, body }));
-      });
+      const request = get(
+        { hostname, port, path, rejectUnauthorized: false, signal: AbortSignal.timeout(1000) },
+        (response) => {
+          let body = "";
+          response.setEncoding("utf8");
+          response.on("data", (chunk) => {
+            if (body.length < 8192) body += chunk;
+          });
+          response.on("end", () => resolve({ hostname, path, status: response.statusCode, body }));
+          response.on("error", (error) =>
+            resolve({ hostname, path, error: error.code ?? error.message }),
+          );
+        },
+      );
       request.setTimeout(1000, () => request.destroy(new Error("probe timeout")));
       request.on("error", (error) =>
         resolve({ hostname, path, error: error.code ?? error.message }),
