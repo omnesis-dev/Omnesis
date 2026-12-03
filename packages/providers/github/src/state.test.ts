@@ -183,6 +183,41 @@ describe("githubCommitsStateSpec via the host decorator", () => {
     },
   );
 
+  it("legacy rendering preserves first-strike protection for a repository discovery omitted", async () => {
+    const fake = new FakeGithub();
+    fake.addRepo("acme/visible", { commits: [] });
+    const wrapped = withVersionedState(commitsInstance(fake, "tester"), githubCommitsStateSpec, {
+      sourceId: "github-commits:tester",
+    });
+    const installed = {
+      e: 1,
+      v: 2,
+      s: "github-commits:tester",
+      state: {
+        renderVersion: 1,
+        repos: { "acme/omitted": { wm: "2026-04-01T00:00:00Z", knownShas: ["a".repeat(12)] } },
+      },
+    };
+    let cursor: Parameters<SourceInstance["sync"]>[0] = installed;
+    let finished = false;
+    for (let page = 0; page < 20; page++) {
+      const result = await wrapped.sync(cursor);
+      expect(result.deletedExternalIds).toEqual([]);
+      expect(result.presentExternalIds).toBeUndefined();
+      for (const claim of result.presentClaims ?? [])
+        expect(claim.partition).not.toBe("acme/omitted");
+      cursor = JSON.parse(JSON.stringify(result.cursor));
+      if (!result.hasMore) {
+        finished = true;
+        break;
+      }
+    }
+    expect(finished).toBe(true);
+    expect(cursor).toMatchObject({
+      state: { missingRepos: { "acme/omitted": 1 }, repos: { "acme/omitted": {} } },
+    });
+  });
+
   it.each([githubThreadsStateSpec, githubCommitsStateSpec])(
     "keeps incremental discovery bookmarks through migration",
     async (stateSpec) => {

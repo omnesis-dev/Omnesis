@@ -93,8 +93,24 @@ export class GithubCommitsSource {
     // A recognized legacy cursor can decode without its saved documents
     // carrying current metadata. Re-read under the same external identities;
     // the next committed page carries the current render tag exactly once.
-    const rendered = cursor?.renderVersion === COMMITS_RENDER_VERSION ? cursor : null;
-    const cur: GithubCommitsCursor = { ...(rendered ?? {}), renderVersion: COMMITS_RENDER_VERSION };
+    const cur: GithubCommitsCursor = { ...(cursor ?? {}), renderVersion: COMMITS_RENDER_VERSION };
+    if (cursor && cursor.renderVersion !== COMMITS_RENDER_VERSION) {
+      // Keep repository omission evidence: a format refresh must not bypass
+      // the ordinary two-strike protection when discovery misses a repository.
+      cur.repos = Object.fromEntries(
+        Object.entries(cursor.repos ?? {}).map(([repo, state]) => [
+          repo,
+          { ...state, knownShas: undefined },
+        ]),
+      );
+      cur.pending = [];
+      cur.discoveryQueue = undefined;
+      cur.lane = undefined;
+      cur.snapshot = undefined;
+      cur.snapshotRepos = undefined;
+      cur.snapshotMode = false;
+      cur.lastSnapshotAt = undefined;
+    }
     const pending: string[] = [...(cur.pending ?? [])];
     const pendingSet = new Set(pending);
 
