@@ -3,13 +3,14 @@
 
 /**
  * A watch's firings over the MCP Events push stream (`events/stream`), opened
- * with the delivery ticket the claude-code client is handed, on a real
+ * with the delivery ticket the claude-code client asks for, on a real
  * gateway.
  *
  * A connection signs in and asks for a watch with the claude-code client's
- * User-Agent; the tool result's `_meta` carries a ticket for that watch, and
- * the watch's route is the stream. The ticket opens `events/stream` for that
- * watch and nothing else; reading the watch hands out none, and a watch the
+ * User-Agent, then calls `get_watch_ticket` for it, as the plugin does; the
+ * watch's route is then the stream. Only that client is offered the tool, and
+ * it issues no ticket for a watch the connection does not keep. The ticket
+ * opens `events/stream` for that watch and nothing else, and a watch the
  * owner removes answers its ticket's stream not found and revokes the
  * ticket. A firing arrives on the open stream and is recorded
  * as delivered. A stream dropped while a firing is on its way resumes from
@@ -162,15 +163,20 @@ function rpcBody(
   });
 }
 
-function rpcHeaders(bearer: string, method: string, name: string): Record<string, string> {
+function rpcHeaders(
+  bearer: string,
+  method: string,
+  name: string,
+  userAgent = CLAUDE_CODE_AGENT,
+): Record<string, string> {
   return {
     Authorization: `Bearer ${bearer}`,
     "Content-Type": "application/json",
     Accept: "application/json, text/event-stream",
-    "User-Agent": CLAUDE_CODE_AGENT,
+    "User-Agent": userAgent,
     "MCP-Protocol-Version": MODERN_VERSION,
     "Mcp-Method": method,
-    "Mcp-Name": name,
+    ...(name ? { "Mcp-Name": name } : {}),
   };
 }
 
@@ -276,16 +282,21 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
     return token;
   }
 
-  /** A tool call as the claude-code client makes it: signed in, by its User-Agent. */
-  async function callTool(
-    name: string,
-    args: Record<string, unknown>,
-    bearer = accessToken(),
+  /** One JSON-RPC request, by default as the claude-code client makes it: signed in, by its User-Agent. */
+  async function rpc(
+    method: string,
+    params: Record<string, unknown>,
+    options: {
+      bearer?: string;
+      userAgent?: string;
+      clientCapabilities?: Record<string, unknown>;
+    } = {},
   ): Promise<{ status: number; reply: RpcMessage }> {
+    const name = typeof params["name"] === "string" ? params["name"] : "";
     const response = await fetch(`${harness.gatewayUrl}/mcp`, {
       method: "POST",
-      headers: rpcHeaders(bearer, "tools/call", name),
-      body: rpcBody("tools/call", { name, arguments: args }, {}),
+      headers: rpcHeaders(options.bearer ?? accessToken(), method, name, options.userAgent),
+      body: rpcBody(method, params, options.clientCapabilities ?? {}),
     });
     const text = await response.text();
     if (text.trimStart().startsWith("{")) {
@@ -296,14 +307,29 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
       const message = JSON.parse(line.slice(5)) as RpcMessage;
       if (message.id === 1) return { status: response.status, reply: message };
     }
-    throw new Error(`${name} returned HTTP ${response.status}: ${text.slice(0, 300)}`);
+    throw new Error(`${method} returned HTTP ${response.status}: ${text.slice(0, 300)}`);
   }
 
-  function ticketOf(reply: RpcMessage): DeliveryTicket | undefined {
-    const meta = reply.result?.["_meta"] as Record<string, unknown> | undefined;
-    const plugins = meta?.["claude/plugins"] as
-      { omnesis?: { eventsTicket?: DeliveryTicket } } | undefined;
-    return plugins?.omnesis?.eventsTicket;
+  function callTool(
+    name: string,
+    args: Record<string, unknown>,
+    bearer = accessToken(),
+  ): Promise<{ status: number; reply: RpcMessage }> {
+    return rpc("tools/call", { name, arguments: args }, { bearer });
+  }
+
+  /** A watch's delivery ticket, asked for as the plugin asks: get_watch_ticket. */
+  async function ticketFor(id: string): Promise<DeliveryTicket> {
+    const { reply } = await callTool("get_watch_ticket", { watchId: id });
+    expect(reply.error, JSON.stringify(reply)).toBeUndefined();
+    expect(reply.result?.["isError"], JSON.stringify(reply)).not.toBe(true);
+    return reply.result?.["structuredContent"] as DeliveryTicket;
+  }
+
+  async function toolNames(options: Parameters<typeof rpc>[2]): Promise<string[]> {
+    const { reply } = await rpc("tools/list", {}, options);
+    expect(reply.error, JSON.stringify(reply)).toBeUndefined();
+    return ((reply.result?.["tools"] ?? []) as Array<{ name: string }>).map((tool) => tool.name);
   }
 
   async function open(bearer: string, params: Record<string, unknown>): Promise<OpenStream> {
@@ -459,25 +485,51 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
     await reviewer?.close();
   }, 30_000);
 
-  test("the claude-code client's new watch comes with a ticket, and its route is the stream", async () => {
+  test("only the claude-code client is offered get_watch_ticket", async () => {
+    expect(await toolNames({})).toEqual(
+      expect.arrayContaining(["create_watch", "get_watch", "get_watch_ticket"]),
+    );
+    // Another client that declares MCP Events gets the watch tools, but no ticket tool.
+    const other = await toolNames({
+      userAgent: "example-agent/1.0",
+      clientCapabilities: { extensions: { [EVENTS_EXTENSION]: {} } },
+    });
+    expect(other).toEqual(expect.arrayContaining(["create_watch", "get_watch"]));
+    expect(other).not.toContain("get_watch_ticket");
+    const refused = await rpc(
+      "tools/call",
+      { name: "get_watch_ticket", arguments: { watchId: "watch-unknown" } },
+      {
+        userAgent: "example-agent/1.0",
+        clientCapabilities: { extensions: { [EVENTS_EXTENSION]: {} } },
+      },
+    );
+    expect(
+      refused.reply.error ?? refused.reply.result?.["isError"],
+      JSON.stringify(refused.reply),
+    ).toBeTruthy();
+  }, 60_000);
+
+  test("the claude-code client's new watch gets a ticket from get_watch_ticket, and its route is then the stream", async () => {
     const created = await callTool("create_watch", {
       condition: STREAMED,
       requestId: `fictional-streamed-${randomUUID()}`,
     });
     expect(created.reply.error, JSON.stringify(created.reply)).toBeUndefined();
     expect(created.reply.result?.["isError"], JSON.stringify(created.reply)).not.toBe(true);
+    // The answer carries no ticket for a plugin to read.
+    expect(JSON.stringify(created.reply)).not.toContain("omtk_");
     const view = created.reply.result?.["structuredContent"] as WatchView;
     watchId = view.watchId;
-    expect(view.route).toMatchObject({ kind: "stream" });
 
-    const issued = ticketOf(created.reply);
-    expect(issued, JSON.stringify(created.reply.result?.["_meta"])).toMatchObject({
+    const issued = await ticketFor(watchId);
+    expect(issued).toMatchObject({
       watchId,
       event: EVENT,
       ticket: expect.stringMatching(/^omtk_/),
       cursor: expect.any(String),
     });
-    ticket = issued!;
+    ticket = issued;
 
     await waitFor(
       "the watch to start",
@@ -489,11 +541,12 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
       },
       60_000,
     );
-    // Only creating the watch hands out a ticket: a read, from this session
-    // or any other, gets none, so the creating session's stays its own.
     const read = await callTool("get_watch", { watchId });
     expect(read.reply.error, JSON.stringify(read.reply)).toBeUndefined();
-    expect(ticketOf(read.reply)).toBeUndefined();
+    expect((read.reply.result?.["structuredContent"] as WatchView).route).toMatchObject({
+      kind: "stream",
+    });
+    expect(JSON.stringify(read.reply)).not.toContain(ticket.ticket);
 
     // Nothing receives the watch yet, but the ticket is its route: no
     // no-route notice is waiting for the owner.
@@ -628,8 +681,8 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
     });
     expect(other.reply.error, JSON.stringify(other.reply)).toBeUndefined();
     const otherId = (other.reply.result?.["structuredContent"] as WatchView).watchId;
-    const otherTicket = ticketOf(other.reply);
-    expect(otherTicket?.watchId).toBe(otherId);
+    const otherTicket = await ticketFor(otherId);
+    expect(otherTicket.watchId).toBe(otherId);
 
     const refused = await open(ticket.ticket, {
       name: EVENT,
@@ -646,9 +699,12 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
     // Removing a watch revokes its tickets.
     const removed = await callTool("delete_watch", { watchId: otherId });
     expect(removed.reply.error, JSON.stringify(removed.reply)).toBeUndefined();
-    const revoked = await open(otherTicket!.ticket, { name: EVENT, cursor: otherTicket!.cursor });
+    const revoked = await open(otherTicket.ticket, { name: EVENT, cursor: otherTicket.cursor });
     await revoked.ended;
     expect(revoked.status).toBe(401);
+    // A watch that is gone issues no new ticket.
+    const none = await callTool("get_watch_ticket", { watchId: otherId });
+    expect(none.reply.result?.["isError"], JSON.stringify(none.reply)).toBe(true);
 
     // A watch the owner removes is gone for its ticket too: its stream is
     // answered not found, once, and the ticket is then refused.
@@ -658,15 +714,15 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
     });
     expect(third.reply.error, JSON.stringify(third.reply)).toBeUndefined();
     const thirdId = (third.reply.result?.["structuredContent"] as WatchView).watchId;
-    const thirdTicket = ticketOf(third.reply);
-    expect(thirdTicket?.watchId).toBe(thirdId);
+    const thirdTicket = await ticketFor(thirdId);
+    expect(thirdTicket.watchId).toBe(thirdId);
     await harness.gatewayJson(`/admin/watch/watches/${encodeURIComponent(thirdId)}`, {
       method: "DELETE",
     });
-    const gone = await open(thirdTicket!.ticket, { name: EVENT, cursor: thirdTicket!.cursor });
+    const gone = await open(thirdTicket.ticket, { name: EVENT, cursor: thirdTicket.cursor });
     await gone.ended;
     expect(gone.messages.find((m) => m.id === 1)?.error?.code).toBe(-32023);
-    const after = await open(thirdTicket!.ticket, { name: EVENT, cursor: thirdTicket!.cursor });
+    const after = await open(thirdTicket.ticket, { name: EVENT, cursor: thirdTicket.cursor });
     await after.ended;
     expect(after.status).toBe(401);
   }, 240_000);

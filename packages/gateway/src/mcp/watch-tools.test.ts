@@ -129,7 +129,7 @@ describe("create_watch's deliverTo", () => {
   });
 });
 
-describe("a delivery ticket in a watch tool's result", () => {
+describe("get_watch_ticket", () => {
   const TICKET = { watchId: "watch-1", ticket: `omtk_${"a".repeat(43)}`, cursor: "c1_5_abc" };
   const view: ConnectionWatchView = {
     watchId: "watch-1",
@@ -140,49 +140,84 @@ describe("a delivery ticket in a watch tool's result", () => {
     createdAt: new Date(0).toISOString(),
     lastFiredAt: null,
     firingCount: 0,
-    route: { kind: "stream", open: false },
+    route: { kind: "none" },
     deliverTo: null,
     thread: null,
   };
 
   function tools(client: Partial<McpWatchClient>) {
     const handlers = new Map<string, (args: unknown) => Promise<Record<string, unknown>>>();
+    const configs = new Map<string, { description?: string }>();
     const server = {
       registerTool: (
         name: string,
-        _config: unknown,
+        config: { description?: string },
         handler: (args: unknown) => Promise<Record<string, unknown>>,
-      ) => handlers.set(name, handler),
+      ) => {
+        handlers.set(name, handler);
+        configs.set(name, config);
+      },
     } as unknown as McpServer;
     registerWatchMcpTools(server, client as McpWatchClient);
-    return handlers;
+    return { handlers, configs };
   }
 
-  it("rides in _meta for the plugin, never in what the model reads", async () => {
-    const handlers = tools({
-      create: async () => ({ status: "ready", watch: view, ticket: TICKET }),
-    });
-    const answer = await handlers.get("create_watch")!(base);
-    expect(answer["_meta"]).toEqual({
-      "claude/plugins": {
-        omnesis: {
-          eventsTicket: { ...TICKET, event: "omnesis.watch.fired" },
-        },
+  it("exists only for a client that is offered tickets", () => {
+    expect(tools({}).handlers.has("get_watch_ticket")).toBe(false);
+    const { handlers, configs } = tools({ issueTicket: async () => TICKET });
+    expect(handlers.has("get_watch_ticket")).toBe(true);
+    expect(configs.get("get_watch_ticket")?.description).toContain("Omnesis plugin");
+  });
+
+  it("answers with the ticket and the event its stream carries, as structured content and as JSON text", async () => {
+    const asked: string[] = [];
+    const { handlers } = tools({
+      issueTicket: async (watchId) => {
+        asked.push(watchId);
+        return TICKET;
       },
     });
-    expect(JSON.stringify(answer["content"])).not.toContain(TICKET.ticket);
-    expect(JSON.stringify(answer["structuredContent"])).not.toContain(TICKET.ticket);
-    expect(JSON.stringify(answer["content"])).toContain("push stream");
+    const answer = (await handlers.get("get_watch_ticket")!({ watchId: "watch-1" })) as {
+      content: Array<{ text: string }>;
+      structuredContent: unknown;
+    };
+    const expected = { ...TICKET, event: "omnesis.watch.fired" };
+    expect(asked).toEqual(["watch-1"]);
+    expect(answer.structuredContent).toEqual(expected);
+    expect(JSON.parse(answer.content[0]!.text)).toEqual(expected);
   });
 
-  it("is never sent with get_watch: only the session that created the watch gets one", async () => {
-    const handlers = tools({ get: async () => view });
-    const answer = await handlers.get("get_watch")!({ watchId: "watch-1" });
+  it("passes a refusal through as a tool error", async () => {
+    const { handlers } = tools({
+      issueTicket: async () => {
+        throw new McpWatchToolError("No watch with that id belongs to this connection.");
+      },
+    });
+    const answer = (await handlers.get("get_watch_ticket")!({ watchId: "watch-9" })) as {
+      isError: boolean;
+      content: Array<{ text: string }>;
+    };
+    expect(answer.isError).toBe(true);
+    expect(answer.content[0]!.text).toContain("No watch with that id");
+  });
+
+  it("is never put in create_watch's answer, which tells such a client its plugin opens the stream", async () => {
+    const { handlers } = tools({
+      create: async () => ({ status: "ready", watch: view }),
+      issueTicket: async () => TICKET,
+    });
+    const answer = await handlers.get("create_watch")!(base);
     expect(answer["_meta"]).toBeUndefined();
+    const text = JSON.stringify(answer["content"]);
+    expect(text).toMatch(/^\[\{"type":"text","text":"Watch watch-1 \(Invoices\) is active\./);
+    expect(text).toContain("plugin opens its push stream");
+    expect(text).not.toContain("events/subscribe");
   });
 
-  it("is not sent with a create that has no ticket", async () => {
-    const handlers = tools({ create: async () => ({ status: "ready", watch: view }) });
-    expect((await handlers.get("create_watch")!(base))["_meta"]).toBeUndefined();
+  it("leaves another client's create_watch answer telling it to subscribe", async () => {
+    const { handlers } = tools({ create: async () => ({ status: "ready", watch: view }) });
+    const text = JSON.stringify((await handlers.get("create_watch")!(base))["content"]);
+    expect(text).toContain("events/subscribe");
+    expect(text).not.toContain("plugin");
   });
 });

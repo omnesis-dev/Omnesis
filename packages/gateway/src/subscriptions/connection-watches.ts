@@ -224,6 +224,8 @@ export interface ConnectionWatchServiceDeps {
    * firings would reach no agent. Called once per created watch that runs.
    */
   readonly onCreatedWithoutRoute?: (watchId: string) => Promise<void>;
+  /** How long a watch whose ticket follows may wait for a route; {@link NO_ROUTE_GRACE_MS} by default. */
+  readonly noRouteGraceMs?: number;
   /** Whether Watches is enabled in Omnesis Lab. */
   readonly enabled: () => boolean;
   /**
@@ -244,6 +246,11 @@ const MAX_CONDITION_CHARS = 4_000;
  * starting a second compile.
  */
 export const CREATE_WAIT_MS = 20_000;
+/**
+ * How long a watch whose client's plugin asks for a delivery ticket after
+ * creating it may run without a route before the owner is told.
+ */
+export const NO_ROUTE_GRACE_MS = 2 * 60_000;
 /** How long a finished compile's outcome is kept for the retry that collects it. */
 const SETTLED_KEEP_MS = 10 * 60_000;
 
@@ -282,18 +289,18 @@ export interface ConnectionWatchCreateInput {
   /** A Claude scheduled task to deliver to, which the owner confirms. */
   deliverTo?: ClaudeTaskDestination;
   /**
-   * Issue a delivery ticket for the watch, for a client whose plugin opens a
-   * push stream with one. Only creating a watch issues one, so its firings
-   * reach the session that created it and no other.
+   * The client's plugin asks for a delivery ticket right after the watch is
+   * made, so a watch without a route is reported to the owner only if it
+   * still has none once {@link NO_ROUTE_GRACE_MS} has passed.
    */
-  deliveryTicket?: boolean;
+  ticketFollows?: boolean;
   idempotencyKey: string;
 }
 
 /**
  * A receive-only bearer that opens `events/stream` for one watch's firings,
  * and the cursor its first stream starts from, so nothing fired after it was
- * issued is missed. Handed back once, outside what the model reads.
+ * issued is missed.
  */
 export interface DeliveryTicket {
   watchId: string;
@@ -303,17 +310,10 @@ export interface DeliveryTicket {
 
 /** What `start` hands back: the watch, or word that it is still compiling. */
 export type ConnectionWatchStart =
-  | { status: "ready"; watch: ConnectionWatchView; ticket?: DeliveryTicket }
-  | { status: "compiling"; requestId: string };
-
-/** A created watch and the ticket issued with it, when one was asked for. */
-interface CreatedWatch {
-  watch: ConnectionWatchView;
-  ticket: DeliveryTicket | null;
-}
+  { status: "ready"; watch: ConnectionWatchView } | { status: "compiling"; requestId: string };
 
 interface CompileInFlight {
-  promise: Promise<CreatedWatch>;
+  promise: Promise<ConnectionWatchView>;
   requestId: string;
   conditionKey: string;
   grantId: string;
@@ -410,7 +410,7 @@ export class ConnectionWatchService {
       this.compiles.get(this.compilesByCondition.get(conditionKey) ?? "");
     if (entry === undefined) {
       const created: CompileInFlight = {
-        promise: this.createWithTicket(caller, input),
+        promise: this.create(caller, input),
         requestId: input.idempotencyKey,
         conditionKey,
         grantId: caller.grantId,
@@ -436,11 +436,7 @@ export class ConnectionWatchService {
       const created = await Promise.race([entry.promise, waited]);
       return created === null
         ? { status: "compiling", requestId: entry.requestId }
-        : {
-            status: "ready",
-            watch: created.watch,
-            ...(created.ticket ? { ticket: created.ticket } : {}),
-          };
+        : { status: "ready", watch: created };
     } finally {
       clearTimeout(timer);
     }
@@ -563,13 +559,6 @@ export class ConnectionWatchService {
     caller: ConnectionCaller,
     input: ConnectionWatchCreateInput,
   ): Promise<ConnectionWatchView> {
-    return (await this.createWithTicket(caller, input)).watch;
-  }
-
-  private async createWithTicket(
-    caller: ConnectionCaller,
-    input: ConnectionWatchCreateInput,
-  ): Promise<CreatedWatch> {
     this.requireAvailable(caller);
     const { keeper, condition, label, purpose, thread } = this.validateCreate(caller, input);
     const deliverTo = input.deliverTo;
@@ -660,18 +649,14 @@ export class ConnectionWatchService {
         throw new ConnectionWatchError("conflict", result.because);
       case "unarmed":
       case "installed": {
-        // Issued before the watch is read, so the route it reports counts
-        // the ticket.
-        const ticket =
-          input.deliveryTicket === true && this.standing(keeper, result.watch)
-            ? await this.mintTicket(keeper, result.watch.id)
-            : null;
         const created = this.viewOne(keeper, result.watch);
         // Only a running watch has firings to lose; one that waits for the
         // owner or was refused is not worth a notification.
-        if (retried === null && created.status === "active" && created.route.kind === "none")
-          this.tellOwnerNoRoute(created.watchId);
-        return { watch: created, ticket };
+        if (retried === null && created.status === "active" && created.route.kind === "none") {
+          if (input.ticketFollows === true) this.tellOwnerNoRouteLater(keeper, created.watchId);
+          else this.tellOwnerNoRoute(created.watchId);
+        }
+        return created;
       }
     }
   }
@@ -709,6 +694,29 @@ export class ConnectionWatchService {
     const requestKey = this.deps.definitions.get(watchId)?.requestKey;
     if (requestKey && this.destinationsCompiling.has(requestKey)) return true;
     return getWatchHook(this.deps.db, watchId, this.now())?.awaitingOwner === true;
+  }
+
+  /**
+   * Tell the owner about a watch without a route once the grace for its
+   * plugin's ticket has passed, unless it has a route by then or no longer
+   * runs.
+   */
+  private tellOwnerNoRouteLater(keeper: WatchKeeper, watchId: string): void {
+    if (!this.deps.onCreatedWithoutRoute) return;
+    const timer = setTimeout(() => {
+      try {
+        const watch = this.deps.definitions.get(watchId);
+        if (!watch || !ownedBy(watch, keeper)) return;
+        const later = this.viewOne(keeper, watch);
+        if (later.status === "active" && later.route.kind === "none")
+          this.tellOwnerNoRoute(watchId);
+      } catch (error) {
+        log.warn(
+          `Could not check watch ${watchId} for a route: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }, this.deps.noRouteGraceMs ?? NO_ROUTE_GRACE_MS);
+    timer.unref?.();
   }
 
   private tellOwnerNoRoute(watchId: string): void {
@@ -842,6 +850,24 @@ export class ConnectionWatchService {
     if (watch.status === "retired") return false;
     const record = this.records(keeper).get(watch.id);
     return record === undefined || !isSpentAnchorStatus(record.status);
+  }
+
+  /**
+   * A delivery ticket for one of this caller's standing watches, for the
+   * client's plugin to open the watch's push stream with. `not_found` for a
+   * watch the caller does not keep, as `get` answers.
+   */
+  async issueTicket(caller: ConnectionCaller, watchId: string): Promise<DeliveryTicket> {
+    this.requireAvailable(caller);
+    const keeper = keeperOfCaller(caller);
+    const watch = this.owned(keeper, watchId);
+    if (!this.standing(keeper, watch)) {
+      throw new ConnectionWatchError(
+        "invalid",
+        "This watch has ended, so it has no push stream to open.",
+      );
+    }
+    return this.mintTicket(keeper, watchId);
   }
 
   private async mintTicket(keeper: WatchKeeper, watchId: string): Promise<DeliveryTicket> {

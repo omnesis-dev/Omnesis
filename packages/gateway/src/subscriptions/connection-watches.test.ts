@@ -188,7 +188,7 @@ function seedEndpoint(
   );
 }
 
-function setup(): Harness {
+function setup(options: { noRouteGraceMs?: number } = {}): Harness {
   const db = new SqliteDatabase(":memory:");
   db.pragma("foreign_keys = ON");
   runSchemaSetup(db);
@@ -300,6 +300,7 @@ function setup(): Harness {
       harness.noRoute.push(watchId);
       return Promise.resolve();
     },
+    ...(options.noRouteGraceMs === undefined ? {} : { noRouteGraceMs: options.noRouteGraceMs }),
     sendRouteTest: (input) => {
       harness.routeTests.push(input.watchId);
       return Promise.resolve([{ host: "hooks.example.com", delivered: true }]);
@@ -1283,11 +1284,14 @@ describe("watches kept by the agents of an agent host", () => {
     return row.firing_id;
   }
 
-  it("issues a delivery ticket to the agent that creates the watch, recorded with that agent", async () => {
+  it("issues a delivery ticket to the agent that keeps the watch, recorded with that agent, and to no other", async () => {
     const view = await createApproved(h, a, {
       condition: "A fictional invoice arrives.",
-      deliveryTicket: true,
       idempotencyKey: "invoice",
+    });
+    await h.service.issueTicket(a, view.watchId);
+    await expect(h.service.issueTicket(b, view.watchId)).rejects.toMatchObject({
+      code: "not_found",
     });
     expect(
       h.db.prepare("SELECT host_issuer, host_person, host_agent FROM mcp_event_tickets").all(),
@@ -1728,23 +1732,20 @@ async function createWithTicket(
   condition: string,
   idempotencyKey: string,
 ): Promise<ConnectionWatchView> {
-  const started = await h.service.start(caller, {
-    condition,
-    deliveryTicket: true,
-    idempotencyKey,
-  });
-  if (started.status !== "ready" || !started.ticket) throw new Error("expected a ticket");
-  return started.watch;
+  const created = await h.service.create(caller, { condition, idempotencyKey });
+  await h.service.issueTicket(caller, created.watchId);
+  return created;
 }
 
 describe("delivery tickets for a connection's push stream", () => {
   let h: Harness;
   let maya: ConnectionCaller;
+  let jamie: ConnectionCaller;
 
   beforeEach(() => {
-    h = setup();
+    h = setup({ noRouteGraceMs: 20 });
     maya = seedConnection(h.db, "grant-maya", "Maya's assistant", { watches: "policy" });
-    seedConnection(h.db, "grant-jamie", "Jamie's assistant");
+    jamie = seedConnection(h.db, "grant-jamie", "Jamie's assistant");
   });
   afterEach(() => h.db.close());
 
@@ -1756,41 +1757,72 @@ describe("delivery tickets for a connection's push stream", () => {
       .all();
   }
 
-  it("issues one with a created watch, whose route is then the push stream", async () => {
-    const started = await h.service.start(maya, {
+  it("issues one for a standing watch, whose route is then the push stream", async () => {
+    const watch = await h.service.create(maya, {
       condition: "A readout lands.",
-      deliveryTicket: true,
+      ticketFollows: true,
       idempotencyKey: "k",
     });
-    if (started.status !== "ready") throw new Error("expected a ready watch");
-    expect(started.watch.status).toBe("active");
-    expect(started.watch.route).toEqual({ kind: "stream", open: false });
-    expect(started.ticket).toMatchObject({ watchId: started.watch.watchId });
-    expect(started.ticket!.ticket).toMatch(/^omtk_/);
-    expect(started.ticket!.cursor).toMatch(/^c1_/);
+    expect(watch.status).toBe("active");
+    expect(watch.route).toEqual({ kind: "none" });
+    const ticket = await h.service.issueTicket(maya, watch.watchId);
+    expect(ticket).toMatchObject({ watchId: watch.watchId });
+    expect(ticket.ticket).toMatch(/^omtk_/);
+    expect(ticket.cursor).toMatch(/^c1_/);
+    expect(h.service.get(maya, watch.watchId).route).toEqual({ kind: "stream", open: false });
     // Stored only as its hash.
-    expect(JSON.stringify(tickets())).not.toContain(started.ticket!.ticket);
-    // A stream route is a route: the owner is not told the watch has none.
-    expect(h.noRoute).toEqual([]);
+    expect(JSON.stringify(tickets())).not.toContain(ticket.ticket);
   });
 
-  it("issues none unless asked, and says a watch whose record ended no longer stands", async () => {
-    const plain = await h.service.start(maya, {
+  it("refuses one for another connection's watch, or for a watch that has ended", async () => {
+    const watch = await h.service.create(maya, {
       condition: "A parcel ships.",
       idempotencyKey: "p",
     });
-    expect(plain.status === "ready" && plain.ticket).toBeUndefined();
-    expect(tickets()).toEqual([]);
-    if (plain.status !== "ready") throw new Error("expected a ready watch");
-    const record = h.db
-      .prepare<[], { id: string }>(
-        "SELECT id FROM subscriptions WHERE access_grant_id = 'grant-maya'",
-      )
-      .get()!;
-    h.db.prepare("UPDATE subscriptions SET status = 'revoked' WHERE id = ?").run(record.id);
+    await expect(h.service.issueTicket(jamie, watch.watchId)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await expect(h.service.issueTicket(maya, "watch-unknown")).rejects.toMatchObject({
+      code: "not_found",
+    });
+    h.db
+      .prepare("UPDATE subscriptions SET status = 'revoked' WHERE access_grant_id = 'grant-maya'")
+      .run();
     expect(
-      h.service.keepsStandingWatch({ grantId: "grant-maya", agent: null }, plain.watch.watchId),
+      h.service.keepsStandingWatch({ grantId: "grant-maya", agent: null }, watch.watchId),
     ).toBe(false);
+    await expect(h.service.issueTicket(maya, watch.watchId)).rejects.toMatchObject({
+      code: "invalid",
+    });
+    expect(tickets()).toEqual([]);
+  });
+
+  it("refuses one while Watches is off", async () => {
+    const watch = await h.service.create(maya, {
+      condition: "A parcel ships.",
+      idempotencyKey: "p",
+    });
+    h.enabled = false;
+    await expect(h.service.issueTicket(maya, watch.watchId)).rejects.toMatchObject({
+      code: "unavailable",
+    });
+  });
+
+  it("tells the owner about a watch whose ticket never followed, and not one whose ticket did", async () => {
+    const fetched = await h.service.create(maya, {
+      condition: "A readout lands.",
+      ticketFollows: true,
+      idempotencyKey: "fetched",
+    });
+    const forgotten = await h.service.create(maya, {
+      condition: "A parcel ships.",
+      ticketFollows: true,
+      idempotencyKey: "forgotten",
+    });
+    // Neither is reported at once: the plugin asks for its ticket next.
+    expect(h.noRoute).toEqual([]);
+    await h.service.issueTicket(maya, fetched.watchId);
+    await vi.waitFor(() => expect(h.noRoute).toEqual([forgotten.watchId]));
   });
 
   it("says only the keeper keeps a standing watch", async () => {

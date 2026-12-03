@@ -16,18 +16,14 @@ import {
   promptFor,
   splitLines,
   staleSessionKeys,
-  ticketFromMeta,
-  ticketsFromToolUses,
+  ticketFromResult,
+  watchIdFromCreateResult,
   withTicket,
 } from "../../../plugins/omnesis-claude/hooks/watch-delivery.ts";
 
 const NOW = 1_800_000_000_000;
 const TICKET = `omtk_${"A".repeat(43)}`;
 const OTHER_TICKET = `omtk_${"B".repeat(43)}`;
-
-function meta(ticket) {
-  return { "claude/plugins": { omnesis: { eventsTicket: ticket } } };
-}
 
 const issued = {
   watchId: "watch-1",
@@ -44,48 +40,102 @@ function firing(firingId, cursor = "c1_2_0") {
   return { type: "event", watchId: "watch-1", firingId, label: "new mail", cursor, test: false };
 }
 
-describe("finding a delivery ticket", () => {
-  it("reads the ticket a watch tool's result carries for this plugin", () => {
-    expect(ticketFromMeta(meta(issued))).toEqual({
-      watchId: "watch-1",
-      ticket: TICKET,
-      cursor: "c1_1_0",
-    });
-    expect(ticketFromMeta({ "claude/plugins": { another: { eventsTicket: issued } } })).toBeNull();
-    expect(ticketFromMeta(meta({ ...issued, event: "another.event" }))).toBeNull();
-    expect(ticketFromMeta(meta({ watchId: "watch-1" }))).toBeNull();
-    expect(ticketFromMeta(undefined)).toBeNull();
-  });
-
-  it("looks only at the plugin's own create_watch, and at one call when named", () => {
+describe("getting a delivery ticket", () => {
+  it("asks only after the plugin's own create_watch", () => {
     expect(isTicketTool("mcp__plugin_omnesis_omnesis__create_watch")).toBe(true);
     expect(isTicketTool("mcp__plugin_omnesis_omnesis__get_watch")).toBe(false);
-    expect(isTicketTool("mcp__plugin_omnesis_omnesis__list_watches")).toBe(false);
-    // Another MCP server's tool of the same name never hands this plugin a ticket.
+    expect(isTicketTool("mcp__plugin_omnesis_omnesis__get_watch_ticket")).toBe(false);
+    // Another MCP server's tool of the same name never makes the plugin ask.
     expect(isTicketTool("mcp__northstar__create_watch")).toBe(false);
     expect(isTicketTool("mcp__plugin_other_omnesis__create_watch")).toBe(false);
     expect(isTicketTool("mcp__omnesis__create_watch")).toBe(false);
     expect(isTicketTool("create_watch")).toBe(false);
-    const uses = [
-      { tool_use_id: "a", tool: "mcp__plugin_omnesis_omnesis__create_watch", meta: meta(issued) },
-      { tool_use_id: "b", tool: "mcp__plugin_omnesis_omnesis__ask_omnesis", meta: meta(issued) },
-      {
-        tool_use_id: "c",
-        tool: "mcp__northstar__create_watch",
-        meta: meta({ ...issued, watchId: "watch-2", ticket: OTHER_TICKET }),
-      },
-      {
-        tool_use_id: "d",
-        tool: "mcp__plugin_omnesis_omnesis__create_watch",
-        meta: meta({ ...issued, watchId: "watch-3" }),
-      },
-    ];
-    expect(ticketsFromToolUses(uses).map((ticket) => ticket.watchId)).toEqual([
-      "watch-1",
-      "watch-3",
-    ]);
-    expect(ticketsFromToolUses(uses, "d").map((ticket) => ticket.watchId)).toEqual(["watch-3"]);
-    expect(ticketsFromToolUses(uses, "c")).toEqual([]);
+  });
+
+  it("reads the new watch's id from create_watch's content blocks or structured content", () => {
+    const text = (value) => [{ type: "text", text: value }];
+    expect(
+      watchIdFromCreateResult(
+        text("Watch w_01fictional (new mail) is active. Its push stream is opened by the plugin."),
+      ),
+    ).toBe("w_01fictional");
+    expect(
+      watchIdFromCreateResult({ content: text("Watch w_2 (A parcel ships.) is paused.") }),
+    ).toBe("w_2");
+    expect(
+      watchIdFromCreateResult({
+        content: [],
+        structuredContent: { watchId: "w_3", status: "active" },
+      }),
+    ).toBe("w_3");
+  });
+
+  it("reads no watch from a compiling answer or a refusal", () => {
+    expect(
+      watchIdFromCreateResult([
+        {
+          type: "text",
+          text: "Omnesis is still compiling this watch. Call create_watch again with the same requestId and condition in about a minute to get it.",
+        },
+      ]),
+    ).toBeNull();
+    expect(
+      watchIdFromCreateResult({
+        content: [],
+        structuredContent: { status: "compiling", requestId: "request-1" },
+      }),
+    ).toBeNull();
+    expect(
+      watchIdFromCreateResult({
+        isError: true,
+        content: [{ type: "text", text: "Watch w_4 (x) is active." }],
+      }),
+    ).toBeNull();
+    expect(
+      watchIdFromCreateResult([
+        { type: "text", text: "That condition could not be turned into a watch." },
+      ]),
+    ).toBeNull();
+    expect(watchIdFromCreateResult(undefined)).toBeNull();
+  });
+
+  it("reads the ticket from get_watch_ticket's structured content, or else its JSON text", () => {
+    const expected = { watchId: "watch-1", ticket: TICKET, cursor: "c1_1_0" };
+    expect(
+      ticketFromResult({ content: [], isError: false, structuredContent: issued }, "watch-1"),
+    ).toEqual(expected);
+    expect(
+      ticketFromResult(
+        { content: [{ type: "text", text: JSON.stringify(issued) }], isError: false },
+        "watch-1",
+      ),
+    ).toEqual(expected);
+  });
+
+  it("takes no ticket from a refusal, another event, another watch or a malformed answer", () => {
+    expect(
+      ticketFromResult(
+        {
+          content: [{ type: "text", text: "No watch with that id belongs to this connection." }],
+          isError: true,
+        },
+        "watch-1",
+      ),
+    ).toBeNull();
+    expect(
+      ticketFromResult(
+        { content: [], structuredContent: { ...issued, event: "another.event" } },
+        "watch-1",
+      ),
+    ).toBeNull();
+    expect(ticketFromResult({ content: [], structuredContent: issued }, "watch-2")).toBeNull();
+    expect(
+      ticketFromResult({ content: [], structuredContent: { watchId: "watch-1" } }, "watch-1"),
+    ).toBeNull();
+    expect(
+      ticketFromResult({ content: [{ type: "text", text: "not json" }] }, "watch-1"),
+    ).toBeNull();
+    expect(ticketFromResult(undefined, "watch-1")).toBeNull();
   });
 });
 
@@ -119,8 +169,6 @@ describe("keeping tickets", () => {
       { type: "stopped", watchId: "watch-1", reason: "ticket_refused" },
       NOW,
     );
-    // The end of each turn reads the transcript again, which still holds the
-    // create_watch result that carried this ticket.
     const again = withTicket(stopped, issued, NOW + 1);
     expect(again.changed).toBe(false);
     expect(again.state.streams["watch-1"]?.stopped).toBe("ticket_refused");

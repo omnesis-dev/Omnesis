@@ -906,7 +906,7 @@ function createUnifiedHandler(
                   ...(input.purpose ? { purpose: input.purpose } : {}),
                   ...(input.thread ? { thread: input.thread } : {}),
                   ...(input.deliverTo ? { deliverTo: input.deliverTo } : {}),
-                  ...(deliveryTickets ? { deliveryTicket: true } : {}),
+                  ...(deliveryTickets ? { ticketFollows: true } : {}),
                   idempotencyKey: input.requestId,
                 }),
               (started) =>
@@ -941,6 +941,16 @@ function createUnifiedHandler(
               () => watchService.delete(connectionCaller, watchId),
               () => ({ watchId }),
             ),
+          ...(deliveryTickets
+            ? {
+                issueTicket: (watchId: string) =>
+                  watchCall(
+                    "get_watch_ticket",
+                    () => watchService.issueTicket(connectionCaller, watchId),
+                    () => ({ watchId }),
+                  ),
+              }
+            : {}),
         });
         const events = deps.mcpEvents;
         const streamScope: EventStreamScope = {

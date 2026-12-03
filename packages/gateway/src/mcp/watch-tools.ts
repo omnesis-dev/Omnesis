@@ -158,28 +158,6 @@ const createWatchOutputSchema = watchViewSchema.partial().extend({
   requestId: z.string().optional(),
 });
 
-/** Where a tool result carries a delivery ticket: `_meta`, which plugins read and the model does not. */
-export const PLUGIN_META_KEY = "claude/plugins";
-
-/**
- * A tool result's `_meta` carrying a delivery ticket for the Omnesis plugin,
- * keyed by the plugin's name, with the event its stream receives.
- */
-export function deliveryTicketMeta(ticket: DeliveryTicket): Record<string, unknown> {
-  return {
-    [PLUGIN_META_KEY]: {
-      omnesis: {
-        eventsTicket: {
-          watchId: ticket.watchId,
-          ticket: ticket.ticket,
-          cursor: ticket.cursor,
-          event: WATCH_FIRED_EVENT,
-        },
-      },
-    },
-  };
-}
-
 export interface McpWatchClient {
   create(input: {
     condition: string;
@@ -194,6 +172,12 @@ export interface McpWatchClient {
   get(watchId: string): Promise<ConnectionWatchView>;
   setPaused(watchId: string, paused: boolean): Promise<ConnectionWatchView>;
   delete(watchId: string): Promise<void>;
+  /**
+   * A delivery ticket for one of the connection's watches. Present only for
+   * a client whose plugin opens a watch's push stream with one; the
+   * `get_watch_ticket` tool exists only then.
+   */
+  issueTicket?(watchId: string): Promise<DeliveryTicket>;
 }
 
 /** A refusal the agent can act on, phrased from fixed sentences only. */
@@ -221,6 +205,14 @@ function describe(view: ConnectionWatchView): string {
       ? ` The Claude scheduled task ${view.deliverTo.triggerId} waits for the user to confirm it in Omnesis; until then, firings take the route named above.`
       : "";
   return `Watch ${view.watchId} (${name}) is ${STATUS_TEXT[view.status]}. ${describeWatchRoute(view.route)}${task}`;
+}
+
+/**
+ * A new watch as told to a client whose plugin asks for its delivery ticket
+ * next: the push stream that ticket opens is its route.
+ */
+function describeForPlugin(view: ConnectionWatchView): string {
+  return `Watch ${view.watchId} (${view.label ?? view.condition}) is ${STATUS_TEXT[view.status]}. The Omnesis plugin opens its push stream and wakes this session when it fires.`;
 }
 
 /** One line per receiver a route test reached, or why it reached none. */
@@ -259,6 +251,13 @@ function failure(error: unknown) {
     isError: true,
   };
 }
+
+const deliveryTicketSchema = z.object({
+  watchId: z.string(),
+  ticket: z.string(),
+  cursor: z.string(),
+  event: z.literal(WATCH_FIRED_EVENT),
+});
 
 const routeTestOutputSchema = z.object({
   route: routeSchema,
@@ -340,19 +339,52 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
             {
               type: "text" as const,
               text:
-                started.watch.route.kind === "none" && started.watch.deliverTo === null
-                  ? `${describe(started.watch)} ${subscribeReminder(started.watch.watchId)}`
-                  : describe(started.watch),
+                started.watch.route.kind !== "none" || started.watch.deliverTo !== null
+                  ? describe(started.watch)
+                  : client.issueTicket
+                    ? describeForPlugin(started.watch)
+                    : `${describe(started.watch)} ${subscribeReminder(started.watch.watchId)}`,
             },
           ],
           structuredContent: started.watch,
-          ...(started.ticket ? { _meta: deliveryTicketMeta(started.ticket) } : {}),
         };
       } catch (error) {
         return failure(error);
       }
     },
   );
+  const issueTicket = client.issueTicket?.bind(client);
+  if (issueTicket) {
+    server.registerTool(
+      "get_watch_ticket",
+      {
+        title: "WATCHES — Get a watch's delivery ticket",
+        description:
+          "For the Omnesis plugin, which calls it itself after create_watch and hides it from the model. " +
+          "Issues a receive-only ticket that opens the MCP events/stream for one of your watches.",
+        inputSchema: watchIdInputSchema,
+        outputSchema: deliveryTicketSchema,
+        annotations: { ...writeAnnotations, idempotentHint: false },
+      },
+      async ({ watchId: id }) => {
+        try {
+          const issued = await issueTicket(id);
+          const ticket = {
+            watchId: issued.watchId,
+            ticket: issued.ticket,
+            cursor: issued.cursor,
+            event: WATCH_FIRED_EVENT,
+          };
+          return {
+            content: [{ type: "text" as const, text: JSON.stringify(ticket) }],
+            structuredContent: ticket,
+          };
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    );
+  }
   server.registerTool(
     "list_watches",
     {

@@ -72,8 +72,9 @@ export function declaredEventsDialect(capabilities: unknown): EventsDialect | nu
  * recognised by their User-Agent. ChatGPT subscribes to events but announces
  * only other extensions, so without this it would be treated as a client that
  * cannot be pushed to. Claude Code declares no Events support of its own; its
- * Omnesis plugin holds an `events/stream` open with the delivery tickets that
- * `create_watch` hands it, so Claude Code is given tickets.
+ * Omnesis plugin asks `get_watch_ticket` for a delivery ticket after each
+ * watch it creates and holds an `events/stream` open with it, so Claude Code
+ * is offered that tool.
  */
 const KNOWN_EVENTS_CLIENTS: readonly {
   userAgentPrefix: string;
@@ -90,10 +91,10 @@ function knownEventsClient(userAgent: string | undefined) {
 }
 
 /**
- * Whether a request's client receives delivery tickets in watch tool results:
- * a known client whose plugin opens a push stream with them. A ticket for a
- * client that never opens one would only hold its firings until the owner is
- * told, so no other client gets one.
+ * Whether a request's client is offered delivery tickets through
+ * `get_watch_ticket`: a known client whose plugin opens a push stream with
+ * them. A ticket for a client that never opens one would only hold its
+ * firings until the owner is told, so no other client gets one.
  */
 export function requestReceivesDeliveryTickets(userAgent: string | undefined): boolean {
   return knownEventsClient(userAgent)?.deliveryTickets ?? false;

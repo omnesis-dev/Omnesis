@@ -5,8 +5,11 @@ import type { EngineInterface, Register } from "claude-code";
 import {
   applyHelperLine,
   helperConfig,
+  GET_TICKET_TOOL,
+  HIDDEN_TICKET_TOOL,
   isTicketTool,
   markAnnounced,
+  MCP_SERVER_NAME,
   mcpUrlFrom,
   parseHelperLine,
   parseSessionDelivery,
@@ -14,8 +17,8 @@ import {
   sessionKey,
   splitLines,
   staleSessionKeys,
-  ticketFromMeta,
-  ticketsFromToolUses,
+  ticketFromResult,
+  watchIdFromCreateResult,
   withTicket,
   type DeliveryTicket,
   type SessionDelivery,
@@ -24,16 +27,17 @@ import {
 /**
  * Wakes a Claude Code session when one of its Omnesis watches fires.
  *
- * When the plugin's Omnesis server answers `create_watch`, the gateway puts
- * a delivery ticket for the new watch in the result's `_meta`; this module
- * keeps it, with the stream's position, in the plugin's store under the
- * session's id. A
- * helper process (`helper/omnesis-events.mjs`, run with Node or Bun) holds
- * each watch's `events/stream` open at the plugin's configured MCP URL and
- * reports every firing. Once the session is idle, the module submits one
- * prompt naming the firings, and records them so a repeat is dropped. A
- * resumed session, after a restart too, reopens its streams where they
- * stopped and puts every firing it missed in one prompt.
+ * When the plugin's Omnesis server answers `create_watch` with a watch, this
+ * module calls that server's `get_watch_ticket` itself, over the session's own
+ * connection, for a delivery ticket for the new watch; a `tool.offer` hook
+ * keeps that tool from the model. The ticket, with the stream's position, is
+ * kept in the plugin's store under the session's id. A helper process
+ * (`helper/omnesis-events.mjs`, run with Node or Bun) holds each watch's
+ * `events/stream` open at the plugin's configured MCP URL and reports every
+ * firing. Once the session is idle, the module submits one prompt naming the
+ * firings, and records them so a repeat is dropped. A resumed session, after
+ * a restart too, reopens its streams where they stopped and puts every firing
+ * it missed in one prompt.
  *
  * The helper runs under the session's start: a new ticket asks that loop to
  * restart it with the ticket included.
@@ -79,37 +83,32 @@ function update(
   return run;
 }
 
-async function keepTickets($: EngineInterface, tickets: readonly DeliveryTicket[]): Promise<void> {
-  if (tickets.length === 0) return;
+async function keepTicket($: EngineInterface, ticket: DeliveryTicket): Promise<void> {
   let changed = false;
-  await update($, (current, now) =>
-    tickets.reduce((next, ticket) => {
-      const kept = withTicket(next, ticket, now);
-      changed ||= kept.changed;
-      return kept.state;
-    }, current),
-  );
+  await update($, (current, now) => {
+    const kept = withTicket(current, ticket, now);
+    changed = kept.changed;
+    return kept.state;
+  });
   if (changed) wake?.();
 }
 
-/** Find the ticket a `create_watch` answer carried: on the result, else in the transcript. */
-async function captureTickets(
-  $: EngineInterface,
-  toolUseId: string,
-  agentId: string | undefined,
-  result: unknown,
-): Promise<void> {
-  const direct = ticketFromMeta((result as { _meta?: unknown } | undefined)?._meta);
-  if (direct) return keepTickets($, [direct]);
-  const messages = await $.session.messages({ last: 6, ...(agentId ? { agentId } : {}) });
-  if ("deny" in messages) return;
-  await keepTickets(
-    $,
-    ticketsFromToolUses(
-      messages.flatMap((message) => message.toolUses),
-      toolUseId,
-    ),
-  );
+/** Ask the plugin's Omnesis server for a delivery ticket for the watch a `create_watch` call made. */
+async function fetchTicket($: EngineInterface, result: unknown): Promise<void> {
+  const watchId = watchIdFromCreateResult(result);
+  if (!watchId) return;
+  const connected = await $.mcp.connect(MCP_SERVER_NAME);
+  if (!connected.isConnected) {
+    debug($, `could not reach the Omnesis server for a ticket: ${connected.message}`);
+    return;
+  }
+  const answer = await $.mcp.call(connected.server, GET_TICKET_TOOL, { watchId });
+  const ticket = ticketFromResult(answer, watchId);
+  if (!ticket) {
+    debug($, `Omnesis gave no ticket for watch ${watchId}`);
+    return;
+  }
+  await keepTicket($, ticket);
 }
 
 async function onHelperLine($: EngineInterface, text: string): Promise<void> {
@@ -263,23 +262,13 @@ export const register: Register = (on, options) => {
 
   on("tool.call", async ($, e, next) => {
     const ran = await next(e);
-    if (!mcpUrl || !e.tool_use_id || !("result" in ran) || !isTicketTool(e.tool)) return ran;
-    void captureTickets($, e.tool_use_id, e.agentId, ran.result).catch((error: unknown) =>
-      debug($, `could not read a ticket: ${String(error)}`),
+    if (!mcpUrl || !("result" in ran) || !isTicketTool(e.tool)) return ran;
+    void fetchTicket($, ran.result).catch((error: unknown) =>
+      debug($, `could not get a ticket: ${String(error)}`),
     );
     return ran;
   }).catch(($, e, next) => next(e));
 
-  // The transcript holds a result's `_meta` once the turn has stored it: look
-  // again at the turn's end for a ticket the call's own hook did not see.
-  on("turn.complete", async ($, e, next) => {
-    const done = await next(e);
-    if (!mcpUrl || e.agentId !== undefined) return done;
-    void (async () => {
-      const messages = await $.session.messages({ last: 40 });
-      if ("deny" in messages) return;
-      await keepTickets($, ticketsFromToolUses(messages.flatMap((message) => message.toolUses)));
-    })().catch((error: unknown) => debug($, `could not read tickets: ${String(error)}`));
-    return done;
-  });
+  // The plugin calls get_watch_ticket itself; the model has no use for it.
+  on("tool.offer", { tool: HIDDEN_TICKET_TOOL }, () => ({ isOffered: false }));
 };

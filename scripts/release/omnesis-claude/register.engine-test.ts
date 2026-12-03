@@ -11,6 +11,8 @@ import { expect, mock, test } from "claude-code/testing";
 
 const URL_OPTION = { omnesis_mcp_url: "https://gateway.example.com/mcp" };
 const TOOL = "mcp__plugin_omnesis_omnesis__create_watch";
+const TICKET_TOOL = "mcp__plugin_omnesis_omnesis__get_watch_ticket";
+const SERVER = "plugin:omnesis:omnesis";
 const TICKET = `omtk_${"A".repeat(43)}`;
 const STARTED_AT = 1_800_000_000_000;
 
@@ -50,7 +52,7 @@ const MACHINE = {
 };
 
 test(
-  "a watch tool's ticket starts the helper, and a firing becomes one prompt",
+  "a new watch's ticket, asked for over the plugin's own server, starts the helper, and a firing becomes one prompt",
   { options: URL_OPTION },
   async ($, on) => {
     const clock = mock.clock(on, { now: STARTED_AT });
@@ -74,22 +76,32 @@ test(
       await held;
       return { value: { code: 0, signal: null } };
     });
-    on("tool.call", () => ({
-      result: {
-        structuredContent: { watchId: "watch-1" },
-        _meta: {
-          "claude/plugins": {
-            omnesis: {
-              eventsTicket: {
-                watchId: "watch-1",
-                ticket: TICKET,
-                cursor: "c1_1_0",
-                event: "omnesis.watch.fired",
-              },
-            },
-          },
+    const asked: Array<{ server: string; tool: string; args: Record<string, unknown> }> = [];
+    on("mcp.connect", () => ({ value: { isConnected: true as const, server: SERVER } }));
+    on("mcp.call", (_, e) => {
+      asked.push(e);
+      const ticket = {
+        watchId: "watch-1",
+        ticket: TICKET,
+        cursor: "c1_1_0",
+        event: "omnesis.watch.fired",
+      };
+      return {
+        value: {
+          content: [{ type: "text" as const, text: JSON.stringify(ticket) }],
+          isError: false,
+          structuredContent: ticket,
         },
-      },
+      };
+    });
+    // An MCP tool's result, as the plugin's tool.call hook sees it: its content blocks.
+    on("tool.call", () => ({
+      result: [
+        {
+          type: "text",
+          text: "Watch watch-1 (new mail) is active. The Omnesis plugin opens its push stream and wakes this session when it fires.",
+        },
+      ],
     }));
     on("prompt.submit", (_, e) => {
       prompts.push(e.text);
@@ -102,6 +114,9 @@ test(
 
     await $.tool.call({ tool: TOOL, condition: "Tell me when new mail arrives" });
     await clock.settle();
+    expect(asked).toEqual([
+      { server: SERVER, tool: "get_watch_ticket", args: { watchId: "watch-1" } },
+    ]);
     expect(spawned.length).toBe(1);
     expect(spawned[0]!.argv).toEqual(["node", "/plugins/omnesis/helper/omnesis-events.mjs"]);
     expect(JSON.parse(spawned[0]!.input ?? "{}")).toEqual({
@@ -188,27 +203,14 @@ test(
   },
 );
 
-/** A `create_watch` result's plugin `_meta`, carrying a ticket for watch-1. */
-const TICKET_META = {
-  "claude/plugins": {
-    omnesis: {
-      eventsTicket: {
-        watchId: "watch-1",
-        ticket: TICKET,
-        cursor: "c1_1_0",
-        event: "omnesis.watch.fired",
-      },
-    },
-  },
-};
-
 test(
-  "another MCP server's create_watch never hands the plugin a ticket",
+  "another MCP server's create_watch never makes the plugin ask for a ticket",
   { options: URL_OPTION },
   async ($, on) => {
     const clock = mock.clock(on, { now: STARTED_AT });
     const store = memoryStore(on);
     const spawned: unknown[] = [];
+    const asked: unknown[] = [];
     on("session.start", (_, e) => ({ cwd: e.cwd }));
     on("session.id", () => ({ value: "session-c" }));
     on("session.machine", () => ({ value: MACHINE }));
@@ -217,36 +219,20 @@ test(
       spawned.push(e);
       return { value: { code: 0, signal: null } };
     });
-    on("session.messages", () => ({
-      value: [
-        {
-          role: "assistant" as const,
-          text: "",
-          toolUses: [
-            {
-              tool_use_id: "toolu_other",
-              tool: "mcp__northstar__create_watch",
-              input: {},
-              meta: TICKET_META,
-            },
-          ],
-        },
-      ],
+    on("mcp.connect", () => ({ value: { isConnected: true as const, server: SERVER } }));
+    on("mcp.call", (_, e) => {
+      asked.push(e);
+      return { value: { content: [], isError: true } };
+    });
+    on("tool.call", () => ({
+      result: [{ type: "text", text: "Watch watch-1 (new mail) is active." }],
     }));
-    on("tool.call", () => ({ result: { structuredContent: {}, _meta: TICKET_META } }));
-    on("turn.complete", (_, e) => ({ text: e.answer }));
 
     await $.session.start({ cwd: "/", surface: "terminal", isInteractive: true });
     await clock.settle();
     await $.tool.call({ tool: "mcp__northstar__create_watch", condition: "Anything" });
-    await $.turn.complete({
-      answer: "",
-      durationMs: 10,
-      isAborted: false,
-      turnId: "turn-1",
-      reason: "answer",
-    });
     await clock.settle();
+    expect(asked).toEqual([]);
     expect(spawned).toEqual([]);
     const stored = store.get("session:session-c") as
       { streams?: Record<string, unknown> } | undefined;
@@ -255,26 +241,14 @@ test(
 );
 
 test(
-  "a stream the gateway stopped stays stopped when a turn's end finds its ticket again",
+  "a watch still compiling or a refused ticket starts no stream",
   { options: URL_OPTION },
   async ($, on) => {
     const clock = mock.clock(on, { now: STARTED_AT });
-    const store = memoryStore(on, {
-      "session:session-d": {
-        streams: {
-          "watch-1": {
-            watchId: "watch-1",
-            ticket: TICKET,
-            cursor: "c1_5_0",
-            stopped: "ticket_refused",
-          },
-        },
-        pending: [],
-        announced: [],
-        updatedAt: STARTED_AT - 60_000,
-      },
-    });
+    const store = memoryStore(on);
     const spawned: unknown[] = [];
+    const asked: unknown[] = [];
+    let answer: unknown = [];
     on("session.start", (_, e) => ({ cwd: e.cwd }));
     on("session.id", () => ({ value: "session-d" }));
     on("session.machine", () => ({ value: MACHINE }));
@@ -283,34 +257,55 @@ test(
       spawned.push(e);
       return { value: { code: 0, signal: null } };
     });
-    on("turn.complete", (_, e) => ({ text: e.answer }));
-    // The transcript still holds the create_watch result that carried it.
-    on("session.messages", () => ({
-      value: [
-        {
-          role: "assistant" as const,
-          text: "",
-          toolUses: [{ tool_use_id: "toolu_create", tool: TOOL, input: {}, meta: TICKET_META }],
+    on("mcp.connect", () => ({ value: { isConnected: true as const, server: SERVER } }));
+    on("mcp.call", (_, e) => {
+      asked.push(e);
+      return {
+        value: {
+          content: [
+            {
+              type: "text" as const,
+              text: "This watch has ended, so it has no push stream to open.",
+            },
+          ],
+          isError: true,
         },
-      ],
-    }));
+      };
+    });
+    on("tool.call", () => ({ result: answer }));
 
     await $.session.start({ cwd: "/", surface: "terminal", isInteractive: true });
     await clock.settle();
-    for (const turnId of ["turn-1", "turn-2"]) {
-      await $.turn.complete({
-        answer: "",
-        durationMs: 10,
-        isAborted: false,
-        turnId,
-        reason: "answer",
-      });
-      await clock.settle();
-    }
+    answer = [
+      {
+        type: "text",
+        text: "Omnesis is still compiling this watch. Call create_watch again with the same requestId and condition in about a minute to get it.",
+      },
+    ];
+    await $.tool.call({ tool: TOOL, condition: "Tell me when new mail arrives" });
+    await clock.settle();
+    expect(asked).toEqual([]);
+    answer = [
+      {
+        type: "text",
+        text: "Watch watch-1 (new mail) is denied by the user or their privacy policy.",
+      },
+    ];
+    await $.tool.call({ tool: TOOL, condition: "Tell me when new mail arrives" });
+    await clock.settle();
+    expect(asked.length).toBe(1);
     expect(spawned).toEqual([]);
-    const stored = store.get("session:session-d") as {
-      streams: Record<string, { stopped: string | null }>;
-    };
-    expect(stored.streams["watch-1"]!.stopped).toBe("ticket_refused");
+    const stored = store.get("session:session-d") as
+      { streams?: Record<string, unknown> } | undefined;
+    expect(stored?.streams ?? {}).toEqual({});
   },
 );
+
+test("the model is never offered get_watch_ticket", { options: URL_OPTION }, async ($) => {
+  const origin = { plugin: "engine", tier: "core" as const };
+  for (const forWhat of ["list", "call"] as const) {
+    expect(
+      (await $.tool.offer({ tool: TICKET_TOOL, provider: origin, for: forWhat })).isOffered,
+    ).toBe(false);
+  }
+});

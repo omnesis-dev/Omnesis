@@ -16,7 +16,7 @@ import type { Db } from "../../data/types.js";
  * and the delivery tickets that open one for a single watch.
  *
  * A ticket is a receive-only bearer for one watch's firings, handed to the
- * connection that creates the watch in the tool result's `_meta`, for a
+ * connection that keeps the watch by the `get_watch_ticket` tool, for a
  * helper that cannot hold the connection's own sign-in. Only its SHA-256 is
  * stored. It opens `events/stream` for that watch and nothing else, and is
  * refused whenever its connection, its keeper or the Watches Lab feature is
@@ -56,8 +56,8 @@ export interface IssuedEventTicket {
 
 /**
  * Issue a ticket for one watch a keeper keeps. A watch that already holds
- * {@link MAX_TICKETS_PER_WATCH} live tickets loses its oldest, so a create
- * the client retries never piles them up.
+ * {@link MAX_TICKETS_PER_WATCH} live tickets loses its oldest, so a client
+ * that asks again never piles them up.
  */
 export function issueEventTicket(
   db: Db,

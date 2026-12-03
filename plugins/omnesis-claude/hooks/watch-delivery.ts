@@ -3,15 +3,18 @@
 
 /**
  * The watch-delivery logic of the Omnesis plugin, as pure functions: what a
- * session keeps about its watches' push streams, how a delivery ticket in a
- * tool result's `_meta` is found, how the helper's lines change that record,
- * and the prompt a firing becomes.
+ * session keeps about its watches' push streams, how a watch id is read from
+ * a `create_watch` result and a delivery ticket from a `get_watch_ticket`
+ * result, how the helper's lines change that record, and the prompt a firing
+ * becomes.
  *
- * Omnesis hands a delivery ticket in the `_meta` of a `create_watch` result,
- * under `"claude/plugins"` → `omnesis` → `eventsTicket`: a receive-only
- * bearer that opens the MCP `events/stream` for that one watch. Only creating
- * a watch hands one out, and only this plugin's own Omnesis server is read,
- * so a watch's firings reach the session that created it.
+ * After the session's own `create_watch` call on this plugin's Omnesis server
+ * returns a watch, the hooks module asks the same server's `get_watch_ticket`
+ * for that watch. The answer is a delivery ticket: a receive-only bearer that
+ * opens the MCP `events/stream` for that one watch, with the event log's
+ * position when it was issued. The gateway offers that tool only to this
+ * client, and the plugin hides it from the model, so a watch's firings reach
+ * the session that created it.
  * The plugin keeps each session's tickets and stream positions in its store,
  * keyed by the session id, so a resumed session reopens its streams where they
  * stopped. Firings are queued until they have been put to the session as a
@@ -21,8 +24,6 @@
  * does, and hands the values in.
  */
 
-/** The key the gateway's `_meta` uses for this plugin, under `"claude/plugins"`. */
-export const PLUGIN_META_KEY = "claude/plugins";
 export const PLUGIN_NAME = "omnesis";
 
 /** The MCP server the plugin's `.mcp.json` declares. */
@@ -30,13 +31,19 @@ export const MCP_SERVER_NAME = "omnesis";
 
 /**
  * How Claude Code names the tools of this plugin's MCP server:
- * `mcp__plugin_<plugin>_<server>__<tool>`. Another server's tools, whatever
- * they are called, never carry a ticket the plugin keeps.
+ * `mcp__plugin_<plugin>_<server>__<tool>`. Another server's `create_watch`,
+ * whatever it is called, never makes the plugin ask for a ticket.
  */
 export const OMNESIS_TOOL_PREFIX = `mcp__plugin_${PLUGIN_NAME}_${MCP_SERVER_NAME}__`;
 
-/** The one tool whose result carries a delivery ticket. */
+/** The one tool after whose result the plugin asks for a delivery ticket. */
 export const TICKET_TOOL = `${OMNESIS_TOOL_PREFIX}create_watch`;
+
+/** The server's tool that issues a watch's delivery ticket, as the server names it. */
+export const GET_TICKET_TOOL = "get_watch_ticket";
+
+/** The same tool as Claude Code names it; the plugin hides it from the model. */
+export const HIDDEN_TICKET_TOOL = `${OMNESIS_TOOL_PREFIX}${GET_TICKET_TOOL}`;
 
 /** The event a watch's stream carries. */
 export const WATCH_EVENT = "omnesis.watch.fired";
@@ -150,55 +157,81 @@ export function staleSessionKeys(
     .map(({ key }) => key);
 }
 
-/** Whether a tool's result may carry a ticket: the plugin's own Omnesis server's `create_watch`. */
+/** Whether a call is the plugin's own Omnesis server's `create_watch`. */
 export function isTicketTool(tool: string): boolean {
   return tool === TICKET_TOOL;
 }
 
-/** The ticket a result's plugin `_meta` carries, if any. */
-export function ticketFromMeta(meta: unknown): DeliveryTicket | null {
-  if (!isRecord(meta)) return null;
-  const plugins = meta[PLUGIN_META_KEY];
-  const ours = isRecord(plugins) ? plugins[PLUGIN_NAME] : undefined;
-  const ticket = isRecord(ours) ? ours["eventsTicket"] : undefined;
-  if (!isRecord(ticket)) return null;
-  if (ticket["event"] !== undefined && ticket["event"] !== WATCH_EVENT) return null;
-  if (!nonEmptyString(ticket["watchId"]) || !nonEmptyString(ticket["ticket"])) return null;
-  return {
-    watchId: ticket["watchId"],
-    ticket: ticket["ticket"],
-    cursor: nonEmptyString(ticket["cursor"]) ? ticket["cursor"] : "",
-  };
+/** A result's content blocks: the blocks themselves, or an MCP result's `content`. */
+function contentBlocks(result: unknown): unknown[] {
+  if (Array.isArray(result)) return result;
+  if (isRecord(result) && Array.isArray(result["content"])) return result["content"];
+  return [];
 }
 
-/** A transcript entry as far as ticket finding reads it. */
-export interface ToolUseView {
-  tool_use_id: string;
-  tool: string;
-  meta?: Record<string, unknown>;
+function texts(result: unknown): string[] {
+  return contentBlocks(result).flatMap((block) =>
+    isRecord(block) && block["type"] === "text" && typeof block["text"] === "string"
+      ? [block["text"]]
+      : [],
+  );
 }
 
 /**
- * The tickets in a stretch of transcript: each ticket tool use's plugin
- * `_meta`, oldest first. With `toolUseId`, only that call's.
+ * The id of the watch a `create_watch` result made, or null for a refusal or
+ * a watch still compiling. The result is its content blocks, as the
+ * `tool.call` hook sees an MCP tool's, or an MCP result with its structured
+ * content.
  */
-export function ticketsFromToolUses(
-  uses: readonly ToolUseView[],
-  toolUseId?: string,
-): DeliveryTicket[] {
-  return uses
-    .filter((use) => isTicketTool(use.tool))
-    .filter((use) => toolUseId === undefined || use.tool_use_id === toolUseId)
-    .flatMap((use) => {
-      const ticket = ticketFromMeta(use.meta);
-      return ticket ? [ticket] : [];
-    });
+export function watchIdFromCreateResult(result: unknown): string | null {
+  if (isRecord(result)) {
+    if (result["isError"] === true) return null;
+    const structured = result["structuredContent"];
+    if (isRecord(structured) && structured["status"] !== "compiling") {
+      if (nonEmptyString(structured["watchId"])) return structured["watchId"];
+    }
+  }
+  for (const text of texts(result)) {
+    const match = /^Watch (\S+) \(/.exec(text);
+    if (match) return match[1]!;
+  }
+  return null;
+}
+
+function ticketFrom(value: unknown): DeliveryTicket | null {
+  if (!isRecord(value)) return null;
+  if (value["event"] !== undefined && value["event"] !== WATCH_EVENT) return null;
+  if (!nonEmptyString(value["watchId"]) || !nonEmptyString(value["ticket"])) return null;
+  return {
+    watchId: value["watchId"],
+    ticket: value["ticket"],
+    cursor: nonEmptyString(value["cursor"]) ? value["cursor"] : "",
+  };
+}
+
+/**
+ * The ticket a `get_watch_ticket` result carries for `watchId`: its
+ * structured content, or else the same object as the JSON of its text.
+ */
+export function ticketFromResult(result: unknown, watchId: string): DeliveryTicket | null {
+  if (!isRecord(result) || result["isError"] === true) return null;
+  let ticket = ticketFrom(result["structuredContent"]);
+  if (!ticket) {
+    for (const text of texts(result)) {
+      try {
+        ticket = ticketFrom(JSON.parse(text));
+      } catch {
+        continue;
+      }
+      if (ticket) break;
+    }
+  }
+  return ticket && ticket.watchId === watchId ? ticket : null;
 }
 
 /**
  * Keep a ticket. A ticket the session already holds changes nothing, and one
- * the gateway refused stays stopped however often the transcript shows it
- * again. A new ticket for a watch the session already streams replaces the
+ * the gateway refused stays stopped. A new ticket for a watch the session already streams replaces the
  * old one and starts its stream again, keeping its position, so it never
  * skips the firings the first one had not read. Returns whether anything the
  * helper uses changed.
