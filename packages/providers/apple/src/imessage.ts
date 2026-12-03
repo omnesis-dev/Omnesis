@@ -1615,6 +1615,7 @@ export class AppleIMessageSource {
       coverage === undefined ||
       coverage.context !== context ||
       coverage.unsent === true ||
+      (coverage.cutoff !== null && cutoffNs === null) ||
       rendered > 0 ||
       rebuilt.rendered.length > 0 ||
       vanished.length > 0;

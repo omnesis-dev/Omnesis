@@ -245,4 +245,26 @@ describe("iMessage collector upgrades", () => {
       ]);
     },
   );
+  test.each(historicalLimitedCursors)(
+    "$ref removing a quiet expired cutoff relists unchanged surviving membership",
+    async (fixture) => {
+      provider = await fx.provider();
+      const clock = vi.spyOn(Date, "now");
+      const start = Date.parse("2026-06-01T00:00:00Z");
+      clock.mockReturnValue(start);
+      // The gateway may still hold these older days, but the limited index
+      // never includes them. Their removal therefore changes no surviving day.
+      fx.deleteChat(2);
+      fx.deleteMessage(1);
+      const limited = newSource({ dataCutoff: "2024-02-01T00:00:00Z" });
+      const first = await limited.sync(cloneCursor(fixture.cursor));
+      clock.mockReturnValue(start + 4 * 86400000);
+      const quiet = await limited.sync(first.cursor);
+      expect(quiet.documents).toEqual([]);
+      expect(quiet.presentExternalIds).toBeUndefined();
+      const unlimited = await newSource().sync(cloneCursor(quiet.cursor));
+      expect(unlimited.documents).toEqual([]);
+      expect(unlimited.presentExternalIds).toEqual([`${PEER}:2024-02-05`]);
+    },
+  );
 });
