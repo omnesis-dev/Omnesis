@@ -172,6 +172,27 @@ async function sync(checkout, input) {
         JSON.stringify(who).includes(input.deviceId),
         "Reconnected collector lost its original identity",
       );
+      const previousBookmark = input.bookmark;
+      input.expectedBookmark = previousBookmark;
+      input.bookmark += 1;
+      const resumed = engine.triggerSync(sourceId);
+      assert.ok(
+        !resumed.error,
+        "Running historical collector must resume its source after reconnect",
+      );
+      await until(
+        async () => {
+          const resumedState = await gateway.getSyncState(sourceId);
+          return resumedState?.cursor?.bookmark === input.bookmark;
+        },
+        "Running historical collector did not commit its next incremental cursor",
+        60_000,
+      );
+      assert.equal(
+        receivedCursor?.bookmark,
+        previousBookmark,
+        "Running collector lost its pre-upgrade cursor",
+      );
       await signal("reconnected");
       await until(
         () => signalled("finish"),
