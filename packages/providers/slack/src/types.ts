@@ -72,6 +72,10 @@ export const CONVERSATION_KINDS = ["dm", "group-dm", "channel", "private-channel
 export function conversationKind(c: Conversation): (typeof CONVERSATION_KINDS)[number] {
   return c.is_im ? "dm" : c.is_mpim ? "group-dm" : c.is_private ? "private-channel" : "channel";
 }
+/** Users a message addresses by ID. `<!here>`, `<!channel>` and `<!everyone>` name nobody. */
+export function mentionedUserIds(text: string): string[] {
+  return [...text.matchAll(/<@([A-Z0-9]+)>/g)].map((match) => match[1]);
+}
 export function workspaceUrl(value: string): string {
   const u = new URL(value);
   if (

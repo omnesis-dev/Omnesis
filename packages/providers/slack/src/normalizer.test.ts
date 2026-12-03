@@ -54,6 +54,39 @@ describe("daily Slack normalizer", () => {
       isGroup: true,
     });
   });
+  it("records someone who both posted and was mentioned under each role, once", () => {
+    const at = (time: string) => slackTs(Date.parse(`2026-05-19T${time}Z`));
+    const doc = normalizeDay(
+      CHANNEL,
+      "2026-05-19",
+      [
+        { ts: at("09:00:00"), text: "Morning", user: "USELF00" },
+        { ts: at("09:05:00"), text: "Could <@USELF00> and <@UOTHER0> look?", user: "UOTHER0" },
+        { ts: at("09:10:00"), text: "Again <@USELF00>, <!channel>", user: "UOTHER0" },
+      ],
+      [
+        { id: "USELF00", name: "alex" },
+        { id: "UOTHER0", name: "river" },
+      ],
+      IDENTITY,
+      ids,
+    )!;
+    expect(doc.metadata.people?.map((p) => [p.lids?.[0], p.role, p.isSelf ?? false])).toEqual([
+      ["slack:TEXAMPLE-USELF00", "participant", true],
+      ["slack:TEXAMPLE-UOTHER0", "participant", false],
+      ["slack:TEXAMPLE-USELF00", "mentioned", true],
+      ["slack:TEXAMPLE-UOTHER0", "mentioned", false],
+    ]);
+    expect(doc.metadata.extra).toMatchObject({ participants: ["alex", "river"] });
+    expect(doc.content).toBe(
+      [
+        "# Example Workshop · workshop — 2026-05-19",
+        "**2026-05-19T09:00:00.000Z** alex: Morning",
+        "**2026-05-19T09:05:00.000Z** river: Could @alex and @river look?",
+        "**2026-05-19T09:10:00.000Z** river: Again @alex, <!channel>",
+      ].join("\n\n"),
+    );
+  });
   it("bounds large previews while preserving the full message count", () => {
     const doc = normalizeDay(
       CHANNEL,
