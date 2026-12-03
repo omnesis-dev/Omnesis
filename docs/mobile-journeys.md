@@ -171,6 +171,12 @@ API 34 emulator with KVM on `ubuntu-latest`, rendering through ANGLE
 emulator process dies while the app draws its Ask screen. Neither lane needs a
 secret.
 
+Each main commit has its own concurrency group, so a newer push cannot replace
+an older pending journey run. A newer commit on a pull request replaces its
+older run. Scheduled and manual runs keep separate groups by event, ref and
+commit; repeated manual dispatches of the same revision share one pending slot,
+regardless of the selected platforms, and do not cancel a running dispatch.
+
 The iOS journeys run through `scripts/ci/macos-interactive-job.sh`, which
 starts the lane as an Interactive launchd job in the runner's logged-in
 session. Every process a hosted macOS runner's step starts inherits the runner
