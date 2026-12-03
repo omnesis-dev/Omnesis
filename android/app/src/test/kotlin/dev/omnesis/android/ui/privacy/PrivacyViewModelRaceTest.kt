@@ -30,6 +30,17 @@ import org.junit.Test
 
 class PrivacyViewModelRaceTest {
     @Test
+    fun onlyConfirmedTerminalApprovalStatusesCanAdvanceTheReviewQueue() {
+        assertTrue(privacyApprovalIsTerminal("approved"))
+        assertTrue(privacyApprovalIsTerminal("denied"))
+        assertTrue(privacyApprovalIsTerminal("expired"))
+        assertFalse(privacyApprovalIsTerminal("pending"))
+        assertFalse(privacyApprovalIsTerminal(""))
+        assertFalse(privacyApprovalIsTerminal("future-status"))
+        assertFalse(privacyApprovalIsTerminal(null))
+    }
+
+    @Test
     fun onlyNonterminalSubscriptionsCanBeRevoked() {
         assertTrue(canRevokePrivacySubscription("pending_approval"))
         assertTrue(canRevokePrivacySubscription("active"))

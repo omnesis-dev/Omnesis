@@ -231,14 +231,21 @@
                   ten minutes without a refusal. A rate limit shows the source as rate-limited; it
                   resumes on its own after a wait that doubles while the limit persists. Unsent
                   drafts are indexed too by default, up to 500, each as its own document marked as a
-                  draft; a draft that is sent or discarded leaves the index at the next sync, and
-                  the sent email is indexed like any other. To stop indexing an account's drafts,
-                  run
+                  draft; a discarded draft leaves the index at the next sync, and sent mail is
+                  indexed as ordinary mail. Draft identities survive edits and in-place resyncs to
+                  preserve permanent deletions; an older collector taking over the account does not
+                  retain this tracking. Drafts imported by older collectors keep their original
+                  message identity: deleting one for good can also exclude its sent email when Gmail
+                  keeps that message ID. Older edited revisions whose identity was not recorded
+                  cannot be matched retrospectively. To stop indexing an account's drafts, run
                   <code
                     >omnesis config set /sources/gmail:you@example.com/params/indexDrafts
                     false</code
-                  >: the next sync reads no drafts and removes those already indexed, and leaves the
-                  mail alone. Set it back to <code>true</code> to read them again.
+                  >: the next sync reads no drafts and removes the drafts it already tracks, and
+                  leaves the mail alone. Older untracked copies can remain and may need manual
+                  removal. Set it back to <code>true</code> to read drafts again. Local draft
+                  identity records remain with the Google account while its other sources are
+                  connected; removing its last source removes them.
                 </td>
               </tr>
               <tr>

@@ -78,6 +78,8 @@ export interface GmailBootstrapLiveState {
 export interface GmailSyncCursor extends GmailPageCursor {
   /** Draft id to current message id, capped by GMAIL_MAX_DRAFTS; carried globally on every page. */
   drafts?: Record<string, string>;
+  /** Stable document identities; unlike message revisions, these survive draft edits/resync. */
+  draftExternalIds?: Record<string, string>;
   /** Optional on installed cursors; initialized from the walk's pinned history. */
   bootstrapLive?: GmailBootstrapLiveState;
 }

@@ -67,7 +67,7 @@ Publishing flips both at **stage time**, never in the repo:
   rewrites `main`/`types`/`exports`/`bin` from `src/*.ts` to `dist/*.js`
   (+ `types` conditions), pins each `"*"` workspace dependency to the lockstep
   version, strips `devDependencies`/`scripts`, and adds the publish-only fields
-  `repository`, `engines` (`node >=24.0.0`), and `publishConfig` (npm
+  `repository`, `engines` (`node >=24.22.1 <25 || >=26.12.1`), and `publishConfig` (npm
   `access`).
 - `scripts/release/stage-packages.mjs` — copies each publishable package to
   `release/staging/<name>/` with the transformed manifest, the built `dist/`

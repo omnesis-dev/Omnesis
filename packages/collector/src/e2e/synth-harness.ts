@@ -83,9 +83,16 @@ import { e2eGatewayEnv, e2eTsxCommand, gatewayBootBudgetMs } from "./gateway-env
 import {
   gatewayFetch,
   gatewayJson,
+  gatewayLogTail,
   reindexMissing,
   type GatewayEndpoint,
 } from "./gateway-request.js";
+import {
+  gatewayProcessExit,
+  observeCollectorSocket,
+  waitForCollectorSocket,
+  type CollectorSocketObserver,
+} from "./collector-socket-wait.js";
 import type { ChildProcess } from "node:child_process";
 
 async function getFreePort(): Promise<number> {
@@ -811,13 +818,17 @@ export class SyntheticE2EHarness {
       reportSetupFailures(setupFailures, hostAssignments, this.universe, log);
       let ws: GatewayWsClient | undefined;
       if (entry.kind === "collector") {
-        ws = new GatewayWsClient(this.gatewayUrl, created.token, { capabilities });
+        const observer = observeCollectorSocket();
+        ws = new GatewayWsClient(this.gatewayUrl, created.token, {
+          capabilities,
+          ...observer.clientOptions,
+        });
         ws.onCommand(async (command) => {
           if (command.type === "sources.snapshot") return { ok: true, applied: true };
           throw new Error(`Unsupported synthetic harness command: ${command.type}`);
         });
         ws.connect();
-        await this.waitForDeviceOnline(created.device.id);
+        await this.waitForCollectorOnline(created.device.id, ws, observer);
       }
       const device: HarnessDevice = {
         rosterId: entry.id,
@@ -1645,16 +1656,35 @@ export class SyntheticE2EHarness {
     return this.gateway.getSyncState(SourceId(sourceId));
   }
 
-  private async waitForDeviceOnline(deviceId: string): Promise<void> {
-    const deadline = Date.now() + 10_000;
-    while (Date.now() < deadline) {
-      const { items } = await this.gatewayJson<{ items: Array<{ id: string; online: boolean }> }>(
-        "/admin/devices",
-      );
-      if (items.some((device) => device.id === deviceId && device.online)) return;
-      await new Promise((resolve) => setTimeout(resolve, 50));
+  /**
+   * Wait for a collector's command socket to complete its handshake; see
+   * `collector-socket-wait.ts`. A socket that never gets there is closed, so
+   * its reconnect loop does not outlive the failed start.
+   */
+  private async waitForCollectorOnline(
+    deviceId: string,
+    ws: GatewayWsClient,
+    observer: CollectorSocketObserver,
+  ): Promise<void> {
+    try {
+      await waitForCollectorSocket({
+        label: deviceId,
+        authenticated: () => ws.isAuthenticated(),
+        online: async () => {
+          const { items } = await this.gatewayJson<{
+            items: Array<{ id: string; online: boolean }>;
+          }>("/admin/devices");
+          return items.some((device) => device.id === deviceId && device.online);
+        },
+        observer,
+        gatewayExit: () => gatewayProcessExit(this.gatewayProcess),
+        budgetMs: gatewayBootBudgetMs(),
+        diagnostics: () => gatewayLogTail(join(this.tempDir, "gateway.log")),
+      });
+    } catch (error) {
+      ws.disconnect();
+      throw error;
     }
-    throw new Error(`Synthetic collector ${deviceId} did not become ready within 10000ms`);
   }
 
   async destroy(): Promise<void> {

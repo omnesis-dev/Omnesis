@@ -19,7 +19,7 @@
  */
 
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { parseDotEnv } from "@omnesis/config";
 import {
@@ -327,6 +327,34 @@ function launchdLoss(before: string, after: string, dropped: ReadonlySet<string>
 }
 
 // ── Regeneration ───────────────────────────────────────────────────────
+
+/** Node selection in a readable generated service; custom executables remain operator-owned. */
+export function serviceNodeSelection(
+  platform: "darwin" | "linux",
+  content: string,
+): { command: string; path?: string } | null {
+  try {
+    const input = platform === "darwin" ? readLaunchdInputs(content) : readSystemdInputs(content);
+    const executable = input.exec[0];
+    if (!executable) return null;
+    const name = posix.basename(executable).toLowerCase();
+    if (["node", "nodejs", "node.exe"].includes(name)) {
+      if (!posix.isAbsolute(executable) && /[\/\\]/u.test(executable)) return null;
+      if (!posix.isAbsolute(executable) && !input.env.PATH) return null;
+      return {
+        command: executable,
+        ...(input.env.PATH ? { path: input.env.PATH } : {}),
+      };
+    }
+    if (["omnesis", "omnesis-gateway", "omnesis-collector"].includes(name) && input.env.PATH) {
+      return { command: "node", path: input.env.PATH };
+    }
+    return null;
+  } catch (error) {
+    if (!(error instanceof Unreadable)) throw error;
+    return null;
+  }
+}
 
 /** Is this URL one only the gateway's own machine can dial? */
 function isLoopbackUrl(url: string): boolean {

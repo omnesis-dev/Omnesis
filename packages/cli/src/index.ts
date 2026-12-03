@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-export {};
+import { assertNodeRuntimeSupported } from "@omnesis/core/runtime-node";
 
+assertNodeRuntimeSupported();
 // Await transport bootstrap before evaluating any CLI module that captures URLs.
 // Sibling static imports can evaluate while an asynchronous dependency is suspended.
 // Match main's command selection before any headless configuration is read.

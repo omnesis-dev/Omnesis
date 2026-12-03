@@ -76,7 +76,6 @@ enum AuditTab: String, CaseIterable, Identifiable {
 @available(iOS 17.0, *)
 struct PrivacyView: View {
     @Environment(AppStore.self) private var store
-    @Environment(NotificationRouter.self) private var router
 
     @State private var reviewerHealth: PrivacyReviewerHealth?
     @State private var reviewerHealthGeneration = 0
@@ -158,16 +157,11 @@ struct PrivacyView: View {
             .task {
                 guard !isPreview else { return }
                 await loadReviewerHealth()
-                consumeRouterTarget(router.pendingTarget)
-            }
-            .onChange(of: router.pendingTarget) { _, target in
-                consumeRouterTarget(target)
             }
             // The badge count moves when a decision is made or expires —
             // here, in a review the app opened on its own, or on another
             // device — and each of those is a feed that needs re-reading.
             .onChange(of: store.privacyPendingCount) { _, _ in refreshToken += 1 }
-            .onAppear { consumeRouterTarget(router.pendingTarget) }
         }
     }
 
@@ -225,13 +219,6 @@ struct PrivacyView: View {
         guard let loaded = try? await client.getReviewerHealth() else { return }
         guard generation == reviewerHealthGeneration else { return }
         reviewerHealth = loaded
-    }
-
-    private func consumeRouterTarget(_ target: PushTarget?) {
-        guard case .privacyApproval(let approvalId) = target else { return }
-        router.consume()
-        auditTab = .answer
-        path = [.approval(approvalId)]
     }
 }
 

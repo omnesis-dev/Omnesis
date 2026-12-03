@@ -330,6 +330,7 @@ function makeDeps(
   return {
     run: runner.run,
     checkSourceNode: vi.fn(async () => {}),
+    checkPackageNode: vi.fn(async () => {}),
     applyState: applyState.store,
     interruptions: new UpdateInterruptionRouter((code) => {
       throw new Error(`Unexpected update signal exit ${code}`);
@@ -372,6 +373,24 @@ const output = (): string => logged.join("\n");
 // ── updateNpmGlobal ─────────────────────────────────────────────────────
 
 describe("updateNpmGlobal", () => {
+  test("refuses an unsupported exact package target before backup, install or service changes", async () => {
+    const runner = fakeRunner([{ code: 0, stdout: "0.9.0\n" }]);
+    const deps = makeDeps(runner, {
+      roles: hostRoles({ gateway: supervised }),
+      checkPackageNode: vi.fn(async () => {
+        throw new CliError("unsupported runtime", EXIT_USER_ERROR);
+      }),
+    });
+    await expect(
+      updateNpmGlobal({ channel: "stable", dryRun: false, backup: true }, deps),
+    ).rejects.toThrow("unsupported runtime");
+    expect(deps.checkPackageNode).toHaveBeenCalledWith("0.9.0", undefined);
+    expect(deps.backup).not.toHaveBeenCalled();
+    expect(deps.restartService).not.toHaveBeenCalled();
+    expect(deps.confirm).not.toHaveBeenCalled();
+    expect(executed(runner)).toEqual([]);
+  });
+
   test("a gateway update takes no backup by default", async () => {
     const runner = fakeRunner([
       { code: 0, stdout: "0.3.0\n" },
@@ -412,12 +431,14 @@ describe("updateNpmGlobal", () => {
     ]);
     const confirm = vi.fn(() => Promise.resolve());
     const saveNewerSettings = vi.fn();
+    const checkPackageNode = vi.fn(async () => {});
     await updateNpmGlobal(
       { channel: "stable", dryRun: false },
-      makeDeps(runner, { confirm, saveNewerSettings }),
+      makeDeps(runner, { confirm, saveNewerSettings, checkPackageNode }),
     );
 
     expect(saveNewerSettings).not.toHaveBeenCalled();
+    expect(checkPackageNode).toHaveBeenCalledWith("0.3.0", undefined);
     expect(confirm).toHaveBeenCalledOnce();
     expect(runner.calls).toHaveLength(2);
     // The dist-tag resolves the target; the install pins it, so a tag that
@@ -720,7 +741,7 @@ describe("updateSourceCheckout", () => {
       const deps = makeDeps(runner, {
         checkSourceNode: vi.fn(async (_root, commit) => {
           expect(commit).toBe(targetSha.stdout.trim());
-          assertSourceNodeVersion({ engines: { node: ">=24.16.0 <25 || >=26.1.0" } }, version);
+          assertSourceNodeVersion({ engines: { node: ">=24.22.1 <25 || >=26.12.1" } }, version);
         }),
         stopService: vi.fn(async () => {}),
         prepareSourceLauncher: vi.fn(),

@@ -299,20 +299,38 @@ public struct PrivacyApprovalPage: Decodable, Equatable, Sendable {
     }
 }
 
+/// Only a confirmed transition away from a displayed pending review advances the queue.
+struct PrivacyApprovalRefreshState {
+    private var previousStatus: PrivacyApprovalStatus?
+
+    mutating func receive(status: PrivacyApprovalStatus) -> Bool {
+        defer { previousStatus = status }
+        return previousStatus == .pending && status != .pending
+    }
+}
+
 struct PrivacyApprovalRequestGate {
     private(set) var generation = 0
+    private(set) var loading = false
 
     mutating func beginLoad(resolutionInFlight: Bool) -> Int? {
         guard !resolutionInFlight else { return nil }
+        loading = true
         return advance()
     }
 
     mutating func beginResolution() -> Int {
-        advance()
+        loading = false
+        return advance()
+    }
+
+    mutating func finishLoad(_ request: Int) {
+        if owns(request) { loading = false }
     }
 
     mutating func invalidate() {
         generation += 1
+        loading = false
     }
 
     func owns(_ request: Int) -> Bool {

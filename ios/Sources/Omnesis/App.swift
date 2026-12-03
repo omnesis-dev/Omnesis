@@ -1413,6 +1413,9 @@ public final class AppStore {
                 self?.recordPushRegistrationFailure(error)
             }
         }
+        delegate.onDidReceiveForegroundApproval = { [weak self] in
+            Task { @MainActor [weak self] in self?.notificationRouter.approvalAvailable() }
+        }
         delegate.onDidReceiveTarget = { [weak self] target in
             Task { @MainActor [weak self] in
                 self?.notificationRouter.pendingTarget = target
@@ -3538,6 +3541,10 @@ extension AppStore {
             store.installAgentPreview(seed)
         }
         return store
+    }
+
+    func installPrivacyPreviewClient(_ client: PrivacyClient) {
+        adminCoord.installPrivacyPreviewClient(client)
     }
 
     /// Installs a seeded transcript onto the live coordinator. Exposed so

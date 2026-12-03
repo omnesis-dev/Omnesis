@@ -140,7 +140,7 @@ describe("Gmail live bootstrap checkpoints through a real gateway", () => {
       expect(saved?.cursor).toMatchObject({
         e: 1,
         v: 1,
-        m: 1,
+        m: 2,
         state: { phase: "bootstrap", pageToken: "2" },
       });
       const found = await search();

@@ -3,7 +3,7 @@
 
 /**
  * Side-effect module: load `$OMNESIS_CONFIG_DIR/.env` into `process.env`
- * before anything else evaluates. Imported FIRST by `index.ts` so the
+ * after runtime qualification. Loaded by `index.ts` before the bootstrap so the
  * gateway's later `process.env` reads (config dir, DB paths, TLS, …) and any
  * imported module that freezes an env value at import time see the merged
  * environment.

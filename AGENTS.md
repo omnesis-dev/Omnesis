@@ -38,7 +38,7 @@ The repo at a glance:
 packages/core/         shared types, branded IDs, define-source helpers, people-utils, attachments, the shared doctor health check (`@omnesis/core/doctor`)
 packages/config/       config schema (omnesisConfigSchema, zod validators, defaults)
 packages/gateway-client/ shared HTTP + WS GatewayClient implementation (HttpGatewayClient, GatewayWsClient) — extracted from collector
-packages/gateway/      HTTP server, SQLite store, indexer, scheduler, search, analytics-db (src/index.ts is the early HTTPS bootstrap; src/runtime.ts composes services)
+packages/gateway/      HTTP server, SQLite store, indexer, scheduler, search, analytics-db (src/index.ts qualifies Node before configuration, src/bootstrap.ts owns early HTTPS startup, and src/runtime.ts composes services)
 packages/collector/    sync engine, source manager, auth subprocess
 packages/cli/          unified `omnesis` CLI — read commands hit /search, /documents, /analytics, /status, /whoami; admin commands hit /admin/*; also hosts the daemons (`gateway serve` / `collector run`) and the `service`/`update`/`uninstall` lifecycle commands (`uninstall` discovers an install from disk in `src/uninstall/`)
 packages/providers/*   one package per provider (google, apple, notion, whatsapp, …)
@@ -316,7 +316,7 @@ version label as evidence of historical compatibility.
 ## Shell commands
 
 - Use `rm -f` (not bare `rm`). The sandbox runs `rm` interactively, which appears to succeed but silently skips deletion. Verify with `ls`.
-- Node 24 is required. Ensure `node` and `npm` resolve to that toolchain before running repository scripts.
+- Node 24.22.1 or newer within Node 24, or Node 26.12.1 or newer, is required. Ensure `node` and `npm` resolve to that toolchain before running repository scripts.
 - Environment footguns (sandbox-blocked foreground `sleep`, `pkill -f` self-match, zsh `noclobber` `>!`, Playwright `networkidle` on SSE/WS pages, the worktree symlink-farm) are consolidated in [`docs/agent-gotchas.md`](docs/agent-gotchas.md). To kill throwaway processes by pattern without killing yourself or no-op'ing on a wrong pattern, source `scripts/lib/safe_kill` (drops `$$`/`$PPID`, fail-loud on a zero/self-only match) instead of bare `pkill -f`.
 
 ## Source roadmap process
