@@ -164,11 +164,11 @@ export const githubCommitsStateSpec: SourceStateSpec<GithubCommitsCursor> = {
 
   decode(value: unknown): GithubCommitsCursor | null {
     if (!isValidCursorShape(value)) return null;
-    // Self metadata must reach settled commits too. A cursor without the
-    // current render tag cannot vouch for those fields: re-read upstream
-    // under the same document identities rather than skipping known SHAs.
+    // Legacy render tags still describe valid cursor shapes. The source
+    // refreshes their documents before reusing known SHAs, while this boundary
+    // retains the declared state migration chain and refuses unknown tags.
     const tag = (value as { renderVersion?: unknown }).renderVersion;
-    if (tag !== COMMITS_RENDER_VERSION) return null;
+    if (tag !== undefined && tag !== 1 && tag !== COMMITS_RENDER_VERSION) return null;
     return value as GithubCommitsCursor;
   },
 

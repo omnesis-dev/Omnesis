@@ -90,7 +90,11 @@ export class GithubCommitsSource {
   private async runSync(
     cursor: GithubCommitsCursor | null,
   ): Promise<SyncResult<GithubCommitsCursor>> {
-    const cur: GithubCommitsCursor = { ...(cursor ?? {}), renderVersion: COMMITS_RENDER_VERSION };
+    // A recognized legacy cursor can decode without its saved documents
+    // carrying current metadata. Re-read under the same external identities;
+    // the next committed page carries the current render tag exactly once.
+    const rendered = cursor?.renderVersion === COMMITS_RENDER_VERSION ? cursor : null;
+    const cur: GithubCommitsCursor = { ...(rendered ?? {}), renderVersion: COMMITS_RENDER_VERSION };
     const pending: string[] = [...(cur.pending ?? [])];
     const pendingSet = new Set(pending);
 

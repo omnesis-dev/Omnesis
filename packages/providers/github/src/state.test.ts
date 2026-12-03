@@ -95,7 +95,7 @@ describe("githubThreadsStateSpec via the host decorator", () => {
     expect(isStateEnvelope(result.cursor)).toBe(true);
   });
 
-  it("an untagged thread cursor resumes, while commits require the current render tag", () => {
+  it("untagged cursor shapes remain readable for source-owned render refresh", () => {
     // A cursor written before the render tag existed makes no claim about how
     // its documents were rendered, so there is nothing to invalidate. Refusing
     // it would re-enumerate every issue, pull request and discussion against a
@@ -103,7 +103,7 @@ describe("githubThreadsStateSpec via the host decorator", () => {
     // tag check ignores `undefined` and refuses only a *different* value.
     const untagged = { repos: {} };
     expect(githubThreadsStateSpec.decode(untagged)).not.toBeNull();
-    expect(githubCommitsStateSpec.decode(untagged)).toBeNull();
+    expect(githubCommitsStateSpec.decode(untagged)).not.toBeNull();
   });
 
   it("a different tag is still refused, so a real render change re-walks", () => {
@@ -165,7 +165,7 @@ describe("githubCommitsStateSpec via the host decorator", () => {
         cursor = JSON.parse(JSON.stringify(result.cursor));
         if (!result.hasMore) break;
       }
-      expect(outcomes[0]?.kind).toBe("rebootstrap");
+      expect(outcomes[0]?.kind).toBe("resume");
       expect(JSON.stringify(stored)).toBe(before);
       const ids = [sha, otherSha].map((id) => `acme/widgets/commit/${id}`);
       expect(docs.map((doc) => doc.externalId).sort()).toEqual(ids);
