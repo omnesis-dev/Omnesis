@@ -126,6 +126,13 @@ export class QuoClient {
   private readonly now: () => number;
   private readonly minSpacingMs: number;
   private lastRequestAt = Number.NEGATIVE_INFINITY;
+  /**
+   * The last slot handed out. quo-messages and quo-calls share one client,
+   * and their syncs can overlap: each request waits for the one before it to
+   * take its slot, so two requests never compute their wait from the same
+   * instant and leave together.
+   */
+  private slot: Promise<void> = Promise.resolve();
 
   constructor(apiKey: string, opts: QuoClientOptions = {}) {
     this.apiKey = apiKey;
@@ -375,10 +382,16 @@ export class QuoClient {
     }
   }
 
-  private async pace(): Promise<void> {
-    const wait = this.lastRequestAt + this.minSpacingMs - this.now();
-    if (wait > 0) await this.sleep(wait);
-    this.lastRequestAt = this.now();
+  private pace(): Promise<void> {
+    const turn = this.slot.then(async () => {
+      const wait = this.lastRequestAt + this.minSpacingMs - this.now();
+      if (wait > 0) await this.sleep(wait);
+      this.lastRequestAt = this.now();
+    });
+    // A slot whose wait was rejected (an injected sleep that throws) must not
+    // stop every later request.
+    this.slot = turn.catch(() => undefined);
+    return turn;
   }
 }
 

@@ -396,6 +396,127 @@ describe("summaries and transcripts written after the call", () => {
   });
 });
 
+describe("a re-read Quo refuses part of", () => {
+  const inProgress = {
+    status: "in-progress" as const,
+    type: null,
+    summary: null,
+    nextSteps: null,
+    jobs: null,
+    title: null,
+  };
+
+  test("never replaces the indexed transcript, and fills in the rest once access is back", async () => {
+    const { fake, source, at, advance } = setup();
+    const call = fake.addCall({ createdAt: at(-10 * 60_000), summary: inProgress });
+    fake.setTranscript(call.id, [{ speaker: MAYA, text: "The transcript we keep." }]);
+    const first = await drain(source, null);
+    expect(first.documents[0]!.content).toContain("The transcript we keep.");
+    expect(first.cursor.pending?.map((p) => p.id)).toEqual([call.id]);
+
+    // The summary is written, but transcripts are now refused.
+    call.summary = {
+      status: "completed",
+      type: "human",
+      summary: ["A summary written later."],
+      nextSteps: null,
+      jobs: null,
+      title: null,
+    };
+    fake.refuseTranscripts = true;
+    advance(5 * 60_000);
+    const refused = await drain(source, first.cursor);
+    expect(refused.ids).toEqual([]);
+    expect(refused.cursor.pending).toEqual(first.cursor.pending);
+
+    // Within the refusal's hour no re-read is spent.
+    fake.requests.length = 0;
+    advance(10 * 60_000);
+    const waiting = await drain(source, refused.cursor);
+    expect(waiting.ids).toEqual([]);
+    expect(fake.requests.some((r) => r.startsWith(`/calls/${call.id}`))).toBe(false);
+
+    // Access is back and the hour is over: one complete document.
+    fake.refuseTranscripts = false;
+    advance(HOUR);
+    const recovered = await drain(source, waiting.cursor);
+    expect(recovered.ids).toEqual([call.id]);
+    const doc = recovered.documents[0]!;
+    expect(doc.content).toContain("The transcript we keep.");
+    expect(doc.content).toContain("A summary written later.");
+    expect(doc.metadata.extra).toMatchObject({ hasSummary: true, hasTranscript: true });
+    expect(recovered.cursor.pending).toBeUndefined();
+  });
+
+  test.each(["summary", "voicemail"] as const)(
+    "never replaces an indexed %s with a read made without it",
+    async (section) => {
+      const { fake, source, at, advance } = setup();
+      const call = fake.addCall({
+        createdAt: at(-10 * 60_000),
+        voicemail: {
+          id: "VMexample03",
+          status: "completed",
+          duration: 10,
+          recordingUrl: null,
+          transcript: "A voicemail we keep.",
+        },
+      });
+      // Answered, transcript not listed yet: pending.
+      const first = await drain(source, null);
+      const indexed = first.documents[0]!;
+      expect(indexed.content).toContain("Call 1 covered the studio booking.");
+      expect(indexed.content).toContain("A voicemail we keep.");
+      expect(first.cursor.pending).toHaveLength(1);
+
+      fake.refusedSections.add(section);
+      fake.setTranscript(call.id, [{ speaker: MAYA, text: "Transcript arrives." }]);
+      advance(5 * 60_000);
+      const refused = await drain(source, first.cursor);
+      expect(refused.ids).toEqual([]);
+      expect(refused.cursor.pending).toEqual(first.cursor.pending);
+
+      fake.refusedSections.delete(section);
+      advance(HOUR + 60_000);
+      const recovered = await drain(source, refused.cursor);
+      expect(recovered.ids).toEqual([call.id]);
+      const doc = recovered.documents[0]!;
+      expect(doc.content).toContain("Call 1 covered the studio booking.");
+      expect(doc.content).toContain("A voicemail we keep.");
+      expect(doc.content).toContain("Transcript arrives.");
+      expect(recovered.cursor.pending).toBeUndefined();
+    },
+  );
+
+  test("a call first indexed while transcripts are refused is filled in when they come back", async () => {
+    const { fake, source, at, advance } = setup();
+    const call = fake.addCall({ createdAt: at(-10 * 60_000) });
+    fake.setTranscript(call.id, [{ speaker: MAYA, text: "Recorded all along." }]);
+    fake.refuseTranscripts = true;
+    const first = await drain(source, null);
+    expect(first.documents[0]!.metadata.extra).toMatchObject({ hasTranscript: false });
+    expect(first.cursor.pending?.map((p) => p.id)).toEqual([call.id]);
+
+    fake.refuseTranscripts = false;
+    advance(HOUR + 60_000);
+    const recovered = await drain(source, first.cursor);
+    expect(recovered.documents[0]!.content).toContain("Recorded all along.");
+    expect(recovered.cursor.pending).toBeUndefined();
+  });
+
+  test("a call that stays refused is given up once the look-back window passes", async () => {
+    const { fake, source, at, advance } = setup({ lookbackHours: 2 });
+    fake.addCall({ createdAt: at(-10 * 60_000) });
+    fake.refuseTranscripts = true;
+    const first = await drain(source, null);
+    expect(first.cursor.pending).toHaveLength(1);
+    advance(2 * HOUR);
+    const later = await drain(source, first.cursor);
+    expect(later.ids).toEqual([]);
+    expect(later.cursor.pending).toBeUndefined();
+  });
+});
+
 describe("errors", () => {
   test("a plan without summaries (403 on include=summary) indexes calls without them and does not fail", async () => {
     const { fake, source, at } = setup();
@@ -419,8 +540,8 @@ describe("errors", () => {
     expect(ids.sort()).toEqual(["ACcall0001", "ACcall0002"]);
     expect(documents.every((d) => d.metadata.extra?.hasTranscript === false)).toBe(true);
     expect(fake.requests.filter((r) => r.includes("/transcripts"))).toHaveLength(1);
-    // An unavailable transcript is not something to wait for.
-    expect(cursor.pending).toBeUndefined();
+    // Refused is not absent: both calls are kept to be read again once access is back.
+    expect(cursor.pending?.map((p) => p.id).sort()).toEqual(["ACcall0001", "ACcall0002"]);
   });
 
   test("a transcript Quo has nothing to list for (404) is no transcript, not a failure", async () => {

@@ -199,9 +199,11 @@ export class QuoCallsSource {
     for (const doc of await this.normalizeAll(fresh, transcriptsByCall, undefined, signal)) {
       documents.push(doc);
       const call = fresh.find((c) => c.id === doc.externalId)!;
+      const transcripts = transcriptsByCall.get(call.id)!;
+      // A call read while Quo refused part of it is filled in once access is back.
       if (
         Date.parse(call.createdAt) >= cutoff &&
-        callIsPending(call, transcriptsByCall.get(call.id)!)
+        (callIsPending(call, transcripts) || this.degraded(transcripts))
       ) {
         pending = pending.filter((p) => p.id !== call.id);
         pending.push({ id: call.id, at: iso(Date.parse(call.createdAt)), hash: doc.contentHash });
@@ -222,14 +224,18 @@ export class QuoCallsSource {
       );
     }
 
-    // Caught up: read a few pending calls again for parts written since.
+    // Caught up: read a few pending calls again for parts written since. While
+    // Quo is refusing any part of a call, a re-read could only see less than
+    // was indexed, so none is spent until the refusal's hour is over.
     const fresher = new Set(fresh.map((c) => c.id));
+    const waiting = this.refusing();
     const stillPending: QuoPendingCall[] = [];
     const due: QuoPendingCall[] = [];
     for (const entry of pending) {
       if (Date.parse(entry.at) < cutoff) continue;
-      if (fresher.has(entry.id) || due.length >= MAX_RECHECKS_PER_CALL) stillPending.push(entry);
-      else due.push(entry);
+      if (waiting || fresher.has(entry.id) || due.length >= MAX_RECHECKS_PER_CALL) {
+        stillPending.push(entry);
+      } else due.push(entry);
     }
     const reread = await this.recheck(due, signal);
     documents.push(...reread.documents);
@@ -282,8 +288,15 @@ export class QuoCallsSource {
     for (const doc of await this.normalizeAll(calls, transcriptsByCall, observedAt, signal)) {
       const entry = byId.get(doc.externalId)!;
       const call = calls.find((c) => c.id === doc.externalId)!;
+      const transcripts = transcriptsByCall.get(call.id)!;
+      if (this.degraded(transcripts)) {
+        // Quo refused part of this read: what is indexed stays as it is, and
+        // the call is read again once the refusal's hour is over.
+        pending.push(entry);
+        continue;
+      }
       if (doc.contentHash !== entry.hash) documents.push(doc);
-      if (callIsPending(call, transcriptsByCall.get(call.id)!)) {
+      if (callIsPending(call, transcripts)) {
         pending.push({ ...entry, hash: doc.contentHash });
       }
     }
@@ -351,6 +364,21 @@ export class QuoCallsSource {
         if (!this.refuseSection(err, include)) throw err;
       }
     }
+  }
+
+  /**
+   * Whether a read is missing a part Quo refused rather than one that does not
+   * exist: a section left out of the call, its transcripts, the workspace's
+   * members, or its contacts' names.
+   */
+  private degraded(transcripts: QuoTranscripts): boolean {
+    return transcripts === "unavailable" || this.refusing();
+  }
+
+  /** Whether any optional part of a call is being refused right now. */
+  private refusing(): boolean {
+    const now = this.now();
+    return [...this.refusedUntil.values()].some((until) => now < until) || this.names.refusing();
   }
 
   private includes(): QuoCallInclude[] {

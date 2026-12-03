@@ -637,8 +637,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             written after the call ends, so a call indexed before they exist is read again, a few
             calls per sync, until they arrive or 24 hours have passed (configurable in
             <code>lookbackHours</code>). Summaries and transcripts depend on the workspace's Quo
-            plan: when Quo refuses them, calls are indexed without them and the source tries again
-            an hour later. Everyone on a call is a participant; your side resolves to the self
+            plan: when Quo refuses them, a new call is indexed without them and read again an hour
+            later, within the same window, and a call already indexed is never replaced by a read
+            Quo refused part of. Everyone on a call is a participant; your side resolves to the self
             person as for texts. Quo gives a call no link of its own in its web app, so call
             documents have no "Open in source" link. Recordings are not downloaded.
           </li>

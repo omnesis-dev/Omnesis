@@ -164,6 +164,28 @@ describe("QuoClient", () => {
     await c.listMessages({});
     expect(sleeps).toEqual([120, 120]);
   });
+
+  test("concurrent requests from both sources each wait for their own slot", async () => {
+    const fake = new FakeQuo();
+    const sentAt: number[] = [];
+    const spacing = 25;
+    const c = new QuoClient(FAKE_API_KEY, {
+      fetchImpl: (input, init) => {
+        sentAt.push(performance.now());
+        return fake.fetch(input, init);
+      },
+      minSpacingMs: spacing,
+      now: () => performance.now(),
+    });
+    for (let i = 0; i < 4; i++) {
+      await Promise.all([c.listUsers(), c.listPhoneNumbers(), c.listCalls({})]);
+    }
+    expect(sentAt).toHaveLength(12);
+    for (let i = 1; i < sentAt.length; i++) {
+      // A timer may fire up to a millisecond early.
+      expect(sentAt[i]! - sentAt[i - 1]!, `request ${i}`).toBeGreaterThanOrEqual(spacing - 1);
+    }
+  });
 });
 
 describe("parseRetryAfterMs", () => {
