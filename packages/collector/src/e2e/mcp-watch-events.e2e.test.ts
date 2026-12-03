@@ -721,6 +721,15 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
       firingId: fired.firingId,
     });
     expect(answered.isError, JSON.stringify(answered)).not.toBe(true);
+    const outcome = answered.structuredContent as { status?: string; approvalId?: string };
+    if (outcome.status === "approval_required" && outcome.approvalId) {
+      // Held for the owner: say what the review saw, so a failure in CI
+      // carries its reason.
+      const held = await harness.gatewayJson<unknown>(
+        `/admin/privacy/approvals/${encodeURIComponent(outcome.approvalId)}`,
+      );
+      throw new Error(`the firing's answer was held for approval: ${JSON.stringify(held)}`);
+    }
     expect(answered.structuredContent).toMatchObject({
       status: "released_with_reductions",
       answer: RELEASED_ANSWER,
