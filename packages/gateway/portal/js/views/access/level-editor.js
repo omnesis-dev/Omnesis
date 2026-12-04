@@ -14,6 +14,7 @@
 // is refused rather than sent twice.
 
 import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import { createAccessLevel, updateAccessLevel } from "../../api.js";
@@ -38,13 +39,13 @@ import {
   overviewPolicies,
 } from "./shared.js";
 
-const STEPS = ["Permissions", "Data & privacy", "Review changes"];
+const editSteps = () => [t("access.levelEditor.stepPermissions"), t("access.levelEditor.stepDataPrivacy"), t("access.levelEditor.stepReviewChanges")];
 
 function PageHeader({ title, busy, onClose, headingRef }) {
   return html`<header class="access-page-header">
-    <button type="button" class="doc-back access-page-back" disabled=${busy} onClick=${onClose}>← Back to access</button>
+    <button type="button" class="doc-back access-page-back" disabled=${busy} onClick=${onClose}>${t("access.levelEditor.back")}</button>
     <div>
-      <span class="access-eyebrow">Access level</span>
+      <span class="access-eyebrow">${t("access.levelEditor.eyebrow")}</span>
       <h2 ref=${headingRef} tabIndex="-1">${title}</h2>
     </div>
   </header>`;
@@ -54,17 +55,17 @@ function PageHeader({ title, busy, onClose, headingRef }) {
 function usersLabel(count, devices) {
   return [count > 0 ? connectionCountLabel(count) : "", devices > 0 ? deviceCountLabel(devices) : ""]
     .filter(Boolean)
-    .join(" and ");
+    .join(t("access.levelEditor.andJoiner"));
 }
 
 export function saveChangesLabel(count, devices = 0) {
-  return count + devices > 1 ? `Save changes for ${usersLabel(count, devices)}` : "Save changes";
+  return count + devices > 1 ? t("access.levelEditor.saveChangesFor", { users: usersLabel(count, devices) }) : t("access.levelEditor.saveChanges");
 }
 
 /** What the review says is affected, or that nothing uses the level yet. */
 function impactHeading(count, devices) {
-  if (count === 0 && devices === 0) return "No connections use this access level yet";
-  return `${usersLabel(count, devices)} affected`;
+  if (count === 0 && devices === 0) return t("access.levelEditor.noConnectionsYet");
+  return t("access.levelEditor.usersAffected", { users: usersLabel(count, devices) });
 }
 
 /**
@@ -103,9 +104,9 @@ export function LevelEditorPage({ level, connections, overview, offerWatches = f
       } else if (error?.status === 404) {
         await onGone();
       } else if (error?.serverMessage === "level-in-use") {
-        setError("Integrations on this access level ask it for answers. Put them on another level before removing Answer.");
+        setError(t("access.levelEditor.levelInUseError"));
       } else {
-        setError(errorMessage(error, "The access level could not be updated."));
+        setError(errorMessage(error, t("access.levelEditor.updateError")));
       }
     } finally {
       inFlightRef.current = false;
@@ -116,9 +117,9 @@ export function LevelEditorPage({ level, connections, overview, offerWatches = f
   const count = connections.length;
   const devices = levelDevices(level);
   return html`<div class="access-editor-page">
-    <${PageHeader} title=${`Edit ${level.name}`} busy=${busy} onClose=${onClose} headingRef=${headingRef} />
+    <${PageHeader} title=${t("access.levelEditor.editTitle", { name: level.name })} busy=${busy} onClose=${onClose} headingRef=${headingRef} />
     <${GrantWizard}
-      steps=${STEPS}
+      steps=${editSteps()}
       step=${step}
       onStep=${setStep}
       rules=${value}
@@ -132,32 +133,32 @@ export function LevelEditorPage({ level, connections, overview, offerWatches = f
       idPrefix=${`level-${level.id}`}
       error=${error}
       copy=${{
-        one: { heading: "Choose permissions", blurb: "Choose what every connection using this access level may do." },
-        two: { heading: "Choose data and privacy" },
-        three: { heading: "Review changes", blurb: "Compare the current permissions with the ones that will replace them." },
+        one: { heading: t("access.levelEditor.stepOneHeading"), blurb: t("access.levelEditor.stepOneEditBlurb") },
+        two: { heading: t("access.levelEditor.stepTwoHeading") },
+        three: { heading: t("access.levelEditor.stepThreeEditHeading"), blurb: t("access.levelEditor.stepThreeEditBlurb") },
       }}
       review=${html`
         <div class="access-review-comparison">
-          <${EffectiveAccessSummary} rules=${initial} sources=${sources} policies=${policies} heading="Current permissions" />
-          <${EffectiveAccessSummary} rules=${value} sources=${sources} policies=${policies} heading="Proposed permissions" />
+          <${EffectiveAccessSummary} rules=${initial} sources=${sources} policies=${policies} heading=${t("access.levelEditor.currentPermissions")} />
+          <${EffectiveAccessSummary} rules=${value} sources=${sources} policies=${policies} heading=${t("access.levelEditor.proposedPermissions")} />
         </div>
-        <section class="access-impact" aria-label="Affected connections and integrations">
+        <section class="access-impact" aria-label=${t("access.levelEditor.impactAria")}>
           <strong>${impactHeading(count, devices.length)}</strong>
           ${count || devices.length
             ? html`<ul>
                 ${connections.map((connection) => html`<li key=${connection.id}>${connection.name}</li>`)}
-                ${devices.map((device) => html`<li key=${device.id} class="access-impact-device"><${KindIcon} kind=${device.kind} size=${13} class="access-device-icon" />${device.name} <span class="access-muted">(integration)</span></li>`)}
+                ${devices.map((device) => html`<li key=${device.id} class="access-impact-device"><${KindIcon} kind=${device.kind} size=${13} class="access-device-icon" />${device.name} <span class="access-muted">${t("access.levelEditor.integrationTag")}</span></li>`)}
               </ul>`
             : null}
-          <p>Connected agents receive the new permissions when they refresh. They do not need to reconnect.${devices.length
-            ? " An integration's next question uses them."
+          <p>${t("access.levelEditor.impactNote")}${devices.length
+            ? t("access.levelEditor.impactIntegrationNote")
             : ""}</p>
           ${count > 0 && keepsWatches(initial) && !keepsWatches(value)
-            ? html`<p class="access-impact-watches">Their watches are held while watches are off, and resume once you turn watches back on for this access level.</p>`
+            ? html`<p class="access-impact-watches">${t("access.levelEditor.impactWatchesNote")}</p>`
             : null}
         </section>`}
-      leadAction=${html`<button type="button" class="btn-ghost" disabled=${busy} onClick=${onClose}>Cancel</button>`}
-      finalAction=${html`<button type="button" class="btn-primary" disabled=${busy || Boolean(validationError)} onClick=${save}>${busy ? "Saving…" : saveChangesLabel(count, devices.length)}</button>`}
+      leadAction=${html`<button type="button" class="btn-ghost" disabled=${busy} onClick=${onClose}>${t("access.levelEditor.cancel")}</button>`}
+      finalAction=${html`<button type="button" class="btn-primary" disabled=${busy || Boolean(validationError)} onClick=${save}>${busy ? t("access.levelEditor.saving") : saveChangesLabel(count, devices.length)}</button>`}
     />
   </div>`;
 }
@@ -205,8 +206,8 @@ export function NewLevelPage({ overview, offerWatches = false, onCreated, onClos
       onClose();
     } catch (error) {
       setError(error?.serverMessage === "level-name-taken"
-        ? LEVEL_NAME_TAKEN_MESSAGE
-        : errorMessage(error, "The access level could not be created."));
+        ? t("access.nameFields.levelTaken")
+        : errorMessage(error, t("access.levelEditor.createError")));
     } finally {
       inFlightRef.current = false;
       setBusy(false);
@@ -214,20 +215,20 @@ export function NewLevelPage({ overview, offerWatches = false, onCreated, onClos
   }
 
   return html`<div class="access-editor-page">
-    <${PageHeader} title="New access level" busy=${busy} onClose=${onClose} headingRef=${headingRef} />
+    <${PageHeader} title=${t("access.levelEditor.newTitle")} busy=${busy} onClose=${onClose} headingRef=${headingRef} />
     <div class="access-level-name-form">
       <${NameField}
         id="access-new-level-name"
-        label="Access level name"
+        label=${t("access.levelEditor.levelNameLabel")}
         value=${name}
         onInput=${(next) => { setName(next); setNameTouched(true); }}
-        emptyMessage=${nameTouched ? "Enter a name for this access level." : ""}
-        conflictMessage=${taken ? LEVEL_NAME_TAKEN_MESSAGE : ""}
+        emptyMessage=${nameTouched ? t("access.levelEditor.levelNameEmpty") : ""}
+        conflictMessage=${taken ? t("access.nameFields.levelTaken") : ""}
         disabled=${busy}
       />
     </div>
     <${GrantWizard}
-      steps=${["Permissions", "Data & privacy", "Review"]}
+      steps=${[t("access.levelEditor.stepPermissions"), t("access.levelEditor.stepDataPrivacy"), t("access.levelEditor.stepReview")]}
       step=${step}
       onStep=${moveTo}
       rules=${value}
@@ -241,24 +242,24 @@ export function NewLevelPage({ overview, offerWatches = false, onCreated, onClos
       idPrefix="new-level"
       error=${error}
       copy=${{
-        one: { heading: "Choose permissions", blurb: "Choose what connections using this access level may do." },
-        two: { heading: "Choose data and privacy" },
-        three: { heading: "Review" },
+        one: { heading: t("access.levelEditor.stepOneHeading"), blurb: t("access.levelEditor.stepOneNewBlurb") },
+        two: { heading: t("access.levelEditor.stepTwoHeading") },
+        three: { heading: t("access.levelEditor.stepReview") },
       }}
       review=${html`
-        <dl class="access-review-rows" aria-label="New access level">
+        <dl class="access-review-rows" aria-label=${t("access.levelEditor.newTitle")}>
           <div>
-            <dt>Access level name</dt>
+            <dt>${t("access.levelEditor.levelNameLabel")}</dt>
             <dd>${!validAccessName(name)
-              ? html`<span class="access-field-error">Enter a name for this access level.</span>`
+              ? html`<span class="access-field-error">${t("access.levelEditor.levelNameEmpty")}</span>`
               : taken
                 ? html`<span class="access-field-error">${LEVEL_NAME_TAKEN_MESSAGE}</span>`
                 : name.trim()}</dd>
           </div>
         </dl>
-        <${EffectiveAccessSummary} rules=${value} sources=${sources} policies=${policies} heading="Permissions" />`}
-      leadAction=${html`<button type="button" class="btn-ghost" disabled=${busy} onClick=${onClose}>Cancel</button>`}
-      finalAction=${html`<button type="button" class="btn-primary" disabled=${busy || !ready} onClick=${create}>${busy ? "Creating…" : "Create access level"}</button>`}
+        <${EffectiveAccessSummary} rules=${value} sources=${sources} policies=${policies} heading=${t("access.levelEditor.stepPermissions")} />`}
+      leadAction=${html`<button type="button" class="btn-ghost" disabled=${busy} onClick=${onClose}>${t("access.levelEditor.cancel")}</button>`}
+      finalAction=${html`<button type="button" class="btn-primary" disabled=${busy || !ready} onClick=${create}>${busy ? t("access.levelEditor.creating") : t("access.levelEditor.createBtn")}</button>`}
     />
   </div>`;
 }

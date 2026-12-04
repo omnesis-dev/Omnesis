@@ -39,6 +39,7 @@ import { ConfirmModal } from "../../components/confirm-modal.js";
 import { ThinkingDots } from "../../components/thinking-dots.js";
 import { Loading } from "../../components/loading.js";
 import { renderPart } from "../../components/agent/parts.js";
+import { t } from "../../lib/i18n.js";
 import { navigate } from "../../lib/router.js";
 import { useVisiblePoll } from "../../lib/use-visible-poll.js";
 import {
@@ -98,12 +99,12 @@ function PrivacyAgentTranscript({ trace, open }) {
   });
   return html`<details class="privacy-agent-transcript" open=${open}>
     <summary>
-      Attempt ${trace.attempt ?? ""} · ${trace.provider} / ${trace.model}
+      ${t("access.audit.detail.attemptSummary", { attempt: trace.attempt ?? "" })} · ${trace.provider} / ${trace.model}
       ${trace.terminalStopReason ? ` · ${trace.terminalStopReason}` : ""}
     </summary>
     <div class="cognition-transcript-formatted privacy-agent-transcript-body">
       ${turns.length === 0
-        ? html`<p class="privacy-card-muted">No transcript messages were recorded.</p>`
+        ? html`<p class="privacy-card-muted">${t("access.audit.detail.noTranscriptMessages")}</p>`
         : turns.map((turn) => html`<div key=${turn.id} class=${`agent-msg agent-msg-${turn.role}`}>
             <div class="agent-msg-body">
               ${turn.parts.map((part, index) => html`<${PrivacyTracePart}
@@ -116,8 +117,10 @@ function PrivacyAgentTranscript({ trace, open }) {
       ${truncated
         ? html`<p class="privacy-card-muted">
             ${trace.omittedParts > 0
-              ? `${trace.omittedParts} observable transcript ${trace.omittedParts === 1 ? "part was" : "parts were"} omitted from this stored transcript.`
-              : "This stored transcript is incomplete; some activity could not be shown."}
+              ? (trace.omittedParts === 1
+                  ? t("access.audit.detail.omittedPartOne", { count: trace.omittedParts })
+                  : t("access.audit.detail.omittedPartMany", { count: trace.omittedParts }))
+              : t("access.audit.detail.incompleteTranscript")}
           </p>`
         : null}
     </div>
@@ -127,12 +130,13 @@ function PrivacyAgentTranscript({ trace, open }) {
 function PrivacyAgentTranscripts({ traces = [], omittedAttempts = 0 }) {
   if (traces.length === 0 && omittedAttempts === 0) return null;
   return html`<div class="privacy-agent-transcripts">
-    <h3>Agent transcript${traces.length === 1 ? "" : "s"}</h3>
-    <p>Local generation activity. Only the final draft, when one exists, enters the privacy check.</p>
+    <h3>${traces.length === 1 ? t("access.audit.detail.transcriptHeadingOne") : t("access.audit.detail.transcriptHeadingMany")}</h3>
+    <p>${t("access.audit.detail.transcriptLead")}</p>
     ${omittedAttempts > 0
       ? html`<p class="privacy-card-muted">
-          ${omittedAttempts} additional stored attempt${omittedAttempts === 1 ? " could" : "s could"}
-          not be shown in this bounded view.
+          ${omittedAttempts === 1
+            ? t("access.audit.detail.omittedAttemptOne", { count: omittedAttempts })
+            : t("access.audit.detail.omittedAttemptMany", { count: omittedAttempts })}
         </p>`
       : null}
     ${traces.map((trace, index) => html`<${PrivacyAgentTranscript}
@@ -222,7 +226,7 @@ export function PrivacyLedgerStep({ event }) {
   const quoted = QUOTED_STEP_PARTS[event.kind] ?? {};
   return html`<div class="privacy-ledger-step">
     <span class="privacy-ledger-head">
-      <strong>${event.display?.title || "Step"}</strong>
+      <strong>${event.display?.title || t("access.audit.detail.stepFallback")}</strong>
       <${PrivacyAuditStatus} status=${event.display?.status} />
     </span>
     ${quotedText
@@ -413,8 +417,8 @@ export function PrivacyExchangeSpine({
           kind="omnesis"
           working=${drafting}
           label=${generationFailed
-            ? "Omnesis could not draft an answer"
-            : drafting ? "Omnesis is drafting an answer" : "Omnesis drafted an answer"}
+            ? t("access.audit.detail.draftFailedActor")
+            : drafting ? t("access.audit.detail.draftingActor") : t("access.audit.detail.draftedActor")}
         />
       </header>
       ${answer
@@ -425,18 +429,18 @@ export function PrivacyExchangeSpine({
             />
             <${PrivacyCitationList}
               citations=${exchange.draftCitations}
-              heading="Cited in this draft"
+              heading=${t("access.audit.detail.citedInDraft")}
             />
             ${shared
               ? null
-              : html`<p class="privacy-card-note">This draft has not left this machine.</p>`}
+              : html`<p class="privacy-card-note">${t("access.audit.detail.draftNotLeft")}</p>`}
           `
         : // One sentence, not two: with no draft to show, the "has not left"
           // note would only repeat this line.
           html`<p class="privacy-card-muted">
             ${drafting
-              ? "No draft has been recorded yet. Nothing has left this machine."
-              : "The draft is not available. Nothing about it left this machine."}
+              ? t("access.audit.detail.noDraftYet")
+              : t("access.audit.detail.draftUnavailable")}
           </p>`}
       ${generationFailed && failure
         ? html`<p class="privacy-failure-detail">${failure}</p>`
@@ -466,7 +470,7 @@ export function PrivacyExchangeSpine({
   function checkCard(item) {
     return html`<article class=${`privacy-card privacy-card--inside privacy-card--decision${reviewFailed ? " privacy-card--error" : ""}`}>
       <header class="privacy-card-head">
-        <${PrivacyActor} kind="check" label="Privacy check" />
+        <${PrivacyActor} kind="check" label=${t("access.audit.watchReview.privacyCheckActor")} />
       </header>
       <p class="privacy-decision-sentence">
         ${exchangeDecisionCopy(exchange)}
@@ -486,39 +490,39 @@ export function PrivacyExchangeSpine({
       <${PrivacyFindingChips} findings=${findings} />
       ${exchange.reductions?.length
         ? html`<div class="privacy-reductions">
-            <strong>Details removed before sharing</strong>
+            <strong>${t("access.audit.detail.reductionsHeading")}</strong>
             <ul>${exchange.reductions.map((item, index) =>
               html`<li key=${index}>${item}</li>`)}</ul>
           </div>`
         : null}
       ${reviewModel
-        ? html`<p class="privacy-card-caveat">Checked by ${reviewModel}.</p>`
+        ? html`<p class="privacy-card-caveat">${t("access.audit.watchReview.checkedBy", { model: reviewModel })}</p>`
         : null}
       ${pending
         ? html`<${PrivacyCitationList}
             citations=${exchange.pendingCitations}
             baseline=${citationBaseline}
-            heading="Citations that would be shared"
-            note="Share once releases these documents and every link printed here."
+            heading=${t("access.audit.activity.citationsToShareHeading")}
+            note=${t("access.audit.activity.citationsToShareNote")}
           />`
         : null}
       ${actionError
         ? html`<div class="privacy-banner error" role="alert">${actionError}</div>`
         : null}
       ${pending
-        ? html`<div class="privacy-approval-actions" role="group" aria-label="Approval actions">
+        ? html`<div class="privacy-approval-actions" role="group" aria-label=${t("access.audit.activity.approvalActionsAria")}>
             <button
               type="button"
               class="btn-primary privacy-share-button"
               disabled=${Boolean(busy) || !candidate}
               onClick=${onApprove}
-            >${busy === "approve" ? "Approving…" : "Share once"}</button>
+            >${busy === "approve" ? t("access.audit.activity.approving") : t("access.audit.activity.shareOnce")}</button>
             <button
               type="button"
               class="privacy-deny-button"
               disabled=${Boolean(busy)}
               onClick=${onDeny}
-            >${busy === "deny" ? "Not sharing…" : "Don’t share"}</button>
+            >${busy === "deny" ? t("access.audit.activity.notSharing") : t("access.audit.activity.dontShare")}</button>
           </div>`
         : null}
     </article>`;
@@ -531,7 +535,7 @@ export function PrivacyExchangeSpine({
           <header class="privacy-card-head">
             <${PrivacyActor}
               kind="external"
-              label=${`${agentName} asked`}
+              label=${t("access.audit.activity.agentAsked", { agent: agentName })}
               caller=${exchange}
             />
             <time datetime=${privacyDateTimeAttribute(order.askedAt)}>
@@ -544,19 +548,19 @@ export function PrivacyExchangeSpine({
                 story above says "Atlas", and this is the identity that
                 answers "Atlas which?". */ null}
           <dl class="privacy-card-facts">
-            <div><dt>${exchange.externalAgent?.source === "principal" ? "Principal" : "Caller"}</dt><dd>${externalAgentName(exchange)}</dd></div>
-            ${connectionName ? html`<div><dt>Connection</dt><dd>${connectionName}</dd></div>` : null}
-            <div><dt>Workflow</dt><dd>${exchange.workflow?.name || "Unnamed workflow"}</dd></div>
+            <div><dt>${exchange.externalAgent?.source === "principal" ? t("access.audit.detail.factPrincipal") : t("access.audit.watchReview.factCaller")}</dt><dd>${externalAgentName(exchange)}</dd></div>
+            ${connectionName ? html`<div><dt>${t("access.audit.detail.factConnection")}</dt><dd>${connectionName}</dd></div>` : null}
+            <div><dt>${t("access.audit.watchReview.factWorkflow")}</dt><dd>${exchange.workflow?.name || t("access.audit.watchReview.unnamedWorkflow")}</dd></div>
             <div>
-              <dt>Stated purpose</dt>
-              <dd>${exchange.workflow?.purpose || "None supplied."}</dd>
+              <dt>${t("access.audit.watchReview.factPurpose")}</dt>
+              <dd>${exchange.workflow?.purpose || t("access.audit.watchReview.noPurpose")}</dd>
             </div>
           </dl>
         </article>
       <//>
     <//>
 
-    <${PrivacyBoundaryLine} label="your machine" />
+    <${PrivacyBoundaryLine} label=${t("access.audit.watchReview.boundaryMachine")} />
 
     <${PrivacyZone} band="inside">
       <div class="privacy-inside">
@@ -587,7 +591,7 @@ export function PrivacyExchangeSpine({
           screen that accounts for what left. */ null}
     ${released
       ? html`
-          <${PrivacyBoundaryLine} label="left your machine" />
+          <${PrivacyBoundaryLine} label=${t("access.audit.watchReview.boundaryLeft")} />
           <${PrivacyZone} band="received">
             <${PrivacyMoment} at=${receivedAt} showDay=${dayBreaks.has("received")}>
               ${/* The release, then the receipt it led to: a caller cannot have
@@ -602,12 +606,12 @@ export function PrivacyExchangeSpine({
                 ? html`<${PrivacyCitationList}
                     citations=${exchange.sharedCitations}
                     baseline=${citationBaseline}
-                    heading="Citations shared"
+                    heading=${t("access.audit.detail.citationsShared")}
                   />`
                 : null}
               ${shared
                 ? html`<p class="privacy-card-outside-note">
-                    ${agentName} received this answer
+                    ${t("access.audit.detail.receivedAnswer", { agent: agentName })}
                     ${Number.isFinite(exchange.sharedAt)
                       ? ` ${formatPrivacyRelativeDate(exchange.sharedAt)}`
                       : ""}.
@@ -633,7 +637,8 @@ export function PrivacyExchangeSpine({
  * both close it, and focus returns to the toggle so a keyboard user is left
  * where they opened it rather than at the top of the document.
  */
-export function PrivacyDetailOverflow({ onDelete, itemLabel = "Delete audit conversation" }) {
+export function PrivacyDetailOverflow({ onDelete, itemLabel }) {
+  const resolvedItemLabel = itemLabel ?? t("access.audit.detail.deleteConversation");
   const [open, setOpen] = useState(false);
   const container = useRef(null);
   const toggle = useRef(null);
@@ -668,7 +673,7 @@ export function PrivacyDetailOverflow({ onDelete, itemLabel = "Delete audit conv
       ref=${toggle}
       aria-haspopup="menu"
       aria-expanded=${open ? "true" : "false"}
-      aria-label="More actions"
+      aria-label=${t("access.audit.detail.moreActionsAria")}
       onClick=${() => setOpen((value) => !value)}
     >⋯</button>
     ${open
@@ -678,7 +683,7 @@ export function PrivacyDetailOverflow({ onDelete, itemLabel = "Delete audit conv
             role="menuitem"
             class="privacy-overflow-item danger"
             onClick=${() => { setOpen(false); onDelete(); }}
-          >${itemLabel}</button>
+          >${resolvedItemLabel}</button>
         </div>`
       : null}
   </div>`;
@@ -719,7 +724,7 @@ export function PrivacyExchangeDetailRoute({ conversationId, taskId = null }) {
       if (generation.current !== current) return;
       const detail = privacyConversationDocument(conversationPayload);
       const items = privacyCollection(exchangePayload, "exchanges");
-      if (!detail || !items) throw new Error("Conversation response was incomplete.");
+      if (!detail || !items) throw new Error(t("access.audit.detail.conversationIncomplete"));
       setConversation(detail);
       setExchanges(items);
       setEvents(privacyCollection(eventPayload, "events") ?? []);
@@ -794,7 +799,7 @@ export function PrivacyExchangeDetailRoute({ conversationId, taskId = null }) {
   // outcome could not be read.
   const heading = outcome?.known
     ? outcome.label
-    : conversation?.workflowName || "External activity";
+    : conversation?.workflowName || t("access.audit.detail.externalActivityFallback");
 
   return html`
     <div class="privacy-view">
@@ -802,11 +807,11 @@ export function PrivacyExchangeDetailRoute({ conversationId, taskId = null }) {
         class="doc-back"
         href="/portal/audit"
         onClick=${(event) => { event.preventDefault(); navigate("/portal/audit"); }}
-      >← Activity</a>
+      >${t("access.audit.activity.backToActivity")}</a>
 
-      ${loading ? html`<${Loading} label="Loading exchange…" />` : null}
+      ${loading ? html`<${Loading} label=${t("access.audit.detail.loadingExchange")} />` : null}
       ${!loading && error
-        ? html`<div class="privacy-banner error" role="alert">Failed to load exchange: ${error}</div>`
+        ? html`<div class="privacy-banner error" role="alert">${t("access.audit.detail.loadExchangeFailed", { error })}</div>`
         : null}
 
       ${!loading && !error && conversation
@@ -816,7 +821,7 @@ export function PrivacyExchangeDetailRoute({ conversationId, taskId = null }) {
                 <h1>${heading}</h1>
                 <p>
                   ${externalAgentNarrativeName(single ?? conversation)}
-                  ${single ? "" : ` · ${shown.length} exchange${shown.length === 1 ? "" : "s"}`}
+                  ${single ? "" : (shown.length === 1 ? t("access.audit.detail.exchangeCountOne", { count: shown.length }) : t("access.audit.detail.exchangeCountMany", { count: shown.length }))}
                 </p>
               </div>
               <${PrivacyDetailOverflow} onDelete=${() => setConfirmDelete(true)} />
@@ -827,7 +832,7 @@ export function PrivacyExchangeDetailRoute({ conversationId, taskId = null }) {
               : null}
 
             ${shown.length === 0
-              ? html`<p class="privacy-empty">This exchange is no longer available.</p>`
+              ? html`<p class="privacy-empty">${t("access.audit.detail.exchangeUnavailable")}</p>`
               : shown.map((exchange) => {
                   const recordEvents = eventsForTask(events, exchange.taskId);
                   const approvalId = exchange.approval?.id ?? null;
@@ -848,9 +853,9 @@ export function PrivacyExchangeDetailRoute({ conversationId, taskId = null }) {
 
       <${ConfirmModal}
         open=${confirmDelete}
-        title="Delete audit conversation"
-        body="This removes the trusted audit transcript and its external-view history. This cannot be undone."
-        confirmLabel=${deleting ? "Deleting…" : "Delete"}
+        title=${t("access.audit.detail.deleteConversation")}
+        body=${t("access.audit.detail.deleteBody")}
+        confirmLabel=${deleting ? t("access.audit.detail.deleting") : t("access.audit.detail.deleteBtn")}
         destructive=${true}
         onConfirm=${removeConversation}
         onCancel=${() => { if (!deleting) setConfirmDelete(false); }}

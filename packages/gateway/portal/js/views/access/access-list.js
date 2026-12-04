@@ -19,6 +19,7 @@
 // always matches what is shown.
 
 import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import { CopyIconButton } from "../../components/copy-button.js";
@@ -99,7 +100,7 @@ export function connectionApp(entry) {
   return newestFirst(entry.signIns).map(appName).find(Boolean) ?? null;
 }
 
-const STATE_LABELS = { "signed-out": "Signed out" };
+const STATE_LABELS = { get "signed-out"() { return t("access.list.signedOut"); } };
 
 function StateTag({ state }) {
   if (state === "active") return null;
@@ -116,7 +117,7 @@ export function signInLabel(credential) {
   const day = credential.createdAt
     ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(credential.createdAt))
     : null;
-  return [app ? `Signed in from ${app}` : "Signed in", day].filter(Boolean).join(" · ");
+  return [app ? t("access.list.signedInFrom", { app }) : t("access.list.signedIn"), day].filter(Boolean).join(" · ");
 }
 
 /**
@@ -135,19 +136,19 @@ export function shortConnectionId(id) {
 function ConnectionFacts({ entry, signIns }) {
   return html`<dl class="access-connection-facts">
     <div class="access-fact-id">
-      <dt>Connection ID</dt>
+      <dt>${t("access.list.connectionId")}</dt>
       <dd>
         <code title=${entry.id}>${shortConnectionId(entry.id)}</code>
-        <${CopyIconButton} text=${entry.id} class="btn-icon access-copy" title="Copy connection ID" />
+        <${CopyIconButton} text=${entry.id} class="btn-icon access-copy" title=${t("access.list.copyConnectionId")} />
       </dd>
     </div>
     <div>
-      <dt>Signed in</dt>
+      <dt>${t("access.list.signedIn")}</dt>
       <dd>${signIns.length > 0
         ? timestamp(signIns[0].createdAt)
-        : html`<span class="access-muted">${entry.hadSignIn ? "No active sign-in" : "No sign-in yet"}</span>`}</dd>
+        : html`<span class="access-muted">${entry.hadSignIn ? t("access.list.noActiveSignIn") : t("access.list.noSignInYet")}</span>`}</dd>
     </div>
-    <div><dt>Last used</dt><dd>${timestamp(entry.lastUsedAt)}</dd></div>
+    <div><dt>${t("access.list.lastUsedDt")}</dt><dd>${timestamp(entry.lastUsedAt)}</dd></div>
   </dl>`;
 }
 
@@ -184,16 +185,16 @@ function ConnectionRow({ entry, actions }) {
   const app = connectionApp(entry);
   const signIns = newestFirst(entry.signIns);
   const items = [
-    { label: "Rename", onSelect: () => setRenaming(true) },
+    { label: t("access.list.rename"), onSelect: () => setRenaming(true) },
     ...(isLiveConnection(entry)
       ? [
-          { label: "Move to another access level…", onSelect: () => actions.onMove(entry) },
+          { label: t("access.list.moveToLevel"), onSelect: () => actions.onMove(entry) },
           ...(actions.onAgentHost
-            ? [{ label: "Agent host…", onSelect: () => actions.onAgentHost(entry) }]
+            ? [{ label: t("access.list.agentHostMenu"), onSelect: () => actions.onAgentHost(entry) }]
             : []),
         ]
       : []),
-    { label: "Remove", onSelect: () => actions.onRemove(entry), danger: true },
+    { label: t("access.list.remove"), onSelect: () => actions.onRemove(entry), danger: true },
   ];
 
   return html`<li class="access-connection-item" id=${`access-connection-${entry.grant.id}`}>
@@ -217,17 +218,17 @@ function ConnectionRow({ entry, actions }) {
         </div>
         <div class="access-connection-meta">
           <span class="access-status-dot" aria-hidden="true"></span>
-          ${app ? html`<span class="access-app-cell">Signed in from ${app}</span><span aria-hidden="true"> · </span>` : null}
-          <span class="access-used-cell">${entry.lastUsedAt ? `Last used ${timeAgo(entry.lastUsedAt)}` : "Never used"}</span>
+          ${app ? html`<span class="access-app-cell">${t("access.list.signedInFrom", { app })}</span><span aria-hidden="true"> · </span>` : null}
+          <span class="access-used-cell">${entry.lastUsedAt ? t("access.list.lastUsedAgo", { time: timeAgo(entry.lastUsedAt) }) : t("access.list.neverUsed")}</span>
         </div>
       </div>
       <${ConnectionFacts} entry=${entry} signIns=${signIns} />
       <div class="access-row-actions" ref=${actionsRef}>
-        <${RowActionMenu} items=${items} label=${`Actions for ${entry.name}`} />
+        <${RowActionMenu} items=${items} label=${t("access.list.actionsForAria", { name: entry.name })} />
       </div>
     </div>
     ${signIns.length > 1
-      ? html`<ul class="access-sign-ins" aria-label=${`Sign-ins of ${entry.name}`}>
+      ? html`<ul class="access-sign-ins" aria-label=${t("access.list.signInsOfAria", { name: entry.name })}>
           ${signIns.map((credential) => html`<li key=${credential.id} class="access-sign-in">
             <span>${signInLabel(credential)}</span>
             <${StateTag} state=${effectiveAccessState({ ...credential, revokedAt: null })} />
@@ -281,33 +282,33 @@ function LevelGroup({ level, levels, connections, overview, hostUses = 0, levelA
   const devices = levelDevices(level);
   const inUse = count > 0 || devices.length > 0 || hostUses > 0;
   const items = [
-    { label: "Rename", onSelect: () => setRenaming(true) },
+    { label: t("access.list.rename"), onSelect: () => setRenaming(true) },
     {
-      label: "Delete",
+      label: t("access.list.delete"),
       onSelect: () => levelActions.onDelete(level),
       danger: true,
       disabled: inUse,
       hint: !inUse
         ? undefined
         : count === 0 && devices.length === 0
-          ? "Move the agent host grants and defaults that use it to another level first."
+          ? t("access.list.deleteBlockedHosts")
           : devices.length === 0
-            ? "Move or remove its connections first."
+            ? t("access.list.deleteBlockedConnections")
             : count === 0
-              ? "Move its integrations to another access level first."
-              : "Move its connections and integrations off it first.",
+              ? t("access.list.deleteBlockedDevices")
+              : t("access.list.deleteBlockedBoth"),
     },
   ];
 
   return html`<section class="access-level-group" aria-labelledby=${titleId}>
     <div class="access-level-head">
       <div class="access-level-title">
-        <span class="access-level-kicker" aria-hidden="true">Access level</span>
+        <span class="access-level-kicker" aria-hidden="true">${t("access.list.levelKicker")}</span>
         ${renaming
           ? html`<${RenameField}
               id=${level.id}
               name=${level.name}
-              validate=${(name) => levelNameTaken(name, levels, level.id) ? LEVEL_NAME_TAKEN_MESSAGE : ""}
+              validate=${(name) => levelNameTaken(name, levels, level.id) ? t("access.nameFields.levelTaken") : ""}
               onSave=${async (name) => {
                 const saved = await levelActions.onRename(level, name);
                 if (saved) closeRename();
@@ -322,31 +323,31 @@ function LevelGroup({ level, levels, connections, overview, hostUses = 0, levelA
         <button
           type="button"
           class="btn-secondary access-level-edit"
-          aria-label=${`Edit access level ${level.name}`}
+          aria-label=${t("access.list.editLevelAria", { name: level.name })}
           onClick=${() => levelActions.onEdit(level)}
-        ><${PencilGlyph} />Edit access level</button>
-        <${RowActionMenu} items=${items} label=${`Actions for ${level.name}`} />
+        ><${PencilGlyph} />${t("access.list.editLevelBtn")}</button>
+        <${RowActionMenu} items=${items} label=${t("access.list.actionsForAria", { name: level.name })} />
       </div>
     </div>
     <div class="access-level-terms"><${AccessTerms} rules=${rules} overview=${overview} /></div>
     <div class="access-level-body">
       ${connections.length > 0
-        ? html`<${LevelSection} title="Connected agents" count=${connections.length}>
-            <${ConnectionList} connections=${connections} label=${`Connections using ${level.name}`} actions=${connectionActions} />
+        ? html`<${LevelSection} title=${t("access.list.connectedAgents")} count=${connections.length}>
+            <${ConnectionList} connections=${connections} label=${t("access.list.connectionsUsingAria", { name: level.name })} actions=${connectionActions} />
           </${LevelSection}>`
         : devices.length === 0
           ? html`<p class="access-level-empty">${hostUses > 0
-              ? `Used only by agent host grants and defaults (${hostUses}).`
-              : "No connections use this access level yet."}</p>`
+              ? t("access.list.usedOnlyByHosts", { count: hostUses })
+              : t("access.list.noConnectionsYet")}</p>`
           : null}
       ${devices.length > 0
-        ? html`<${LevelSection} title="Used by integrations" count=${devices.length}>
-            <ul class="access-level-devices" aria-label=${`Integrations using ${level.name}`}>
+        ? html`<${LevelSection} title=${t("access.list.usedByIntegrations")} count=${devices.length}>
+            <ul class="access-level-devices" aria-label=${t("access.list.integrationsUsingAria", { name: level.name })}>
               ${devices.map((device) => html`<li key=${device.id} class="access-device-item">
                 <span class="access-connection-logo" aria-hidden="true"><${KindIcon} kind=${device.kind} size=${18} class="access-device-icon" /></span>
                 <span class="access-device-heading">
                   <${DeviceLink} device=${device} icon=${false} />
-                  <span class="access-device-meta">Integration device</span>
+                  <span class="access-device-meta">${t("access.list.integrationDevice")}</span>
                 </span>
               </li>`)}
             </ul>
@@ -389,11 +390,11 @@ export function AccessList({
   if (accessListIsEmpty(entries, levels)) {
     return html`
       <div class="access-empty">
-        <strong>No agent has access yet</strong>
+        <strong>${t("access.list.emptyTitle")}</strong>
         <span>${onConnect
-          ? "Connect an agent to authorize ChatGPT, Claude, Codex or another MCP client."
-          : "Authorizing an MCP client runs over OAuth, which needs an address for the gateway. Set one up in Settings, Connectivity and this page will offer it."}</span>
-        ${onConnect && html`<button type="button" class="btn-primary" onClick=${onConnect}>Connect an agent</button>`}
+          ? t("access.list.emptyConnect")
+          : t("access.list.emptyNoOauth")}</span>
+        ${onConnect && html`<button type="button" class="btn-primary" onClick=${onConnect}>${t("access.list.connectAgentBtn")}</button>`}
       </div>
     `;
   }
@@ -413,12 +414,12 @@ export function AccessList({
       ? html`<section class="access-level-group" aria-labelledby="access-other-connections-title">
           <div class="access-level-head">
             <div class="access-level-title">
-              <h3 id="access-other-connections-title" class="access-level-name">Other connections</h3>
+              <h3 id="access-other-connections-title" class="access-level-name">${t("access.list.otherConnections")}</h3>
             </div>
           </div>
           <div class="access-level-body">
-            <${LevelSection} title="Connected agents" count=${others.length}>
-              <${ConnectionList} connections=${others} label="Other connections" actions=${connectionActions} />
+            <${LevelSection} title=${t("access.list.connectedAgents")} count=${others.length}>
+              <${ConnectionList} connections=${others} label=${t("access.list.otherConnections")} actions=${connectionActions} />
             </${LevelSection}>
           </div>
         </section>`

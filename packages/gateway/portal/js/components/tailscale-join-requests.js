@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { decideTailscaleJoin, tailscaleJoinRequests } from "../lib/tailscale-api.js";
 import { usePortalSignal, useSignalFallback } from "../lib/portal-signals.js";
 import { earliestExpiry, useRefreshAt } from "../lib/use-refresh-at.js";
+import { t } from "../lib/i18n.js";
 
 /** How long "Approved studio-mac." stays after a decision. */
 const NOTICE_MS = 8000;
@@ -19,9 +20,9 @@ const NOTICE_MS = 8000;
 export function expiresIn(iso, now = Date.now()) {
   const ms = new Date(iso).getTime() - now;
   if (!Number.isFinite(ms)) return "";
-  if (ms <= 0) return "expired";
-  if (ms < 60_000) return "expires in under a minute";
-  return `expires in ${Math.ceil(ms / 60_000)} min`;
+  if (ms <= 0) return t("access.tsJoin.expired");
+  if (ms < 60_000) return t("access.tsJoin.underMinute");
+  return t("access.tsJoin.expiresInMin", { min: Math.ceil(ms / 60_000) });
 }
 
 /** "22:41": when the collector asked, in this browser's own clock format. */
@@ -29,7 +30,7 @@ function askedAt(iso) {
   const at = new Date(iso);
   return Number.isNaN(at.getTime())
     ? undefined
-    : `asked ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+    : t("access.tsJoin.askedAt", { time: at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) });
 }
 
 /**
@@ -56,31 +57,31 @@ export function TailscaleJoinRequest({ request, onDecided }) {
     } catch (failure) {
       if (!active.current) return;
       if (failure?.status === 404) onDecided(request, "gone");
-      else setError(failure?.serverMessage || failure?.message || "Could not save your answer.");
+      else setError(failure?.serverMessage || failure?.message || t("access.tsJoin.saveError"));
     } finally {
       if (active.current) setBusy("");
     }
   }
   const machine = `${request.machine}${request.os ? ` (${request.os})` : ""}`;
-  const meta = ["Collector", "via Tailscale", request.login, askedAt(request.requestedAt), expiresIn(request.expiresAt)]
+  const meta = [t("access.tsJoin.collector"), t("access.tsJoin.viaTailscale"), request.login, askedAt(request.requestedAt), expiresIn(request.expiresAt)]
     .filter(Boolean);
   return html`<article
     class="cloud-pairing-request tailscale-join-request"
     id=${`tailscale-join-request-${request.id}`}
-    aria-label=${`${request.name} wants to connect`}
+    aria-label=${t("access.tsJoin.wantsToConnect", { name: request.name })}
   >
-    <h3>${request.name} wants to connect</h3>
+    <h3>${t("access.tsJoin.wantsToConnect", { name: request.name })}</h3>
     <p class="devices-muted">${meta.join(" · ")}</p>
     <p>
-      It asks from ${machine}, a device on your Tailscale network signed in as ${request.login}.
+      ${t("access.tsJoin.asksFrom", { machine, login: request.login })}
     </p>
-    <p class="cloud-pairing-question">Is ${request.machine} one of your devices?</p>
+    <p class="cloud-pairing-question">${t("access.tsJoin.question", { machine: request.machine })}</p>
     <div class="cloud-pairing-actions">
       <button class="btn-primary" disabled=${Boolean(busy)} onClick=${() => decide(true)}>
-        ${busy === "approve" ? "Approving…" : "Yes, approve"}
+        ${busy === "approve" ? t("access.tsJoin.approving") : t("access.tsJoin.approve")}
       </button>
       <button class="btn-secondary" disabled=${Boolean(busy)} onClick=${() => decide(false)}>
-        ${busy === "deny" ? "Denying…" : "No, deny"}
+        ${busy === "deny" ? t("access.tsJoin.denying") : t("access.tsJoin.deny")}
       </button>
     </div>
     ${error && html`<p class="devices-banner error" role="alert">${error}</p>`}
@@ -88,9 +89,9 @@ export function TailscaleJoinRequest({ request, onDecided }) {
 }
 
 const DECIDED = {
-  approved: (name) => `Approved ${name}. It joins within a few seconds.`,
-  denied: (name) => `Denied ${name}.`,
-  gone: () => "This request expired or was already decided.",
+  approved: (name) => t("access.tsJoin.approvedNotice", { name }),
+  denied: (name) => t("access.tsJoin.deniedNotice", { name }),
+  gone: () => t("access.tsJoin.goneNotice"),
 };
 
 /**
@@ -111,7 +112,7 @@ export function TailscaleJoinRequests({ onCount = () => {}, load = tailscaleJoin
       setRequests(Array.isArray(response?.requests) ? response.requests : []);
       setError("");
     } catch (failure) {
-      setError(failure?.serverMessage || failure?.message || "Could not read the waiting devices.");
+      setError(failure?.serverMessage || failure?.message || t("access.tsJoin.readError"));
     }
   };
   useEffect(() => {
@@ -126,7 +127,7 @@ export function TailscaleJoinRequests({ onCount = () => {}, load = tailscaleJoin
   useSignalFallback(refresh);
   // A request leaves once it is out of time, also between two reads.
   const waiting = requests.filter(
-    (request) => !decidedIds.current.has(request.id) && expiresIn(request.expiresAt) !== "expired",
+    (request) => !decidedIds.current.has(request.id) && expiresIn(request.expiresAt) !== t("access.tsJoin.expired"),
   );
   useRefreshAt(earliestExpiry(waiting), refresh);
   useEffect(() => onCount(waiting.length), [waiting.length]);
