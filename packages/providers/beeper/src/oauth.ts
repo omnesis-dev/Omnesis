@@ -26,6 +26,44 @@ export const BEEPER_SCOPE = "read";
 
 export type OAuthEndpoints = BeeperServerInfo["endpoints"]["oauth"];
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+function sameServer(a: URL, b: URL): boolean {
+  if (a.protocol !== b.protocol || a.port !== b.port) return false;
+  return (
+    a.hostname === b.hostname || (LOOPBACK_HOSTS.has(a.hostname) && LOOPBACK_HOSTS.has(b.hostname))
+  );
+}
+
+/**
+ * The endpoints a sign-in uses. What `/v1/info` reports is used only when it
+ * points back at the server that reported it; anything else falls back to the
+ * paths Beeper's OpenAPI document gives. A code and its verifier are never
+ * sent to an address the API's own server did not serve.
+ */
+export function resolveEndpoints(
+  baseUrl: string,
+  reported: OAuthEndpoints,
+): { endpoints: OAuthEndpoints; trusted: boolean } {
+  const base = new URL(baseUrl);
+  const trusted = Object.values(reported).every((value) => {
+    try {
+      return sameServer(new URL(value), base);
+    } catch {
+      return false;
+    }
+  });
+  if (trusted) return { endpoints: reported, trusted };
+  return {
+    endpoints: {
+      authorization_endpoint: `${base.origin}/oauth/authorize`,
+      token_endpoint: `${base.origin}/oauth/token`,
+      registration_endpoint: `${base.origin}/oauth/register`,
+    },
+    trusted,
+  };
+}
+
 const registrationSchema = z.object({ client_id: z.string().min(1) });
 
 const tokenResponseSchema = z.object({

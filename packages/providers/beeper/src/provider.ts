@@ -37,6 +37,7 @@ import {
   exchangeCode,
   OAuthError,
   registerClient,
+  resolveEndpoints,
 } from "./oauth.js";
 import type { AuthResult, AuthSession } from "@omnesis/source-sdk";
 import type { BeeperClientOptions } from "./client.js";
@@ -70,7 +71,11 @@ export async function authenticateWith(
 ): Promise<AuthResult> {
   const oauthDeps = { fetchImpl: deps.fetchImpl };
   const anonymous = new BeeperClient(undefined, { ...deps.client, fetchImpl: deps.fetchImpl });
-  const endpoints = (await withAuthFailure(() => anonymous.readInfo())).endpoints.oauth;
+  const info = await withAuthFailure(() => anonymous.readInfo());
+  const { endpoints, trusted } = resolveEndpoints(anonymous.baseUrl, info.endpoints.oauth);
+  if (!trusted) {
+    log.warn("Beeper reported sign-in endpoints on another server; using its documented paths");
+  }
   const pkce = createPkce();
 
   let code: string;

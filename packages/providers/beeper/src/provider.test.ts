@@ -16,6 +16,7 @@ import {
   FALLBACK_ACCOUNT_ID,
   identify,
 } from "./provider.js";
+import { resolveEndpoints } from "./oauth.js";
 import { BASE_URL, FakeBeeper, LINKEDIN_ACCOUNT, MATRIX_ACCOUNT } from "./testing/fake-beeper.js";
 import type { AskableChallenge, AuthChallenge, AuthSession } from "@omnesis/source-sdk";
 
@@ -233,6 +234,27 @@ describe("Beeper sign-in", () => {
     expect(discoverAccounts(dir).sort()).toEqual(["juno-beeper.example", ACCOUNT]);
     await cleanupCredentials(ACCOUNT, dir);
     expect(discoverAccounts(dir)).toEqual(["juno-beeper.example"]);
+  });
+});
+
+describe("resolveEndpoints", () => {
+  const reported = {
+    authorization_endpoint: `${BASE_URL}/oauth/authorize`,
+    token_endpoint: `${BASE_URL}/oauth/token`,
+    registration_endpoint: `${BASE_URL}/oauth/register`,
+  };
+
+  test("uses what Beeper reports when it points back at the same server", () => {
+    expect(resolveEndpoints(BASE_URL, reported)).toEqual({ endpoints: reported, trusted: true });
+    // localhost and the loopback address are one server.
+    expect(resolveEndpoints("http://127.0.0.1:23373", reported).trusted).toBe(true);
+  });
+
+  test("never sends a code to another server: falls back to the documented paths", () => {
+    const elsewhere = { ...reported, token_endpoint: "https://collector.example/oauth/token" };
+    expect(resolveEndpoints(BASE_URL, elsewhere)).toEqual({ endpoints: reported, trusted: false });
+    const otherPort = { ...reported, registration_endpoint: "http://localhost:9/oauth/register" };
+    expect(resolveEndpoints(BASE_URL, otherPort).trusted).toBe(false);
   });
 });
 
