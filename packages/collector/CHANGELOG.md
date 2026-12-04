@@ -1,5 +1,59 @@
 # @omnesis/collector
 
+## 0.9.0
+
+### Patch Changes
+
+- Updated dependencies [25469a3]
+- Updated dependencies [f9e2b89]
+- Updated dependencies [78d3a33]
+- Updated dependencies [f67b60b]
+- Updated dependencies [7462b90]
+- Updated dependencies [e6e33f7]
+- Updated dependencies [da8c96b]
+  - @omnesis/provider-github@0.9.0
+  - @omnesis/provider-google@0.9.0
+  - @omnesis/provider-apple@0.9.0
+  - @omnesis/core@0.9.0
+  - @omnesis/cloud-relay@0.9.0
+  - @omnesis/config@0.9.0
+  - @omnesis/gateway-client@0.9.0
+  - @omnesis/provider-antigravity@0.9.0
+  - @omnesis/provider-browser-history@0.9.0
+  - @omnesis/provider-chrome@0.9.0
+  - @omnesis/provider-claude-code@0.9.0
+  - @omnesis/provider-codex@0.9.0
+  - @omnesis/provider-coinbase@0.9.0
+  - @omnesis/provider-discord@0.9.0
+  - @omnesis/provider-enable-banking@0.9.0
+  - @omnesis/provider-granola@0.9.0
+  - @omnesis/provider-hermes@0.9.0
+  - @omnesis/provider-imap@0.9.0
+  - @omnesis/provider-immich@0.9.0
+  - @omnesis/provider-kondo@0.9.0
+  - @omnesis/provider-local-files@0.9.0
+  - @omnesis/provider-lunchflow@0.9.0
+  - @omnesis/provider-maildir@0.9.0
+  - @omnesis/provider-notion@0.9.0
+  - @omnesis/provider-obsidian@0.9.0
+  - @omnesis/provider-omatel@0.9.0
+  - @omnesis/provider-openclaw@0.9.0
+  - @omnesis/provider-outlook@0.9.0
+  - @omnesis/provider-paperless@0.9.0
+  - @omnesis/provider-pi@0.9.0
+  - @omnesis/provider-plaid@0.9.0
+  - @omnesis/provider-plaud@0.9.0
+  - @omnesis/provider-quo@0.9.0
+  - @omnesis/provider-screen-time@0.9.0
+  - @omnesis/provider-slack@0.9.0
+  - @omnesis/provider-strava@0.9.0
+  - @omnesis/provider-telegram@0.9.0
+  - @omnesis/provider-things@0.9.0
+  - @omnesis/provider-web@0.9.0
+  - @omnesis/provider-whatsapp@0.9.0
+  - @omnesis/source-sdk@0.9.0
+  - @omnesis/types@0.9.0
+
 ## 0.8.1
 
 ### Patch Changes

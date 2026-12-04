@@ -1,5 +1,15 @@
 # @omnesis/extension
 
+## 0.9.0
+
+### Patch Changes
+
+- 8e32141: A page screenshot missed because the captured tab was not in view is now taken the next time the tab comes back into view, for up to half an hour and a few tries; navigating the tab elsewhere or closing it drops the shot. Safari on iPhone and iPad takes page screenshots too while they are switched on in the shared capture settings, and the app sends each one after its page.
+- Updated dependencies [7462b90]
+  - @omnesis/core@0.9.0
+  - @omnesis/provider-web@0.9.0
+  - @omnesis/types@0.9.0
+
 ## 0.8.1
 
 ### Patch Changes

@@ -1,5 +1,17 @@
 # @omnesis/provider-apple-synth
 
+## 0.9.0
+
+### Patch Changes
+
+- Updated dependencies [f67b60b]
+- Updated dependencies [7462b90]
+  - @omnesis/provider-apple@0.9.0
+  - @omnesis/core@0.9.0
+  - @omnesis/providers-synth-common@0.9.0
+  - @omnesis/source-sdk@0.9.0
+  - @omnesis/types@0.9.0
+
 ## 0.8.1
 
 ### Patch Changes

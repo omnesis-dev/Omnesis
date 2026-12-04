@@ -64,6 +64,13 @@
     "v0.8.1": {
       "numberedHead": 220,
       "keyed": []
+    },
+    "v0.9.0": {
+      "numberedHead": 225,
+      "keyed": [
+        "2026-12-01-sync-cursor-compat-keys",
+        "2026-12-02-realtime-calling-lab"
+      ]
     }
   },
   "forks": {}
