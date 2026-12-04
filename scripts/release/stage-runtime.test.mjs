@@ -166,15 +166,22 @@ describe("runtime staging", () => {
     const root = mkdtempSync(join(tmpdir(), "omnesis-gateway-runtime-"));
     temporaryDirectories.push(root);
     const directory = join(root, "staged");
+    const compiledEntry = join(process.cwd(), "packages/gateway/dist/index.js");
+    const compiledBytes = readFileSync(compiledEntry);
     const manifest = stageRuntime(directory);
     const files = allFiles(directory);
 
     expect(manifest.packages.some((entry) => entry.name === "@omnesis/gateway")).toBe(true);
     expect(existsSync(join(directory, "packages/gateway/dist/index.js"))).toBe(true);
+    expect(readFileSync(join(directory, "packages/gateway/dist/index.js"))).toEqual(compiledBytes);
+    expect(readFileSync(compiledEntry)).toEqual(compiledBytes);
+    expect(existsSync(join(directory, ".package-stage"))).toBe(false);
     expect(existsSync(join(directory, "packages/cloud-relay/dist/tunnel-client.js"))).toBe(true);
     const entryMode = statSync(join(directory, "packages/gateway/dist/index.js")).mode;
     if (process.platform === "win32") expect(entryMode & 0o200).toBe(0o200);
     else expect(entryMode & 0o777).toBe(0o644);
+    if (process.platform !== "win32")
+      expect(statSync(join(directory, "packages/gateway")).mode & 0o777).toBe(0o755);
     const schemaVersionModule = join(directory, "packages/gateway/dist/data/schema-version.js");
     expect(existsSync(schemaVersionModule)).toBe(true);
     const isolatedDirectory = mkdtempSync(join(tmpdir(), "omnesis-schema-version-"));
@@ -210,5 +217,24 @@ describe("runtime staging", () => {
 
     expect(() => stageRuntime(directory)).toThrow(/must not already exist/u);
     expect(existsSync(directory)).toBe(true);
+  });
+
+  it("removes partially staged output after a later package fails without removing build inputs", () => {
+    const root = mkdtempSync(join(tmpdir(), "omnesis-gateway-runtime-failure-"));
+    temporaryDirectories.push(root);
+    const directory = join(root, "staged");
+    const [platform] = localRuntimeClosure("@omnesis/platform");
+
+    expect(() =>
+      stageRuntime(directory, [
+        platform,
+        {
+          dir: "packages/runtime-missing-fixture",
+          pkg: { name: "@omnesis/runtime-missing-fixture" },
+        },
+      ]),
+    ).toThrow(/no dist/u);
+    expect(existsSync(directory)).toBe(false);
+    expect(existsSync(join(process.cwd(), platform.dir, "dist"))).toBe(true);
   });
 });

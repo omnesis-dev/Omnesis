@@ -18,7 +18,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildOneProjectAtATimeHere, buildProjects } from "../build-projects.mjs";
@@ -99,7 +99,9 @@ export function stageRuntime(outDir, entries = localRuntimeClosure(DEFAULT_RUNTI
       const staged = stagePackage(entry, scratch);
       const destination = join(outDir, entry.dir);
       mkdirSync(dirname(destination), { recursive: true });
-      cpSync(staged, destination, { recursive: true });
+      // Scratch and destination share this owned tree, so a rename publishes
+      // the fully staged package without another recursive copy.
+      renameSync(staged, destination);
     }
     rmSync(scratch, { recursive: true, force: true });
 
