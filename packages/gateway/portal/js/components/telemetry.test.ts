@@ -13,10 +13,12 @@ import { TelemetryNotice } from "./telemetry.js";
 
 describe("installation telemetry notice", () => {
   let host: HTMLElement;
+  let mounted = false;
   const enabled = { enabled: true, configuredEnabled: true, acknowledged: false, forcedDisabled: false, runtimeAllowed: true };
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mounted = false;
     const parsed = parseHTML("<html><body><main id='root'></main></body></html>");
     vi.stubGlobal("document", parsed.document);
     vi.stubGlobal("window", parsed.window);
@@ -38,6 +40,8 @@ describe("installation telemetry notice", () => {
   });
 
   async function unmountFixture() {
+    if (!mounted) return;
+    mounted = false;
     await act(() => render(null, host));
   }
 
@@ -47,6 +51,7 @@ describe("installation telemetry notice", () => {
   });
 
   async function mount(component = TelemetryNotice) {
+    mounted = true;
     await act(async () => { render(h(component, {}), host); });
     await vi.waitFor(() => expect(api.getTelemetryStatus).toHaveBeenCalled());
   }
